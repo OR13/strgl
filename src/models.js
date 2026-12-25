@@ -221,17 +221,77 @@ export function drawBuilding(p, b, t, night) {
     case 'guild':
     case 'academy': {
       const kind=b.type;
+      const GOOD=s===0;
       p.box(0,.09,0,1.92,.18,1.92,STONE2[s]);
-      if(kind==='academy'||kind==='guild'){
-        p.put('drum',0,.95,0,1.25,1.7,1.25,STONE[s]).put('pyr',0,2.28,0,1.58,1.05,1.58,kind==='academy'?'#633e91':ROOF[s]);
-        p.glow(0,1.2,.64,.32,.5,.06,kind==='academy'?'#bc7cec':'#7ce1cc');window_(0,.6,.64);door(0,.65,.4,.62);
-      } else {
-        p.box(0,.60,-.1,1.56,1.0,1.4,WALL[s]);gable(0,1.1,-.1,1.84,.66,1.76,ROOF[s],ROOF2[s]);door(0,.62,.38,.6);window_(-.5,.7,.62);
-        if(kind==='pikehall') for(let i=0;i<3;i++) p.box(-.7+i*.16,.65,.78,.05,1.2,.05,WOOD).box(-.7+i*.16,1.29,.78,.12,.20,.08,STEEL);
-        if(kind==='range') p.put('drum',.58,.62,.8,.60,.12,.6,'#ac7942',Math.PI/2).box(.58,.62,.89,.15,.15,.04,'#bd442d');
-        if(kind==='mill'){p.box(.6,1.3,.1,.35,1.9,.5,WOOD);for(let i=0;i<4;i++){const a=t*.9+i*Math.PI/2;p.box(.6+Math.sin(a)*.38,1.7+Math.cos(a)*.38,.39,.14,.75,.08,'#c7b48a',0,0,-a);}}
-        if(kind==='forge'){p.box(.57,1.35,-.48,.37,1.65,.38,STONE2[s]).glow(-.49,.38,.65,.34,.3,.10,'#ff8a32').box(.55,.18,.83,.42,.20,.22,IRON);}
-        if(kind==='armory')p.box(.55,.66,.79,.38,.52,.09,TEAM[s].main).box(.55,.66,.85,.10,.34,.05,STEEL);
+      if(kind==='pikehall'){
+        // open training pavilion: corner posts + gable roof, weapon rack inside
+        for(const px of [-.8,.8])for(const pz of [-.8,.8]) p.box(px,.85,pz,.14,1.4,.14,GOOD?'#3f6fae':'#8a3b2a');
+        gable(0,1.55,0,2.0,.6,2.0,ROOF[s],ROOF2[s]);
+        p.box(0,.95,-.7,1.3,.06,.06,WOOD);
+        for(let i=0;i<4;i++){p.box(-.5+i*.35,.7,-.7,.05,1.15,.05,WOOD);p.box(-.5+i*.35,1.32,-.7,.1,.18,.06,STEEL);}
+        p.box(0,.35,.75,1.2,.1,.1,WOOD);
+      }
+      if(kind==='range'){
+        // archery shelter beside targets: slanted canopy + two target butts
+        p.box(-.7,.8,-.5,.12,1.3,.12,WOOD);p.box(.7,.8,-.5,.12,1.3,.12,WOOD);
+        p.box(0,1.5,-.4,1.7,.08,1.15,ROOF[s],.42);
+        for(const tx of [-.45,.45]){
+          p.put('drum',tx,.62,.8,.44,.1,.44,GOOD?'#d8c9a3':'#cbb894',Math.PI/2);
+          p.box(tx,.62,.86,.16,.16,.05,GOOD?'#2f5fa8':'#a33326');
+        }
+      }
+      if(kind==='mill'){
+        // round tower mill, conical cap, turning wind sails, grain sacks
+        p.put('drum',0,1.0,0,1.2,1.8,1.2,STONE[s]);
+        p.put('cone',0,2.15,0,1.3,.6,1.3,ROOF[s]);
+        p.box(0,1.9,.62,.12,.12,.12,WOOD);
+        for(let i=0;i<4;i++){const a=t*.9+i*Math.PI/2;p.box(Math.sin(a)*.42,1.9+Math.cos(a)*.42,.68,.13,.8,.06,GOOD?'#e8e2cf':'#c9b28a',0,0,-a);}
+        p.put('blob',.6,.35,.55,.44,.4,.44,GOOD?'#a8895c':'#7d6a4a');
+        p.put('blob',.35,.3,.72,.36,.32,.36,GOOD?'#a8895c':'#7d6a4a');
+      }
+      if(kind==='forge'){
+        // low hall + tall stone chimney, glowing furnace, brick stacks, anvil
+        p.box(-.3,.55,-.2,1.2,1.0,1.3,WALL[s]);
+        gable(-.3,1.05,-.2,1.4,.5,1.5,ROOF[s],ROOF2[s]);
+        p.box(.62,1.5,-.55,.34,2.8,.34,STONE2[s]);
+        p.box(.62,2.95,-.55,.44,.12,.44,IRON);
+        p.box(-.72,.45,.3,.4,.7,.5,STONE2[s]);
+        p.glow(-.72,.45,.56,.24,.3,.05,'#ff8a32');
+        p.box(.2,.16,.8,.5,.14,.3,GOOD?'#b3552f':'#7e2f22');
+        p.box(.25,.3,.8,.4,.14,.26,GOOD?'#b3552f':'#7e2f22');
+        p.box(.6,.24,.72,.18,.14,.16,IRON);p.box(.6,.38,.72,.32,.12,.18,IRON);
+      }
+      if(kind==='armory'){
+        // secure crenellated store with shield and weapon racks
+        p.box(0,.7,0,1.62,1.2,1.62,WALL[s]);
+        p.box(0,1.36,0,1.74,.12,1.74,ROOF[s]);
+        for(let i=0;i<4;i++){
+          const c=-.66+i*.44;
+          p.box(c,1.56,.8,.24,.28,.16,STONE2[s]);p.box(c,1.56,-.8,.24,.28,.16,STONE2[s]);
+          p.box(.8,1.56,c,.16,.28,.24,STONE2[s]);p.box(-.8,1.56,c,.16,.28,.24,STONE2[s]);
+        }
+        p.put('drum',0,.8,.84,.5,.08,.5,TEAM[s].main,Math.PI/2);
+        p.box(0,.8,.9,.14,.14,.05,STEEL);
+        p.box(-.55,.6,.84,.06,.9,.06,WOOD);p.box(-.55,1.05,.84,.2,.12,.05,STEEL);
+        door(0,.83,.48,.55);window_(.45,.95,.83);
+      }
+      if(kind==='guild'){
+        // astral observatory: drum + dome, telescope, orbiting starlight
+        p.put('drum',0,.8,0,1.3,1.4,1.3,STONE[s]);
+        p.put('blob',0,1.62,0,1.32,.75,1.32,GOOD?'#2f4f8f':'#5c1f24');
+        p.box(.4,1.95,.4,.1,.85,.1,STEEL,0,0,-.7);
+        p.glow(.62,2.28,.4,.12,.12,.12,GOOD?'#bcd7ff':'#e0b06a');
+        const a=t*.8;
+        p.glow(Math.cos(a)*.95,1.75,Math.sin(a)*.95,.09,.09,.09,GOOD?'#8fe3d2':'#e0b06a');
+        window_(0,.85,.66);
+      }
+      if(kind==='academy'){
+        // tall arcane spire with floating rune lights
+        p.put('drum',0,.55,0,1.5,1.0,1.5,STONE[s]);
+        p.put('cone',0,1.9,0,1.15,2.4,1.15,GOOD?'#3a4f86':'#6e2430');
+        p.glow(0,3.25,0,.14,.14,.14,GOOD?'#b48ce8':'#e06a4a');
+        for(let i=0;i<3;i++){const ra=t*1.1+i*2.09;p.glow(Math.cos(ra)*.8,1.2+i*.55,Math.sin(ra)*.8,.07,.07,.07,GOOD?'#9f7fe0':'#d05a3a');}
+        door(0,.76,.40,.5);
       }
       break;
     }
