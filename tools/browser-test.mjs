@@ -1,4 +1,4 @@
-// Real-browser regression: a neutral camp death (s = 2) must not stop the game loop.
+// Real-browser regressions: a neutral camp death (s = 2) and every building type on both sides must not stop the game loop.
 // Needs Playwright on NODE_PATH; serves the repo itself. node tools/browser-test.mjs [port]
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
@@ -26,11 +26,21 @@ try {
       await page.waitForFunction(id => !__strgl.sim.units.some(u => u.id === id), killed.id);
       const t1 = await page.evaluate(() => __strgl.sim.time);
       await page.waitForFunction(t => __strgl.sim.time > t + 2, t1, { timeout: 15000 });
+      // Every building type, finished, on both sides must draw without stopping the frame loop (armory once threw in drawBuilding).
+      const built = await page.evaluate(async () => {
+        const g = __strgl.sim, { BUILDINGS } = await import('./src/data.js'), types = Object.keys(BUILDINGS);
+        for (const s of [0, 1]) for (const type of types) if (!g.buildings.some(b => b.s === s && b.type === type && b.done)) g.place(s, type, 0, true);
+        const missing = []; for (const s of [0, 1]) for (const type of types) if (!g.buildings.some(b => b.s === s && b.type === type && b.done)) missing.push(s + ':' + type);
+        return { n: types.length, missing, t: g.time };
+      });
+      assert.deepEqual(built.missing, [], 'building types not placed');
+      await page.waitForFunction(t => __strgl.sim.time > t + 2, built.t, { timeout: 15000 });
+      await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
       const urls = await page.evaluate(() => performance.getEntriesByType('resource').map(r => r.name).filter(n => /\.(js|css)(\?|$)/.test(n)));
       assert.ok(urls.length >= 11, 'expected the whole module graph, got ' + urls.length);
       for (const u of urls) assert.match(u, /\?v=[\d.]+$/, 'unversioned asset ' + u);
       assert.deepEqual(errors, []);
-      console.log(`ok   ${name}: neutral ${killed.type} died at ${killed.t.toFixed(1)}s, sim ran on past ${(t1 + 2).toFixed(1)}s, ${urls.length} versioned assets`);
+      console.log(`ok   ${name}: neutral ${killed.type} died at ${killed.t.toFixed(1)}s, sim ran on past ${(t1 + 2).toFixed(1)}s, ${urls.length} versioned assets, all ${built.n} building types drew on both sides`);
     } catch (e) { bad++; console.log(`FAIL ${name}\n     ${e.message}\n     ${errors.join('\n     ')}`); }
     await page.context().close();
   }

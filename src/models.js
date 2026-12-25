@@ -231,7 +231,7 @@ export function drawBuilding(p, b, t, night) {
         if(kind==='range') p.put('drum',.58,.62,.8,.60,.12,.6,'#ac7942',Math.PI/2).box(.58,.62,.89,.15,.15,.04,'#bd442d');
         if(kind==='mill'){p.box(.6,1.3,.1,.35,1.9,.5,WOOD);for(let i=0;i<4;i++){const a=t*.9+i*Math.PI/2;p.box(.6+Math.sin(a)*.38,1.7+Math.cos(a)*.38,.39,.14,.75,.08,'#c7b48a',0,0,-a);}}
         if(kind==='forge'){p.box(.57,1.35,-.48,.37,1.65,.38,STONE2[s]).glow(-.49,.38,.65,.34,.3,.10,'#ff8a32').box(.55,.18,.83,.42,.20,.22,IRON);}
-        if(kind==='armory')p.box(.55,.66,.79,.38,.52,.09,T.main).box(.55,.66,.85,.10,.34,.05,STEEL);
+        if(kind==='armory')p.box(.55,.66,.79,.38,.52,.09,TEAM[s].main).box(.55,.66,.85,.10,.34,.05,STEEL);
       }
       break;
     }
