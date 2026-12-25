@@ -1,5 +1,5 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES } from './data.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR } from './data.js';
 import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -225,7 +225,7 @@ export class Sim {
   // ---------- the town AI ----------
   runTown(S) {
     const s = S.s, mine = this.units.filter(u => u.s === s), blds = this.buildings.filter(b => b.s === s);
-    const workers = mine.filter(u => u.type === 'worker'), count = t => blds.filter(b => b.type === t).length;
+    const workers = mine.filter(u => u.type === 'worker' && u.hp > 0), count = t => blds.filter(b => b.type === t).length;
     S.food = mine.reduce((a, u) => a + UNITS[u.type].food, 0) + blds.reduce((a, b) => a + (b.train ? UNITS[b.train].food : 0), 0);
     S.cap = blds.reduce((a, b) => a + (b.done ? BUILDINGS[b.type].food : 0), 0);
     const siteOpen = blds.some(b => !b.done);
@@ -248,9 +248,10 @@ export class Sim {
 
     // 2. Give idle hands something to do.
     for (const b of blds) if (!b.done && !workers.some(w => w.state === 'build' && w.site === b)) {
-      const w = workers.filter(w => w.state !== 'build').sort((p, q) => this.dist(p, b) - this.dist(q, b))[0];
+      const w = workers.filter(w => w.state !== 'build' && w.state !== 'repair').sort((p, q) => this.dist(p, b) - this.dist(q, b))[0];
       if (w) { w.state = 'build'; w.site = b; }
     }
+    this.assignRepairs(S, workers, blds);
     if(S.wood<60 && S.gold>180) {const w=workers.find(w=>w.kind==='gold'&&w.state==='gather'&&!w.carry&&workers.filter(w=>w.kind==='wood').length<Math.ceil(workers.length*.55));if(w){w.kind='wood';w.timer=0;w.tree=null;}}
     if(S.gold<55 && S.wood>140) {const w=workers.find(w=>w.kind==='wood'&&w.state==='gather'&&!w.carry&&workers.filter(w=>w.kind==='gold').length<Math.ceil(workers.length*.7));if(w){w.kind='gold';w.timer=0;w.tree=null;}}
     let gold = workers.filter(w => w.kind === 'gold').length, lumber = workers.filter(w => w.kind === 'wood').length;
@@ -288,7 +289,6 @@ export class Sim {
     if (b.flash > 0) b.flash -= dt;
     if (!b.done) return;
     const max=this.buildingHp(b.s,b.type); if(max!==b.max){b.hp*=max/b.max;b.max=max;}
-    if (this.active(b.s,'t3') && b.hp < b.max) b.hp = Math.min(b.max, b.hp + dt * 2.5);
     if (b.train && (b.timer -= dt) <= 0) { this.spawn(b.s, b.train, b); this.emit('spawn', { s: b.s, unit: b.train }); b.train = null; }
     const d = b.type === 'tower' ? BUILDINGS.tower : b.type === 'keep' ? { dmg: 9, cd: 1.2, range: 6 } : null;
     if (d && (b.cd -= dt) <= 0) {
@@ -456,9 +456,44 @@ export class Sim {
     t.hp -= dmg; t.flash = 0.12; t.by = s;
   }
 
+  // Workers respond to actual damage, prioritize the keep and threatened buildings,
+  // and leave at least two hands gathering. A destroyed building cannot be repaired.
+  assignRepairs(S, workers, buildings) {
+    if (S.gold < REPAIR.startGold || S.wood < REPAIR.startWood) return;
+    const damaged = buildings.filter(b=>b.s===S.s&&b.done&&b.hp>0&&b.hp<b.max-1)
+      .sort((a,b)=>(a.type==='keep'?-2:0)+(a.hp/a.max)-(b.type==='keep'?-2:0)-(b.hp/b.max)||a.id-b.id);
+    let assigned = workers.filter(w=>w.state==='repair').length;
+    const limit = Math.min(REPAIR.maxCrew,Math.max(0,workers.length-2-workers.filter(w=>w.state==='build').length));
+    for (const b of damaged) {
+      const at=workers.filter(w=>w.state==='repair'&&w.site===b).length;
+      const desired=b.type==='keep'&&b.hp<b.max*.5?2:1;
+      for(let n=at;n<desired&&assigned<limit;n++){
+        const w=workers.filter(w=>(w.state==='gather'||w.state==='idle')&&!w.carry)
+          .sort((a,z)=>this.dist(a,b)-this.dist(z,b)||a.id-z.id)[0];
+        if(!w) return;
+        w.state='repair';w.site=b;w.timer=0;assigned++;
+      }
+    }
+  }
+  resumeGather(u){u.state=u.kind?'gather':'idle';u.site=null;u.timer=0;}
+  repairBuilding(u,dt) {
+    const S=this.sides[u.s],b=u.site;
+    if(!b||b.s!==u.s||!b.done||b.hp<=0||b.hp>=b.max){this.resumeGather(u);return;}
+    const rate=REPAIR.hpPerSecond*(this.active(u.s,'t3')?1.5:1);
+    const amount=Math.min(b.max-b.hp,rate*dt,S.gold/REPAIR.goldPerHp,S.wood/REPAIR.woodPerHp);
+    if(amount<=1e-8){this.resumeGather(u);return;}
+    if(this.dist(u,b)>.35){this.approach(u,b,dt);return;}
+    u.dir=Math.atan2(this.cx(b)-u.x,this.cy(b)-u.y);
+    if(!pay(S,{gold:amount*REPAIR.goldPerHp,wood:amount*REPAIR.woodPerHp})){this.resumeGather(u);return;}
+    b.hp=Math.min(b.max,b.hp+amount);
+    if(u.cd<=0){u.cd=.7;u.swing=.35;this.emit('repair',{s:u.s,x:u.x,y:u.y,building:b.type,bx:this.cx(b),by:this.cy(b)});}
+    if(b.hp>=b.max-1e-8){b.hp=b.max;this.resumeGather(u);}
+  }
+
   // ---------- workers ----------
   stepWorker(u, dt) {
     const S = this.sides[u.s];
+    if(u.state==='repair') return this.repairBuilding(u,dt);
     if (u.state === 'build') {
       const b = u.site;
       if (!b || b.hp <= 0 || b.done) { u.state = u.kind ? 'gather' : 'idle'; u.site = null; return; }

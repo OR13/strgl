@@ -1,7 +1,7 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
 import { Sim } from '../src/sim.js';
-import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES } from '../src/data.js';
+import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR } from '../src/data.js';
 import { W, H, idx, PLOTS } from '../src/map.js';
 
 const run = (g, secs) => { for (let i = 0; i < secs * 20 && g.winner < 0; i++) { g.step(); g.events.length = 0; } return g; };
@@ -108,6 +108,23 @@ const tests = {
     const hp=enemies[1].hp;g.attack(warrior,enemies[0]);assert.ok(enemies[1].hp<hp);
     archer.x=warrior.x;archer.y=warrior.y;g.attack(archer,enemies[1]);assert.ok(g.shots.length>=3);
     mage.x=warrior.x;mage.y=warrior.y;g.time=20;g.stepUnit(mage,.05);assert.ok(g.shots.some(p=>p.kind==='meteor'));
+  },
+  'workers repair real nearby damaged buildings with paid materials'(){
+    const g=new Sim({seed:1,human:0}),S=g.sides[0],b=S.keep;
+    b.hp=b.max-100;const w=g.units.find(u=>u.s===0&&u.type==='worker');
+    g.assignRepairs(S,g.units.filter(u=>u.s===0&&u.type==='worker'),[b]);const worker=g.units.find(u=>u.state==='repair');assert.ok(worker);
+    worker.x=20;worker.y=20;const hp=b.hp,gold=S.gold,wood=S.wood;g.repairBuilding(worker,1);assert.equal(b.hp,hp);assert.equal(S.gold,gold);
+    worker.x=b.x+b.w+.4;worker.y=b.y+b.h/2;g.repairBuilding(worker,1);assert.ok(Math.abs(b.hp-hp-REPAIR.hpPerSecond)<1e-6);assert.ok(Math.abs(gold-S.gold-REPAIR.hpPerSecond*REPAIR.goldPerHp)<1e-6);assert.ok(Math.abs(wood-S.wood-REPAIR.hpPerSecond*REPAIR.woodPerHp)<1e-6);
+    b.hp=b.max-1;g.repairBuilding(worker,1);assert.equal(b.hp,b.max);assert.notEqual(worker.state,'repair');
+    worker.state='repair';worker.site=b;b.hp-=100;S.wood=0;const h=b.hp;g.repairBuilding(worker,1);assert.equal(b.hp,h);assert.notEqual(worker.state,'repair');
+    worker.state='repair';worker.site=b;b.hp=0;S.wood=100;g.repairBuilding(worker,1);assert.equal(b.hp,0);
+  },
+  'masonry does not passively heal and crew is limited'(){
+    const g=new Sim({seed:3,human:0}),S=g.sides[0];
+    S.tech.add('t3');g.place(0,'armory',0,true);const b=S.keep;g.stepBuilding(b,.1);b.hp=b.max*.25;
+    const hp=b.hp;g.stepBuilding(b,1);assert.equal(b.hp,hp);
+    const workers=g.units.filter(u=>u.s===0&&u.type==='worker');g.assignRepairs(S,workers,[b]);assert.equal(workers.filter(u=>u.state==='repair').length,2);
+    const worker=workers.find(u=>u.state==='repair');worker.x=b.x+b.w+.4;worker.y=b.y+b.h/2;g.repairBuilding(worker,1);assert.ok(Math.abs(b.hp-hp-REPAIR.hpPerSecond*1.5)<1e-6);
   },
   'matches end'() { for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), 1800).winner >= 0); },
   'text is complete'() { for (const id in TECH) assert.ok(TECH[id].name.length === 2 && TECH[id].text.length === 2); },

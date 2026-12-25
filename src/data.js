@@ -2,6 +2,9 @@
 // construction and individual training costs. Both factions use the same rules.
 export const GOOD = 0, EVIL = 1;
 export const RULES = { tick: 1 / 20, waveFirst: 50, waveEvery: 45, startGold: 300, startWood: 180, startFood: 28, startGems: 4, escalateAt: 540, escalateRate: 0.006 };
+// Repair consumes materials in proportion to restored hit points. Masonry
+// increases labor efficiency, never repairs buildings on its own.
+export const REPAIR = { hpPerSecond: 13, goldPerHp: .06, woodPerHp: .045, startGold: 5, startWood: 4, maxCrew: 2 };
 export const RESOURCES = ['gold','wood','grain','gems'];
 export const LABELS = { gold: 'Gold', wood: 'Wood', grain: 'Food', gems: 'Gems' };
 export const canPay = (s,c) => RESOURCES.every(k => s[k] >= (c[k] || 0));
@@ -58,7 +61,7 @@ export const TECH = {
  h2: tech(91,47,{gold:50,wood:30,gems:1},[],'Pikemen','Build a pike hall. Pikes deal double damage against cavalry.','pikehall'),
  h3: tech(88,17,{gold:65,wood:25,gems:2},['h1','h2'],'Military drill','Archers gain range and attack damage; soldiers train faster.','forge'),
  t2: tech(50,68,{gold:60,wood:35,gems:2},['t1'],'Watchtowers','Adds defensive towers and strengthens their attacks.'),
- t3: tech(50,87,{gold:90,wood:40,gems:3},['t2','a2'],'Masonry','Buildings gain 50% health and slowly repair while the armory stands.','armory'),
+ t3: tech(50,87,{gold:90,wood:40,gems:3},['t2','a2'],'Masonry','Buildings gain 50% health; workers repair them 50% faster while the armory stands.','armory'),
  m1: tech(29,69,{gold:55,wood:25,gems:1},[],'Clerics','Build a chapel. Clerics heal wounded allies.','temple'),
  m2: tech(71,69,{gold:60,wood:30,gems:2},[],'Wizards','Build a wizard tower. Wizards launch area-damage spells.','academy'),
  m3: tech(28,87,{gold:75,wood:35,gems:3},['m1','m2'],'Arcane guild','Build an arcane guild; stronger heals and broader explosions.','guild'),
