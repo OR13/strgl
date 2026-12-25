@@ -1,3 +1,4 @@
+import { BUILDINGS } from './data.js';
 // The battlefield. 180-degree rotational symmetry keeps it fair.
 export const W = 64, H = 37;
 export const OPEN = 0, WATER = 1, TREE = 2;
@@ -21,10 +22,13 @@ export const PLOTS = {
   keep: [[6, 17]],
   barracks: [[12, 14], [12, 21]],
   temple: [[17, 14]],
+  pikehall: [[8, 10]], range: [[10, 25]], academy: [[18, 25]],
+  mill: [[5, 5]], forge: [[12, 28]], armory: [[6, 28]], guild: [[18, 10]],
   stable: [[16, 22]],
   farm: [[2, 14], [2, 20], [2, 17], [2, 23], [5, 24], [5, 12], [15, 10], [15, 25]],
   tower: [[20, 16], [20, 20], [17, 8], [17, 28], [9, 14], [9, 22]],
 };
+export const CAMPS = [{x:25.5,y:11.5,type:"bandit"},{x:25.5,y:24.5,type:"troll"},{x:38.5,y:25.5,type:"bandit"},{x:38.5,y:12.5,type:"troll"}];
 export const MINE = [3, 8]; // 2x2
 
 export function distToLane(x, y) {
@@ -61,7 +65,8 @@ export function makeMap(seed) {
       for (const k of [idx(x, y), idx(W - 1 - x, H - 1 - y)]) if (cells[k] === TREE) cells[k] = OPEN;
     }
   };
-  for (const [type, list] of Object.entries(PLOTS)) for (const [x, y] of list) clear(x, y, type === 'tower' ? 1 : 3, type === 'keep' ? 3 : 2);
+  for (const [type, list] of Object.entries(PLOTS)) for (const [x, y] of list) clear(x, y, BUILDINGS[type].w, BUILDINGS[type].h);
   clear(MINE[0], MINE[1], 2, 2);
+  for(const c of CAMPS) clear(Math.floor(c.x)-1,Math.floor(c.y)-1,3,3);
   return { cells, bridge, lane, seed };
 }

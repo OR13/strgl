@@ -1,13 +1,13 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL } from './data.js';
-import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE } from './map.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES } from './data.js';
+import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
-const SOLDIERS = ['melee', 'ranged', 'caster', 'heavy', 'champion'];
+const SOLDIERS = ['melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy'];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export class Sim {
-  // rates: insight multiplier per side. human: side index the player picks for, or -1.
+  // rates: gathering multiplier per side. human: side index the player picks for, or -1.
   constructor({ seed = 1, human = -1, rates = [1, 1] } = {}) {
     this.rand = rng(seed); this.human = human; this.map = makeMap(seed);
     this.time = 0; this.winner = -1; this.nextId = 1; this.version = 0;
@@ -17,8 +17,8 @@ export class Sim {
     this.fields = new Map(); this.waveAt = R.waveFirst; this.waveNo = 0;
     this.map.cells.forEach((c, i) => { if (c === TREE) this.wood.set(i, 70); });
     this.sides = [0, 1].map(s => ({
-      s, gold: R.startGold, wood: R.startWood, insight: 1, rate: rates[s], tech: new Set(), goal: null,
-      food: 0, cap: 0, kills: 0, lost: 0, razed: 0, spellAt: 0, think: 0.3 * s, picks: 0,
+      s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
+      food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, razed: 0, spellAt: 0, think: 0.3 * s, picks: 0,
       mine: s ? { id: -2, x: W - MINE[0] - 2, y: H - MINE[1] - 2, w: 2, h: 2 } : { id: -1, x: MINE[0], y: MINE[1], w: 2, h: 2 },
       plan: this.makePlan(),
     }));
@@ -27,56 +27,60 @@ export class Sim {
       S.keep = this.place(S.s, 'keep', 0, true);
       this.place(S.s, 'farm', 0, true);
       for (let i = 0; i < 5; i++) this.spawn(S.s, 'worker', S.keep);
-      for (let i = 0; i < 2; i++) this.spawn(S.s, 'melee', S.keep);
+      S.food=5; S.cap=BUILDINGS.keep.food+BUILDINGS.farm.food;
     }
+    this.camps=CAMPS.map((c,i)=>({...c,id:i,cleared:false}));
+    for(const c of this.camps) for(let i=0;i<(c.type==='troll'?2:3);i++) this.spawnCreep(c,i);
   }
+
+  spawnCreep(c,i){
+    const d=UNITS[c.type],x=c.x+(i-1)*.75,y=c.y+(i%2)*.65;
+    this.units.push({id:this.nextId++,s:2,type:c.type,x,y,px:x,py:y,hp:d.hp,max:d.hp,r:d.r,cd:this.rand(),dir:0,look:0,jit:0,jit2:0,camp:c,moving:0,swing:0,flash:0,state:'camp',born:this.time});
+  }
+  heroAvailable(s,type){const S=this.sides[s],h=HEROES[type];return !!h&&(S.losses[h.class]||0)>=h.losses*((S.heroRecruitments[type]||0)+1)&&!this.units.some(u=>u.s===s&&u.type===type&&u.hp>0)&&!this.buildings.some(b=>b.s===s&&b.train===type);}
 
   emit(type, data) { if (this.events.length < 400) this.events.push({ type, ...data }); }
   has(s, t) { return this.sides[s].tech.has(t); }
 
+  completed(s, type) { return this.buildings.some(b => b.s === s && b.type === type && b.done && b.hp > 0); }
+  active(s, id) { return this.has(s,id) && (!TECH[id].building || this.completed(s,TECH[id].building)); }
+
   // ---------- stats ----------
-  // Good's front line is a little sturdier; Evil's magic hits harder.
-  maxHp(s, type) { return UNITS[type].hp * (s === GOOD && (type === 'melee' || type === 'heavy') ? 1.1 : 1) * (type !== 'worker' && this.has(s, 'a2') ? 1.35 : 1); }
-  buildingHp(s, type) { return BUILDINGS[type].hp * (this.has(s, 't3') ? 1.5 : 1); }
+  // Research effects are gated by completed infrastructure.
+  maxHp(s,type) { return UNITS[type].hp * (s===GOOD && ['melee','pike','heavy'].includes(type) ? 1.1 : 1) * (type !== 'worker' && this.active(s,'a2') ? 1.35 : 1); }
+  buildingHp(s,type) { return BUILDINGS[type].hp * (this.active(s,'t3') ? 1.5 : 1); }
   dmg(u) {
-    let d = UNITS[u.type].dmg;
-    if (this.has(u.s, 'a1') && (u.type === 'melee' || u.type === 'heavy')) d *= 1.4;
-    if (this.has(u.s, 'h1') && u.type === 'ranged') d *= 1.3;
+    let d=UNITS[u.type].dmg;
+    if (this.active(u.s,'a1') && ['melee','pike','heavy'].includes(u.type)) d*=1.4;
+    if (this.active(u.s,'h3') && u.type==='ranged') d*=1.3;
     return d;
   }
-  range(u) { return UNITS[u.type].range + (u.type === 'ranged' && this.has(u.s, 'h1') ? 1 : 0); }
-  cooldown(u) { return UNITS[u.type].cd * (u.type !== 'worker' && this.has(u.s, 'h2') ? 1 / 1.2 : 1); }
+  range(u) { return UNITS[u.type].range + (u.type==='ranged' && this.active(u.s,'h3') ? 1 : 0); }
+  cooldown(u) { return UNITS[u.type].cd / (u.type!=='worker' && this.active(u.s,'c1') ? 1.2 : 1); }
 
-  // ---------- tech ----------
-  techState(s, id) {
-    const S = this.sides[s], t = TECH[id];
+  techState(s,id) {
+    const S=this.sides[s], t=TECH[id];
     if (S.tech.has(id)) return 'owned';
-    const ok = !t.req || (t.any ? t.req.some(r => S.tech.has(r)) : t.req.every(r => S.tech.has(r)));
-    return !ok ? 'locked' : S.insight >= t.cost ? 'ready' : 'saving';
+    return !t.req.every(r=>S.tech.has(r)) ? 'locked' : canPay(S,t.cost) ? 'ready' : 'saving';
   }
-  buyTech(s, id) {
-    if (this.winner >= 0 || !TECH[id] || this.techState(s, id) !== 'ready') return false;
-    const S = this.sides[s], old = {};
-    for (const t of SOLDIERS) old[t] = this.maxHp(s, t);
-    S.insight -= TECH[id].cost; S.tech.add(id); S.picks++;
-    if (id === 'a2') for (const u of this.units) if (u.s === s && old[u.type]) { const m = this.maxHp(s, u.type); u.hp *= m / old[u.type]; u.max = m; }
-    if (id === 't3') for (const b of this.buildings) if (b.s === s) { b.hp *= 1.5; b.max *= 1.5; }
-    if (id === 'c2') S.spellAt = this.time + 5;
-    this.emit('tech', { s, id });
+  buyTech(s,id) {
+    if (this.winner>=0 || !TECH[id] || this.techState(s,id)!=='ready') return false;
+    const S=this.sides[s];
+    if (!pay(S,TECH[id].cost)) return false;
+    S.tech.add(id); S.picks++;
+    if (id==='c2') S.spellAt=this.time+5;
+    this.emit('tech',{s,id});
     return true;
   }
-  // The AI walks a shuffled plan: columns in random order, capstones when possible.
   makePlan() {
-    const cols = ['a', 'h', 't', 'm'].map(c => [c, this.rand() * (c === 't' ? 0.8 : 1)]).sort((p, q) => q[1] - p[1]).map(p => p[0]);
-    const [a, b, c, d] = cols, plan = [a + 1, b + 1, a + 2, a + 3, b + 2, c + 1, b + 3];
-    plan.push(...(this.rand() < 0.5 ? ['c1', 'c2'] : ['c2', 'c1']), d + 1, c + 2, d + 2, c + 3, d + 3);
-    return plan;
+    const roots=TECH_IDS.filter(k=>!TECH[k].req.length).map(k=>[k,this.rand()+(['h1','m2','t1'].includes(k)?.4:0)]).sort((a,b)=>a[1]-b[1]).map(a=>a[0]);
+    return [...roots,...TECH_IDS.filter(k=>!roots.includes(k))];
   }
   aiTech(s) {
-    for (const id of this.sides[s].plan) {
-      const st = this.techState(s, id);
-      if (st === 'ready') { this.buyTech(s, id); return; }
-      if (st === 'saving') return;
+    const S=this.sides[s];
+    if (!this.completed(s,'barracks') || S.wants || this.buildings.some(b=>b.s===s&&!b.done)) return;
+    for (const id of S.plan) {
+      const st=this.techState(s,id); if(st==='ready') { this.buyTech(s,id); return; } if(st==='saving') return;
     }
   }
 
@@ -162,6 +166,8 @@ export class Sim {
 
   // ---------- creation ----------
   spawn(s, type, from) {
+    if (!from.done || from.type !== UNITS[type].building) return null;
+    if(HEROES[type] && (from.train!==type || (this.sides[s].losses[HEROES[type].class]||0)<HEROES[type].losses)) return null;
     const m = this.maxHp(s, type), a = this.rand() * 6.28;
     let x = this.cx(from), y = this.cy(from);
     if (from.w) for (let i = 0, d = Math.max(from.w, from.h) / 2 + 0.6; i < 24; i++) {
@@ -191,9 +197,9 @@ export class Sim {
     if (this.winner >= 0) { this.time += dt; for (const u of this.units) { u.px = u.x; u.py = u.y; u.moving = 0; u.flash = 0; } for (const b of this.buildings) b.flash = 0; this.stepShots(dt); this.stepFires(dt); return; }
     this.time += dt;
     for (const S of this.sides) {
-      S.insight += dt / R.insightEvery * S.rate;
+      S.grain += dt * this.buildings.filter(b=>b.s===S.s && b.type==='farm' && b.done && b.hp>0).length * (this.active(S.s,'t1') ? 1.5 : 1.2);
       if ((S.think -= dt) <= 0) { S.think = 0.6; this.runTown(S); if (S.s !== this.human) this.aiTech(S.s); }
-      if (S.tech.has('c2') && this.time >= S.spellAt) { S.spellAt = this.time + 20; this.capstoneSpell(S.s); }
+      if (this.active(S.s,'c2') && this.time >= S.spellAt) { S.spellAt = this.time + 20; this.capstoneSpell(S.s); }
     }
     if (this.time >= this.waveAt) this.launchWave();
     // Alternate update order so neither side always strikes first.
@@ -228,16 +234,15 @@ export class Sim {
     // 1. What to build next.
     const want = [];
     if (!count('barracks')) want.push('barracks');
-    if (S.tech.has('m1') && !count('temple')) want.push('temple');
-    if (S.tech.has('a3') && !count('stable')) want.push('stable');
-    if (S.cap - S.food < 4 && count('farm') < PLOTS.farm.length) want.push('farm');
+    if ((S.cap - S.food < 3 || S.grain < 12) && count('farm') < Math.min(5,PLOTS.farm.length)) want.push('farm');
+    for (const id of S.tech) { const type=TECH[id].building; if(type && !count(type) && !want.includes(type)) want.push(type); }
     if (count('tower') < (S.tech.has('t2') ? 6 : 2) && this.time > 40) want.push('tower');
     if (count('barracks') === 1 && this.time > 110) want.push('barracks');
     if (want.length && workers.length && blds.filter(b => !b.done).length < 2) {
       const type = want[0], c = BUILDINGS[type];
-      if (S.gold >= c.gold && S.wood >= c.wood) {
+      if (canPay(S,c)) {
         const slot = PLOTS[type].findIndex((_, i) => !blds.some(b => b.type === type && b.slot === i));
-        if (slot >= 0) { S.gold -= c.gold; S.wood -= c.wood; this.place(s, type, slot); }
+        if (slot >= 0) { pay(S,c); this.place(s,type,slot); }
       } else S.wants = c; // save up
     }
 
@@ -246,6 +251,8 @@ export class Sim {
       const w = workers.filter(w => w.state !== 'build').sort((p, q) => this.dist(p, b) - this.dist(q, b))[0];
       if (w) { w.state = 'build'; w.site = b; }
     }
+    if(S.wood<60 && S.gold>180) {const w=workers.find(w=>w.kind==='gold'&&w.state==='gather'&&!w.carry&&workers.filter(w=>w.kind==='wood').length<Math.ceil(workers.length*.55));if(w){w.kind='wood';w.timer=0;w.tree=null;}}
+    if(S.gold<55 && S.wood>140) {const w=workers.find(w=>w.kind==='wood'&&w.state==='gather'&&!w.carry&&workers.filter(w=>w.kind==='gold').length<Math.ceil(workers.length*.7));if(w){w.kind='gold';w.timer=0;w.tree=null;}}
     let gold = workers.filter(w => w.kind === 'gold').length, lumber = workers.filter(w => w.kind === 'wood').length;
     for (const w of workers) if (w.state === 'idle') {
       if (gold <= lumber * 1.8) { w.kind = 'gold'; gold++; } else { w.kind = 'wood'; lumber++; }
@@ -253,20 +260,26 @@ export class Sim {
     }
 
     // 3. Train.
-    const spare = c => S.gold - (S.wants ? S.wants.gold * 0.6 : 0) >= c.gold && S.wood - (S.wants ? S.wants.wood * 0.6 : 0) >= c.wood;
+    const planned = S.s===this.human ? null : S.plan.find(id=>!S.tech.has(id)&&TECH[id].req.every(r=>S.tech.has(r)));
+    const reserve = S.wants || (planned ? TECH[planned].cost : S.tech.size<TECH_IDS.length ? {gold:70,wood:35} : {});
+    const spare = (c,type) => canPay(S,c) && (type==='worker' || HEROES[type] || this.time<40 || (S.gold-(reserve.gold||0)>=c.gold && S.wood-(reserve.wood||0)>=c.wood));
     const start = (b, type) => {
-      const u = UNITS[type], k = type !== 'worker' && S.tech.has('h3') ? 0.85 : 1, c = { gold: u.gold * k, wood: u.wood * k };
-      if (S.food + u.food > S.cap || !spare(c)) return;
-      S.gold -= c.gold; S.wood -= c.wood; S.food += u.food; b.train = type; b.timer = u.time * (k < 1 ? 0.65 : 1);
+      const u = UNITS[type], k = type !== 'worker' && this.active(s,'h3') ? .85 : 1, c = { gold:u.gold*k,wood:u.wood*k,grain:u.grain,gems:u.gems||0 };
+      if (!b.done || b.type!==u.building || (HEROES[type]&&!this.heroAvailable(s,type))) return false;
+      if (S.food + u.food > S.cap || !spare(c,type)) return false;
+      pay(S,c); S.food += u.food; b.train = type; b.timer = u.time * (k < 1 ? 0.65 : 1);
+      if(HEROES[type]) S.heroRecruitments[type]=(S.heroRecruitments[type]||0)+1;
+      return true;
     };
     const n = t => mine.filter(u => u.type === t).length;
     for (const b of blds) if (b.done && !b.train) {
-      if (b.type === 'keep') {
-        if (workers.length < 11) start(b, 'worker');
-        else if (S.tech.has('c1') && !n('champion')) start(b, 'champion');
-      } else if (b.type === 'barracks') start(b, n('ranged') * 1.4 < n('melee') ? 'ranged' : 'melee');
-      else if (b.type === 'temple' && n('caster') < 7) start(b, 'caster');
-      else if (b.type === 'stable') start(b, 'heavy');
+      if (b.type === 'keep') { if (workers.length < 11) start(b,'worker'); }
+      else {
+        const hero=Object.keys(HEROES).find(t=>UNITS[t].building===b.type&&this.heroAvailable(s,t));
+        if(hero&&start(b,hero)) continue;
+        const type=SOLDIERS.find(t=>UNITS[t].building===b.type);
+        if (type && (type!=='caster' || n(type)<5) && (type!=='wizard'||n(type)<5)) start(b,type);
+      }
     }
     S.siteOpen = siteOpen;
   }
@@ -274,7 +287,8 @@ export class Sim {
   stepBuilding(b, dt) {
     if (b.flash > 0) b.flash -= dt;
     if (!b.done) return;
-    if (this.has(b.s, 't3') && b.hp < b.max) b.hp = Math.min(b.max, b.hp + dt * 2.5);
+    const max=this.buildingHp(b.s,b.type); if(max!==b.max){b.hp*=max/b.max;b.max=max;}
+    if (this.active(b.s,'t3') && b.hp < b.max) b.hp = Math.min(b.max, b.hp + dt * 2.5);
     if (b.train && (b.timer -= dt) <= 0) { this.spawn(b.s, b.train, b); this.emit('spawn', { s: b.s, unit: b.train }); b.train = null; }
     const d = b.type === 'tower' ? BUILDINGS.tower : b.type === 'keep' ? { dmg: 9, cd: 1.2, range: 6 } : null;
     if (d && (b.cd -= dt) <= 0) {
@@ -291,14 +305,17 @@ export class Sim {
     if (u.flash > 0) u.flash -= dt;
     if (u.swing > 0) u.swing -= dt;
     u.cd -= dt;
+    if(u.s===2) return this.stepCreep(u,dt);
     if (u.type === 'worker') return this.stepWorker(u, dt);
-    if (u.type === 'champion' && u.s === GOOD) for (const a of this.units) if (a.s === GOOD && a !== u && a.hp > 0 && Math.hypot(a.x - u.x, a.y - u.y) < 4) a.hp = Math.min(a.max, a.hp + 4 * dt);
+    const max=this.maxHp(u.s,u.type); if(max!==u.max){u.hp*=max/u.max;u.max=max;}
 
     const S = this.sides[u.s], foe = this.sides[1 - u.s];
+    if(u.type==='champion') for(const a of this.units) if(a.s===u.s&&a!==u&&a.hp>0&&Math.hypot(a.x-u.x,a.y-u.y)<3.4) a.hp=Math.min(a.max,a.hp+2*dt);
+    if(u.type==='archmage'&&this.time>=(u.specialAt||u.born+12)){const target=this.units.find(a=>a.s!==u.s&&a.hp>0&&Math.hypot(a.x-u.x,a.y-u.y)<7);if(target){u.specialAt=this.time+18;this.shots.push({id:this.nextId++,s:u.s,kind:'meteor',x0:target.x+3,y0:target.y-2,h0:9,t:null,tx:target.x,ty:target.y,dmg:32,siege:.6,age:0,life:1});}}
     if ((u.look -= dt) <= 0) { u.look = 0.3; u.target = this.findTarget(u); }
     if (u.target && u.target.hp <= 0) u.target = this.findTarget(u);
 
-    if (u.type === 'caster' && u.s === GOOD && this.clericHeal(u)) return;
+    if (u.type === 'caster' && this.clericHeal(u)) return;
 
     const t = u.target;
     if (t) {
@@ -318,6 +335,15 @@ export class Sim {
     const p = L[u.s ? L.length - 1 - k : k];
     if (Math.hypot(p[0] - u.x, p[1] - u.y) < 2) { u.step++; return; }
     this.walk(u, this.fieldTo({ x: p[0], y: p[1] }), dt);
+  }
+  stepCreep(u,dt){
+    const c=u.camp, dist=Math.hypot(u.x-c.x,u.y-c.y);
+    let target=null,best=5;
+    if(dist<6) for(const a of this.units) if(a.s!==2&&a.hp>0&&Math.hypot(a.x-c.x,a.y-c.y)<6){
+      const d=this.dist(u,a); if(d<best){best=d;target=a;}
+    }
+    if(target){if(best<=UNITS[u.type].range){if(u.cd<=0){u.cd=UNITS[u.type].cd;u.swing=.35;this.hurt(target,UNITS[u.type].dmg,2);this.emit('hit',{x:target.x,y:target.y,heavy:u.type==='troll'});}}else this.approach(u,target,dt);}
+    else if(dist>1.7) this.approach(u,{x:c.x,y:c.y,r:0},dt);
   }
   guardSpot(u) {
     const a = (u.id * 2.4) % 6.28, r = 0.6 + (u.id % 5) * 0.55, x = 14 + Math.cos(a) * r, y = 18.5 + Math.sin(a) * r * 0.9;
@@ -347,7 +373,7 @@ export class Sim {
       const f = a.hp / a.max; if (f < need && Math.hypot(a.x - u.x, a.y - u.y) < 5.5) { need = f; best = a; }
     }
     if (!best) return false;
-    const up = this.has(GOOD, 'm2'), amt = up ? 28 : 20;
+    const up = this.active(u.s,'m3'), amt = up ? 28 : 20;
     u.cd = this.cooldown(u); u.swing = 0.35; u.dir = Math.atan2(best.x - u.x, best.y - u.y);
     this.heal(best, amt, u);
     if (up) {
@@ -360,17 +386,15 @@ export class Sim {
 
   attack(u, t) {
     u.cd = this.cooldown(u); u.swing = 0.35; u.dir = Math.atan2(this.cx(t) - u.x, this.cy(t) - u.y);
-    const d = this.dmg(u), from = { s: u.s, x: u.x, y: u.y, h: 0.9, siege: UNITS[u.type].siege, src: u };
-    if (u.type === 'ranged') this.shoot(from, t, d, u.s ? 'spear' : 'arrow', 0.28);
-    else if (u.type === 'caster') this.shoot(from, t, u.s ? d * 1.3 : d, u.s ? 'fireball' : 'smite', u.s ? 0.55 : 0.25);
+    const d = this.dmg(u) * (u.type==='pike' && t.type==='heavy' ? 2 : 1), from = { s: u.s, x: u.x, y: u.y, h: 0.9, siege: UNITS[u.type].siege, src: u };
+    if (u.type === 'ranged'||u.type==='ranger') { this.shoot(from,t,d,'arrow',.28);if(u.type==='ranger')for(const a of this.units.filter(a=>a!==t&&a.s!==u.s&&a.hp>0&&this.dist(u,a)<6).slice(0,2))this.shoot(from,a,d*.65,'arrow',.28); }
+    else if (u.type === 'caster') this.shoot(from,t,d,'smite',.3);
+    else if (u.type === 'wizard'||u.type==='archmage') this.shoot(from,t,d,'fireball',.55);
     else {
       this.hurt(t, d, u.s, UNITS[u.type].siege);
+      if(u.type==='champion')this.blast(this.cx(t),this.cy(t),1.4,d*.5,u.s,t,.5);
       this.emit('hit', { x: (u.x + this.cx(t)) / 2, y: (u.y + this.cy(t)) / 2, heavy: u.type === 'champion', wood: !!t.w });
-      if (u.type === 'champion') { // The Fiend cleaves widely, the Seraph a little.
-        const r = u.s ? 1.7 : 0.9;
-        this.blast(this.cx(t), this.cy(t), r, d * 0.5, u.s, t);
-        this.emit('slam', { x: this.cx(t), y: this.cy(t), s: u.s });
-      }
+
     }
   }
   shoot(from, t, dmg, kind, time) {
@@ -386,7 +410,7 @@ export class Sim {
       if (p.age < p.life) continue;
       p.dead = true;
       if (p.kind === 'fireball') {
-        const up = this.has(EVIL, 'm2'), r = up ? 1.8 : 1.25;
+        const up = this.active(p.s,'m3'), r = p.dmg>=18 ? 2 : up ? 1.8 : 1.25;
         this.blast(p.tx, p.ty, r, p.dmg, p.s, null, p.siege);
         this.emit('boom', { x: p.tx, y: p.ty, r });
         if (up) this.fires.push({ x: p.tx, y: p.ty, r: 1.1, s: p.s, left: 2.4 });
@@ -399,7 +423,7 @@ export class Sim {
     this.shots = this.shots.filter(p => !p.dead);
   }
   stepFires(dt) {
-    for (const f of this.fires) { f.left -= dt; for (const u of this.units) if (u.s !== f.s && u.hp > 0 && Math.hypot(u.x - f.x, u.y - f.y) < f.r) u.hp -= 4 * dt; }
+    for (const f of this.fires) { f.left -= dt; for (const u of this.units) if (u.s !== f.s && u.hp > 0 && Math.hypot(u.x - f.x, u.y - f.y) < f.r) this.hurt(u,4*dt,f.s); }
     this.fires = this.fires.filter(f => f.left > 0);
   }
   blast(x, y, r, dmg, s, skip, siege = 1) {
@@ -428,6 +452,7 @@ export class Sim {
       if (this.time - t.alarm > 12) this.emit('alarm', { s: t.s, x: this.cx(t), y: this.cy(t) });
       t.alarm = this.time;
     }
+    if(!t.w && t.s!==2 && this.active(t.s,'a2') && t.type!=='worker') dmg*=.9;
     t.hp -= dmg; t.flash = 0.12; t.by = s;
   }
 
@@ -448,9 +473,9 @@ export class Sim {
     if (u.state !== 'gather') return;
     if (u.carry) {
       if (this.dist(u, S.keep) > 0.35) return this.approach(u, S.keep, dt);
-      S[u.carryKind] += u.carry; u.carry = 0; return;
+      S[u.carryKind] += u.carry * S.rate; if(u.carryKind==='gold') S.gems+=.14*S.rate; u.carry = 0; return;
     }
-    const haul = S.tech.has('t1') ? 1.35 : 1;
+    const haul = this.active(u.s,'t1') ? 1.35 : 1;
     if (u.kind === 'gold') {
       if (this.dist(u, S.mine) > 0.35) { u.timer = 0; return this.approach(u, S.mine, dt); }
       if (this.work(u, S.mine, dt) > 1.6) { u.carry = 17 * haul; u.carryKind = 'gold'; u.timer = 0; }
@@ -460,8 +485,8 @@ export class Sim {
     const T = { id: 't' + u.tree, x: u.tree % W, y: (u.tree / W) | 0, w: 1, h: 1 };
     if (this.dist(u, T) > 0.35) return this.approach(u, T, dt);
     if (this.work(u, T, dt) > 2.4) {
-      u.carry = 14 * haul; u.carryKind = 'wood'; u.timer = 0;
-      const left = this.wood.get(u.tree) - 14;
+      u.carry = Math.min(this.wood.get(u.tree),14 * haul); u.carryKind = 'wood'; u.timer = 0;
+      const left = this.wood.get(u.tree) - u.carry;
       if (left <= 0) { this.wood.delete(u.tree); this.map.cells[u.tree] = OPEN; this.changed(); this.emit('timber', { x: T.x + 0.5, y: T.y + 0.5, cell: u.tree }); u.tree = null; }
       else this.wood.set(u.tree, left);
     }
@@ -503,21 +528,22 @@ export class Sim {
     for (let guard = 0; dead.length && guard < 4; guard++) { // corpse explosions may chain
       for (const u of dead) {
         u.gone = true;
-        const S = this.sides[u.s], K = this.sides[1 - u.s], soldier = u.type !== 'worker';
-        if (soldier && S.tech.has('m3') && u.type !== 'champion') {
-          if (u.s === GOOD) { if (!u.risen && this.rand() < 0.35) { u.gone = false; u.risen = true; u.hp = u.max * 0.5; this.emit('rise', { x: u.x, y: u.y }); continue; } }
-          else { this.blast(u.x, u.y, 1.4, 12, u.s, null, 0.5); this.emit('boom', { x: u.x, y: u.y, r: 1.2 }); }
+        if(u.s===2){
+          if(u.by===0||u.by===1){this.sides[u.by].gold+=u.type==='troll'?35:18;this.sides[u.by].gems+=u.type==='troll'?1:.35;}
+        }else{
+          const S=this.sides[u.s];S.lost++;S.losses[u.type]=(S.losses[u.type]||0)+1;
+          if(u.by===0||u.by===1)this.sides[u.by].kills++;
         }
-        S.lost++; K.kills++; K.insight += R.insightKill * K.rate;
         this.emit('death', { s: u.s, unit: u.type, x: u.x, y: u.y });
       }
       this.units = this.units.filter(u => !u.gone);
       dead = this.units.filter(u => u.hp <= 0);
     }
+    for(const c of this.camps) if(!c.cleared&&!this.units.some(u=>u.s===2&&u.camp===c&&u.hp>0)){c.cleared=true;this.emit('campClear',{x:c.x,y:c.y});}
     for (const b of this.buildings) if (b.hp <= 0) {
       b.gone = true;
       for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) this.block[idx(b.x + i, b.y + j)] = 0;
-      const K = this.sides[1 - b.s]; K.razed++; K.insight += R.insightRaze * K.rate;
+      const K = this.sides[1 - b.s]; K.razed++;
       this.changed(); this.emit('razed', { s: b.s, building: b.type, x: this.cx(b), y: this.cy(b), w: b.w });
       if (b.type === 'keep' && this.winner < 0) { this.winner = 1 - b.s; this.emit('win', { s: this.winner, x: this.cx(b), y: this.cy(b) }); }
     }

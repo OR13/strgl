@@ -1,64 +1,69 @@
-// All game rules live here. Both sides share the same ids; only names and the
-// magic column (heal vs. area damage) differ.
-
+// Shared rules and technology graph. Resource prices are separate from building
+// construction and individual training costs. Both factions use the same rules.
 export const GOOD = 0, EVIL = 1;
-
-export const RULES = {
-  tick: 1 / 20,
-  waveFirst: 50, waveEvery: 45,
-  insightEvery: 21,        // seconds per upgrade point
-  insightKill: 0.025, insightRaze: 0.4,
-  startGold: 220, startWood: 120,
-  escalateAt: 420,         // after this, buildings get steadily weaker
-  escalateRate: 0.007,
-};
-
+export const RULES = { tick: 1 / 20, waveFirst: 50, waveEvery: 45, startGold: 300, startWood: 180, startFood: 28, startGems: 4, escalateAt: 540, escalateRate: 0.006 };
+export const RESOURCES = ['gold','wood','grain','gems'];
+export const LABELS = { gold: 'Gold', wood: 'Wood', grain: 'Food', gems: 'Gems' };
+export const canPay = (s,c) => RESOURCES.every(k => s[k] >= (c[k] || 0));
+export const pay = (s,c) => { if (!canPay(s,c)) return false; for (const k of RESOURCES) s[k] -= c[k] || 0; return true; };
 export const UNITS = {
-  worker:   { hp: 32,  dmg: 3,  cd: 1.0, range: 0.35, speed: 2.1, sight: 3, gold: 45,  wood: 0,  time: 6,  food: 1, r: 0.28 },
-  melee:    { hp: 74,  dmg: 9,  cd: 1.0, range: 0.45, speed: 1.9, sight: 6, gold: 55,  wood: 0,  time: 6,  food: 1, r: 0.32, siege: 0.7 },
-  ranged:   { hp: 42,  dmg: 8,  cd: 1.3, range: 4.6,  speed: 1.9, sight: 7, gold: 50,  wood: 15, time: 7,  food: 1, r: 0.30, siege: 0.4 },
-  caster:   { hp: 44,  dmg: 6,  cd: 1.6, range: 4.4,  speed: 1.8, sight: 7, gold: 80,  wood: 20, time: 11, food: 1, r: 0.30, siege: 0.5 },
-  heavy:    { hp: 215, dmg: 24, cd: 1.1, range: 0.55, speed: 2.3, sight: 6, gold: 120, wood: 15, time: 11, food: 2, r: 0.42, siege: 1.0 },
-  champion: { hp: 720, dmg: 42, cd: 1.4, range: 0.8,  speed: 1.7, sight: 7, gold: 260, wood: 40, time: 25, food: 3, r: 0.60, siege: 1.6 },
-};
+  worker: {hp:32,dmg:3,cd:1,range:.35,speed:2.1,sight:3,gold:35,wood:0,time:6,food:1,grain:3,r:.28,building:'keep'},
+  melee: {hp:74,dmg:9,cd:1,range:.45,speed:1.9,sight:6,gold:42,wood:0,time:6,food:1,grain:5,r:.32,siege:.7,building:'barracks'},
+  pike: {hp:78,dmg:8,cd:1.1,range:1.1,speed:1.7,sight:6,gold:36,wood:10,time:7,food:1,grain:5,r:.32,siege:.55,building:'pikehall'},
+  ranged: {hp:42,dmg:8,cd:1.3,range:4.6,speed:1.9,sight:7,gold:38,wood:12,time:7,food:1,grain:4,r:.30,siege:.4,building:'range'},
+  caster: {hp:44,dmg:4,cd:1.6,range:4.4,speed:1.8,sight:7,gold:52,wood:12,time:11,food:1,grain:5,gems:.5,r:.30,siege:.3,building:'temple'},
+  wizard: {hp:40,dmg:12,cd:2.2,range:4.9,speed:1.65,sight:7,gold:50,wood:13,time:11,food:1,grain:5,gems:.5,r:.30,siege:.6,building:'academy'},
+  heavy: {hp:165,dmg:20,cd:1.1,range:.55,speed:2.7,sight:6,gold:90,wood:15,time:11,food:2,grain:10,r:.42,siege:1,building:'stable'},
+  champion: {hp:260,dmg:24,cd:1.3,range:.8,speed:1.8,sight:8,gold:115,wood:27,time:18,food:3,grain:15,gems:3,r:.46,siege:1.3,building:'barracks'},
+  ranger: {hp:115,dmg:15,cd:1.4,range:6,speed:2,sight:9,gold:105,wood:35,time:18,food:2,grain:12,gems:3,r:.34,siege:.65,building:'range'},
+  archmage: {hp:140,dmg:18,cd:2.5,range:6,speed:1.7,sight:8,gold:120,wood:35,time:21,food:3,grain:15,gems:4,r:.36,siege:.8,building:'academy'},
+  bandit: {hp:60,dmg:7,cd:1.15,range:.5,speed:1.8,sight:5,r:.30},
+  troll: {hp:155,dmg:15,cd:1.7,range:.7,speed:1.35,sight:5,r:.46},
 
+};
+export const HEROES = {
+  champion:{class:'melee',losses:5,names:['Vanguard','Dreadlord'],ability:'Cleave and healing aura'},
+  ranger:{class:'ranged',losses:4,names:['Pathfinder','Nightstalker'],ability:'Volley at up to three enemies'},
+  archmage:{class:'wizard',losses:2,names:['Archmage','Doomcaller'],ability:'Large fireballs and periodic meteor strike'},
+};
 export const BUILDINGS = {
-  keep:     { w: 3, h: 3, hp: 1700, gold: 0,   wood: 0,   time: 1,  food: 12 },
-  farm:     { w: 2, h: 2, hp: 260,  gold: 40,  wood: 40,  time: 9,  food: 7 },
-  barracks: { w: 3, h: 2, hp: 620,  gold: 100, wood: 70,  time: 14, food: 0 },
-  temple:   { w: 2, h: 2, hp: 480,  gold: 90,  wood: 70,  time: 13, food: 0 },
-  stable:   { w: 3, h: 2, hp: 560,  gold: 110, wood: 90,  time: 14, food: 0 },
-  tower:    { w: 1, h: 1, hp: 420,  gold: 80,  wood: 60,  time: 12, food: 0, dmg: 13, cd: 1.1, range: 6.5 },
+  keep: {w:3,h:3,hp:2300,gold:0,wood:0,time:1,food:12},
+  farm: {w:2,h:2,hp:260,gold:40,wood:40,time:9,food:7},
+  barracks: {w:3,h:2,hp:620,gold:90,wood:60,time:14,food:0},
+  pikehall: {w:2,h:2,hp:480,gold:75,wood:60,time:12,food:0},
+  range: {w:2,h:2,hp:470,gold:75,wood:65,time:12,food:0},
+  temple: {w:2,h:2,hp:480,gold:90,wood:70,time:13,food:0},
+  academy: {w:2,h:2,hp:490,gold:105,wood:75,gems:1,time:16,food:0},
+  stable: {w:3,h:2,hp:560,gold:110,wood:90,time:14,food:0},
+  mill: {w:2,h:2,hp:360,gold:55,wood:45,time:10,food:0},
+  forge: {w:2,h:2,hp:420,gold:70,wood:45,time:12,food:0},
+  armory: {w:2,h:2,hp:440,gold:70,wood:55,time:12,food:0},
+  guild: {w:2,h:2,hp:450,gold:85,wood:60,gems:1,time:14,food:0},
+  tower: {w:1,h:1,hp:420,gold:80,wood:60,time:12,food:0,dmg:13,cd:1.1,range:6.5},
 };
-
+const unitNames = {worker:'Worker',melee:'Swordsman',pike:'Pikeman',ranged:'Archer',caster:'Cleric',wizard:'Wizard',heavy:'Cavalry'};
+const buildingNames = {farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tower:'Watchtower'};
 export const FACTIONS = [
-  { id: 'good', name: 'Good', color: '#3f7fe0',
-    units: { worker: 'Peasant', melee: 'Footman', ranged: 'Archer', caster: 'Cleric', heavy: 'Knight', champion: 'Seraph' },
-    buildings: { keep: 'Castle', farm: 'Farm', barracks: 'Barracks', temple: 'Chapel', stable: 'Stable', tower: 'Watchtower' } },
-  { id: 'evil', name: 'Evil', color: '#d8372c',
-    units: { worker: 'Thrall', melee: 'Brute', ranged: 'Hurler', caster: 'Warlock', heavy: 'Ravager', champion: 'Fiend' },
-    buildings: { keep: 'Fortress', farm: 'Pig Hut', barracks: 'War Pit', temple: 'Dark Altar', stable: 'Beast Den', tower: 'Skull Tower' } },
+ {id:'good',name:'Good',color:'#3f7fe0',units:{...unitNames,worker:'Peasant',champion:HEROES.champion.names[0],ranger:HEROES.ranger.names[0],archmage:HEROES.archmage.names[0]},buildings:{...buildingNames,keep:'Castle'}},
+ {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',temple:'Dark chapel'}},
 ];
-
-// Tree layout: 4 columns x 3 rows, then 2 capstones.
-export const COLUMNS = [['Arms', 'Arms'], ['Drill', 'Fury'], ['Town', 'Town'], ['Light', 'Fire']];
-
-const both = (name, text) => ({ name: [name, name], text: [text, text] });
+// Coordinates in a wide, original graph. Edges are derived from req, not decorative.
+const tech = (x,y,cost,req,name,text,building=null) => ({x,y,cost:{...cost,grain:Math.round((cost.gold||0)/9)},req,name:[name,name],text:[text,text],building});
 export const TECH = {
-  a1: { col: 0, row: 0, cost: 1, name: ['Tempered Steel', 'Jagged Iron'], text: ['Melee damage +40%.', 'Melee damage +40%.'] },
-  a2: { col: 0, row: 1, cost: 2, req: ['a1'], name: ['Plate Armor', 'Thick Hide'], text: ['All soldiers gain +35% health.', 'All soldiers gain +35% health.'] },
-  a3: { col: 0, row: 2, cost: 3, req: ['a2'], name: ['Knights', 'Ravagers'], text: ['Builds a Stable. Armored riders join the waves.', 'Builds a Beast Den. Boar riders join the waves.'] },
-  h1: { col: 1, row: 0, cost: 1, name: ['Fletching', 'Barbed Spears'], text: ['Archers: +30% damage, +1 range.', 'Hurlers: +30% damage, +1 range.'] },
-  h2: { col: 1, row: 1, cost: 2, req: ['h1'], name: ['Drill Yard', 'Bloodlust'], text: ['All soldiers attack 20% faster.', 'All soldiers attack 20% faster.'] },
-  h3: { col: 1, row: 2, cost: 3, req: ['h2'], name: ['Conscription', 'Endless Horde'], text: ['Soldiers train 35% faster and cost 15% less.', 'Soldiers train 35% faster and cost 15% less.'] },
-  t1: { col: 2, row: 0, cost: 1, ...both('Better Tools', 'Workers haul 35% more gold and lumber.') },
-  t2: { col: 2, row: 1, cost: 2, req: ['t1'], name: ['Watchtowers', 'Skull Towers'], text: ['Builds four more towers. Tower damage +40%.', 'Builds four more towers. Tower damage +40%.'] },
-  t3: { col: 2, row: 2, cost: 3, req: ['t2'], name: ['Masonry', 'Bone Walls'], text: ['Buildings gain +50% health and slowly repair.', 'Buildings gain +50% health and slowly repair.'] },
-  m1: { col: 3, row: 0, cost: 1, name: ['Clerics', 'Warlocks'], text: ['Builds a Chapel. Clerics heal the wounded.', 'Builds a Dark Altar. Warlocks throw fireballs that hit groups.'] },
-  m2: { col: 3, row: 1, cost: 2, req: ['m1'], name: ['Mending Light', 'Wildfire'], text: ['Heals are 40% stronger and leap to 2 more allies.', 'Fireballs burst wider and leave the ground burning.'] },
-  m3: { col: 3, row: 2, cost: 3, req: ['m2'], name: ['Second Dawn', 'Corpse Fire'], text: ['Fallen soldiers have a 35% chance to rise again.', 'Fallen soldiers explode, burning nearby foes.'] },
-  c1: { cap: 0, cost: 4, req: ['a3', 'h3'], any: true, name: ['Seraph', 'Fiend'], text: ['A winged champion whose aura heals allies. Needs Knights or Conscription.', 'A giant whose blows strike everyone near. Needs Ravagers or Endless Horde.'] },
-  c2: { cap: 1, cost: 4, req: ['m3', 't3'], any: true, name: ['Grace', 'Meteors'], text: ['Every 20s, light heals your whole army. Needs Second Dawn or Masonry.', 'Every 20s, meteors rain on enemy troops. Needs Corpse Fire or Bone Walls.'] },
+ t1: tech(50,46,{gold:45,wood:20,gems:1},[],'Resource mill','Build a mill; workers gather 35% more and farms yield 25% more.','mill'),
+ a1: tech(26,31,{gold:55,wood:25,gems:1},[],'Forge','Build a forge; swords and pikes deal 40% more damage.','forge'),
+ a2: tech(8,47,{gold:65,wood:30,gems:2},['a1'],'Armory','Build an armory; troops gain 35% more health and take 10% less damage.','armory'),
+ a3: tech(9,17,{gold:70,wood:45,gems:2},['a1'],'Cavalry','Build a stable to train mounted cavalry.','stable'),
+ h1: tech(73,31,{gold:45,wood:25,gems:1},[],'Archers','Build an archery range to train archers.','range'),
+ h2: tech(91,47,{gold:50,wood:30,gems:1},[],'Pikemen','Build a pike hall. Pikes deal double damage against cavalry.','pikehall'),
+ h3: tech(88,17,{gold:65,wood:25,gems:2},['h1','h2'],'Military drill','Archers gain range and attack damage; soldiers train faster.','forge'),
+ t2: tech(50,68,{gold:60,wood:35,gems:2},['t1'],'Watchtowers','Adds defensive towers and strengthens their attacks.'),
+ t3: tech(50,87,{gold:90,wood:40,gems:3},['t2','a2'],'Masonry','Buildings gain 50% health and slowly repair while the armory stands.','armory'),
+ m1: tech(29,69,{gold:55,wood:25,gems:1},[],'Clerics','Build a chapel. Clerics heal wounded allies.','temple'),
+ m2: tech(71,69,{gold:60,wood:30,gems:2},[],'Wizards','Build a wizard tower. Wizards launch area-damage spells.','academy'),
+ m3: tech(28,87,{gold:75,wood:35,gems:3},['m1','m2'],'Arcane guild','Build an arcane guild; stronger heals and broader explosions.','guild'),
+ c1: tech(50,12,{gold:100,wood:50,gems:4},['a3','h3'],'War mastery','All soldiers gain 20% attack speed while the forge stands.','forge'),
+ c2: tech(72,87,{gold:95,wood:40,gems:4},['m3','t2'],'Battle magic','Every 20 seconds, a powerful spell heals allies or strikes foes while the guild stands.','guild'),
 };
 export const TECH_IDS = Object.keys(TECH);
-export const HOTKEYS = { a1: 'Q', h1: 'W', t1: 'E', m1: 'R', a2: 'A', h2: 'S', t2: 'D', m2: 'F', a3: 'Z', h3: 'X', t3: 'C', m3: 'V', c1: '1', c2: '2' };
+export const HOTKEYS = { a1:'Q',h1:'W',t1:'E',m1:'R',a2:'A',h2:'S',t2:'D',m2:'F',a3:'Z',h3:'X',t3:'C',m3:'V',c1:'1',c2:'2' };

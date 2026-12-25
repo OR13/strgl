@@ -23,7 +23,7 @@ const A = {
   grace: ['....yy', '...y..', '....yy', '......', '.....w', '.y..ww', '...www', '..wwww', '...www', '.y..ww', '.....w', '......'],
   meteor: ['..........ry', '.......r.ryo', '......r.ryor', '....r.ryoor.', '....rryoor..', '..nnnroor.r.', '.nkkgnor.r..', 'nkggggn.....', 'nkgkggn.....', 'nkggkgn.....', '.nkkkn......', '..nnn.......'],
 };
-const MAP = { a1: ['sword', 'axe'], a2: 'armor', a3: ['horse', 'boar'], h1: 'arrow', h2: ['drill', 'rage'], h3: 'horde', t1: 'tools', t2: 'tower', t3: 'wall', m1: ['heal', 'flame'], m2: ['ray', 'wild'], m3: ['dawn', 'skull'], c1: ['wings', 'fiend'], c2: ['grace', 'meteor'] };
+const MAP = { a1: ['sword', 'axe'], a2: 'armor', a3: ['horse', 'boar'], h1: 'arrow', h2: 'arrow', h3: 'horde', t1: 'tools', t2: 'tower', t3: 'wall', m1: 'heal', m2: 'flame', m3: 'ray', c1: 'drill', c2: ['grace', 'meteor'] };
 const PAL = { k: '#17141f', w: '#f6f4ea', s: '#b4b8c6', g: '#6b6a7a', y: '#fcc84a', o: '#f58a3c', r: '#bd3427', n: '#7a4e2c', m: '#c98074' };
 export function icon(id, side) {
   const n = MAP[id], rows = A[Array.isArray(n) ? n[side] : n], c = document.createElement('canvas'); c.width = c.height = 12;

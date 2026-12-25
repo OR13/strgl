@@ -1,32 +1,27 @@
-# strgl
+# STRGL
 
-A tiny pixel art strategy game. Two AI towns, Good and Evil, gather, build and send waves at each other. You only choose the upgrades.
+A tiny pixel-art strategy game. Two autonomous towns, Good and Evil, gather, build and send armies across a river. You choose research, or watch both AIs.
 
 ## Play locally
 
-    npm start
+`npm start` then open http://localhost:8080. No install or build required.
 
-Then open http://localhost:8080. There is nothing to install or build; Node is only used to serve the files.
+## The war economy
+
+Both sides display **food, gold, wood and gems**. Farms produce food and support population; workers gather wood and gold, with small gem yields from mining. Neutral bandit and troll camps defend the central approaches and reward their conquerors. Research spends resources on an interconnected graph. Learned production research queues a paid construction site, built by workers; only complete buildings train their associated class, paying resources and training time.
+
+- Sword barracks: swordsmen; built automatically.
+- Pike hall: pikemen, effective against cavalry.
+- Archery range: archers; stable: cavalry.
+- Chapel: clerics who heal; wizard tower: wizards with splash damage.
+- Mill, forge, armory, arcane guild: gathering, attack, armor and magic improvements. Destroying the building removes its associated effects.
+
+Each side can recruit three heroes automatically when enough soldiers of the associated class have fallen: five swordsmen for Vanguard/Dreadlord (cleave and healing aura), four archers for Pathfinder/Nightstalker (triple volley), two wizards for Archmage/Doomcaller (large fireballs and meteors). Heroes require a matching completed production building, resources, population room and training time. Replacements require another set of losses.
 
 ## Controls
 
-| Input | Action |
-| --- | --- |
-| Click an upgrade, or its key | Learn it |
-| Drag, arrow keys, minimap | Move the camera (Follow turns off) |
-| Wheel or pinch | Zoom |
-| Space | Pause |
-| P | Pixel size: 3, 4, 2, raw 3D |
+Select a research node to see its requirements and costs; choose Research to purchase. Drag/pinch or wheel to move and zoom the camera. Menu contains pause, speed, follow, pixel scale, sound and new match; Resume returns to the existing match. Keyboard research shortcuts and arrow-key camera movement remain available.
 
-## How it fits together
-
-- `src/data.js`: every number, unit, building and upgrade. Start here to tune.
-- `src/sim.js`, `src/map.js`: the game itself, with no rendering, so it also runs in Node.
-- `src/models.js`: units and buildings made from instanced boxes, cones and drums.
-- `src/view.js`: scene, day and night, lights, particles, camera.
-- `src/post.js`: the pixelizer. Renders 3D into a small target, then adds outlines, bloom, dithering and a fixed palette.
-- `src/main.js`: HUD, input and the main loop.
-
-`npm test` checks the rules. `npm run balance` plays 200 AI matches and reports win rates.
+`npm test` checks deterministic rules. `npm run balance -- 32` plays 32 AI matches.
 
 Bundled: [three.js](https://threejs.org) (MIT), Jacquard 12 and Jersey 10 fonts (OFL).

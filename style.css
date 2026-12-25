@@ -56,3 +56,71 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
   #log { font-size: 19px; } #pixel { display: none; } #tools { gap: 4px; } #tools button { padding: 6px 7px; font-size: 18px; }
 }
 @media (prefers-reduced-motion: reduce) { .tech.ready { animation: none; box-shadow: inset 0 0 0 3px var(--gold); } }
+/* Resource dials and connected technology constellation. */
+#game {grid-template-columns: min(390px,34vw) 1fr}
+#side {gap:8px;background:#292430}
+#mini {height:90px;object-fit:fill}
+.research-heading {display:flex;align-items:center;justify-content:space-between;color:#f4d88a;font-size:24px}
+.research-heading b {font-size:17px;font-weight:normal;color:var(--dim)}
+#tree {position:relative;display:block;flex:none;height:350px;background:radial-gradient(ellipse at 50% 46%,#38303d 0%,#1d1925 65%);border:1px solid #605266;overflow:hidden}
+.graph-edges {position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.graph-edges line {stroke:#625368;stroke-width:.65;stroke-dasharray:1.4 1}
+.graph-edges line.active {stroke:#cda75a;stroke-dasharray:none;stroke-width:.8}
+#tree .tech {position:absolute;transform:translate(-50%,-50%);width:36px;height:36px;border-radius:50%;box-shadow:0 0 0 2px #65596c,inset 0 0 0 2px #2b2433;background:#39313e;display:grid;place-items:center;overflow:visible;animation:none}
+#tree .tech canvas {width:25px;height:25px}
+#tree .tech.ready {box-shadow:0 0 0 2px #d6a94a,0 0 10px #ba843a66}
+#tree .tech.owned {background:#433b32;box-shadow:0 0 0 2px var(--team),0 0 8px var(--team)}
+#tree .tech.selected {outline:2px solid #f4d88a;outline-offset:3px}
+.node-name {position:absolute;top:38px;left:50%;transform:translateX(-50%);font-size:14px;white-space:nowrap;color:#d8cfc2;text-shadow:1px 1px #100c12}
+.tech.locked .node-name {color:#88808b}
+#tip {min-height:92px;font-size:18px}
+#tip .build-note {color:#b9ad99;font-size:16px;margin-top:5px}
+#research {margin-top:7px;width:100%;color:var(--gold)}
+#research:disabled {opacity:.5;cursor:default}
+.resources {display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin-top:4px;background:#191622c9;padding:4px}
+.resources span {display:flex;align-items:center;gap:4px;justify-content:center;font-size:17px}
+.resources i {width:9px;height:9px;flex:none}
+.resources .grain {background:#d7a34f;box-shadow:inset -2px -2px #936b2b}
+.resources .gems {background:#77d6c9;transform:rotate(45deg);box-shadow:inset -2px -2px #328e8d}
+.resources b {font-weight:normal}
+#tools {justify-content:flex-end}
+#settings {display:grid;grid-template-columns:repeat(4,1fr);gap:5px}
+#settings button {display:block;margin:0;font-size:18px}
+#resume[hidden] {display:none}
+.card {max-height:95dvh;overflow:auto}
+@media(max-width:760px){
+ #game {grid-template-columns:1fr;grid-template-rows:minmax(190px,1fr) auto}
+ #side {display:grid;grid-template-columns:1fr;max-height:52dvh;overflow:auto;gap:6px}
+ #mini {display:none}
+ .research-heading {grid-column:1;grid-row:1;font-size:20px}
+ #tree {grid-column:1;grid-row:2;height:260px}
+ #tree .tech {width:32px;height:32px}
+ #tree .tech canvas {width:22px;height:22px}
+ .node-name {font-size:13px;top:33px}
+ #tip {grid-column:1;grid-row:3;min-height:64px}
+ #top {gap:5px;inset:8px 5px auto}
+ .keep {width:40vw}
+ #clock {padding:4px 5px} #clock b {font-size:26px} #clock span {font-size:14px}
+ .resources {grid-template-columns:repeat(2,1fr);gap:2px}
+ .resources span {font-size:16px}
+ #pixel {display:block}
+}
+
+.keep .resources .grain {background:#d7a34f}
+.keep .resources .gold {background:#fcc84a}
+.keep .resources .wood {background:#ab7e4c}
+.keep .resources .gems {background:#77d6c9}
+.resources span {flex-wrap:wrap;gap:2px;line-height:1;font-size:17px;}
+.resources small {font:13px Jersey;color:#dbd2b9}
+.keep {width:min(270px,36vw)}
+#heroes {border:1px solid #605266;background:#201c27;padding:7px;font-size:17px;color:#cbbea1}
+#heroes h2 {font:19px Jersey;color:#f4d88a;margin-bottom:4px}
+#heroes div {padding:2px 0}
+@media(max-width:760px){.keep{width:40vw}.resources small{font-size:11px}.resources span{gap:2px}.resources b{font-size:15px}#tree{height:268px} #side{max-height:56dvh}#heroes {grid-row:4}}
+
+.graph-root{position:absolute;left:50%;top:30%;transform:translate(-50%,-50%);color:#dbcfb7;font-size:16px;background:#312a38;border:1px solid #746477;padding:3px 5px;border-radius:7px;pointer-events:none}
+#side > * {flex-shrink:0}
+#tip {min-height:0;height:auto;overflow:visible}
+#tip > p {margin:3px 0}
+@media(max-width:760px){#side{grid-auto-rows:max-content;grid-template-rows:auto auto auto auto;align-items:start}#tip{min-height:0}}
+@media(max-width:760px){#side{display:flex;flex-direction:column;align-items:stretch;max-height:56dvh;overflow-y:auto;overflow-x:hidden}#side>*{flex:0 0 auto}}

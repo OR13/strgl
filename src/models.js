@@ -60,16 +60,25 @@ const SKIN = ['#e8b588', '#7f9c4a'], STEEL = '#c3c9d6', IRON = '#5d5866', WOOD =
 
 // ---------- units ----------
 export function drawUnit(p, u, x, y, z, dir, t) {
+  if(u.s===2){
+    const troll=u.type==='troll', k=troll?1.5:1, w=u.moving?Math.sin(t*10+u.id)*.4:0, skin=troll?'#73854c':'#bd9874';
+    p.at(x,y,z,dir,k);for(const j of [-1,1]){p.bend(j*.13,.28,0,j*w).box(0,-.14,0,.19,.28,.2,'#4b3731');}
+    p.flat().box(0,.52,0,troll?.62:.40,.48,.36,troll?'#506d3e':'#645343').box(0,.90,0,.32,.30,.31,skin).box(0,.84,.16,.18,.06,.04,'#29241d').box(0,1.04,-.03,.39,.14,.36,troll?'#657344':'#4f3b2f');
+    p.bend(.31,.61,0,-.4-(u.swing||0)*3).box(0,-.14,0,.17,.38,.18,skin).box(0,-.22,.37,.12,.12,.72,'#684b31').box(0,-.22,.71,.22,.22,.27,troll?'#8a6b4c':'#b9b0a2');
+    p.flat();return;
+  }
+  const type=u.type==='champion'?'melee':u.type==='ranger'?'ranged':u.type==='archmage'?'wizard':u.type;
+  const hero=['champion','ranger','archmage'].includes(u.type);
   const s = u.s, T = TEAM[s], skin = SKIN[s], walk = u.moving ? Math.sin(t * 11 + u.id) : 0;
   const sw = u.swing > 0 ? Math.sin((1 - u.swing / 0.35) * Math.PI) : 0, bob = u.moving ? Math.abs(walk) * 0.05 : Math.sin(t * 2.5 + u.id) * 0.012;
-  const big = { worker: 0.95, melee: 1.15, ranged: 1.08, caster: 1.1, heavy: 1.15, champion: 1.75 }[u.type] * (s && u.type === 'melee' ? 1.08 : 1);
+  const big = { worker: 0.95, melee: 1.15, ranged: 1.08, caster: 1.1, wizard: 1.16, pike: 1.15, heavy: 1.15, champion: 1.75 }[type] * (hero?1.45:1) * (s && u.type === 'melee' ? 1.08 : 1);
   p.flash = u.flash > 0 ? 0.45 : 0;
   p.at(x, y + bob, z, dir, big);
   const legs = c => { p.bend(-0.12, 0.3, 0, walk * 0.7).box(0, -0.15, 0, 0.15, 0.3, 0.18, c); p.bend(0.12, 0.3, 0, -walk * 0.7).box(0, -0.15, 0, 0.15, 0.3, 0.18, c); p.flat(); };
   const head = (y, c = skin) => p.box(0, y, 0.02, 0.3, 0.28, 0.3, c);
   const arm = (side, a, c) => p.bend(side * 0.27, 0.66, 0, a).box(0, -0.12, 0.03, 0.13, 0.3, 0.15, c);
 
-  switch (u.type) {
+  switch (type) {
     case 'worker': {
       legs(s ? '#4a3a30' : '#5b4630');
       p.box(0, 0.47, 0, 0.36, 0.36, 0.26, s ? '#a83426' : '#5f86b8'); head(0.8);
@@ -79,6 +88,7 @@ export function drawUnit(p, u, x, y, z, dir, t) {
       if (u.carry) { p.flat(); if (u.carryKind === 'gold') p.box(0, 0.62, -0.26, 0.34, 0.32, 0.24, '#e8a92c').glow(0, 0.8, -0.26, 0.16, 0.08, 0.14, '#ffd94f'); else p.box(0, 0.62, -0.26, 0.7, 0.18, 0.18, '#8a5a30').box(0, 0.78, -0.26, 0.6, 0.15, 0.15, '#a06d3c'); }
       break;
     }
+    case 'pike':
     case 'melee': {
       legs(s ? '#3b2f2a' : '#4a5470');
       p.box(0, 0.52, 0, 0.44, 0.42, 0.3, T.main).box(0, 0.38, 0, 0.46, 0.08, 0.32, T.trim);
@@ -86,8 +96,8 @@ export function drawUnit(p, u, x, y, z, dir, t) {
       else { head(0.86); p.box(0, 0.98, 0, 0.36, 0.16, 0.36, T.main).box(-0.24, 1.05, 0, 0.09, 0.24, 0.09, '#e9e0c0', 0, 0, 0.5).box(0.24, 1.05, 0, 0.09, 0.24, 0.09, '#e9e0c0', 0, 0, -0.5); p.box(-0.26, 0.72, 0, 0.24, 0.16, 0.36, T.main).box(0.26, 0.72, 0, 0.24, 0.16, 0.36, T.main); }
       arm(-1, -0.7, s ? skin : STEEL); if (!s) p.box(-0.06, -0.2, 0.2, 0.36, 0.44, 0.08, T.main).box(-0.06, -0.2, 0.25, 0.1, 0.3, 0.04, T.trim);
       arm(1, 0.2 - 1.0 - sw * 1.6, s ? skin : STEEL);
-      if (!s) p.box(0, -0.24, 0.42, 0.06, 0.09, 0.72, '#eef2fa').box(0, -0.24, 0.1, 0.24, 0.08, 0.07, T.trim);
-      else p.box(0, -0.24, 0.3, 0.07, 0.07, 0.7, WOOD).box(0, -0.18, 0.58, 0.07, 0.42, 0.26, '#aab0bd');
+      if(u.type==='pike') p.box(0,-.23,.7,.065,.065,1.75,WOOD).box(0,-.23,1.62,.12,.1,.26,STEEL);
+      else p.box(0,-.24,.42,.065,.09,.72,'#eef2fa').box(0,-.24,.1,.24,.08,.07,T.trim);
       break;
     }
     case 'ranged': {
@@ -95,17 +105,17 @@ export function drawUnit(p, u, x, y, z, dir, t) {
       p.box(0, 0.5, 0, 0.36, 0.42, 0.26, s ? '#8f2a1f' : '#2f7a55').box(0, 0.36, 0, 0.38, 0.07, 0.28, T.main); head(0.84);
       if (!s) p.box(0, 0.96, -0.04, 0.36, 0.14, 0.36, T.main).box(0, 0.82, -0.14, 0.36, 0.3, 0.1, T.main).box(0.16, 0.62, -0.18, 0.14, 0.42, 0.12, WOOD, 0, 0, 0.25);
       else p.box(0, 0.96, -0.06, 0.34, 0.12, 0.3, T.main).box(0, 1.1, -0.04, 0.1, 0.26, 0.38, T.main).box(0, 0.6, -0.18, 0.1, 0.8, 0.06, '#c9a46a', 0, 0, 0.6);
-      if (!s) { arm(-1, -1.45, skin); p.box(0, -0.3, 0.02, 0.07, 0.08, 0.5, '#b0793e').box(0, -0.24, 0.3, 0.07, 0.07, 0.22, '#b0793e', 0.8).box(0, -0.24, -0.26, 0.07, 0.07, 0.22, '#b0793e', -0.8); arm(1, -1.3 + sw * 0.8, skin); }
-      else { arm(-1, walk * 0.5 - 0.3, skin); arm(1, -2.3 + sw * 2, skin); p.box(0, -0.28, 0.1, 0.06, 0.06, 1.0, '#c9a46a').box(0, -0.28, 0.65, 0.11, 0.08, 0.2, '#d6dbe6'); }
+      arm(-1,-1.45,skin); p.box(0,-.3,.02,.07,.08,.5,'#b0793e').box(0,-.24,.3,.07,.07,.22,'#b0793e',.8).box(0,-.24,-.26,.07,.07,.22,'#b0793e',-.8); arm(1,-1.3+sw*.8,skin);
       break;
     }
+    case 'wizard':
     case 'caster': {
-      const robe = s ? '#4a1f5e' : '#eee9d8';
+      const wizard=type==='wizard', robe=wizard?(s?'#663765':'#384f9e'):(s?'#c3aca8':'#eee9d8');
       p.put('pyr', 0, 0.42, 0, 0.62, 0.9, 0.52, robe).box(0, 0.62, 0, 0.36, 0.24, 0.26, robe).box(0, 0.44, 0.16, 0.12, 0.6, 0.12, T.main, -0.25); head(0.88, s ? '#b9b0a0' : skin);
-      if (!s) p.box(0, 1.03, -0.02, 0.34, 0.1, 0.34, '#f2c84b'); else p.put('pyr', 0, 1.14, -0.04, 0.42, 0.42, 0.42, '#2b1638').glow(-0.07, 0.89, 0.18, 0.06, 0.05, 0.03, '#ff5a2a').glow(0.07, 0.89, 0.18, 0.06, 0.05, 0.03, '#ff5a2a');
+      if(wizard) p.put('cone',0,1.25,0,.46,.65,.46,robe).box(0,1.01,0,.62,.08,.62,robe); else if (!s) p.box(0, 1.03, -0.02, 0.34, 0.1, 0.34, '#f2c84b'); else p.put('pyr', 0, 1.14, -0.04, 0.42, 0.42, 0.42, '#2b1638').glow(-0.07, 0.89, 0.18, 0.06, 0.05, 0.03, '#ff5a2a').glow(0.07, 0.89, 0.18, 0.06, 0.05, 0.03, '#ff5a2a');
       arm(-1, -0.4 - sw * 1.4, robe); arm(1, -0.8 - sw * 0.7, robe);
       p.flat().box(0.36, 0.6, 0.3, 0.07, 1.15, 0.07, s ? '#2b2430' : '#b88a3a');
-      if (s) p.glow(0.36, 1.24, 0.3, 0.2 + sw * 0.15, 0.2 + sw * 0.15, 0.2, '#ff7a22'); else p.glow(0.36, 1.24, 0.3, 0.08, 0.28, 0.08, '#fff3a8').glow(0.36, 1.27, 0.3, 0.24, 0.08, 0.08, '#fff3a8');
+      if (wizard) p.glow(0.36, 1.24, 0.3, 0.2 + sw * 0.15, 0.2 + sw * 0.15, 0.2, '#ff7a22'); else p.glow(0.36, 1.24, 0.3, 0.08, 0.28, 0.08, '#fff3a8').glow(0.36, 1.27, 0.3, 0.24, 0.08, 0.08, '#fff3a8');
       break;
     }
     case 'heavy': {
@@ -121,22 +131,8 @@ export function drawUnit(p, u, x, y, z, dir, t) {
       else p.bend(0.27, 1.08, 0, -0.4 - sw * 1.6).box(0, 0, 0.35, 0.08, 0.08, 0.8, WOOD).box(0, 0, 0.8, 0.28, 0.28, 0.28, IRON);
       break;
     }
-    case 'champion': {
-      if (!s) {
-        const f = Math.sin(t * 4) * 0.25, fl = 0.22 + Math.sin(t * 2.4) * 0.06; p.at(x, y + fl, z, dir, big);
-        p.put('pyr', 0, 0.4, 0, 0.6, 0.85, 0.5, '#f4f1e6').box(0, 0.66, 0, 0.42, 0.34, 0.28, '#f2c84b').box(0, 0.5, 0.16, 0.12, 0.5, 0.08, T.main); head(0.98); p.box(0, 1.1, -0.05, 0.32, 0.12, 0.3, '#f7dd8a');
-        p.glow(0, 1.34, 0, 0.36, 0.05, 0.08, '#ffe67a').glow(-0.17, 1.34, -0.1, 0.05, 0.05, 0.26, '#ffe67a').glow(0.17, 1.34, -0.1, 0.05, 0.05, 0.26, '#ffe67a').glow(0, 1.34, -0.22, 0.36, 0.05, 0.05, '#ffe67a');
-        for (const k of [-1, 1]) p.bend(k * 0.12, 0.8, -0.18, 0, k * 0.35, k * (0.35 + f)).box(k * 0.38, 0.12, 0, 0.7, 0.24, 0.07, '#ffffff').box(k * 0.46, -0.1, 0, 0.5, 0.26, 0.06, '#d5e4f7').box(k * 0.3, -0.28, 0, 0.3, 0.2, 0.05, '#aac7ee');
-        arm(1, -0.8 - sw * 1.7, '#f2c84b'); p.glow(0, -0.24, 0.5, 0.08, 0.1, 0.9, '#fff6c0').box(0, -0.24, 0.08, 0.28, 0.1, 0.08, '#c98f2b'); arm(-1, -0.4, '#f2c84b');
-      } else {
-        p.bend(-0.18, 0.34, 0, walk * 0.6).box(0, -0.17, 0, 0.22, 0.36, 0.26, '#4b1a18'); p.bend(0.18, 0.34, 0, -walk * 0.6).box(0, -0.17, 0, 0.22, 0.36, 0.26, '#4b1a18');
-        p.flat().box(0, 0.66, 0, 0.64, 0.54, 0.42, '#a52a20').box(0, 0.6, 0.2, 0.3, 0.36, 0.06, '#d2593a').box(0, 0.4, 0, 0.6, 0.1, 0.44, '#2b2430').box(0, 1.05, 0.06, 0.34, 0.3, 0.34, '#c03726');
-        p.glow(-0.08, 1.08, 0.24, 0.08, 0.06, 0.03, '#ffe04a').glow(0.08, 1.08, 0.24, 0.08, 0.06, 0.03, '#ffe04a').glow(0, 0.68, 0.24, 0.12, 0.2, 0.02, '#ff8a2a');
-        for (const k of [-1, 1]) { p.flat().box(k * 0.24, 1.24, 0.02, 0.1, 0.3, 0.1, '#2b2430', 0, 0, -k * 0.6).box(k * 0.33, 1.42, 0.02, 0.08, 0.2, 0.08, '#e9e0c0', 0, 0, k * 0.2); p.bend(k * 0.2, 0.85, -0.22, 0, k * 0.4, k * (0.5 + Math.sin(t * 3) * 0.15)).box(k * 0.3, 0.14, 0, 0.5, 0.34, 0.05, '#5c1720'); }
-        for (const k of [-1, 1]) p.bend(k * 0.42, 0.82, 0, -0.3 - sw * (k > 0 ? 2.1 : 1.2)).box(0, -0.2, 0.04, 0.22, 0.5, 0.24, '#a52a20').box(0, -0.48, 0.08, 0.26, 0.16, 0.28, '#2b2430');
-      }
-    }
   }
+  if(hero){p.flat().box(0,.57,-.28,.55,.77,.10,T.dark).glow(0,1.54,0,.38,.05,.08,'#f4d06b');}
   p.flash = 0; p.flat();
 }
 
@@ -174,8 +170,16 @@ export function drawBuilding(p, b, t, night) {
       break;
     }
     case 'farm': {
-      if (!s) { p.box(0, 0.05, 0, 1.9, 0.08, 1.9, '#8a6a3a'); for (let i = 0; i < 4; i++) p.box(-0.45 + i * 0.32, 0.18, 0.62, 0.14, 0.26, 0.5, i % 2 ? '#e0b740' : '#c6db63'); }
-      else { p.box(0, 0.05, 0, 1.9, 0.08, 1.9, '#3f2c26'); p.box(-0.4, 0.2, 0.6, 0.42, 0.26, 0.28, '#c98074').box(-0.66, 0.24, 0.6, 0.14, 0.18, 0.2, '#e0a090').box(0.35, 0.2, 0.7, 0.42, 0.26, 0.28, '#b06a60'); }
+      p.box(0,.05,0,1.9,.08,1.9,s?'#3f2c26':'#8a6a3a');
+      for(let i=0;i<3;i++) {
+        const px=-.64+i*.55, mz=.65+.11*Math.sin(t*.35+b.id+i*2);
+        p.box(px,.18,mz,.38,.24,.26,'#be8179').box(px-.2,.2,mz,.16,.18,.18,'#e3a39a').box(px-.29,.17,mz,.09,.08,.13,'#bd7672');
+        for(const dx of [-.11,.11]) p.box(px+dx,.065,mz,.07,.13,.15,'#815951');
+      }
+      for(let i=0;i<3;i++){
+        const cx=-.74+i*.73, cz=.26+.1*Math.sin(t*.5+i+b.id);
+        p.put('blob',cx,.15,cz,.19,.22,.15,'#f6e9c6').box(cx,.28,cz+.06,.08,.1,.08,'#f6e9c6').box(cx,.34,cz+.06,.045,.07,.055,'#d94c37').box(cx,.27,cz+.115,.05,.04,.06,'#e2ae46');
+      }
       p.box(0, 0.5, -0.3, 1.45, 0.85, 1.0, WALL[s]).box(0, 0.88, -0.3, 1.5, 0.1, 1.05, BEAM[s]); door(-0.3, 0.2, 0.32, 0.5); window_(0.35, 0.5, 0.21);
       gable(0, 0.92, -0.3, 1.75, 0.85, 1.35, s ? '#7a5a34' : '#c9963e', s ? '#5c4228' : '#a87830'); p.box(0.5, 1.6, -0.5, 0.24, 0.6, 0.24, STONE2[s]);
       break;
@@ -205,6 +209,28 @@ export function drawBuilding(p, b, t, night) {
       gable(-0.4, 1.2, -0.3, 2.3, 0.8, 1.5, ROOF[s], ROOF2[s]); door(-0.85, 0.26, 0.5, 0.75); door(0.05, 0.26, 0.5, 0.75);
       for (let i = 0; i < 4; i++) p.box(0.75 + i * 0.2, 0.35, 0.85, 0.07, 0.6, 0.07, WOOD); p.box(1.05, 0.45, 0.85, 0.8, 0.07, 0.07, WOOD);
       p.box(1.05, 0.25, -0.1, 0.5, 0.4, 0.5, s ? '#8f8674' : '#e0b740'); if (s) p.box(-0.4, 1.5, 0.5, 0.44, 0.36, 0.2, '#e3d9b8').put('cone', -0.7, 1.7, 0.5, 0.16, 0.5, 0.16, '#e3d9b8', 0, 0, 0.7).put('cone', -0.1, 1.7, 0.5, 0.16, 0.5, 0.16, '#e3d9b8', 0, 0, -0.7);
+      break;
+    }
+    case 'pikehall':
+    case 'range':
+    case 'mill':
+    case 'forge':
+    case 'armory':
+    case 'guild':
+    case 'academy': {
+      const kind=b.type;
+      p.box(0,.09,0,1.92,.18,1.92,STONE2[s]);
+      if(kind==='academy'||kind==='guild'){
+        p.put('drum',0,.95,0,1.25,1.7,1.25,STONE[s]).put('pyr',0,2.28,0,1.58,1.05,1.58,kind==='academy'?'#633e91':ROOF[s]);
+        p.glow(0,1.2,.64,.32,.5,.06,kind==='academy'?'#bc7cec':'#7ce1cc');window_(0,.6,.64);door(0,.65,.4,.62);
+      } else {
+        p.box(0,.60,-.1,1.56,1.0,1.4,WALL[s]);gable(0,1.1,-.1,1.84,.66,1.76,ROOF[s],ROOF2[s]);door(0,.62,.38,.6);window_(-.5,.7,.62);
+        if(kind==='pikehall') for(let i=0;i<3;i++) p.box(-.7+i*.16,.65,.78,.05,1.2,.05,WOOD).box(-.7+i*.16,1.29,.78,.12,.20,.08,STEEL);
+        if(kind==='range') p.put('drum',.58,.62,.8,.60,.12,.6,'#ac7942',Math.PI/2).box(.58,.62,.89,.15,.15,.04,'#bd442d');
+        if(kind==='mill'){p.box(.6,1.3,.1,.35,1.9,.5,WOOD);for(let i=0;i<4;i++){const a=t*.9+i*Math.PI/2;p.box(.6+Math.sin(a)*.38,1.7+Math.cos(a)*.38,.39,.14,.75,.08,'#c7b48a',0,0,-a);}}
+        if(kind==='forge'){p.box(.57,1.35,-.48,.37,1.65,.38,STONE2[s]).glow(-.49,.38,.65,.34,.3,.10,'#ff8a32').box(.55,.18,.83,.42,.20,.22,IRON);}
+        if(kind==='armory')p.box(.55,.66,.79,.38,.52,.09,T.main).box(.55,.66,.85,.10,.34,.05,STEEL);
+      }
       break;
     }
     case 'tower': {
