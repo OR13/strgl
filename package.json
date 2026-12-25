@@ -1,0 +1,11 @@
+{
+  "name": "strgl",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node tools/test.mjs",
+    "balance": "node tools/balance.mjs"
+  }
+}

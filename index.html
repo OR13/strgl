@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>strgl</title>
+<meta name="description" content="A tiny pixel art strategy game. Two AI towns at war; you choose the upgrades.">
+<meta name="theme-color" content="#17141f">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/jersey-10.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="game">
+  <aside id="side" aria-label="Command panel">
+    <canvas id="mini" width="64" height="37" aria-label="Minimap"></canvas>
+    <div id="res">
+      <span title="Gold"><i class="gold"></i><b id="gold">0</b></span>
+      <span title="Lumber"><i class="wood"></i><b id="wood">0</b></span>
+      <span title="Population"><i class="food"></i><b id="food">0</b></span>
+    </div>
+    <div id="points"><span>Upgrade points</span><b id="insight">0</b><div id="next"><i></i></div></div>
+    <div id="tree"></div>
+    <div id="tip" aria-live="polite"></div>
+    <div id="foe"><span id="foename"></span><div id="foetech"></div></div>
+  </aside>
+  <section id="field">
+    <canvas id="view"></canvas>
+    <header id="top">
+      <div class="keep good"><span>Castle</span><div><i id="hp0"></i></div></div>
+      <div id="clock"><b id="wave">0:50</b><span>next wave</span></div>
+      <div class="keep evil"><span>Fortress</span><div><i id="hp1"></i></div></div>
+    </header>
+    <ol id="log" aria-live="polite"></ol>
+    <nav id="tools">
+      <button data-speed="0">Pause</button><button data-speed="1">1x</button><button data-speed="2">2x</button><button data-speed="4">4x</button>
+      <button id="follow" title="Camera follows the fighting">Follow</button><button id="pixel" title="Pixel size (P)">Pixels</button><button id="mute">Sound</button><button id="menu">Menu</button>
+    </nav>
+  </section>
+</main>
+<div id="title" class="open">
+  <div class="card">
+    <h1>strgl</h1>
+    <p id="lead">The towns run themselves. You choose what they learn.</p>
+    <div id="sides">
+      <button data-side="0" class="good"><b>Good</b><span>Clerics heal the ranks</span></button>
+      <button data-side="1" class="evil"><b>Evil</b><span>Warlocks burn crowds</span></button>
+    </div>
+    <div id="diff" role="radiogroup" aria-label="Difficulty">
+      <button role="radio" data-rate="0.75">Easy</button><button role="radio" data-rate="1">Normal</button><button role="radio" data-rate="1.3">Hard</button>
+    </div>
+    <button id="watch">Just watch</button>
+  </div>
+</div>
+<noscript>strgl needs JavaScript and WebGL.</noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
