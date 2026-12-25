@@ -110,17 +110,20 @@ function drawMini() {
 const SOUND = { hit: 'hit', chop: null, shoot: 'shoot', boom: 'boom', slam: 'boom', heal: 'heal', razed: 'razed', built: 'built', wave: 'wave', grace: 'heal', rise: 'heal' };
 function drain() {
   for (const e of sim.events) {
-    view.onEvent(e);
-    const near = e.x == null || Math.abs(e.x - view.look.x) < view.zoom && Math.abs(e.y - view.look.y) < view.zoom;
-    if (SOUND[e.type] && near) play(SOUND[e.type]);
-    const n = e.s != null && FACTIONS[e.s].name, cls = e.s ? 'e' : 'g';
-    if (e.type === 'wave') log(`${n} sends ${e.n} down the ${LANE[e.lane]}`, cls);
-    if (e.type === 'tech') { log(`${n} learned ${TECH[e.id].name[e.s]}`, e.s === me ? 'u' : cls); if (e.s === me) play('tech'); }
-    if (e.type === 'razed' && e.building !== 'keep') log(`${n} lost a ${FACTIONS[e.s].buildings[e.building]}`, cls);
-    if (e.type === 'alarm' && e.s === me && sim.time - alarmed > 20 && (alarmed = sim.time)) log('Your town is under attack', 'u');
-    if(e.type==='spawn'&&HEROES[e.unit])log(FACTIONS[e.s].units[e.unit]+' joins the battle',cls);
-    if(e.type==='campClear')log('Neutral camp defeated','u');
-    if (e.type === 'win') finish(e);
+    // One bad event must never abort the frame: neutral camps report s = 2, which has no FACTIONS entry.
+    try {
+      view.onEvent(e);
+      const near = e.x == null || Math.abs(e.x - view.look.x) < view.zoom && Math.abs(e.y - view.look.y) < view.zoom;
+      if (SOUND[e.type] && near) play(SOUND[e.type]);
+      const f = e.s != null && FACTIONS[e.s] || null, n = f ? f.name : 'Neutral', cls = e.s === 1 ? 'e' : e.s === 0 ? 'g' : 'u';
+      if (e.type === 'wave' && f) log(`${n} sends ${e.n} down the ${LANE[e.lane]}`, cls);
+      if (e.type === 'tech' && f) { log(`${n} learned ${TECH[e.id].name[e.s]}`, e.s === me ? 'u' : cls); if (e.s === me) play('tech'); }
+      if (e.type === 'razed' && f && e.building !== 'keep') log(`${n} lost a ${f.buildings[e.building]}`, cls);
+      if (e.type === 'alarm' && e.s === me && sim.time - alarmed > 20 && (alarmed = sim.time)) log('Your town is under attack', 'u');
+      if (e.type === 'spawn' && f && HEROES[e.unit]) log(f.units[e.unit] + ' joins the battle', cls);
+      if (e.type === 'campClear') log('Neutral camp defeated', 'u');
+      if (e.type === 'win' && f) finish(e);
+    } catch (err) { console.error('strgl: event failed', e, err); }
   }
   sim.events.length = 0;
 }
@@ -193,3 +196,4 @@ start(-1); $('#title').classList.add('open');
 for (let i = 0; i < 1500; i++) { sim.step(); sim.events.length = 0; } // the menu opens on a town already at work
 view.plant();
 requestAnimationFrame(frame);
+globalThis.__strgl = { get sim() { return sim; } }; // read-only handle for the browser regression test

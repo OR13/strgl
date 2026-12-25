@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim } from '../src/sim.js';
 import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR } from '../src/data.js';
 import { W, H, idx, PLOTS } from '../src/map.js';
+import { readFileSync, readdirSync } from 'node:fs';
 
 const run = (g, secs) => { for (let i = 0; i < secs * 20 && g.winner < 0; i++) { g.step(); g.events.length = 0; } return g; };
 const tests = {
@@ -127,6 +128,12 @@ const tests = {
     const worker=workers.find(u=>u.state==='repair');worker.x=b.x+b.w+.4;worker.y=b.y+b.h/2;g.repairBuilding(worker,1);assert.ok(Math.abs(b.hp-hp-REPAIR.hpPerSecond*1.5)<1e-6);
   },
   'matches end'() { for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), 1800).winner >= 0); },
+  'every asset url is versioned'() {
+    const at = f => new URL('../' + f, import.meta.url), html = readFileSync(at('index.html'), 'utf8'), v = JSON.parse(readFileSync(at('package.json'), 'utf8')).version;
+    const map = JSON.parse(html.match(/<script type="importmap">([^]*?)<\/script>/)[1]).imports;
+    assert.ok(html.includes(`href="style.css?v=${v}"`) && html.includes(`src="src/main.js?v=${v}"`));
+    for (const f of [...readdirSync(at('src')).map(n => 'src/' + n), ...readdirSync(at('vendor')).map(n => 'vendor/' + n)].filter(n => n.endsWith('.js') && n !== 'src/main.js')) assert.equal(map['./' + f], `./${f}?v=${v}`, f);
+  },
   'text is complete'() { for (const id in TECH) assert.ok(TECH[id].name.length === 2 && TECH[id].text.length === 2); },
 };
 let bad = 0;
