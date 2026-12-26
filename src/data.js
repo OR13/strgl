@@ -164,6 +164,8 @@ export const unique = type => !REPEATABLE.includes(type) && type !== 'home'; // 
 // any building. `every`: one home allowed per this many finished halls and farms beyond the opening keep and farm, up
 // to `most`; `gap`: seconds after one is ordered before the next may be. Where one stands is chosen when it is ordered
 // (Sim.homeSite), from the town as it actually stands: never on a reserved plot, street, road, doorstep or mine mouth.
+// Defensive sections are paid civic works, not recruit/research buildings or future plots.
+export const WALL = Object.freeze({w:1,h:1,hp:220,food:0,gold:4,wood:8,stone:5,time:4.5,warm:120,gap:15,rebuild:30,most:24,spare:{gold:45,wood:38,stone:8}});
 export const HOMES = { w: 2, h: 1, hp: 180, gold: 8, wood: 12, time: 6, food: 0, most: 12, every: 1, gap: 22, warm: 25, near: 6, approach: 4, spare: { gold: 20, wood: 18 } };
 export const FARM_YIELD = { base:.70, mill:.875 }; // each pasture supplies less; a completed mill still boosts production by 25%
 export const BUILDINGS = {
@@ -196,8 +198,8 @@ export const BUILDINGS = {
 const unitNames = {worker:'Worker',melee:'Swordsman',pike:'Pikeman',ranged:'Archer',caster:'Cleric',wizard:'Wizard',heavy:'Cavalry',bard:'Bard'};
 const buildingNames = {forestry:"Forester's hut",dock:'Fishing dock',shipyard:'Shipyard',navy:'Naval academy',bakery:'Bakery',orchard:'Orchard',market:'Market',fishery:"Fisherman's house",farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',lodge:'Hunting lodge',tower:'Watchtower',musichall:"Minstrels' hall"};
 export const FACTIONS = [
- {id:'good',name:'Good',color:'#3f7fe0',units:{...unitNames,worker:'Peasant',champion:HEROES.champion.names[0],ranger:HEROES.ranger.names[0],archmage:HEROES.archmage.names[0]},buildings:{...buildingNames,keep:'Castle',home:'Cottage'}},
- {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',caster:'Necromancer',wizard:'Warlock',bard:'Drummer',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',forestry:'Mushroom laboratory',temple:'Dark chapel',academy:'Warlock tower',tavern:'Mead hall',lodge:'Hunting den',musichall:'War drum lodge',bakery:'Black oven',orchard:'Fungus cellar',market:'Black market',fishery:'Eel shack',dock:'Mudflat jetty',shipyard:'Hulk yard',navy:'Corsair academy',home:'Hide hut'}},
+ {id:'good',name:'Good',color:'#3f7fe0',units:{...unitNames,worker:'Peasant',champion:HEROES.champion.names[0],ranger:HEROES.ranger.names[0],archmage:HEROES.archmage.names[0]},buildings:{...buildingNames,keep:'Castle',home:'Cottage',wall:'Curtain wall'}},
+ {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',caster:'Necromancer',wizard:'Warlock',bard:'Drummer',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',forestry:'Mushroom laboratory',temple:'Dark chapel',academy:'Warlock tower',tavern:'Mead hall',lodge:'Hunting den',musichall:'War drum lodge',bakery:'Black oven',orchard:'Fungus cellar',market:'Black market',fishery:'Eel shack',dock:'Mudflat jetty',shipyard:'Hulk yard',navy:'Corsair academy',home:'Hide hut',wall:'Palisade'}},
 ];
 // Coordinates in a wide, original graph. Edges are derived from req, not decorative. A req entry that is a list is met
 // by any one of its members. `at` is the building where the upgrade is bought (its radial menu); `building` is the one it

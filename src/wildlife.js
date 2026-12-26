@@ -828,7 +828,7 @@ export class Wildlife {
   spitSite(S) {
     const sim = this.sim, R = sim.region(), f = sim.fieldTo(S.keep), M = sim.plotMask ? sim.plotMask() : null, order = ['tavern', 'keep', 'farm'];
     const mine = this.spits.filter(p => p.s === S.s && !p.island), rank = b => (order.indexOf(b.type) + 1 || 9);
-    const anchors = sim.buildings.filter(b => b.s === S.s && b.done && b.hp > 0 && b.type !== 'tower' && !mine.some(p => Math.hypot(p.x - sim.cx(b), p.y - sim.cy(b)) < 6)).sort((a, b) => rank(a) - rank(b) || a.id - b.id);
+    const anchors = sim.buildings.filter(b => b.s === S.s && b.done && b.hp > 0 && b.type !== 'tower' && b.type !== 'wall' && !mine.some(p => Math.hypot(p.x - sim.cx(b), p.y - sim.cy(b)) < 6)).sort((a, b) => rank(a) - rank(b) || a.id - b.id);
     for (const b of anchors) {
       let best = null, bd = 1e9;
       for (let y = b.y - 2; y <= b.y + b.h + 1; y++) for (let x = b.x - 2; x <= b.x + b.w + 1; x++) {

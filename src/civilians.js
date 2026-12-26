@@ -71,7 +71,7 @@ export class Civilians {
   // Nearest standing building of the child's own side with a reachable door. Towers are fighting posts, not shelters.
   shelter(k, not = 0) {
     const g = this.sim, c = g.regionAt(k.x, k.y); let best = null, bd = 1e9;
-    for (const b of g.buildings) if (b.s === k.s && b.done && b.hp > 0 && b.type !== 'tower' && b.id !== not) {
+    for (const b of g.buildings) if (b.s === k.s && b.done && b.hp > 0 && b.type !== 'tower' && b.type !== 'wall' && b.id !== not) {
       const d0 = Math.hypot(g.cx(b) - k.x, g.cy(b) - k.y); if (d0 - 3 > bd) continue;
       const door = this.door(b, c); if (!door) continue;
       const d = Math.hypot(door[0] - k.x, door[1] - k.y); if (d < bd) { bd = d; best = { b, door }; }
