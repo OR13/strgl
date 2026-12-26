@@ -38,7 +38,7 @@ export const BRIDGES = LANES.map(L => {
 });
 
 // How many of each building a town may ever raise. Where they stand is decided per match by makeLayout.
-const SLOTS = { keep: 1, barracks: 1, stable: 1, temple: 1, pikehall: 1, range: 1, academy: 1, mill: 1, forge: 1, armory: 1, guild: 1, tavern: 1, lodge: 1, musichall: 1, bakery: 1, orchard: 1, market: 1, farm: 8, tower: 6 };
+const SLOTS = { keep: 1, barracks: 1, stable: 1, temple: 1, pikehall: 1, range: 1, academy: 1, mill: 1, forge: 1, armory: 1, guild: 1, tavern: 1, lodge: 1, musichall: 1, bakery: 1, orchard: 1, market: 1, fishery: 1, farm: 8, tower: 6 };
 export const PLOTS = Object.fromEntries(Object.entries(SLOTS).map(([t, n]) => [t, Array.from({ length: n }, (_, i) => i)]));
 // Neutral camps stand just outside each town's edge, on its own bank; Evil's are Good's turned half a circle.
 export const CAMPS = [{ x: TOWN.edge + 0.5, y: 11.5, type: 'bandit' }, { x: TOWN.edge + 0.5, y: 24.5, type: 'troll' }];
@@ -78,7 +78,7 @@ export function makeLayout(seed) {
     const ground = (x, y) => inside(x, y) && G[idx(x, y)] === 1;
     let best = null;
     for (let attempt = 0; attempt < 80 && !(best && (!s || Math.abs(best.walk - out[0].walk) <= 1)); attempt++) {
-      const L = tryLayout(rng(sideSeed(seed, s) * 4513 + 71 + attempt * 977), ground, LD, !s);
+      const L = tryLayout(rng(sideSeed(seed, s) * 4513 + 71 + attempt * 977), ground, LD, !s, rng(sideSeed(seed, s) * 6271 + 89 + attempt * 389));
       if (L && (!best || (s && Math.abs(L.walk - out[0].walk) < Math.abs(best.walk - out[0].walk)))) { L.attempt = attempt; best = L; }
     }
     if (!best) throw new Error('no town layout for seed ' + seed + ' side ' + s);
@@ -94,7 +94,7 @@ export function makeLayout(seed) {
 const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 // One town in Good's frame. south: its doors open toward +y here (Good); Evil's town is drawn with doors toward -y,
 // which is south again once it is turned onto its own bank.
-function tryLayout(r, ground, LD, south) {
+function tryLayout(r, ground, LD, south, fr) { // fr: the fisherman's house's own dice, so the rest of the town is drawn as before
   const occ = new Uint8Array(W * H), sites = [], plots = {}; // occ: 1 building, 2 forecourt, 3 copse, 4 doorstep
   const dim = type => BUILDINGS[type] || { w: 2, h: 2 };
   // The doorstep: the cells straight out from the middle of the door wall, kept clear for TOWN.apron cells.
@@ -117,12 +117,12 @@ function tryLayout(r, ground, LD, south) {
   };
   // Best-scoring usable footprint; the dice in the score are what make each town different. The score is given the
   // footprint's middle, then its corner, for the scores that look at its doorstep.
-  const choose = (type, score, gap = 2, lane = 2) => {
+  const choose = (type, score, gap = 2, lane = 2, dice = r) => {
     const d = dim(type);
     for (let g = gap; g >= 1; g--) {
       let best = null, bs = -1e9;
       for (let y = 1; y < H - d.h; y++) for (let x = 1; x + d.w <= TOWN.edge; x++) if (fits(x, y, d.w, d.h, g, lane)) {
-        const v = score(x + d.w / 2, y + d.h / 2, x, y, d) + r() * 3; if (v > bs) { bs = v; best = [x, y]; }
+        const v = score(x + d.w / 2, y + d.h / 2, x, y, d) + dice() * 3; if (v > bs) { bs = v; best = [x, y]; }
       }
       if (best) return put(type, best[0], best[1]);
     }
@@ -197,6 +197,9 @@ function tryLayout(r, ground, LD, south) {
     for (let k = 4 + ((r() * 6) | 0); k > 0 && wild(x, y); k--) { if (!occ[idx(x, y)]) { occ[idx(x, y)] = 3; groves.push(idx(x, y)); } const d = DIRS8[(r() * 4) | 0]; x += d[0]; y += d[1]; }
     n++;
   }
+  // The fisherman's house: out on the river side of the clearing (east in this frame), its door on a street or road
+  // that leads out of town, well off the forecourt. Drawn last, on its own dice, around the copses already standing.
+  { const s = choose('fishery', (x, y, X0, Y0, d) => x * 0.7 - front(X0, Y0, d) * 0.9 + Math.min(0, offCourt(x, y) - 3) * 3 - Math.max(0, LD[idx(x | 0, y | 0)] - 6) * 0.5, 2, 2, fr); if (!s) return null; plots.fishery = [s]; }
 
   // Leave forest on unused town margins. Keep the street around each footprint
   // and its full doorstep open, including where a margin reaches a copse.

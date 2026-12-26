@@ -94,7 +94,16 @@ export function drawUnit(p, u, x, y, z, dir, t) {
       arm(-1, walk * 0.6, skin); arm(1,-.5-sw*1.9,skin); p.box(0,-.28,.22,.06,.06,.55,WOOD);
       if(u.state==='repair'||u.state==='build') p.box(0,-.28,.48,.22,.17,.18,IRON).box(0,-.28,.56,.20,.16,.04,STEEL);
       else if(u.state==='hunt'&&u.hunt&&u.hunt.phase==='stalk') p.box(0,-.28,.5,.05,.74,.05,'#5a3a22').box(0,-.28,.44,.02,.68,.02,'#efe6cf'); // a hunter's bow
-      else p.box(0,-.28,.48,.07,.30,.10,STEEL);
+      else if(!(u.state==='job'&&u.fishing&&u.fishing.spot&&(u.fishing.phase==='wait'||u.fishing.phase==='reel'))) p.box(0,-.28,.48,.07,.30,.10,STEEL);
+      else { // the fisher at the shore: rod up from the hands, the line down to the float on the real water spot (sim.fishingSpot)
+        const F = u.fishing, reel = F.phase === 'reel', d = Math.hypot(F.spot.hx - x, F.spot.hy - z) / big, bob = reel ? Math.sin(t * 17 + u.id) * .05 : Math.sin(t * 2.6 + u.id) * .025;
+        const tipY = reel ? 1.62 : 1.5, tipZ = reel ? .86 : .99, fy = -.27 + bob, dz = d - tipZ, dy = fy - tipY, L = Math.hypot(dz, dy);
+        p.flat().box(.28, (tipY + .6) / 2, (tipZ + .11) / 2, .035, .035, Math.hypot(tipY - .6, tipZ - .11), s ? '#2b2430' : '#c9a070', -Math.atan2(tipY - .6, tipZ - .11));
+        if (s) p.box(.28, tipY, tipZ, .05, .05, .05, '#d8cfae'); // a bone tip on the black rod
+        p.box(.28, (tipY + fy) / 2, (tipZ + d) / 2, .012, .012, L, '#e9e6dc', Math.atan2(-dy, dz));
+        if (!reel) p.put('blob', .28, fy, d, .09, .07, .09, '#f6f4ea').put('blob', .28, fy + .04, d, .07, .05, .07, s ? '#8a1414' : '#d23a2a');
+        if (s) p.glow(.28, fy + .07, d, .04, .04, .04, '#ff5a1a');
+      }
       if (u.meat) p.flat().box(0, .64, -.27, .34, .26, .2, '#8f3422').box(0, .7, -.3, .2, .1, .12, '#c8694a').box(.2, .66, -.27, .12, .07, .07, '#efe6cf'); // a haunch for the spit
       if (u.cargo) { // a staffed worker's load: the flour sack on the back, a loaf held out in front
         p.flat(); const k = u.cargo.kind;
@@ -102,6 +111,10 @@ export function drawUnit(p, u, x, y, z, dir, t) {
         else if (k === 'loaf') p.put('blob', 0, .62, .3, .3, .16, .2, s ? '#4a2f22' : '#c98a42');
         else if (k === 'bolt') p.box(.2, .55, .3, .07, .07, .5, '#3a2c28').glow(.2, .55, .56, .07, .07, .07, '#ff5a2a');
         else if (k === 'goods') p.box(0, .66, -.28, .44, .36, .3, '#8a5a30').box(0, .66, -.12, .46, .08, .04, '#5d5866').box(0, .86, -.28, .3, .06, .2, { wood: '#a06d3c', gold: '#ffd94f', food: '#e0b070', gems: '#8fd0ff' }[u.cargo.id]); // a corded crate on the back
+        else if (k === 'fish') { // a creel on the back, a tail showing for each fish in it
+          p.box(0, .6, -.28, .32, .34, .24, s ? '#3a2c28' : '#b0793e').box(0, .78, -.28, .34, .04, .26, s ? '#2b2430' : '#8a5a30');
+          for (let i = 0; i < Math.min(4, u.cargo.n); i++) p.box(-.1 + i * .07, .86, -.28 + (i % 2) * .06, .03, .1, .08, s ? '#4a4f3a' : '#b9c4cf', 0, 0, (i - 1.5) * .25);
+        }
         else if (k === 'basket') { p.box(0, .5, .32, .4, .2, .28, '#b0793e').box(0, .62, .32, .44, .04, .32, '#8a5a30'); for (const f of [-.1, .1]) p.put('blob', f, .66, .32, .14, .12, .14, s ? '#7c3f8a' : '#d23a2a'); }
       }
       if (u.carry) { p.flat(); if (u.carryKind === 'gold') p.box(0, 0.62, -0.26, 0.34, 0.32, 0.24, '#e8a92c').glow(0, 0.8, -0.26, 0.16, 0.08, 0.14, '#ffd94f'); else p.box(0, 0.62, -0.26, 0.7, 0.18, 0.18, '#8a5a30').box(0, 0.78, -0.26, 0.6, 0.15, 0.15, '#a06d3c'); }
@@ -778,6 +791,37 @@ export function drawBuilding(p, b, t, night) {
         p.box(-.75, 1.3, .45, .14, .4, .03, '#8a1414');
       }
       if (G) { p.box(0, .82, .2, .5, .14, .34, G[0]).box(0, .92, .2, .3, .08, .22, G[1]); if (b.stall === 'gems') p.glow(0, .95, .2, .1, .08, .1, '#8fd0ff'); }
+      break;
+    }
+    case 'fishery': { // Good: a mossy plank fishing shack with an upturned boat and a net on poles; Evil: a tarred stilt shack
+      // under a hide roof, with a skull lantern and bone hooks. The drying rack fills with what the fisher has landed (b.landed).
+      const hung = Math.min(4, b.landed || 0);
+      if (!s) {
+        p.box(0, .05, 0, 1.95, .08, 1.95, '#6f7a4a').box(-.3, .5, -.35, 1.2, .9, 1.0, '#b59a6a');
+        for (let i = 0; i < 4; i++) p.box(-.3, .14 + i * .22, .16, 1.22, .03, .02, '#8a6a42'); // plank seams
+        gable(-.3, .95, -.35, 1.45, .6, 1.25, '#5f7040', '#465a30'); // a mossy shingle roof, not the town's blue slate
+        door(-.45, .16, .36, .55); window_(.05, .58, .16, .2, .2);
+        p.box(.12, 1.5, -.55, .16, .5, .16, STONE2[0]);
+        p.put('blob', -.45, .14, .72, .95, .2, .38, '#7a5332').box(-.45, .2, .72, .9, .03, .05, '#5a3a22'); // an upturned boat by the door
+        p.box(.95, .2, .2, .22, .3, .22, '#8a5a30').box(.95, .36, .2, .24, .03, .24, '#5d5866'); // a barrel
+        for (const nx of [.45, .95]) p.box(nx, .45, -.55, .05, .9, .05, WOOD);
+        p.box(.7, .62, -.55, .55, .5, .02, '#a89468').box(.7, .87, -.55, .6, .03, .04, WOOD); // the net hung to dry
+        for (const [fx, fy] of [[.55, .5], [.75, .7], [.85, .45]]) p.put('blob', fx, fy, -.53, .06, .06, .03, '#d23a2a'); // its floats
+      } else {
+        p.box(0, .05, 0, 1.95, .08, 1.95, '#2c2224');
+        for (const [sx, sz] of [[-.85, -.8], [.25, -.8], [-.85, .1], [.25, .1]]) p.box(sx, .14, sz, .1, .28, .1, '#3a2c28'); // stilts
+        p.box(-.3, .62, -.35, 1.2, .72, .98, '#2b2228').box(-.3, .3, -.35, 1.26, .06, 1.04, '#1e171b');
+        p.put('pyr', -.3, 1.24, -.35, 1.5, .62, 1.3, '#4a3a2e').put('pyr', -.3, 1.3, -.35, 1.2, .5, 1.05, '#3a2c26'); // hides over the roof
+        door(-.45, .14, .36, .52);
+        boneCrest(p, 1.62, -.35, .9, 3);
+        p.box(.18, .9, .16, .16, .18, .12, '#e3d9b8').glow(.13, .92, .23, .04, .04, .02, '#ff5a1a').glow(.23, .92, .23, .04, .04, .02, '#ff5a1a'); // skull lantern
+        for (let i = 0; i < 3; i++) horn(p, .55 + i * .16, .55, -.6, .04, .22, 3.1, '#cfc4a0'); // bone hooks hanging point down
+        p.box(.62, .82, -.6, .6, .04, .04, '#3a2c28').box(.95, .45, -.6, .05, .9, .05, '#3a2c28');
+        p.box(.95, .7, .5, .03, .55, .18, '#8a1414'); // a crimson rag
+      }
+      // the drying rack by the door: two posts and a pole, a fish (Evil: an eel) for each one landed, up to four
+      p.box(.35, .42, .55, .05, .84, .05, s ? '#3a2c28' : WOOD).box(.95, .42, .55, .05, .84, .05, s ? '#3a2c28' : WOOD).box(.65, .82, .55, .66, .04, .04, s ? '#3a2c28' : WOOD);
+      for (let i = 0; i < hung; i++) p.box(.45 + i * .15, .64, .55, s ? .04 : .07, s ? .32 : .24, .03, s ? '#3c4232' : '#b9c4cf');
       break;
     }
     case 'orchard': { // Good: four fruit trees in a fenced plot; Evil: a dug cellar mound with glowing mushroom beds. Fruit swells with the crop (b.grow) and the trees are bare once picked.

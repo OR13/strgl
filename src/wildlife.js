@@ -8,6 +8,9 @@ export const WILD = {
   deer: { cap: 5, trees: 70, walk: 0.8, run: 3.6, scare: 3.6, roam: 4.5, edge: 2, breed: 55, grow: 50, meat: 24, hp: 2, herds: [3, 2] },
   rabbit: { cap: 7, trees: 45, walk: 1.1, run: 3.2, scare: 2.6, roam: 3.2, edge: 2, breed: 30, grow: 30, meat: 8, hp: 1, herds: [3, 2, 2] },
   birds: 6, fish: 8, migrate: 75, perch: 2, ripples: 24,
+  // fishBack: seconds after a fish is landed before another swims in from the river's end (top and bottom by turns),
+  // never more than `fish` in the river. hookPull: how fast a hooked fish is drawn toward the line, in cells a second.
+  fishBack: 40, hookPull: 1.4,
 };
 // larder: food a town wants in store before it stops hunting, plus perHead for each mouth. first: workers a town needs
 // before it spares one for the hunt; a second goes only from `second` workers with the store below `hungry`. carry: meat one back holds. bow: reach of a shot; close: of one into cover.
@@ -24,6 +27,7 @@ export class Wildlife {
     this.sim = sim; this.rand = rng(seed * 131 + 4243);
     this.prey = []; this.birds = []; this.fish = []; this.ripples = []; this.arrows = []; this.carcasses = []; this.spits = [];
     this.nextId = 1; this.tick = 0; this.version = -1; this.hunting = true;
+    this.fishDue = []; this.fishIn = 0; this.angled = [0, 1].map(() => ({ caught: 0 })); // fishDue: when each landed fish is replaced, oldest first
     this.ledger = [0, 1].map(() => ({ killed: 0, butchered: 0, delivered: 0, cooked: 0, lost: 0, wood: 0 })); // where every scrap of meat went, per town
     this.cover = new Uint8Array(W * H); this.depth = new Uint8Array(W * H); this.meadow = new Uint8Array(W * H); this.trees = [[], []]; this.sites = [[], []];
     this.survey(); this.populate();
@@ -120,6 +124,7 @@ export class Wildlife {
     for (const a of this.prey) this.stepPrey(a, dt);
     for (const b of this.birds) this.stepBird(b, dt);
     for (const f of this.fish) this.stepFish(f, dt);
+    this.restock();
     for (const r of this.ripples) r.age += dt;
     if (this.ripples.length && this.ripples[0].age >= this.ripples[0].life) this.ripples = this.ripples.filter(r => r.age < r.life);
     this.stepArrows(dt); this.stepCarcasses(dt); this.stepSpits(dt);
@@ -288,6 +293,13 @@ export class Wildlife {
   stepFish(f, dt) {
     f.px = f.x; f.py = f.y; f.palt = f.alt;
     const j = f.jump, lim = riverHalf - 0.9; // far enough from the bank that the cell they are over is always water
+    if (f.hook && !this.holds(f)) f.hook = null; // the line went slack: the fisher left, fled or fell, and the fish swims on
+    if (f.hook) { // drawn toward the line in the water by the fisher's bank, thrashing at the surface; never out of the river
+      const h = f.hook, dx = h.x - f.x, dy = h.y - f.y, d = Math.hypot(dx, dy), v = Math.min(d, WILD.hookPull * dt);
+      if (d > 1e-6) { f.x += dx / d * v; f.y += dy / d * v; f.dir = Math.atan2(dx, dy) + Math.sin(this.sim.time * 14 + f.id) * 0.6; }
+      f.off = clamp(f.x - riverX(f.y), -lim, lim); f.x = riverX(f.y) + f.off; f.alt = -1; f.jump = null;
+      return;
+    }
     if ((f.y < 1 && f.vy < 0) || (f.y > H - 1 && f.vy > 0)) f.vy = -f.vy;
     f.off = clamp(f.off + Math.sin(this.sim.time * 0.5 + f.id) * 0.12 * dt, -lim, lim);
     f.y += f.vy * dt * (j ? 2.2 : 1); f.x = riverX(f.y) + f.off; f.dir = Math.atan2(f.x - f.px, f.y - f.py);
@@ -302,6 +314,36 @@ export class Wildlife {
     const over = f.y + f.vy * 2.2 * (dur + 0.1); // the leap may end a tick late: that spot must be open water too
     if (this.wet(f.x, f.y) && this.wet(riverX(ly) + f.off, ly) && this.wet(riverX(over) + f.off, over) && this.wet(riverX((f.y + ly) / 2) + f.off, (f.y + ly) / 2)) { f.jump = { k: 0, dur }; f.alt = 0; this.ripple(f.x, f.y); }
     else f.next = this.sim.time + 1; // under a bridge: wait for open water
+  }
+
+  // ---------- angling (the fisher's side of it is sim.fisherJob) ----------
+  // The fish a fisher standing at (x, y) on bank `bank` could hook: swimming free (not leaping, not on another line),
+  // within `reach`, and on the near half of the river, so no line ever crosses to the far bank. Nearest first, then id.
+  bite(x, y, bank, reach) {
+    let best = null, bd = reach;
+    for (const f of this.fish) {
+      if (f.hook || f.jump || (f.x - riverX(f.y)) * (bank ? 1 : -1) < -0.05) continue;
+      const d = Math.hypot(f.x - x, f.y - y); if (d < bd - 1e-9 || (best && Math.abs(d - bd) < 1e-9 && f.id < best.id)) { bd = d; best = f; }
+    }
+    return best;
+  }
+  // A line holds while its fisher is alive, at work at their house and still reeling this very fish.
+  holds(f) { const u = f.hook && f.hook.u; return !!u && u.hp > 0 && !u.gone && u.state === 'job' && !!u.fishing && u.fishing.fish === f && u.fishing.phase === 'reel'; }
+  hook(f, u, x, y) { f.hook = { u, x, y }; f.jump = null; this.ripple(f.x, f.y); }
+  // Out of the water and into the creel: gone from the river for good, and a replacement owed WILD.fishBack seconds on.
+  land(f, s) {
+    const i = this.fish.indexOf(f); if (i < 0 || !this.holds(f)) return false;
+    this.fish.splice(i, 1); f.gone = true; f.hook = null; this.angled[s].caught++;
+    this.fishDue.push(this.sim.time + WILD.fishBack); this.ripple(f.x, f.y); this.sim.emit('splash', { x: f.x, y: f.y });
+    return true;
+  }
+  // A new fish swims in from the river's end, top and bottom by turns, on the centre line; no dice are rolled for it.
+  restock() {
+    while (this.fishDue.length && this.fishDue[0] <= this.sim.time && this.fish.length < WILD.fish) {
+      this.fishDue.shift();
+      const top = this.fishIn++ % 2 === 0, y = top ? 0.6 : H - 0.6, f = { id: this.nextId++, y, off: 0, vy: top ? 0.6 : -0.6, x: riverX(y), alt: -1, dir: top ? 0 : Math.PI, jump: null, next: this.sim.time + 10 };
+      f.px = f.x; f.py = f.y; f.palt = f.alt; this.fish.push(f);
+    }
   }
 
   // ---------- hunting ----------

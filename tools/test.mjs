@@ -2163,6 +2163,114 @@ const tests = {
     for (const s of [0, 1]) { g.place(s, 'market', 0, true); Object.assign(g.sides[s], { gold: 3000, wood: 0 }); }
     run(g, 30); assert.ok(g.sides[0].econ.trades > 0 || (g.sides[0].trade && g.sides[0].trade.auto), 'the player\'s market sold surplus'); assert.ok(g.sides[1].econ.trades > 0 || g.sides[1].trade, 'the AI\'s market traded');
   },
+  'fishery: each town has its own seeded plot toward the river, off the forecourt, and a reachable shore on its own bank'() {
+    const sigs = new Set();
+    for (let seed = 1; seed <= 12; seed++) {
+      const g = new Sim({ seed }); assert.equal(PLOTS.fishery.length, 1); assert.ok(unique('fishery'));
+      for (const s of [0, 1]) {
+        const [x, y] = g.plot(s, 'fishery', 0), K = g.sides[s].keep, C = g.sides[s].court, side = s ? 1 : -1; sigs.add(s ? [W - 2 - x, H - 2 - y].join() : [x, y].join());
+        assert.ok(s ? x >= W - TOWN.edge : x + 2 <= TOWN.edge, `inside its own town, seed ${seed} side ${s}`);
+        assert.ok((g.cx(K) - (x + 1)) * side > 0, `toward the river from the keep, seed ${seed} side ${s}`);
+        for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const cx = x + i + .5, cy = y + j + .5; assert.ok(!((cx - C.face) * C.dir >= 0 && (cx - C.face) * C.dir <= COURT.depth && Math.abs(cy - C.axis) <= COURT.half), `off the forecourt, seed ${seed}`); }
+        const b = g.place(s, 'fishery', 0, true), sp = g.fishingSpot(b); assert.ok(b && sp, `a shore to fish from, seed ${seed} side ${s}`);
+        const i = idx(sp.x | 0, sp.y | 0); assert.equal(bankOf(sp.x, sp.y), s, 'own bank'); assert.ok(g.open(sp.x | 0, sp.y | 0) && !g.map.bridge[i] && g.region()[i] === g.mainRegion, 'dry, walkable, joined to the roads');
+        assert.ok(g.fieldTo(b, true)[i] < 1e9, 'walkable from the house'); assert.equal(g.map.cells[idx(sp.hx | 0, sp.hy | 0)], WATER, 'the float is in open water');
+        assert.ok((sp.hx - riverX(sp.hy)) * side < 0 && Math.hypot(sp.hx - sp.x, sp.hy - sp.y) < JOBS.fishery.cast, 'the line stays on the near half');
+      }
+    }
+    assert.ok(sigs.size > 12, 'the plots vary with the seed and the town');
+  },
+  'fishery: the fisher walks to the shore, hooks real fish one at a time and carries them home, food credited once on delivery'() {
+    for (const s of [0, 1]) {
+      const g = new Sim({ seed: 4, human: s }), S = g.sides[s], J = JOBS.fishery, w = g.wild, dt = 0.05;
+      for (const T of g.sides) T.think = 1e9; g.waveAt = 1e9; for (const b of g.buildings) if (b.type === 'farm') b.done = false; // nothing else feeds the store
+      const b = g.place(s, 'fishery', 0, true); for (let i = 0; i < 3; i++) g.spawn(s, 'worker', S.keep);
+      g.assignJobs(S, g.units.filter(a => a.s === s && a.type === 'worker')); const u = g.staff(b); assert.ok(u, 'the post is filled from the workforce');
+      const g0 = S.grain, seen = new Set(); let reels = 0, wasHook = null, maxLoad = 0;
+      for (let i = 0; i < 20 * 300 && S.econ.landed < 2 * J.haul; i++) {
+        g.step(dt); g.events.length = 0;
+        const c = idx(u.x | 0, u.y | 0); assert.notEqual(g.map.cells[c], WATER, 'never in the water'); assert.equal(bankOf(u.x, u.y), s, 'never across the river');
+        const F = u.fishing; if (F && F.phase === 'reel' && F.fish) { if (F.fish !== wasHook) reels++; wasHook = F.fish; assert.ok((F.fish.x - riverX(F.fish.y)) * (s ? 1 : -1) <= 0.05, 'hooked on the near half'); assert.ok(Math.hypot(F.spot.x - u.x, F.spot.y - u.y) < 0.3, 'reeling from the shore spot'); seen.add(F.fish); } else wasHook = null;
+        maxLoad = Math.max(maxLoad, u.cargo ? u.cargo.n : 0);
+        assert.equal(w.fish.length + w.fishDue.length, WILD.fish, 'every fish in the river or owed back'); assert.ok(w.fish.length <= WILD.fish);
+        assert.equal(S.econ.caught, S.econ.landed + (u.cargo ? u.cargo.n : 0) + S.econ.fishLost, 'every fish accounted for');
+        assert.ok(Math.abs(S.grain - g0 - S.econ.fishFood) < 1e-9, 'food only from fish landed at the house');
+      }
+      assert.ok(S.econ.landed >= 2 * J.haul, `landed ${S.econ.landed} (side ${s})`); assert.equal(S.econ.fishFood, S.econ.landed * J.food); assert.ok(maxLoad >= 1 && maxLoad <= J.haul, 'never more than a creel');
+      assert.equal(b.landed, S.econ.landed); assert.ok(reels >= S.econ.caught && seen.size >= 1); assert.equal(w.angled[s].caught, S.econ.caught);
+      for (const f of seen) if (f.gone) assert.ok(!w.fish.includes(f), 'a landed fish never swims again');
+    }
+  },
+  'fishery: danger sends the fisher home, the line goes slack, a fallen fisher loses the creel and the post is restaffed'() {
+    const s = 0, g = new Sim({ seed: 4, human: s }), S = g.sides[s], w = g.wild, dt = 0.05;
+    for (const T of g.sides) T.think = 1e9; g.waveAt = 1e9;
+    const b = g.place(s, 'fishery', 0, true), all = () => g.units.filter(a => a.s === s && a.type === 'worker' && a.hp > 0);
+    for (let i = 0; i < 4; i++) g.spawn(s, 'worker', S.keep);
+    g.assignJobs(S, all()); const u = g.staff(b); assert.ok(u);
+    for (let i = 0; i < 20 * 300 && !(u.fishing && u.fishing.phase === 'reel' && u.cargo); i++) { g.step(dt); g.events.length = 0; }
+    assert.equal(u.fishing.phase, 'reel', 'a second fish on the line'); const f = u.fishing.fish, n = u.cargo.n;
+    const bar = g.place(1, 'barracks', 0, true), foe = g.spawn(1, 'melee', bar); Object.assign(foe, { x: u.x + 2, y: u.y, px: u.x + 2, py: u.y, state: 'guard' }); foe.cd = 1e9;
+    for (let i = 0; i < 6; i++) { g.step(dt); g.events.length = 0; }
+    assert.equal(u.fishing.phase, 'flee'); assert.equal(f.hook, null, 'the hooked fish swims free'); assert.ok(w.fish.includes(f));
+    g.units = g.units.filter(a => a !== foe);
+    for (let i = 0; i < 20 * 120 && S.econ.landed < n; i++) { g.step(dt); g.events.length = 0; }
+    assert.equal(S.econ.landed, n, 'what was in the creel is delivered at the house, once'); assert.equal(S.econ.fishFood, n * JOBS.fishery.food);
+    for (let i = 0; i < 20 * 300 && !(u.cargo && u.fishing.phase === 'wait'); i++) { g.step(dt); g.events.length = 0; }
+    const lost = u.cargo.n, food = S.econ.fishFood; u.hp = 0; g.reap();
+    assert.equal(S.econ.fishLost, lost, 'the creel is lost with its fisher'); assert.equal(S.econ.fishFood, food, 'and no food credited for it');
+    assert.equal(g.staff(b), null); g.assignJobs(S, all()); const v = g.staff(b); assert.ok(v && v !== u, 'a new fisher takes the post');
+    for (let i = 0; i < 20 * 300 && !(v.fishing && v.fishing.phase === 'reel'); i++) { g.step(dt); g.events.length = 0; }
+    assert.equal(v.fishing.phase, 'reel'); const h = v.fishing.fish; g.release(v); g.step(dt);
+    assert.equal(h.hook, null, 'called away: the line goes slack'); assert.equal(v.fishing, null); assert.equal(v.job, null);
+    b.hp = 0; g.reap(); assert.equal(g.jobOpen(b), false, 'a fallen house closes the post');
+  },
+  'fishery: catches keep a finite pace, the river never holds more than its fish and refills from its ends without dice'() {
+    const g = new Sim({ seed: 2 }), w = g.wild, J = JOBS.fishery, dt = 0.05;
+    for (const T of g.sides) T.think = 1e9; g.waveAt = 1e9;
+    for (const s of [0, 1]) { const b = g.place(s, 'fishery', 0, true), u = g.spawn(s, 'worker', g.sides[s].keep); Object.assign(u, { state: 'job', job: b, cargo: null }); }
+    const ids = new Set(w.fish.map(f => f.id)); let arrived = 0;
+    for (let i = 0; i < 20 * 600; i++) {
+      g.step(dt); g.events.length = 0;
+      assert.equal(w.fish.length + w.fishDue.length, WILD.fish); assert.ok(w.fishDue.every((t, k) => k === 0 || t >= w.fishDue[k - 1]));
+      for (const f of w.fish) if (!ids.has(f.id)) { ids.add(f.id); arrived++; assert.ok(f.y < 1 || f.y > H - 1, 'a new fish swims in at the river\'s end'); }
+    }
+    const caught = g.sides[0].econ.caught + g.sides[1].econ.caught;
+    assert.ok(caught > 0 && arrived > 0, `caught ${caught}, arrived ${arrived}`);
+    for (const s of [0, 1]) assert.ok(g.sides[s].econ.caught <= Math.ceil(g.time / J.bite) + 1, 'no faster than one bite per JOBS.fishery.bite');
+    assert.ok(arrived <= caught && arrived >= caught - WILD.fish, 'replacements follow catches');
+    const h = new Sim({ seed: 2 }), ids0 = h.wild.fish.map(f => f.id).join(); run(h, 200); assert.equal(h.wild.fishDue.length, 0); assert.equal(h.wild.fish.map(f => f.id).join(), ids0, 'no fisher, no new fish');
+    const a = new Sim({ seed: 2 }), c = new Sim({ seed: 2 }); for (const x of [a, c]) { for (const T of x.sides) T.think = 1e9; x.waveAt = 1e9; const b = x.place(0, 'fishery', 0, true), u = x.spawn(0, 'worker', x.sides[0].keep); Object.assign(u, { state: 'job', job: b, cargo: null }); run(x, 240); }
+    assert.equal(JSON.stringify(a.wild.fish.map(f => [f.id, f.x, f.y])), JSON.stringify(c.wild.fish.map(f => [f.id, f.x, f.y])), 'deterministic'); assert.equal(a.sides[0].econ.caught, c.sides[0].econ.caught);
+  },
+  'fishery: researched at the lodge after it, built once at full price, its nets bought only at the house, and the AI takes it last'() {
+    const T = TECH.t7; assert.equal(T.at, 'lodge'); assert.equal(T.building, 'fishery'); assert.deepEqual(T.req, ['l1']); assert.equal(TECH_IDS[TECH_IDS.length - 1], 't7'); assert.equal(HOTKEYS.t7, 'K');
+    assert.deepEqual(FACTIONS.map(f => f.buildings.fishery), ["Fisherman's house", 'Eel shack']); assert.deepEqual(T.name, ["Fisherman's house", 'Eel shack']); assert.ok(T.cost.gold > 0 && T.cost.gems > 0);
+    for (const s of [0, 1]) {
+      const g = new Sim({ seed: 5, human: s }), S = g.sides[s]; for (const X of g.sides) X.think = 1e9; for (const r of RESOURCES) S[r] = 1e4;
+      assert.equal(g.techState(s, 't7'), 'locked'); assert.equal(S.plan[S.plan.length - 1], 't7', 'last in the AI plan');
+      S.tech.add('l1'); assert.equal(g.buyAt(s, S.keep, 't7'), false, 'not at the keep'); const lodge = g.place(s, 'lodge', 0, true);
+      assert.ok(g.offers('lodge').includes('t7') && g.offers('lodge').length <= 6); const r0 = S.gold; assert.ok(g.buyAt(s, lodge, 't7')); assert.equal(r0 - S.gold, T.cost.gold);
+      const g1 = S.gold, site = g.build(s, 'fishery'); assert.ok(site && !site.done); assert.equal(g1 - S.gold, BUILDINGS.fishery.gold); assert.equal(g.build(s, 'fishery'), null, 'one house'); assert.equal(g.jobOpen(site), false, 'nobody fishes from a building site');
+      assert.equal(g.buyAt(s, site, 'up:fishery'), false); Object.assign(site, { done: true, progress: 1, hp: site.max }); assert.ok(g.jobOpen(site));
+      assert.equal(g.buyAt(s, lodge, 'up:fishery'), false, 'nets are sold at the house'); assert.equal(g.fishHaul(s), JOBS.fishery.haul);
+      const o = g.offer(s, site, 'up:fishery'); assert.equal(o.st, 'ready'); assert.ok(g.canUpgrade(s, site));
+      const p = S.gold; assert.ok(g.buyAt(s, site, 'up:fishery')); assert.equal(p - S.gold, UPGRADES.fishery.cost.gold); assert.equal(g.fishHaul(s), JOBS.fishery.haul + 1);
+      site.hp = 0; g.reap(); assert.equal(g.fishHaul(s), JOBS.fishery.haul, 'no house, no nets');
+    }
+    const g = new Sim({ seed: 5 }), s = 1, S = g.sides[s]; for (const X of g.sides) X.think = 1e9; for (const r of RESOURCES) S[r] = 1e4;
+    for (const id of allTech(0)) if (id !== 't7') S.tech.add(id);
+    for (const id of S.tech) { const t = TECH[id].building; if (t && !g.standing(s, t)) g.place(s, t, 0, true); } g.place(s, 'barracks', 0, true);
+    g.aiTech(s); assert.ok(S.tech.has('t7'), 'an AI town researches the house'); g.runTown(S); const f = g.standing(s, 'fishery'); assert.ok(f && !f.done, 'and lays out the house'); Object.assign(f, { done: true, progress: 1, hp: f.max }); for (const k of UPGRADE_IDS) if (k !== 'fishery') S.ups[k] = UPGRADES[k].max ?? 50;
+    Object.assign(S, { gold: 5000, wood: 5000, gems: 50 }); assert.ok(g.aiUpgrade(s)); assert.equal(S.ups.fishery, 1, 'the AI buys nets too');
+  },
+  'every building type offers a purchasable upgrade of its own, the fisherman\'s house included'() {
+    for (const type of Object.keys(BUILDINGS)) for (const s of [0, 1]) {
+      const keys = UPGRADE_IDS.filter(k => UPGRADES[k].at === type); assert.ok(keys.length, type + ' sells an upgrade');
+      const g = new Sim({ seed: 3, human: s }), S = g.sides[s]; for (const X of g.sides) X.think = 1e9; for (const r of RESOURCES) S[r] = 1e5; for (const k of keys) for (const r of UPGRADES[k].req) S.tech.add(Array.isArray(r) ? r[0] : r);
+      const b = type === 'keep' ? S.keep : g.place(s, type, type === 'farm' ? 1 : 0, true); assert.ok(b, type);
+      assert.ok(keys.some(k => g.offer(s, b, 'up:' + k).st === 'ready' && g.buyAt(s, b, 'up:' + k)), type + ' sells at least one level');
+    }
+  },
   'text is complete'() { for (const id in TECH) assert.ok(TECH[id].name.length === 2 && TECH[id].text.length === 2); },
 };
 // Every research a town may own at once: all but the field arm it forfeits (k=0 keeps cavalry, k=1 keeps pikes).

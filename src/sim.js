@@ -1,6 +1,6 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
 import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES } from './data.js';
-import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT } from './map.js';
+import { W, H, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, riverHalf } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
 import { Pets } from './pets.js';
@@ -45,7 +45,7 @@ export class Sim {
     this.sides = [0, 1].map(s => ({
       s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
       food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, recruited: 0, built: new Set(), razed: 0, spellAt: 0, think: 0.3 * s, picks: 0,
-      econ: { baked: 0, served: 0, eaten: 0, picked: 0, fruit: 0, trades: 0, made: 0, used: 0, lost: 0 }, trade: null, tradeAt: 0, ups: {}, // ups: levels bought of each local upgrade (UPGRADES) // trade: the one open barter order // the staffed buildings' ledger: what was made, delivered and lost on the way
+      econ: { baked: 0, served: 0, eaten: 0, picked: 0, fruit: 0, trades: 0, made: 0, used: 0, lost: 0, caught: 0, landed: 0, fishFood: 0, fishLost: 0 }, trade: null, tradeAt: 0, ups: {}, // ups: levels bought of each local upgrade (UPGRADES) // trade: the one open barter order // the staffed buildings' ledger: what was made, delivered and lost on the way
       mine: { id: -1 - s, x: this.layout.mine[s][0], y: this.layout.mine[s][1], w: 2, h: 2 }, court: this.layout.court[s],
       plan: this.makePlan(),
     }));
@@ -1174,10 +1174,10 @@ export class Sim {
     if (c) { if (c.kind === 'flour') S.grain += c.n; else if (c.kind === 'loaf' && here) b.stock++; else if (c.kind === 'basket' && here) b.grow = 1; // a basket set down: ripe again, for whoever comes next
       else if (c.kind === 'bolt' && here) b.rack++;
       else if (c.kind === 'goods') { if (here && S.trade) { S.trade.stage = 'wait'; S.trade.load = 0; } else this.refundTrade(S); } // back on the stall; no stall left: the input comes back
-      else S.econ.lost++; }
-    u.job = null; this.resumeGather(u);
+      else { if (c.kind === 'fish') S.econ.fishLost += c.n; S.econ.lost++; } } // a creel taken off the river side: the catch is lost, and counted
+    u.job = null; u.fishing = null; this.resumeGather(u);
   }
-  dropCargo(u) { const S = this.sides[u.s]; if (u.cargo.kind === 'goods') { S.trade = null; S.tradeAt = this.time + this.tradeCooldown(u.s); } u.cargo = null; S.econ.lost++; }
+  dropCargo(u) { const S = this.sides[u.s]; if (u.cargo.kind === 'goods') { S.trade = null; S.tradeAt = this.time + this.tradeCooldown(u.s); } if (u.cargo.kind === 'fish') S.econ.fishLost += u.cargo.n; u.cargo = null; S.econ.lost++; }
   stepJob(u, dt) {
     const b = u.job;
     if (!this.jobOpen(b)) return this.release(u);
@@ -1185,6 +1185,7 @@ export class Sim {
     if (b.type === 'orchard') return this.orchardJob(u, b, dt);
     if (b.type === 'market') return this.marketJob(u, b, dt);
     if (b.type === 'range') return this.rangeJob(u, b, dt);
+    if (b.type === 'fishery') return this.fisherJob(u, b, dt);
   }
   at(u, t, dt, reach = 0.35) { if (this.dist(u, t) > reach) { this.approach(u, t, dt); return false; } return true; } // walks there; true once arrived
   // A loaf goes to a nonhero soldier of the town resting in the ranks, out of combat for a while, who carries none yet;
@@ -1232,6 +1233,76 @@ export class Sim {
     u.dir = Math.atan2(this.cx(b) - u.x, this.cy(b) - u.y); b.grow = Math.min(1, b.grow + dt * this.upK(u.s, 'orchard') / J.grow); // the crop ripens only under the orchardist's hand
     if (u.cd <= 0) { u.cd = 1.1; u.swing = 0.35; this.emit('tend', { s: u.s, x: this.cx(b), y: this.cy(b) }); }
     if (b.grow >= 1 - 1e-9) { b.grow = 0; u.cargo = { kind: 'basket', n: J.basket }; }
+  }
+
+  // ---------- fisherman's house ----------
+  // Fish the creel holds before the walk home: JOBS.fishery.haul, one more per level of the house's own upgrade.
+  fishHaul(s) { return JOBS.fishery.haul + UPGRADES.fishery.k * this.upLevel(s, 'fishery'); }
+  // Someone the fisher should run from: a soldier or hero of the other town within r, or anyone at all coming for them.
+  threatAt(s, x, y, r, u = null) { for (const a of this.units) if (a.hp > 0 && a.s !== s && (a.s === 1 - s ? a.type !== 'worker' : u && a.target === u) && Math.hypot(a.x - x, a.y - y) < r) return true; return false; }
+  // Where the house's fisher casts from: an open, walkable cell on the town's own bank whose side touches the water,
+  // off the roads and bridges, joined to the roads and so to the house, with open water (not under a bridge) for the
+  // line; and no enemy near it. The shortest walk from the house; null when no shore can be reached.
+  fishingSpot(b) {
+    const s = b.s, side = s ? 1 : -1, R = this.region(), f = this.fieldTo(b, true), c = this.map.cells, wet = (x, y) => this.wild ? this.wild.wet(x, y) : c[idx(x | 0, y | 0)] === WATER;
+    let best = null, bv = 1e9;
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const i = idx(x, y), cx = x + 0.5, cy = y + 0.5, gap = (cx - riverX(cy)) * side - riverHalf;
+      if (gap < 0 || gap > 1.4 || !this.open(x, y) || this.map.bridge[i] || this.map.lane[i] < 2.5 || R[i] !== this.mainRegion || f[i] >= 1e9) continue;
+      if (![idx(x - 1, y), idx(x + 1, y), idx(x, y - 1), idx(x, y + 1)].some(j => c[j] === WATER)) continue;
+      const hx = riverX(cy) + side * (riverHalf - 0.9), hy = cy; // the float: in the water on the near half, never across it
+      if (!wet(hx, hy) || this.threatAt(s, cx, cy, JOBS.fishery.fear + 1)) continue;
+      if (f[i] < bv) { bv = f[i]; best = { x: cx, y: cy, hx, hy, cell: i }; }
+    }
+    return best;
+  }
+  // Deliver the creel at the house: food credited once, on arrival, for the fish actually caught.
+  landCatch(u, b) {
+    const S = this.sides[u.s], n = u.cargo.n, food = n * JOBS.fishery.food;
+    S.grain += food; S.econ.landed += n; S.econ.fishFood += food; b.landed = (b.landed || 0) + n; u.cargo = null;
+    this.emit('fishLanded', { s: u.s, n, x: this.cx(b), y: this.cy(b) });
+  }
+  // home -> out (walk to the shore) -> wait (line in) -> reel (a real fish on the line) -> wait ... -> back (creel home).
+  // flee: anyone hostile near; home at once with whatever is in the creel, and in for JOBS.fishery.calm seconds.
+  fisherJob(u, b, dt) {
+    const J = JOBS.fishery, wild = this.wild, F = u.fishing ||= { phase: 'home', spot: null, fish: null, t: 0, next: 0, idle: 0, calm: 0 };
+    if (((this.time / R.tick | 0) + u.id) % 5 === 0 && this.threatAt(u.s, u.x, u.y, J.fear, u)) {
+      if (F.phase !== 'flee') this.emit('fisherFlee', { s: u.s, x: u.x, y: u.y });
+      F.phase = 'flee'; F.fish = null; F.calm = this.time + J.calm; // the line goes slack: a hooked fish swims free
+    }
+    if (F.phase === 'flee' || F.phase === 'back' || F.phase === 'home') {
+      if (!this.at(u, b, dt)) return;
+      if (u.cargo) this.landCatch(u, b);
+      if (F.phase === 'flee' && this.time < F.calm) return;
+      F.phase = 'home'; if (!wild) return; // no river life, nothing to fish
+      const spot = this.fishingSpot(b); if (!spot) return; // no shore to be reached: wait at the house
+      Object.assign(F, { phase: 'out', spot, fish: null, idle: this.time });
+      return;
+    }
+    const sp = F.spot;
+    if (F.phase === 'out') {
+      if (!this.open(sp.cell % W, (sp.cell / W) | 0) || this.region()[sp.cell] !== this.mainRegion) { const n = this.fishingSpot(b); if (n) F.spot = n; else F.phase = 'back'; return; }
+      if (Math.hypot(sp.x - u.x, sp.y - u.y) > 0.25) { this.approach(u, { x: sp.x, y: sp.y, r: 0 }, dt); return; }
+      F.phase = 'wait'; F.idle = this.time; u.swing = 0.35; this.emit('cast', { s: u.s, x: sp.hx, y: sp.hy });
+      return;
+    }
+    u.dir = Math.atan2(sp.hx - u.x, sp.hy - u.y); // facing the float
+    if (F.phase === 'reel') {
+      const f = F.fish;
+      if (!f || f.gone || !f.hook || f.hook.u !== u) { F.fish = null; F.phase = 'wait'; return; }
+      F.t += dt; if (u.cd <= 0) { u.cd = 0.45; u.swing = 0.25; }
+      if (F.t >= J.reel && Math.hypot(f.x - sp.hx, f.y - sp.hy) < 0.3 && wild.land(f, u.s)) {
+        u.cargo ||= { kind: 'fish', n: 0 }; u.cargo.n++; this.sides[u.s].econ.caught++;
+        Object.assign(F, { fish: null, phase: 'wait', next: this.time + J.bite, idle: this.time });
+        this.emit('catch', { s: u.s, x: sp.hx, y: sp.hy, n: u.cargo.n });
+      } else if (F.t > J.reel + 4) { F.fish = null; F.phase = 'wait'; F.next = this.time + J.bite; } // it threw the hook
+      return;
+    }
+    // wait: the line is in; a fish swimming near enough on this side bites once the last catch is far enough behind.
+    if (u.cargo && (u.cargo.n >= this.fishHaul(u.s) || this.time - F.idle > J.patience)) { F.phase = 'back'; return; }
+    if (this.time < F.next) return;
+    const f = wild.bite(u.x, u.y, u.s, J.cast);
+    if (f) { Object.assign(F, { fish: f, phase: 'reel', t: 0 }); wild.hook(f, u, sp.hx, sp.hy); u.swing = 0.35; this.emit('bite', { s: u.s, x: f.x, y: f.y }); }
   }
 
   // ---------- range workshop ----------

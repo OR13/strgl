@@ -206,6 +206,7 @@ function drain() {
       if (e.type === 'campClear') log('Neutral camp defeated', 'u');
       if (e.type === 'level' && f) log(`${f.units[e.unit]} reaches level ${e.level}`, cls);
       if (e.type === 'built' && f && e.building === 'lodge') log(`${n} raises a ${f.buildings.lodge.toLowerCase()}`, cls);
+      if (e.type === 'built' && f && e.building === 'fishery') log(`${n} raises a ${f.buildings.fishery.toLowerCase()} by the river road`, cls);
       if (e.type === 'built' && f && e.building === 'musichall') log(`${n} raises a ${f.buildings.musichall.toLowerCase()}`, cls);
       if (e.type === 'built' && f && e.building === 'tavern') log(`${n} opens a ${f.buildings.tavern.toLowerCase()}`, cls);
       if (e.type === 'meal' && e.first && f) log(`${f.units[e.unit]} sits down at the ${f.buildings.tavern.toLowerCase()}`, cls);

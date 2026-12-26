@@ -43,6 +43,11 @@ export function drawBird(p, b, x, y, z, dir, t) {
 }
 // surface: height of the water. A swimming fish is only a dark shape under it.
 export function drawFish(p, f, x, alt, z, t, surface, night) {
+  if (f.hook) { // on the line: thrashing at the surface, silver flashing
+    p.at(x, surface + 0.03 + Math.abs(Math.sin(t * 13 + f.id)) * 0.05, z, f.dir, 1.3, Math.sin(t * 19 + f.id) * 0.35);
+    p.box(0, 0, 0, .08, .13, .3, '#b9c4cf').box(0, .055, 0, .06, .035, .26, '#4f7186').box(0, 0, -.19, .03, .15, .09, '#4f7186', 0, Math.sin(t * 30) * 0.6);
+    return;
+  }
   if (!f.jump) { p.at(x, surface + 0.015, z, f.dir + Math.sin(t * 5 + f.id) * 0.15).put('flat', 0, 0, 0, .09, .01, .26, night > 0.5 ? '#0a1430' : '#1a3161').put('flat', 0, 0, -.17, .05, .01, .1, night > 0.5 ? '#0a1430' : '#1a3161'); return; }
   const k = Math.min(1, f.jump.k), rise = Math.cos(k * Math.PI) * 0.85 * Math.PI / f.jump.dur;
   p.at(x, surface + alt, z, f.dir, 1.45, -Math.atan2(rise, 1.6));
@@ -106,6 +111,9 @@ export function drawWildlife(view, wild, p, alpha, dt, t, lamps) {
 
 export function wildEvent(view, e) {
   if (e.type === 'splash') view.burst(5, e.x, 0.06, e.y, 1.2, { c: '#cfe6ff', life: 0.4, size: 0.07 });
+  else if (e.type === 'cast' || e.type === 'bite') view.burst(e.type === 'bite' ? 6 : 3, e.x, -0.2, e.y, 1.1, { c: '#cfe6ff', life: 0.35, size: 0.06 }); // the float goes in; a fish takes it
+  else if (e.type === 'catch') view.burst(8, e.x, -0.1, e.y, 1.6, { c: e.s ? '#8fa0a8' : '#e6f2ff', life: 0.5, size: 0.07 });
+  else if (e.type === 'fishLanded') view.burst(5, e.x, 0.8, e.y, 1.2, { c: e.s ? '#4a4f3a' : '#b9c4cf', life: 0.45, size: 0.08 });
   else if (e.type === 'struck') view.burst(e.kill ? 7 : 4, e.x, 0.5, e.y, 1.6, { c: e.kill ? '#b03a2a' : '#e6cb95', life: 0.4, size: 0.08 });
   else if (e.type === 'butcher') view.burst(2, e.x, 0.3, e.y, 1.1, { c: '#b8552f', life: 0.35, size: 0.07 });
   else if (e.type === 'spitted') view.burst(6, e.x, 0.6, e.y, 1.3, { c: '#ffc23a', k: 'glow', life: 0.4, size: 0.07 });
