@@ -3871,7 +3871,7 @@ const tests = {
       drawBuilding(p, { id: 1, s, type: 'home', x: 10, y: 10, w: 2, h: 1, hp: 1, max: 1, done: true, progress: 1, flash: 0, look }, 0, 0); return calls;
     };
     const good = [], evil = []; for (let look = 0; look < 64; look++) { good.push(draw(0, look)); evil.push(draw(1, look)); }
-    assert.ok(good.every(c => c.includes('box:#857c70') && c.includes('box:#7d818f') && !c.includes('drum:#3f3329')), 'a cottage: a chimney and square plinth, not a circular hut base (small flower pots may be round)');
+    assert.ok(good.every(c => c.includes('box:#857c70') && c.includes('box:#7d818f') && !c.includes('drum:#3f3329')), 'a cottage: a chimney and low fitted stone sill, not a circular hut base (small flower pots may be round)');
     assert.ok(evil.every(c => c.some(k => k.startsWith('drum:')) && c.includes('cone:#e3d9b8') && !c.includes('box:#857c70')), 'a hut: round hide walls, bone stakes, no chimney');
     assert.ok(new Set(good.map(c => c.join())).size >= 6 && new Set(evil.map(c => c.join())).size >= 6, 'seeded variants');
     const town = seed => { const g = quiet(seed); for (const s of [0, 1]) { for (const t of TOWN_LOTS) g.place(s, t, 0, true); g.sides[s].gold = g.sides[s].wood = 1e4; g.buildHome(s); g.buildHome(s); } return g.buildings.filter(b => b.type === 'home').map(b => [b.s,b.x,b.y,b.w,b.h,b.look]); };

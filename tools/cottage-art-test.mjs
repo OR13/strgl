@@ -4,13 +4,25 @@ import {Pen,drawBuilding,homeDimensions,homeVent,homeRoofHeight} from '../src/mo
 import {Sim,TOWN_LOTS} from '../src/sim.js';
 import {idx} from '../src/map.js';
 function inspect(b){
- const parts=[],batches=Object.fromEntries(['box','cone','pyr','blob','drum','glow'].map(k=>[k,{add(m){parts.push({k,m:m.clone()});}}]));
+ const parts=[],batches=Object.fromEntries(['box','cone','pyr','blob','drum','glow'].map(k=>[k,{add(m,c){parts.push({k,m:m.clone(),c:c.getHexString()});}}]));
  drawBuilding(new Pen(batches),b,0,0);
  const D=homeDimensions(b),cx=b.x+b.w/2,cz=b.y+b.h/2,front=parts.find(({k,m})=>{
    if(k!=='box')return false;const p=new THREE.Vector3(),q=new THREE.Quaternion(),scale=new THREE.Vector3();m.decompose(p,q,scale);
    return Math.abs(scale.x-D.doorWidth)<1e-5&&Math.abs(scale.y-D.doorHeight)<1e-5&&Math.abs(p.x-cx)<1e-5&&p.z>cz&&p.z<cz+b.h/2;
  });assert(front,'adult opening centred on its actual south entrance');
  const roof=parts.filter(({m})=>m.elements[13]>D.eave+.12).map(({k,m})=>[k,...m.elements.map(n=>Math.round(n*1000))]);
+ const goodLeaves=new Set(['375c30','527a36','73964b']),evilLeaves=new Set(['4f543a','606047','76734b']);
+ const leaves=parts.filter(o=>o.k==='blob'&&(b.s?evilLeaves:goodLeaves).has(o.c));
+ assert(parts.length<=80,'bounded model even at maximum seeded detail');
+ if(!b.s){
+   assert(leaves.length>=11&&leaves.length<=15,'ivy climbs every Good cottage and rests on eaves');
+   assert(leaves.some(o=>o.m.elements[13]>D.eave),'roof ivy visible from elevated camera');
+   assert(leaves.some(o=>o.m.elements[13]<.3),'ivy grows from low wall');
+   assert(parts.some(o=>o.c==='7d818f'&&o.m.elements[13]<.08),'low fitted stone collar');
+ }else assert(leaves.length<=10,'occasional blighted ivy, not a green blanket');
+ for(const o of leaves){const p=new THREE.Vector3(),q=new THREE.Quaternion(),s=new THREE.Vector3();o.m.decompose(p,q,s);
+   assert(p.y>D.eave||Math.abs(p.x-cx)-s.x*.5>=D.doorWidth*.5-.025||p.z<cz+b.h*.25,'ivy stays off adult entry');
+ }
  const [vx,vy,vz]=homeVent(b);assert.ok(Math.abs(vx)<b.w/2&&Math.abs(vz)<b.h/2&&vy<=homeRoofHeight(b)+.05);
  return JSON.stringify(roof);
 }
