@@ -204,6 +204,50 @@ export function swampCoast(p,map,reserved,elevation) {
     p.put('blob',.23,.76,-.06,.25,.22,.21,'#56603a');
     for(let k=0;k<2;k++)p.put('blob',-.22+k*.18,.45+k*.12,.11,.15,.21,.13,'#685343');
   };
+  // A contorted swamp willow, with a crown of draped leaf strands rather than a
+  // round tree blob. Every branch is attached to a visible fork and every root ends
+  // against the muddy ground. Keep the crown entirely on land, away from berths.
+  const willow=(x,z,size,q)=>{
+    const base=elevation(x,z),yaw=q()*6.28,side=q()<.5?-1:1,bark='#493b35',deep='#372f32',pale='#685447',leaf=['#3e4b31','#4e5d38','#5d6540','#3e5437'];
+    p.at(x,base,z,yaw,size);
+    p.put('blob',0,.012,0,.92,.12,.84,'#363a2d');
+    const limb=(a,b,w,c,depth=w)=>{
+      const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],L=Math.hypot(dx,dy,dz);
+      p.box((a[0]+b[0])*.5,(a[1]+b[1])*.5,(a[2]+b[2])*.5,w,L,depth,c,
+        Math.atan2(dz,dy),0,-Math.atan2(dx,Math.hypot(dy,dz)));
+    };
+    const bend=[side*.18,.82,-.07],fork=[side*.11,1.59,.05];
+    limb([0,.04,0],bend,.32,deep,.30);limb(bend,fork,.24,bark,.23);
+    limb([-.09,.1,.13],[side*.14,1.06,.07],.055,pale,.09);
+    for(let k=0;k<6;k++){
+      const a=k*Math.PI/3+q()*.44,len=.47+q()*.31,dx=Math.cos(a)*len,dz=Math.sin(a)*len;
+      // The outer root follows the real sloping bed rather than being suspended.
+      const wx=x+size*(dx*Math.cos(yaw)+dz*Math.sin(yaw)),wz=z+size*(-dx*Math.sin(yaw)+dz*Math.cos(yaw));
+      const endY=Math.max(-.15,Math.min(.18,(elevation(wx,wz)-base)/size+.025));
+      limb([0,.27,0],[dx*.55,.12,dz*.55],.115,bark,.09);
+      limb([dx*.55,.12,dz*.55],[dx,endY,dz],.078,deep,.075);
+    }
+    for(let k=0;k<5;k++){
+      const angle=k*1.256+q()*.4,reach=.67+q()*.56,dx=Math.cos(angle)*reach,dz=Math.sin(angle)*reach;
+      const start=[fork[0]+(q()-.5)*.10,1.20+q()*.40,fork[2]],mid=[dx*.55,1.83+q()*.35,dz*.54],tip=[dx,1.67+q()*.36,dz];
+      limb(start,mid,.13,bark,.10);limb(mid,tip,.085,pale,.073);
+      const down=[dx*1.04,tip[1]-.36-q()*.28,dz*1.04];limb(tip,down,.05,deep,.045);
+      // Heavy hanging curtains, varying drop lengths and dark olive/lichen tones.
+      p.put('blob',mid[0],mid[1]-.09,mid[2],.67+q()*.21,.37+q()*.15,.60,pick(q,leaf));
+      p.put('blob',tip[0]*.90,tip[1]-.13,tip[2]*.93,.54+q()*.20,.35+q()*.13,.52,pick(q,leaf));
+      const vines=3+((q()*2)|0);
+      for(let j=0;j<vines;j++){
+        const bx=tip[0]+(q()-.5)*.51,bz=tip[2]+(q()-.5)*.49,h=.55+q()*.82,drop=tip[1]-.06-h;
+        limb([bx,tip[1]-.08,bz],[bx+(q()-.5)*.12,drop,bz+.035],.052,pick(q,leaf),.055);
+        // Long leafy tassels give the curtain the characteristic cascading willow outline.
+        p.put('blob',bx,drop+h*.40,bz,.19,.57+h*.20,.18,pick(q,leaf))
+          .put('blob',bx+(q()-.5)*.055,drop+.14,bz,.145,.32,.14,pick(q,leaf));
+      }
+    }
+    // A broken central crown sprouts one short leafless fork above the drooping mass.
+    limb(fork,[side*.28,2.12,.02],.12,bark,.10);limb([side*.28,2.12,.02],[side*.47,2.36,.07],.06,pale,.065);
+    if(q()<.65)p.put('blob',side*.18,.44,-.16,.22,.24,.18,'#65603f');
+  };
   const rush=(x,z,wet=false)=>{
     const base=elevation(x,z),yaw=r()*6.28;
     p.at(x,base,z,yaw);
@@ -249,6 +293,55 @@ export function swampCoast(p,map,reserved,elevation) {
     if(habitat>.43&&r()<.80){
       const px=x+(r()-.5)*1.25,z=T.shoreY(px)+.15+r()*.48;
       if(clear(px,z,true))rush(px,z,true);
+    }
+  }
+  // Separate fixed stream for mature willows and debris; growing the mess does not
+  // move previously seeded clusters. Tamarisk-like silhouettes and mossy driftwood
+  // pile up in irregular wet pockets, not in a fence along the sea.
+  const wrack=rng(map.seed+25437),willows=[];
+  for(let x=W/2+11+wrack()*5;x<W-12;x+=4.7+wrack()*5.5){
+    const habitat=marshProfile(x,map.seed);
+    if(marshBank(x,T)<.35||wrack()>.48+.43*habitat)continue;
+    for(let n=0;n<5;n++){
+      const px=x+(wrack()-.5)*3.2,z=T.shoreY(px)-(1.75+wrack()*1.35);
+      if(!clear(px,z)||seen.some(a=>Math.hypot(a[0]-px,a[1]-z)<1.05)||willows.some(a=>Math.hypot(a[0]-px,a[1]-z)<3.05))continue;
+      // Broad willow foliage stays over dry land; a boat never clips a hanging branch.
+      if(T.sea(px-1.48,z+1.48)||T.sea(px+1.48,z+1.48)||T.mountain(px,z)>.18)continue;
+      willow(px,z,.90+wrack()*.25,wrack);willows.push([px,z]);break;
+    }
+  }
+  // Tangled tidal debris caught on the wet sand and among roots. Only tiny floating
+  // natural fragments occur in navigable shallow water; all branches sit at water level.
+  for(let x=W/2+8+wrack()*3;x<W-9;x+=1.75+wrack()*2.6){
+    const habitat=marshProfile(x,map.seed),wetness=marshBank(x,T);
+    if(wetness<.32||wrack()>.35+.45*habitat)continue;
+    const n=2+((wrack()*3)|0);
+    for(let j=0;j<n;j++){
+      const px=x+(wrack()-.5)*1.7,z=T.shoreY(px)-(.12+wrack()*2.25);
+      if(!clear(px,z)||seen.some(a=>Math.hypot(a[0]-px,a[1]-z)<.30))continue;
+      const base=elevation(px,z),yaw=wrack()*6.28;
+      p.at(px,base,z,yaw);
+      p.put('blob',0,.035,0,.54+wrack()*.36,.12,.41+wrack()*.18,wrack()>.46?'#3e5031':'#53583a');
+      if(wrack()>.41){
+        const len=.44+wrack()*.58;
+        p.box(0,.10,0,len,.115,.11,'#544138',0,.16,.11)
+          .box(-len*.20,.125,.04,.32,.055,.065,'#75624d',0,.76,-.12)
+          .box(len*.16,.14,-.10,.23,.065,.085,'#3d3330',0,-.65,.18);
+      }
+      if(wrack()<.66){
+        // Rotted leaf mats, tangled broad algae foliage and snapped stalks.
+        p.put('blob',-.13,.08,.12,.24,.09,.20,'#59643d').put('blob',.17,.07,-.07,.24,.10,.22,'#3e5037');
+        p.box(.08,.13,.12,.04,.25,.04,'#4c4832',.35,0,-.6);
+      }
+    }
+    if(habitat>.40&&wrack()<.62){
+      const px=x+(wrack()-.5)*1.26,z=T.shoreY(px)+.16+wrack()*.48;
+      if(clear(px,z,true)){
+        p.at(px,-.304,z,wrack()*6.28);
+        p.box(0,.005,0,.41+wrack()*.23,.06,.105,'#5c493a',0,.15,.08)
+          .box(.02,.024,0,.28,.028,.065,'#8e7960').box(.09,.017,-.12,.18,.04,.055,'#3f3530',0,.75);
+        p.put('flat',-.13,.005,.07,.24,.012,.10,'#59643b',0,.24);
+      }
     }
   }
 }
