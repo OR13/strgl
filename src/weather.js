@@ -205,12 +205,24 @@ export const GROUND_VERT_DECL = 'attribute float aShore; varying float vShore; v
 export const GROUND_VERT_MAIN = 'vShore = aShore; vWPos = position;\n';
 export const GROUND_FRAG_DECL = 'uniform float uWet, uRain, uLightning, uTime; varying float vShore; varying vec3 vWPos;\n';
 export const GROUND_FRAG_MAIN = `
-  float gn = sin(vWPos.x * 1.3 + sin(vWPos.z * 0.9) * 2.0) + sin(vWPos.z * 1.7 + cos(vWPos.x * 0.7) * 2.0);
-  float flatMask = smoothstep(-0.04, 0.0, vWPos.y) * smoothstep(0.25, 0.7, vShore);
-  float pud = smoothstep(0.55, 0.95, gn) * flatMask * smoothstep(0.15, 0.85, uWet);
+  // Rare, independently jittered depressions: each potential spot has its own centre, scale,
+  // rotational orientation and ragged rim. No periodic sine lattice of equally sized pools.
+  vec2 pw = vWPos.xz / 3.6;
+  vec2 pi = floor(pw), pf = fract(pw);
+  float pa = fract(sin(dot(pi, vec2(127.1,311.7))) * 43758.5453);
+  float pb = fract(sin(dot(pi, vec2(269.5,183.3))) * 43758.5453);
+  float pc = fract(sin(dot(pi, vec2(419.2,79.7))) * 43758.5453);
+  vec2 centre = vec2(.29+.42*pb,.29+.42*pc), offset = pf-centre;
+  float turn = pa*6.2831853;
+  vec2 ellipse = mat2(cos(turn),-sin(turn),sin(turn),cos(turn))*offset;
+  vec2 radius = vec2(.08+.16*pc,.055+.13*pb);
+  float rag = .06*sin(ellipse.x*58.+pc*15.)+.065*sin(ellipse.y*44.+pb*13.);
+  float basin = length(ellipse/radius)+rag;
+  float flatMask = smoothstep(-.04,0.,vWPos.y)*(1.-smoothstep(.07,.42,vWPos.y))*smoothstep(.35,1.2,vShore);
+  float pud = step(pa,.22)*(1.-smoothstep(.70,1.07,basin))*flatMask*smoothstep(.30,.85,uWet);
   diffuseColor.rgb *= mix(1.0, 0.84, clamp(uWet * (0.65 + 0.35 * flatMask), 0.0, 1.0));
   float pr = 0.0;
-  if (uRain > 0.1 && pud > 0.05) { vec2 id = floor(vWPos.xz * 1.5); float h = fract(sin(dot(id, vec2(91.7, 241.3))) * 43758.5); float ph = fract(uTime * 1.2 + h); float d = length(fract(vWPos.xz * 1.5) - 0.5); pr = step(h, uRain * 0.6) * step(abs(d - ph * 0.4), 0.06) * (1.0 - ph); }
+  if (uRain > 0.1 && pud > 0.05) { float h = fract(pb*17.31+pc*2.71); float ph = fract(uTime * 1.2 + h); float d = length(ellipse/radius)*.42; pr = step(h, uRain * 0.6) * step(abs(d - ph * 0.4), 0.06) * (1.0 - ph); }
   vec3 skyCol = vec3(0.22, 0.30, 0.44) + vec3(0.42, 0.54, 0.72) * uLightning;
   diffuseColor.rgb = mix(diffuseColor.rgb, skyCol, pud * (0.18 + 0.22 * uLightning + 0.16 * pr));
 `;
