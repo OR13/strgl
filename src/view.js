@@ -472,7 +472,7 @@ const FX = [{ core: '#fff8dc', main: '#ffd75a', alt: '#7cc4ff', deep: '#3f8cff',
 const MAX_FX = 40; // rings, beams and pillars alive at once
 // Only effects whose event coordinates denote land actors/contact, not boats,
 // roofs, airborne wildlife, or render-generated particles with absolute Y.
-const LAND_FX_EVENTS = new Set(['hit','slam','boom','heal','drain','sig','power','shard','raise','unrisen','rise','grace','death','level']);
+const LAND_FX_EVENTS = new Set(['hit','slam','boom','heal','drain','sig','power','shard','raise','unrisen','rise','grace','death','level','wallDown']);
 
 // Every tree on the battlefield and in its forest border, from the match's own dice. Returns, for each tree on the map,
 // where its top really is.
