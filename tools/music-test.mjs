@@ -92,7 +92,7 @@ async function suite(name, opts) {
     await until(() => __strgl.audio.theme === 1); a = await audio(); assert.ok(a.decks <= 2, 'crossfade is two decks at most'); assert.equal(a.bar, 0, 'a new battle starts the score from the top'); assert.equal(a.intervals, base + 1);
     await sleep(1700); a = await audio(); assert.equal(a.decks, 1, 'Good must be gone after the crossfade'); assert.equal(a.theme, 1);
     await sleep(2500); const evilPeak = await loud(3500); assert.ok(evilPeak > 0.004 && evilPeak < 0.14, 'Evil score level: ' + evilPeak); note.push(`Evil live peak ${evilPeak.toFixed(3)}`);
-    await menu(); await press('#sides [data-side="1"]'); await until(() => __strgl.audio.theme === 1 && __strgl.audio.bar === 0); await sleep(1700);
+    await menu(); await press('#restart'); await until(() => __strgl.audio.theme === 1 && __strgl.audio.bar === 0); await sleep(1700);
     a = await audio(); assert.equal(a.decks, 1, 'a second battle on the same side must not stack scores'); assert.equal(a.intervals, base + 1); assert.equal(a.ctxs, 1);
     done.push('Resume leaves the score alone; Evil crossfades in from bar 0; replaying restarts without stacking');
 

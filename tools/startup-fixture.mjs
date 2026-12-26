@@ -8,7 +8,7 @@ const server = await startServer('0');
 let browser;
 try {
   browser = await launchFixtureBrowser(chromium);
-  for (const selector of [null, '#sides button', '#watch']) {
+  for (const selector of [null, '#sides [data-side="0"]', '#sides [data-side="1"]', '#watch']) {
     const page = await browser.newPage();
     await page.addInitScript(() => {
       const queue = [];
@@ -20,6 +20,8 @@ try {
       };
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/?seed=7`);
+    assert.equal(await page.locator('#restart').isVisible(), false);
+    await page.locator('#diff [data-rate="1.3"]').evaluate(b => b.click());
     const result = await page.evaluate(selector => {
       const { sim: title, view } = __strgl;
       let ticks = 0, lastPlant = -1, maxChunk = 0, renders = 0;
@@ -60,6 +62,20 @@ try {
       assert.ok(result.silent);
     }
     assert.ok(Math.abs(result.elapsed - 0.05) < 1e-9);
+    if (selector) {
+      const before = await page.evaluate(() => ({
+        seed: __strgl.sim.map.seed, side: __strgl.sim.human, rates: __strgl.sim.sides.map(s => s.rate)
+      }));
+      await page.locator('#menu').evaluate(b => b.click());
+      await page.locator('[data-speed="2"]').evaluate(b => b.click());
+      await page.locator('#restart').evaluate(b => b.click());
+      const after = await page.evaluate(() => ({
+        seed: __strgl.sim.map.seed, side: __strgl.sim.human, rates: __strgl.sim.sides.map(s => s.rate),
+        time: __strgl.sim.time, speed: __strgl.speed, paused: __strgl.paused
+      }));
+      assert.notEqual(after.seed, before.seed);
+      assert.deepEqual(after, { ...before, seed: after.seed, time: 0, speed: 2, paused: false });
+    }
     await page.close();
   }
   console.log('Title warmup, player start and spectator start passed.');

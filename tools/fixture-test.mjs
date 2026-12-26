@@ -181,7 +181,7 @@ async function suite(name, opts) {
       assert.ok(p[0] > 20 && p[0] < VW - 20 && p[1] > 100 && p[1] < VH - 60, 'castle not on screen: ' + p);
       await (touch ? page.touchscreen.tap(...p) : page.mouse.click(...p)); await verifyKeepRadial(page, 0); await openOverview(page, press, 0);
       assert.equal(await page.evaluate(() => document.querySelector('#research-panel').dataset.mode), 'own');
-      await shot('research'); await page.keyboard.press('Escape'); await page.waitForFunction(() => __strgl.panel === -1); await press('#resume');
+      await shot('research'); await page.keyboard.press('Escape'); await page.waitForFunction(() => __strgl.panel === -1);
       const t = await page.evaluate(() => { document.activeElement?.blur(); return __strgl.sim.time; }); await page.keyboard.press(' ');
       await page.waitForFunction(t => __strgl.speed === 1 && __strgl.sim.time > t + 0.5, t, { timeout: 15000 });
     });

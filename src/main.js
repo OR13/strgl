@@ -5,7 +5,7 @@ import { makeRadial } from './radial.js';
 import { W, H } from './map.js';
 import { icon } from './icons.js';
 import { mountHud, updateHud } from './hud.js';
-import { play, wake, sound, set, tune, watch, stat } from './audio.js';
+import { play, wake, resetMatchAudio, sound, set, tune, watch, stat } from './audio.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const LANE = ['north road', 'middle road', 'south road'];
@@ -17,15 +17,25 @@ try { view = new View($('#view')); } catch (e) { $('#lead').textContent = 'strgl
 // Tapping a building opens its radial menu: that building's own upgrades, bought there and nowhere else. It never pauses.
 const radial = makeRadial({ root: $('#radial'), view, sim: () => sim, me: () => me, over: () => over,
   buy: (b, id) => { const ok = sim.buyAt(me, b, id); if (!ok) play('no'); refresh(); return ok; } });
-// The Main Menu, and the overview opened from it, own the one real pause: no simulation tick runs while either is up.
+// The Main Menu, and the faction overview, own the one real pause: no simulation tick runs while either is up.
 const menuUp = () => $('#title').classList.contains('open'), paused = () => started && (menuUp() || panel >= 0);
 
 // ---------- match setup ----------
-function start(side) {
-  const fixed = +new URLSearchParams(location.search).get('seed'), seed = fixed > 0 ? fixed | 0 : (Math.random() * 1e6) | 0; // ?seed=N replays one battlefield
+const matchTimers = new Set();
+function laterInMatch(callback, delay) {
+  const timer = setTimeout(() => { matchTimers.delete(timer); callback(); }, delay);
+  matchTimers.add(timer);
+}
+function start(side, restart = false) {
+  const fixed = +new URLSearchParams(location.search).get('seed');
+  let seed = !restart && fixed > 0 ? fixed | 0 : (Math.random() * 1e6) | 0; // ?seed=N replays one battlefield
+  if (restart && seed === sim.map.seed) seed++;
+  for (const timer of matchTimers) clearTimeout(timer);
+  matchTimers.clear();
+  keys.clear(); fingers.clear(); swallowed.clear(); tap = null; moving = false;
   me = side; over = false; acc = 0; alarmed = -99;
   sim = new Sim({ seed, human: side, rates: side < 0 ? [1, 1] : [0, 1].map(s => s === side ? 1 : rate) });
-  view.me = side; view.load(sim); setFollow(true); setSpeed(1); $('#log').replaceChildren();
+  view.me = side; view.load(sim); setFollow(restart ? view.auto : true); setSpeed(restart ? speed : 1); $('#log').replaceChildren();
   document.documentElement.classList.toggle('evil', side === 1);
   // Open on the player's own town; on a narrow (portrait) screen slide toward the keep so it is on screen to tap.
   const k = side >= 0 && sim.sides[side].keep, kx = k && k.x + k.w / 2, reach = Math.max(0, view.zoom * view.lw / view.lh / 2 - 3.2);
@@ -36,23 +46,29 @@ function start(side) {
 }
 // Opening the menu freezes the battle at the tick it has reached (the speed setting itself is left alone, so Resume
 // restores exactly what was running, a pause included); leftover frame time is dropped so nothing catches up later.
-function openMenu(text) { radial.close(); closeResearch(false); acc=0; $('#title').classList.add('open'); $('#resume').hidden=!started||over; $('#overview').hidden=!started; if(text) $('#lead').textContent=text; }
+function openMenu(text) { radial.close(); closeResearch(false); acc=0; $('#title').classList.add('open'); $('#resume').hidden=!started||over; $('#restart').hidden=!started; $('#field').inert=true; if(text) $('#lead').textContent=text; }
 
 // ---------- town overview ----------
-// Opened from the Main Menu, while the battle is paused: the whole research graph, resources, recruitment and heroes.
+// Opened from either health orb, while the battle is paused: the whole research graph, resources, recruitment and heroes.
 // `panel` is the faction on show (-1 when closed). Nothing is bought here: every upgrade is bought at its own building.
 let panel = -1, opened = 0, press = null;
 const shown = () => panel < 0 ? Math.max(0, me) : panel, mine = () => panel >= 0 && panel === me && !over;
 const host = (s, id) => FACTIONS[s].buildings[TECH[id].at];
 function price(c) { return RESOURCES.filter(k=>c[k]).map(k=>`${c[k]} ${LABELS[k].toLowerCase()}`).join(' · '); }
 function openResearch(s) {
-  $('#title').classList.remove('open'); // still paused: the overview is part of the menu
+  if (!started || menuUp()) return;
+  radial.close(); keys.clear(); acc = 0; $('#field').inert = true;
   const el = $('#research-panel'), f = FACTIONS[s];
   panel = s; opened = performance.now(); tipId = null; el.className = 'open ' + f.id; el.dataset.side = s; el.dataset.mode = mine() ? 'own' : 'readonly';
   setText($('#rp-title'), `${f.name} research overview`); setText($('#rp-swap'), `Show ${FACTIONS[1 - s].name}`);
   buildTree(); refresh(); $('#rp-close').focus({ preventScroll: true });
 }
-function closeResearch(back = true) { if (panel < 0) return; panel = -1; tipId = null; $('#research-panel').className = ''; $('#rp-close').blur(); if (back) openMenu(); } // back to the menu, still paused
+function closeResearch(restoreFocus = true) {
+  if (panel < 0) return;
+  const orb = $('#orb' + panel);
+  panel = -1; tipId = null; press = null; $('#research-panel').className = ''; $('#field').inert = false;
+  if (restoreFocus) orb.focus({ preventScroll: true });
+}
 function buildTree() {
   const s=shown(), box=$('#tree'); box.replaceChildren();
   const ns='http://www.w3.org/2000/svg', svg=document.createElementNS(ns,'svg');
@@ -120,8 +136,6 @@ function tip(id) {
 function activate(id, e) {
   if (panel < 0) return;
   const now = performance.now(), byPointer = !!(e && e.detail), p = byPointer ? press : null; press = null;
-  // A pointer click counts only if it was pressed on this very node and stayed put. The tap that opened the screen from
-  // the map also lands a click on whatever node appeared under the finger: it has no press here, so it selects nothing.
   if (byPointer && (!p || p.id !== id || !p.ok || now - opened < 350 || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 12)) return;
   tip(id); refresh(); if (matchMedia('(max-width:760px)').matches) $('#tip').scrollIntoView({ block: 'nearest' }); // inspect only: nothing is bought from the overview
 }
@@ -169,7 +183,7 @@ function refresh() {
   if(tipId){const tr=TECH[tipId],build=tr.building&&sim.buildings.find(x=>x.s===s&&x.type===tr.building&&x.hp>0);const note=(build?(build.done?'done':Math.floor(build.progress*100)):'none')+(over?'x':'');if(changed||$('#tip').dataset.note!==String(note)){ $('#tip').dataset.note=String(note); tip(tipId); }}
 }
 function log(text, cls) {
-  const li = document.createElement('li'); li.textContent = text; li.className = cls; $('#log').append(li); while ($('#log').children.length > 4) $('#log').firstChild.remove(); setTimeout(() => li.remove(), 7000);
+  const li = document.createElement('li'); li.textContent = text; li.className = cls; $('#log').append(li); while ($('#log').children.length > 4) $('#log').firstChild.remove(); laterInMatch(() => li.remove(), 7000);
 }
 // ---------- events from the simulation ----------
 const SOUND = { hit: 'hit', chop: null, shoot: 'shoot', boom: 'boom', slam: 'boom', heal: 'heal', razed: 'razed', built: 'built', wave: 'wave', grace: 'heal', rise: 'heal', level: 'heal' };
@@ -203,7 +217,7 @@ function finish(e) {
   over = true; setFollow(false); view.aim(e.x, e.y); radial.update(); if (panel >= 0) { $('#research-panel').dataset.mode = 'readonly'; tip(tipId); }
   const t = `${sim.time / 60 | 0}m ${sim.time % 60 | 0}s`;
   tune(-1); play(me < 0 || e.s === me ? 'win' : 'lose');
-  const g = sim; setTimeout(() => { if (sim === g) openMenu(me < 0 ? `${FACTIONS[e.s].name} won in ${t}. Pick a side.` : e.s === me ? `Victory in ${t}. Again?` : `Your keep fell after ${t}. Try again?`); }, 3500);
+  laterInMatch(() => openMenu(me < 0 ? `${FACTIONS[e.s].name} won in ${t}. Pick a side.` : e.s === me ? `Victory in ${t}. Again?` : `Your keep fell after ${t}. Try again?`), 3500);
 }
 
 // ---------- input ----------
@@ -229,13 +243,25 @@ for (const [id, key, label, on, apply] of [['#weather', 'weather', 'Weather', wp
 $('#menu').onclick = () => openMenu('Paused. The towns run themselves; tap a building to choose what it learns.');
 const pickDiff = b => { rate = +b.dataset.rate; $$('#diff button').forEach(x => x.setAttribute('aria-checked', x === b)); };
 $$('#diff button').forEach(b => b.onclick = () => pickDiff(b)); pickDiff($('#diff [data-rate="1"]'));
-const begin=side=>{wake();$('#title').classList.remove('open');started=true;start(side);tune(side<0?0:side,true);}; // your faction's score; a spectator opens on Good's and then follows the camera
-$('#resume').onclick=()=>{$('#title').classList.remove('open');};
-$('#overview').onclick=()=>openResearch(Math.max(0,me));
+function begin(side, restart = false) {
+  wake();
+  if (restart) resetMatchAudio();
+  $('#title').classList.remove('open');
+  $('#field').inert = false;
+  started = true;
+  start(side, restart);
+  tune(side < 0 ? 0 : side, true);
+}
+$('#resume').onclick = () => {
+  $('#title').classList.remove('open');
+  $('#field').inert = false;
+};
+$('#restart').onclick = () => begin(me, true);
+for (const s of [0, 1]) $('#orb' + s).onclick = () => openResearch(s);
 $('#rp-swap').onclick=()=>openResearch(1-shown());
 $$('#sides button').forEach(b => b.onclick = () => begin(+b.dataset.side)); $('#watch').onclick = () => begin(-1);
 
-// A press that stays put is a tap, and a tap on a keep opens that faction's research. Anything that travels past the
+// A press that stays put is a tap, and a tap on a building opens its radial. Anything that travels past the
 // slop, lasts too long or involves a second finger is camera movement and never opens anything.
 // While a radial menu is open, a press on the map only closes it: that whole gesture (every finger of it, until all are
 // lifted) neither pans, pinches nor opens anything, so a dismissal can never turn into a click on the battlefield.
@@ -267,7 +293,7 @@ cv.onpointerup = cv.onpointercancel = e => {
 };
 cv.addEventListener('wheel', e => { e.preventDefault(); view.setZoom(view.zoom * Math.exp(Math.sign(e.deltaY) * Math.min(0.15, Math.abs(e.deltaY) * 0.004))); }, { passive: false });
 $('#rp-close').onclick = closeResearch;
-$('#research-panel').onclick = e => { if (e.target === e.currentTarget && performance.now() - opened > 350) closeResearch(); }; // tap outside the sheet: back to the menu
+$('#research-panel').onclick = e => { if (e.target === e.currentTarget && performance.now() - opened > 350) closeResearch(); }; // tap outside the sheet: back to battle
 
 // A research hotkey opens the radial menu of the building that sells it, with that upgrade previewed and Confirm focused:
 // buying still takes the separate Enter / Space on Confirm. No host standing, no menu: the log says what is missing.
@@ -290,7 +316,7 @@ let lastSpeed = 1;
 addEventListener('keydown', e => {
   if (e.metaKey || e.ctrlKey || e.altKey || menuUp()) return;
   if (e.key === 'Escape') { if (radial.isOpen()) radial.close(); else if (panel >= 0) closeResearch(); else if (started) openMenu(); return; }
-  if (panel >= 0) return; // the overview is part of the paused menu: no battle keys
+  if (panel >= 0) return; // the overview pauses the battle: no battle keys
   if (e.key.startsWith('Arrow')) { keys.add(e.key); setFollow(false); e.preventDefault(); return; }
   if (e.repeat) return;
   const k = e.key.toUpperCase();

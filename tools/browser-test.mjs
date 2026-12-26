@@ -1,6 +1,6 @@
 // Real-browser regressions, driven through the real entrypoint with real pointer input (mouse on desktop, touch on Android):
-// the map fills the viewport, a keep tap opens its radial and Menu opens the research overview, drags/pinches never open it,
-// a local purchase requires a preview and a separate confirmation (tools/orb-hud-test.mjs covers that and the orb HUD in detail), only the player's own research is buyable, and neutral deaths, repairs and all building types keep the loop alive.
+// the map fills the viewport, a keep tap opens its radial and health orbs open the research overview, drags/pinches never open it,
+// a local purchase requires two activations (tools/orb-hud-test.mjs covers that and the orb HUD in detail), only the player's own research is buyable, and neutral deaths, repairs and all building types keep the loop alive.
 // Needs Playwright on NODE_PATH. node tools/browser-test.mjs [port | https://live.url/]   STRGL_SHOTS=dir saves screenshots.
 import { openOverview, verifyKeepRadial, devices, selectDevices, startServer } from './browser-support.mjs';
 import { createRequire } from 'node:module';
@@ -134,14 +134,14 @@ async function suite(name, opts) {
       await page.evaluate(() => { __strgl.sim.sides[0].losses.melee = 5; }); await page.waitForFunction(() => !/fallen/.test(document.querySelector('#hero-champion em').textContent));
       const t0 = await page.evaluate(() => ({ gems: __strgl.sim.sides[0].gems, tech: [...__strgl.sim.sides[0].tech] }));
       await inspectTwice('a2'); assert.deepEqual(await page.evaluate(() => [[...__strgl.sim.sides[0].tech].join(), document.querySelector('#rp-act').className]), [t0.tech.join(), 'locked'], 'locked node must not be buyable');
-      await press('#tree .tech[data-id="t1"]'); assert.deepEqual(await page.evaluate(() => [...__strgl.sim.sides[0].tech]), t0.tech, 'the first tap only selects'); await press('#rp-close'); await press('#resume');
+      await press('#tree .tech[data-id="t1"]'); assert.deepEqual(await page.evaluate(() => [...__strgl.sim.sides[0].tech]), t0.tech, 'the first tap only selects'); await press('#rp-close');
       await tapAt(...await bring(0)); await verifyKeepRadial(page, 0);
       await press('.rd-opt[data-id="t1"]'); await sleep(350); await press('.rd-confirm');
       await openOverview(page, press, 0); await sleep(380); await press('#tree .tech[data-id="t1"]');
       const t1 = await page.evaluate(() => ({ tech: [...__strgl.sim.sides[0].tech], foe: [...__strgl.sim.sides[1].tech], gems: __strgl.sim.sides[0].gems, cls: document.querySelector('#tree .tech[data-id="t1"]').className, tip: document.querySelector('#tip').innerText, buy: !!document.querySelector('#rp-act.ready') }));
       assert.deepEqual(t1.tech, [...t0.tech, 't1']); assert.ok(t1.gems < t0.gems - 0.5, 'research must be paid for'); assert.match(t1.cls, /owned/); assert.match(t1.tip, /Researched/); assert.equal(t1.buy, false);
       const frozen = await time(); await sleep(400); assert.equal(await time(), frozen);
-      await press('#rp-close'); await press('#resume'); await closed('Back should close research');
+      await press('#rp-close'); await closed('Back should close research');
       const after = { cam: await cam(), speed: await page.evaluate(() => __strgl.speed) };
       assert.deepEqual(after, before, 'closing research must leave the camera and speed alone'); await runs(0.5);
       await drag(VW / 2, VH / 2, VW / 2 - 60, VH / 2); assert.ok(Math.abs((await cam()).x - before.cam.x) > 0.2, 'camera controls must work after closing');
@@ -156,7 +156,7 @@ async function suite(name, opts) {
       await page.keyboard.press('w'); await sleep(150); // the Archers hotkey must not buy while the enemy's research is on show
       assert.equal(await page.evaluate(() => [...__strgl.sim.sides[0].tech].join()), mine); assert.equal(await page.evaluate(() => __strgl.sim.sides[1].tech.has('h1') ? 'x' : ''), R.foe.includes('h1') ? 'x' : '');
       await shot('enemy'); await sleep(200);
-      await tapAt(4, VH / 2); await closed('tapping outside the sheet should close research'); await press('#resume'); await runs(0.5);
+      await tapAt(4, VH / 2); await closed('tapping outside the sheet should close research'); await runs(0.5);
     });
 
     await step('menu pauses, resumes and keeps speed', async () => {
@@ -166,7 +166,7 @@ async function suite(name, opts) {
       await press('#settings [data-speed="2"]'); await press('#resume');
       assert.equal(await page.evaluate(() => document.querySelector('#title').classList.contains('open')), false); assert.equal(await page.evaluate(() => __strgl.speed), 2);
       await runs(1); assert.deepEqual(await cam(), c0, 'resume must keep the camera');
-      await openKeep(0); await page.keyboard.press('Escape'); await closed('Escape'); await press('#resume');
+      await openKeep(0); await page.keyboard.press('Escape'); await closed('Escape');
     });
 
     let report;
@@ -184,7 +184,7 @@ async function suite(name, opts) {
       });
       assert.ok(built.n >= 16); assert.deepEqual(built.missing, [], 'building types not placed'); await runs(2);
       await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-      await bring(0); await shot('buildings'); await openKeep(0); await page.keyboard.press('Escape'); await closed('Escape'); await press('#resume'); // still pickable among the full town
+      await bring(0); await shot('buildings'); await openKeep(0); await page.keyboard.press('Escape'); await closed('Escape'); // still pickable among the full town
       report = `neutral ${killed.type} died, keep repaired, ${built.n} building types drew on both sides`;
     });
 
@@ -196,7 +196,7 @@ async function suite(name, opts) {
         const R = await page.evaluate(() => ({ buy: !!document.querySelector('#rp-act.ready, #research'), mode: document.querySelector('#rp-mode').textContent, hero: document.querySelector('.hero b').textContent }));
         assert.equal(R.buy, false, 'spectators must not buy'); assert.match(R.mode, /Spectating/); assert.equal(R.hero, s ? 'Dreadlord' : 'Vanguard');
         if (s) await shot('spectator');
-        await press('#rp-close'); await press('#resume'); await closed('Back');
+        await press('#rp-close'); await closed('Back');
       }
     });
 
@@ -204,10 +204,10 @@ async function suite(name, opts) {
       await press('#menu'); await press('#sides [data-side="1"]'); await runs(0.5);
       const first = await keepPt(1); assert.ok(visible(first), 'the evil player must start looking at their own fortress: ' + first);
       let P = await openKeep(1); assert.deepEqual([P.side, P.mode], [1, 'own']);
-      await press('#rp-close'); await press('#resume'); await tapAt(...await bring(1)); await verifyKeepRadial(page, 1); await press('.rd-opt[data-id="h1"]'); await sleep(350); await press('.rd-confirm'); await openOverview(page, press, 1);
+      await press('#rp-close'); await tapAt(...await bring(1)); await verifyKeepRadial(page, 1); await press('.rd-opt[data-id="h1"]'); await sleep(350); await press('.rd-confirm'); await openOverview(page, press, 1);
       assert.equal(await page.evaluate(() => __strgl.sim.sides[1].tech.has('h1') && !__strgl.sim.sides[0].tech.has('h1')), true);
-      await press('#rp-close'); await press('#resume'); await closed('Back');
-      P = await openKeep(0, 1.6, true); assert.deepEqual([P.side, P.mode, P.buy], [0, 'readonly', false]); await page.keyboard.press('Escape'); await closed('Escape'); await press('#resume'); await runs(1);
+      await press('#rp-close'); await closed('Back');
+      P = await openKeep(0, 1.6, true); assert.deepEqual([P.side, P.mode, P.buy], [0, 'readonly', false]); await page.keyboard.press('Escape'); await closed('Escape'); await runs(1);
     });
 
     const urls = await page.evaluate(() => performance.getEntriesByType('resource').map(r => r.name).filter(n => /\.(js|css)(\?|$)/.test(n)));

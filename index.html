@@ -18,9 +18,9 @@
 </head>
 <body>
 <main id="game">
-  <section id="field">
+  <section id="field" inert>
     <canvas id="view" aria-label="Battlefield. Tap a building to open its upgrade menu. Press B to step through your buildings."></canvas>
-    <header id="top"><div class="keep good"><div class="orb" id="orb0" role="img" aria-label="Good castle health"></div><ul class="ups" id="ups0" aria-label="Good upgrades"></ul></div><div id="clock" title="Next wave"><b id="wave">0:50</b><span class="sr">until the next wave</span></div><div class="keep evil"><div class="orb" id="orb1" role="img" aria-label="Evil fortress health"></div><ul class="ups" id="ups1" aria-label="Evil upgrades"></ul></div></header>
+    <header id="top"><div class="keep good"><button class="orb" aria-haspopup="dialog" id="orb0" aria-label="Good castle health"></button><ul class="ups" id="ups0" aria-label="Good upgrades"></ul></div><div id="clock" title="Next wave"><b id="wave">0:50</b><span class="sr">until the next wave</span></div><div class="keep evil"><button class="orb" aria-haspopup="dialog" id="orb1" aria-label="Evil fortress health"></button><ul class="ups" id="ups1" aria-label="Evil upgrades"></ul></div></header>
     <ol id="log" aria-live="polite"></ol>
     <nav id="tools"><button id="menu" aria-label="Menu: pauses the battle">Menu</button></nav>
     <div id="radial" hidden></div>
@@ -28,7 +28,7 @@
 </main>
 <div id="research-panel" role="dialog" aria-modal="true" aria-labelledby="rp-title">
   <div class="sheet">
-    <header><div><h2 id="rp-title">Research overview</h2><p><span id="rp-mode"></span> · <span id="pop"></span> · paused</p></div><div class="rp-acts"><button id="rp-swap">Show Evil</button><button id="rp-close" aria-label="Close the overview and return to the menu">Back</button></div></header>
+    <header><div><h2 id="rp-title">Research overview</h2><p><span id="rp-mode"></span> · <span id="pop"></span> · paused</p></div><div class="rp-acts"><button id="rp-swap">Show Evil</button><button id="rp-close" aria-label="Close the overview and return to battle">Back to battle</button></div></header>
     <ul id="rp-res" class="resources" aria-label="Resources"><li title="Food"><i class="grain" aria-hidden="true"></i><span class="sr">Food</span><b id="rp-grain">0</b></li><li title="Gold"><i class="gold" aria-hidden="true"></i><span class="sr">Gold</span><b id="rp-gold">0</b></li><li title="Wood"><i class="wood" aria-hidden="true"></i><span class="sr">Wood</span><b id="rp-wood">0</b></li><li title="Gems"><i class="gems" aria-hidden="true"></i><span class="sr">Gems</span><b id="rp-gems">0</b></li></ul>
     <div class="rp-body">
       <div id="tree"></div>
@@ -45,7 +45,6 @@
     <h1>strgl</h1>
     <p id="lead">The towns run themselves. Tap your buildings to choose what they learn.</p>
     <button id="resume" hidden>Resume battle</button>
-    <button id="overview" hidden>Research, resources &amp; heroes</button>
     <div id="settings" aria-label="Game controls">
       <button data-speed="0">Pause</button><button data-speed="1">1x</button><button data-speed="2">2x</button><button data-speed="4">4x</button>
       <button id="follow">Follow</button><button id="pixel">Pixels</button><button id="mute" aria-pressed="true">Sound on</button><button id="music" aria-pressed="true">Music on</button><button id="weather" aria-pressed="true">Weather on</button><button id="flashes" aria-pressed="true">Flashes on</button>
@@ -57,7 +56,7 @@
     <div id="diff" role="radiogroup" aria-label="Difficulty">
       <button role="radio" data-rate="0.75">Easy</button><button role="radio" data-rate="1">Normal</button><button role="radio" data-rate="1.3">Hard</button>
     </div>
-    <button id="watch">Just watch</button>
+    <div class="match-actions"><button id="watch">Just watch</button><button id="restart" hidden>Restart</button></div>
   </div>
 </div>
 <noscript>strgl needs JavaScript and WebGL.</noscript>

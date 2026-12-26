@@ -1,12 +1,10 @@
 // Building radial menu: a small ring of one building's own upgrades, opened by tapping that building on the battlefield.
-// It never pauses the battle: prices, stock and progress keep moving while it is open. Opening it, hovering, focusing or
-// tapping a wedge only previews an upgrade; buying takes one separate, labelled Confirm press that began on that very
-// button. Enemy buildings and spectators get the same ring, read-only. The simulation re-checks every purchase.
+// A tap previews. A second tap or Confirm buys an eligible offer while the battle runs.
 import { TECH, FACTIONS, UNITS, RESOURCES, LABELS, GROUPS, HEROES, JOBS } from './data.js';
 import { icon } from './icons.js';
 import { roofOf } from './view.js';
 
-const MARGIN = 8, SLOP = 12, SETTLE = 250; // ring radius in CSS px; viewport margin; pointer slop; ms a fresh preview must be on screen before Confirm counts
+const MARGIN = 8, SLOP = 12, SETTLE = 250, DOUBLE_TAP = 550;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const setText = (e, v) => { v = v == null ? '' : String(v); if (e.textContent !== v) e.textContent = v; e.hidden = !v; };
 export const price = c => RESOURCES.filter(k => c[k]).map(k => `${c[k]} ${LABELS[k].toLowerCase()}`).join(' · ');
@@ -25,7 +23,7 @@ function jobLine(g, b, F) {
 }
 export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
   // root: the #radial element. sim(), me(), over(): live game state. buy(b, id): the purchase, returns true on success.
-  let b = null, sel = null, opened = 0, selAt = 0, press = null, key = '', anchor = null;
+  let b = null, sel = null, selAt = 0, press = null, key = '', anchor = null;
   const link = el('div', 'rd-link'), ring = el('div', 'rd-ring'), hub = el('div', 'rd-hub'), hubPct = el('b'), hubSub = el('span');
   const card = el('div', 'rd-card'), head = el('header'), titles = el('div'), title = el('b', 'rd-title'), sub = el('span', 'rd-sub'), close = el('button', 'rd-x', 'Close');
   const text = el('p', 'rd-text'), cost = el('ul', 'resources cost rd-cost'), req = el('p', 'rd-req'), warn = el('p', 'rd-warn'), state = el('p', 'rd-state'), confirm = el('button', 'rd-confirm');
@@ -44,19 +42,41 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
 
   // A press counts only if it began on this control, stayed put and was not cancelled: a drag that ends on a wedge,
   // the tap that opened the ring or a finger that wandered in from the map never selects or buys.
-  const track = (btn, id) => {
-    btn.onpointerdown = e => { press = { btn, id, x: e.clientX, y: e.clientY, ok: true }; };
-    btn.onpointermove = e => { if (press && press.btn === btn && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLOP) press.ok = false; };
-    btn.onpointercancel = () => { if (press && press.btn === btn) press.ok = false; }; // (not lostpointercapture: a touch releases its implicit capture before every click)
+  let previousTap = null;
+  const resetGesture = () => { press = null; previousTap = null; };
+  const pointers = new Set();
+  window.addEventListener('blur', () => { pointers.clear(); resetGesture(); });
+  for (const type of ['pointerup', 'pointercancel']) {
+    window.addEventListener(type, e => pointers.delete(e.pointerId), true);
+  }
+  window.addEventListener('pointerdown', e => {
+    pointers.add(e.pointerId);
+    if (press || pointers.size > 1 || !e.isPrimary || e.button !== 0 || e.target.closest?.('.rd-opt')?.dataset.id !== previousTap?.id) resetGesture();
+  }, true);
+  const track = btn => {
+    btn.onpointerdown = e => {
+      if (pointers.size === 1 && e.isPrimary && e.button === 0) {
+        press = { btn, pointer: e.pointerId, x: e.clientX, y: e.clientY, start: performance.now() };
+        btn.setPointerCapture(e.pointerId);
+      }
+    };
+    btn.onpointermove = e => {
+      if (press?.pointer === e.pointerId && Math.hypot(e.clientX - press.x, e.clientY - press.y) > SLOP) resetGesture();
+    };
+    btn.onpointerup = e => {
+      if (press?.pointer === e.pointerId) press.released = true;
+    };
+    btn.onpointercancel = resetGesture;
     btn.onkeydown = e => { if (e.repeat && (e.key === 'Enter' || e.key === ' ')) e.preventDefault(); }; // a held key is one activation
   };
   const fair = (btn, e) => { // was this click one intentional activation of btn?
-    if (!e.detail) return true; // keyboard (Enter / Space on the focused button)
+    if (!e.detail) { resetGesture(); return true; } // keyboard (Enter / Space on the focused button)
     const p = press; press = null;
-    return !!p && p.btn === btn && p.ok && performance.now() - opened > SETTLE && Math.hypot(e.clientX - p.x, e.clientY - p.y) <= SLOP;
+    return !!p && p.btn === btn && p.released && performance.now() - p.start < 700 && Math.hypot(e.clientX - p.x, e.clientY - p.y) <= SLOP;
   };
-  track(confirm, 'confirm'); track(close, 'close');
+  track(confirm);
   confirm.onclick = e => {
+    previousTap = null;
     if (!fair(confirm, e) || !b || !sel || !mine() || confirm.disabled || performance.now() - selAt < (e.detail ? SETTLE : 0)) return;
     const id = sel; confirm.disabled = true; // one press, one purchase: the button stays dead until the state is redrawn
     buy(b, id); key = ''; api.update();
@@ -71,7 +91,21 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
       w.type = 'button'; w.dataset.id = id; w.style.left = `calc(50% + ${Math.cos(a) * RADIUS}px)`; w.style.top = `calc(50% + ${Math.sin(a) * RADIUS}px)`;
       if (t && t.group) w.classList.add('excl');
       w.append(icon(id, s), el('i', 'bang', '!')); w.setAttribute('aria-label', label); w.title = label;
-      track(w, id); w.onclick = e => { if (fair(w, e)) api.select(id); };
+      track(w);
+      w.onclick = e => {
+        const last = previousTap;
+        previousTap = null;
+        if (!fair(w, e)) return;
+        const now = performance.now();
+        api.select(id);
+        if (!e.detail) return;
+        if (last?.id === id && now - last.at <= DOUBLE_TAP) {
+          if (now - last.at < 65) return;
+          if (mine() && b.done && w.dataset.st === 'ready') buy(b, id);
+        } else {
+          previousTap = { id, at: now };
+        }
+      };
       ring.append(w);
     });
   }
@@ -107,7 +141,7 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
     setText(title, F.buildings[b.type]); setText(sub, note || (b.s === me() ? 'Your town' : ''));
     if (!sel) {
       const n = g.offers(b.type).length;
-      setText(text, status()); setText(req, n ? (mine() ? 'Tap an option to preview its cost. Buying needs a second, separate Confirm.' : 'Tap an option to inspect it.') : 'No upgrades are bought here.');
+      setText(text, status()); setText(req, n ? (mine() ? 'Tap an option to preview its cost. Tap it again promptly or choose Confirm to buy.' : 'Tap an option to inspect it.') : 'No upgrades are bought here.');
       cost.hidden = true; setText(warn, ''); setText(state, ''); confirm.hidden = true; return;
     }
     if (!TECH[sel]) { // a barter order or a hero: the simulation describes it and re-checks it on Confirm
@@ -171,12 +205,12 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
     isOpen: () => !!b,
     open(target, id = null) {
       if (!target) return;
-      b = target; sel = null; key = ''; press = null; opened = performance.now();
+      b = target; sel = null; key = ''; resetGesture();
       root.hidden = false; root.className = 'open ' + FACTIONS[b.s].id; root.dataset.side = b.s; root.dataset.type = b.type; root.dataset.mode = '';
       wedges(); if (id && sim().offers(b.type).includes(id)) api.select(id); else api.update();
       const first = id && !confirm.hidden && !confirm.disabled ? confirm : ring.querySelector(id ? `.rd-opt[data-id="${id}"]` : '.rd-opt') || close; first.focus({ preventScroll: true });
     },
-    select(id) { if (!b) return; sel = sel === id ? null : id; selAt = performance.now(); key = ''; api.update(); },
+    select(id) { if (!b) return; sel = id; selAt = performance.now(); key = ''; api.update(); },
     close() { if (!b) return; b = null; sel = null; press = null; root.hidden = true; root.className = ''; if (root.contains(document.activeElement)) document.activeElement.blur(); onClose && onClose(); },
     // Live refresh: called every HUD tick. Redraws only when what is shown has changed, so focus and presses survive.
     update() {

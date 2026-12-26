@@ -22,18 +22,14 @@ export async function startServer(port) {
 }
 
 export async function openOverview(page, press, side) {
-  await press('#menu');
-  await press('#overview');
-  if (await page.locator('#research-panel').getAttribute('data-side') !== String(side)) {
-    await press('#rp-swap');
-  }
+  await press('#orb' + side);
   await page.waitForSelector(`#research-panel.open[data-side="${side}"]`);
 }
 
 export async function verifyKeepRadial(page, side) {
   await page.waitForFunction(s => __strgl.radial.building?.type === 'keep' &&
     __strgl.radial.building.s === s && !__strgl.paused, side, { timeout: 3000 });
-  // The ring ignores pointer activations during its opening animation.
+  // Let the camera and ring settle before the fixture targets a wedge.
   await page.waitForTimeout(300);
 }
 

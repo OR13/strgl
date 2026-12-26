@@ -1,7 +1,7 @@
 // Focused real-browser checks for the orb HUD and two-step research, at desktop (mouse) and Android (touch) sizes, on a
 // fixed seed with the battle paused so every number is exact: overview taps inspect without spending, and Confirm on
 // the building radial spends exactly its cost, resources appear only on the research screen, the orbs follow real keep health,
-// learned upgrades appear beside them, enemy/spectator research is read-only, and the HUD never takes map input.
+// learned upgrades appear beside them, enemy/spectator research is read-only, and the clock and upgrade tiles pass input through.
 // Needs Playwright on NODE_PATH. node tools/orb-hud-test.mjs [port]   STRGL_SHOTS=dir saves screenshots.
 import { openOverview, verifyKeepRadial, devices, selectDevices, startServer } from './browser-support.mjs';
 import { createRequire } from 'node:module';
@@ -31,7 +31,6 @@ async function suite(name, opts) {
     else { await page.mouse.move(x0, y0); await page.mouse.down(); for (let i = 1; i <= steps; i++) await page.mouse.move(...at(i)); await page.mouse.up(); }
   }
   const settle = () => page.evaluate(() => new Promise(done => { let n = 0; const f = () => { const v = __strgl.view; if (++n > 2 && Math.hypot(v.look.x - v.goal.x, v.look.y - v.goal.y) < 0.02 || n > 240) done(); else requestAnimationFrame(f); }; f(); }));
-  const camX = () => page.evaluate(() => __strgl.view.goal.x);
   const keepPt = side => page.evaluate(s => { const k = __strgl.sim.sides[s].keep; return __strgl.view.screen(k.x + k.w / 2, 1.6, k.y + k.h / 2); }, side);
   // Fixture: only the camera is placed (the game's own setZoom/aim); the tap that follows is real and goes through picking.
   const frame = async side => { await page.evaluate(s => { const k = __strgl.sim.sides[s].keep, v = __strgl.view; v.auto = false; v.setZoom(21); v.aim(k.x + k.w / 2, k.y + k.h / 2, true); }, side); await settle(); return keepPt(side); };
@@ -57,19 +56,25 @@ async function suite(name, opts) {
           art: [0, 1].map(s => ({ paths: document.querySelectorAll(`#orb${s} svg path`).length, label: document.querySelector('#orb' + s).getAttribute('aria-label') })), buttons: [...document.querySelectorAll('#field button')].filter(b => b.getClientRects().length).map(b => b.id) };
       });
       assert.equal(L.res, 0, 'no resource counters or hero panels on the battle page'); assert.equal(L.panel, 'none');
-      assert.equal(L.text, L.clockText + ' until the next wave', 'the only HUD text is the wave clock (and its screen-reader label)'); assert.deepEqual(L.buttons, ['menu'], 'minimal menu');
+      assert.equal(L.text, L.clockText + ' until the next wave', 'the only HUD text is the wave clock (and its screen-reader label)'); assert.deepEqual(L.buttons, ['orb0', 'orb1', 'menu'], 'battle controls');
       for (const [s, o] of L.orbs.entries()) { assert.ok(o.w >= 60 && o.h >= 60 && o.l >= 0 && o.r <= L.vw && o.t >= 0 && o.b < L.vh * 0.18, 'orb size/placement ' + JSON.stringify(o)); assert.ok(L.art[s].paths > 20, 'statue art missing'); }
       assert.ok(L.orbs[0].r < L.clock.l && L.clock.r < L.orbs[1].l, 'angel left, clock, demon right'); assert.match(L.art[0].label, /Good castle health \d+%/); assert.match(L.art[1].label, /Evil fortress health \d+%/);
       assert.ok(L.menu.w * L.menu.h < L.vw * L.vh * 0.01, 'menu stays small');
     });
 
-    await step('HUD never takes map input', async () => {
-      const pts = await page.evaluate(() => [...document.querySelectorAll('#top .orb, #top .ups, #clock')].map(el => { const b = el.getBoundingClientRect(); return [b.left + Math.max(b.width, 20) / 2, b.top + Math.max(b.height, 20) / 2]; }));
+    await step('clock and upgrade tiles leave the map reachable', async () => {
+      const pts = await page.evaluate(() => [...document.querySelectorAll('#top .ups, #clock')].map(el => { const b = el.getBoundingClientRect(); return [b.left + Math.max(b.width, 20) / 2, b.top + Math.max(b.height, 20) / 2]; }));
       for (const p of pts) assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, p), 'view', 'HUD covers the map at ' + p);
-      const x0 = await camX(), o = pts[3]; await drag(o[0], o[1], o[0] - 150, o[1] + 60); // from the demon's orb, toward open map await settle();
-      assert.ok(Math.abs(await camX() - x0) > 0.5, 'a drag that starts on the orb must pan the map');
       const k = await frame(0), orbs = await page.evaluate(() => [...document.querySelectorAll('#top .keep')].map(el => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }));
       assert.ok(orbs.every(b => !(k[0] > b[0] && k[0] < b[2] && k[1] > b[1] && k[1] < b[3])), 'HUD sits over the framed keep');
+    });
+
+    await step('keyboard inspection pauses and restores focus to the orb', async () => {
+      await page.focus('#orb1');
+      await page.keyboard.press('Enter');
+      assert.deepEqual(await page.evaluate(() => [__strgl.panel, __strgl.paused, document.activeElement.id]), [1, true, 'rp-close']);
+      await page.keyboard.press('Escape');
+      assert.deepEqual(await page.evaluate(() => [__strgl.panel, __strgl.paused, document.activeElement.id]), [-1, false, 'orb1']);
     });
 
     await step('orbs track real keep health, liquid clipped in the sphere', async () => {
@@ -104,7 +109,7 @@ async function suite(name, opts) {
       assert.deepEqual(Object.fromEntries(T.cost), Object.fromEntries(Object.entries(c).filter(e => e[1]))); assert.match(T.text, /Resource mill/); assert.match(T.text, /No prerequisites/); assert.equal(T.pressed, 'true');
       await shot('3-selected'); await sleep(350);
       await press(node('t1')); same(a, await state(), 'overview only inspects');
-      await press('#rp-close'); await press('#resume');
+      await press('#rp-close');
       await tapAt(...await frame(0)); await verifyKeepRadial(page, 0);
       await press('.rd-opt[data-id="t1"]'); await sleep(350);
       const confirm = page.locator('.rd-confirm');
@@ -149,7 +154,7 @@ async function suite(name, opts) {
       await page.keyboard.down('Enter'); for (let i = 0; i < 4; i++) await page.keyboard.down('Enter'); await page.keyboard.up('Enter'); b = await state(); // auto-repeat
       assert.equal(b.sel, 'm2'); same(a, b, 'a held Enter selects once and never buys');
       await page.keyboard.press('Enter'); same(a, await state(), 'overview keyboard activation is inspection only');
-      await press('#rp-close'); await press('#resume');
+      await press('#rp-close');
       // The deliberate keyboard-purchase sequence is an affordable fixture; the unaffordable case was checked above.
       await page.evaluate(() => Object.assign(__strgl.sim.sides[0], { gold: 1000, wood: 1000, grain: 1000, gems: 30 }));
       for (const [key,id] of [['r','m1'],['g','m4'],['f','m2'],['q','a1']]) {
@@ -182,7 +187,7 @@ async function suite(name, opts) {
       assert.ok(L.u0[0] >= L.o0[2] && L.u0[2] <= L.clock[0] + 1 && L.u1[0] >= L.clock[2] - 1 && L.u1[2] <= L.o1[0], 'upgrades sit between their orb and the clock: ' + JSON.stringify(L));
       assert.ok(L.tiles.every(t => t[0] >= 0 && t[2] <= L.vw && t[3] < L.vh * 0.14 && (t[2] <= L.clock[0] + 1 || t[0] >= L.clock[2] - 1)), 'an upgrade tile overflows the HUD band');
       await shot('6-all-upgrades');
-      await openKeep(0); assert.equal(await page.evaluate(() => __strgl.panel), 0, 'the keep is still tappable under a full HUD'); await page.keyboard.press('Escape'); await press('#resume'); await sleep(200);
+      await openKeep(0); assert.equal(await page.evaluate(() => __strgl.panel), 0, 'the keep is still tappable under a full HUD'); await page.keyboard.press('Escape'); await sleep(200);
     });
 
     await step('enemy research is read-only', async () => {
@@ -192,7 +197,7 @@ async function suite(name, opts) {
       assert.equal(R.mode, 'readonly'); assert.equal(R.res, '90 900 900 20', 'research shows the clicked faction\'s food, gold, wood and gems'); assert.match(R.title, /Evil research overview/);
       await press(node('c1')); await sleep(350); await press(node('c1')); await sleep(350); await press(node('c1')); await page.keyboard.press('1'); await page.keyboard.press('1');
       const b = await state(); assert.equal(b.sel, 'c1'); same(a, b, 'nothing may be bought from the enemy screen, for either side'); assert.match(b.act, /view only/);
-      await shot('7-enemy-readonly'); await press('#rp-close'); await press('#resume'); await sleep(200);
+      await shot('7-enemy-readonly'); await press('#rp-close'); await sleep(200);
     });
 
     await step('spectator research is read-only', async () => {
@@ -200,7 +205,7 @@ async function suite(name, opts) {
       await page.evaluate(() => { for (const S of __strgl.sim.sides) { S.gold = 900; S.wood = 900; S.gems = 20; S.grain = 90; } });
       for (const s of [0, 1]) {
         await openKeep(s); const a = await state(); await press(node('t1')); await sleep(350); await press(node('t1')); await page.keyboard.press('e'); await page.keyboard.press('e');
-        const b = await state(); assert.equal(b.sel, 't1'); same(a, b, 'spectators buy nothing'); assert.match(b.act, /Spectating/); await press('#rp-close'); await press('#resume'); await sleep(200);
+        const b = await state(); assert.equal(b.sel, 't1'); same(a, b, 'spectators buy nothing'); assert.match(b.act, /Spectating/); await press('#rp-close'); await sleep(200);
       }
     });
 

@@ -57,7 +57,7 @@ async function suite(name, opts) {
       await page.waitForTimeout(380);
       await press('#tree .tech[data-id="l1"]');
       assert.match(await page.innerText('#tip'), /construction costs 65 gold · 80 wood · 13s/);
-      await press('#rp-close'); await press('#resume');
+      await press('#rp-close');
       await page.keyboard.press('t');
       await page.waitForFunction(() => __strgl.radial.selected === 'l1');
       assert.equal(await page.evaluate(() => __strgl.sim.sides[0].tech.has('l1')), false);
@@ -111,7 +111,7 @@ async function suite(name, opts) {
       assert.equal(R.ok, true); assert.deepEqual(R.debit, { gold: 51, grain: 6 }, 'the debit is not the price shown'); assert.equal(R.recruited, 14); assert.equal(R.busy, false);
       await page.waitForFunction(() => document.querySelector('#recruit').dataset.recruited === '14' && /Army 1\/14/.test(document.querySelector('#recruit-notes').innerText));
       await shot('research-prices');
-      await page.keyboard.press('Escape'); assert.equal(await page.evaluate(() => __strgl.panel), -1); await press('#resume');
+      await page.keyboard.press('Escape'); assert.equal(await page.evaluate(() => __strgl.panel), -1);
     });
 
     await step('two workers leave with a wave of fourteen, keep to it, and eight stay at work', async () => {

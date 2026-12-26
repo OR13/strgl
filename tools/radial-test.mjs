@@ -1,5 +1,5 @@
 // Short real-browser check of the building radial menus and the Main Menu pause, at desktop (mouse) and Android (touch)
-// sizes: a tap on a building opens its ring without pausing; a wedge only previews; one Confirm buys once; the exclusive
+// sizes: a tap on a building opens its ring without pausing; a wedge previews; a second tap or Confirm buys once; the exclusive
 // field arm locks its rival; outside taps close without panning; enemy rings are read-only; the ring stays on screen at
 // the viewport's edges; Menu freezes every tick (AI included) and Resume restores the exact speed.
 // Needs Playwright on NODE_PATH. node tools/radial-test.mjs [port]   STRGL_SHOTS=dir saves screenshots. STRGL_GPU=metal adds --use-angle=metal.
@@ -59,6 +59,15 @@ async function suite(name, opts) {
       await press('#radial .rd-confirm'); await tapAt(confirm.x + confirm.width / 2, confirm.y + confirm.height / 2); await sleep(200);
       const b = await info(); assert.equal(b.picks, t0.picks + 1, 'one confirm, one purchase'); assert.ok(b.tech.includes('m1')); assert.ok(!b.confirm, 'no Confirm on an owned upgrade');
     });
+    await step('two deliberate wedge taps buy once', async () => {
+      const wedge = '.rd-opt[data-id="h1"]', before = await info();
+      await press(wedge); assert.equal((await info()).picks, before.picks);
+      await sleep(620); await press(wedge);
+      assert.equal((await info()).picks, before.picks, 'expired tap only previews');
+      await sleep(120); await press(wedge);
+      const after = await info();
+      assert.ok(after.tech.includes('h1')); assert.equal(after.picks, before.picks + 1);
+    });
     await step('an outside tap closes the ring without panning or opening anything', async () => {
       const a = await info(); await outside(); const b = await info();
       assert.equal(b.open, false); assert.deepEqual(b.goal, a.goal, 'the dismissing tap panned the map');
@@ -83,6 +92,21 @@ async function suite(name, opts) {
         for (let i = 0; i < 2; i++) { const b = g.spawn(s, 'bard', h); const m = g.spawn(s, 'melee', bar); m.x = b.x + 0.6; m.y = b.y; m.hp = m.max * 0.4; if (s) m.state = 'march'; b.songAt = 0; } } });
       await frame(0, 'musichall'); await sleep(1400); await shot('2c-bards'); await frame(1, 'musichall'); await sleep(1400); await shot('2d-drummers');
     });
+    await step('double tapping a pending market order leaves it pending', async () => {
+      await page.evaluate(() => {
+        const g = __strgl.sim;
+        const market = g.standing(0, 'market') || g.place(0, 'market', 0, true);
+        Object.assign(market, { done: true, progress: 1, hp: market.max });
+        g.sides[0].gold = 900;
+      });
+      await open(0, 'market');
+      const wedge = '.rd-opt[data-id="trade:wood"]';
+      await press(wedge); await sleep(120); await press(wedge);
+      assert.ok(await page.evaluate(() => __strgl.sim.sides[0].trade));
+      await press(wedge); await sleep(120); await press(wedge);
+      assert.ok(await page.evaluate(() => __strgl.sim.sides[0].trade));
+      await outside();
+    });
     await step('enemy rings are read-only', async () => {
       await open(1, 'keep'); const a = await info(); assert.equal(a.confirm, false); assert.match(a.sub, /Enemy town/);
       await press('#radial .rd-opt[data-id="t1"]'); await sleep(250); assert.equal((await info()).confirm, false); await outside();
@@ -99,8 +123,7 @@ async function suite(name, opts) {
     await step('Main Menu freezes every tick, AI included, and Resume restores the exact speed', async () => {
       await press('#menu');
       const a = await page.evaluate(() => ({ t: __strgl.sim.time, foe: [...__strgl.sim.sides[1].tech].join(), g1: __strgl.sim.sides[1].gold, n: __strgl.sim.units.length, paused: __strgl.paused })); await sleep(700);
-      await press('#overview'); await page.waitForSelector('#research-panel.open[data-side="0"][data-mode="own"]'); assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#research-panel')).display), 'grid');
-      await sleep(400); await shot('4-overview'); await press('#rp-close'); await sleep(200);
+      assert.equal(await page.locator('#title #overview').count(), 0);
       const b = await page.evaluate(() => ({ t: __strgl.sim.time, foe: [...__strgl.sim.sides[1].tech].join(), g1: __strgl.sim.sides[1].gold, n: __strgl.sim.units.length, paused: __strgl.paused, menu: document.querySelector('#title').classList.contains('open') }));
       assert.ok(a.paused && b.paused && b.menu); assert.equal(b.t, a.t, 'simulation time moved while paused'); assert.equal(b.n, a.n); assert.equal(b.foe, a.foe); assert.equal(b.g1, a.g1, 'the enemy economy moved while paused');
       await press('#resume'); await sleep(400); const c = await info(); assert.equal(c.speed, 1); assert.ok(!c.paused && c.time > b.t, 'resumed');

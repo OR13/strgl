@@ -1,13 +1,19 @@
 // Small synthesized sound effects and the background score; nothing to download.
 import { BAR, bar, note, rig, deck, fadeTo, IN } from './music.js';
-let ctx, out, noise; const last = {};
+let ctx, out, noise, last = {};
+function effectsBus() {
+  const bus = ctx.createGain();
+  bus.gain.value = 0.22;
+  bus.connect(ctx.destination);
+  return bus;
+}
 const pref = k => { try { return localStorage.getItem('strgl.' + k) !== '0'; } catch { return true; } };
 export const sound = { on: pref('sound'), music: pref('music') }; // effects and music are switched separately
 export function set(k, v) { sound[k] = v; try { localStorage.setItem('strgl.' + (k === 'on' ? 'sound' : k), v ? 1 : 0); } catch { /* private mode: the choice lasts for this visit */ } if (ctx) wake(); sync(0.4); }
 // Called from a tap or a click only, so nothing sounds before the player has touched the page.
 export function wake() {
   if (!ctx) {
-    ctx = new (window.AudioContext || window.webkitAudioContext)(); out = ctx.createGain(); out.gain.value = 0.22; out.connect(ctx.destination);
+    ctx = new (window.AudioContext || window.webkitAudioContext)(); out = effectsBus();
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   if (ctx.state !== 'running' && !document.hidden) ctx.resume().then(() => sync());
@@ -35,6 +41,18 @@ function pump() {
     note(d, Math.max(t, now + 0.005), d.ev[d.i++]);
   }
   if (!decks.length) { clearInterval(timer); timer = 0; }
+}
+// Detach scheduled effects and score voices from the previous battlefield.
+export function resetMatchAudio() {
+  out.disconnect();
+  out = effectsBus();
+  last = {};
+  for (const d of decks) d.kill();
+  decks = [];
+  cur = null;
+  at.fill(0);
+  clearInterval(timer);
+  timer = 0;
 }
 // Which score should play: 0 Good, 1 Evil, -1 none. `again` starts it from the top (a new battle).
 export function tune(th, again) {

@@ -207,7 +207,7 @@ export function updateHud(sim) {
       const y = TOP + SPAN * (1 - f); h.f = f;
       h.liquid.setAttribute('y', y); h.liquid.setAttribute('height', SPAN * f); h.surface.setAttribute('y', y); h.surface.setAttribute('height', f > 0 ? 1 : 0);
       h.orb.dataset.frac = f.toFixed(4); h.orb.classList.toggle('low', f < 0.25);
-      h.orb.setAttribute('aria-label', `${F.name} ${F.buildings.keep.toLowerCase()} health ${Math.ceil(f * 100)}%`);
+      h.orb.setAttribute('aria-label', `${F.name} ${F.buildings.keep.toLowerCase()} health ${Math.ceil(f * 100)}%. Inspect ${F.name} town`);
     }
     // Learned upgrades in the order they were researched; one whose building has fallen is shown dormant.
     const key = [...S.tech].map(id => id + (sim.active(S.s, id) ? '' : '-')).join();

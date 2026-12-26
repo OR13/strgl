@@ -43,13 +43,14 @@ try {
   await press('#menu'); await page.waitForSelector('#title.open');
   const paused=await page.evaluate(()=>__strgl.sim.time);
   await page.waitForTimeout(350); assert.equal(await page.evaluate(()=>__strgl.sim.time),paused,'main menu did not pause simulation');
-  await press('#overview');
+  assert.equal(await page.locator('#title #overview').count(), 0);
+  await press('#resume'); await press('#orb0');
   await page.waitForSelector('#research-panel.open[data-side="0"][data-mode="own"]',{timeout:30000});
   assert.ok(assets.length>=4,'missing required JS/CSS');
   assert.ok(assets.every(a=>new URL(a).searchParams.get('v')===version), 'mixed asset versions');
   if(candidate!=='local'){const marker=await (await page.request.get(new URL('release.json',target).href)).json();assert.deepEqual(marker,{sha:candidate,version});}
   await page.screenshot({path:path.join(out,kind+'-research.png')});
-  await press('#rp-close'); await press('#resume');
+  await press('#rp-close');
   await page.waitForFunction(t=>__strgl.sim.time>t+0.2,paused);
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({passed:true,device:kind,candidate,version,url:target.href,checks:['real-start','clock-advance','orbs-visible','radial-preview','paused-own-overview','resume','no-page-or-asset-errors']}));
