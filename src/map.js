@@ -24,7 +24,7 @@ const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a
 
 export const COURT = { depth: 13.5, half: 3.2 }; // the forecourt: open ground from the keep's gate toward the battlefield
 const townWidth = 28;
-export const FARM_PASTURE = { radius:4.2, separation:9.2 }; // non-overlapping grazing circles; animals stay inside them
+export const FARM_PASTURE = { radius:4.2, separation:7.5, shared:8 }; // adjacent pasture fringes may share open grass; each animal stays near its own farm
 export const TOWN = { edge: REAR + townWidth, apron: 2 }; // buildings stand west of x = edge (Good's frame); a door keeps this many cells clear before it
 
 // Reserve whole tiles at the fractional boundary of the drill square.
@@ -851,7 +851,7 @@ function placeForestry(seed,layout,cells,lane,terrain){
 }
 
 // Rural farms are assigned after the actual halls, mine entrances, ports and civic graph are known.
-// Their grazing circles have independent space, a broad clearing of walkable grass, and a genuinely
+// Their grazing circles may meet at their fringes, but retain generous individual clearings of walkable grass and a genuinely
 // connected doorstep. Existing woodland survives around irregular margins instead of being cut to squares.
 function placeFarmPastures(seed,layout,cells,lane,terrain){
   layout.farmPastures=[[],[]];
@@ -904,7 +904,7 @@ function placeFarmPastures(seed,layout,cells,lane,terrain){
     // The opening farm remains a convenient walk from the keep; later pastures expand through the countryside.
     for(let n=0;n<SLOTS.farm;n++){
       let made=false;
-      const sorted=candidates.filter(q=>sites.every(([x,y])=>Math.hypot(q.cx-x-1,q.cy-y-1)>=FARM_PASTURE.separation)&&q.cells.every(i=>!pasture.has(i)))
+      const sorted=candidates.filter(q=>sites.every(([x,y])=>Math.hypot(q.cx-x-1,q.cy-y-1)>=FARM_PASTURE.separation)&&q.cells.filter(i=>pasture.has(i)).length<=FARM_PASTURE.shared)
         .map(q=>({q,v:q.v+(n===0?Math.max(0,q.dist-10)*1.6:0)})).sort((a,b)=>a.v-b.v);
       for(const {q}of sorted){
         const old=q.cells.map(i=>cells[i]);for(const i of q.cells)if(cells[i]===TREE)cells[i]=OPEN;
@@ -917,7 +917,7 @@ function placeFarmPastures(seed,layout,cells,lane,terrain){
         sites.push([q.x,q.y]);pastures.push(q.cells);for(const i of q.cells)pasture.add(i);
         reaches=now;made=true;break;
       }
-      if(!made)throw new Error('No independent farm pasture '+side+' '+n+' seed '+seed);
+      if(!made)throw new Error('No rural farm pasture '+side+' '+n+' seed '+seed);
     }
     layout.plots[side].farm=sites;layout.farmPastures[side]=pastures;
   }
@@ -928,7 +928,7 @@ function placeFarmPastures(seed,layout,cells,lane,terrain){
 // rural mill with a true 3x2 footprint and a dirt approach. Its location is never in the civic lot pool.
 function placeRuralMills(seed,layout,cells,lane,terrain){
   layout.millTracks=[[],[]];layout.farmCrops=[[],[]];
-  const d=BUILDINGS.mill,blocked=new Set(),reserved=new Set(),streets=new Set(layout.streets);
+  const cropCells=new Set(),d=BUILDINGS.mill,blocked=new Set(),reserved=new Set(),streets=new Set(layout.streets);
   const mark=(x,y,w,h,pad,set)=>{for(let j=-pad;j<h+pad;j++)for(let i=-pad;i<w+pad;i++)if(inside(x+i,y+j))set.add(idx(x+i,y+j));};
   for(const p of layout.plots)for(const [t,a]of Object.entries(p))for(const [x,y]of a){const b=BUILDINGS[t],door=b.door||[b.w/2,b.h+.5];mark(x,y,b.w,b.h,0,blocked);mark(x,y,b.w,b.h,1,reserved);mark(x+Math.floor(door[0]),y+Math.floor(door[1]),1,2,1,reserved);}
   for(const m of [layout.mine,layout.gemMine,layout.stoneMine].flat()){mark(m[0],m[1],2,2,0,blocked);mark(m[0],m[1],2,2,2,reserved);}
@@ -970,11 +970,11 @@ function placeRuralMills(seed,layout,cells,lane,terrain){
       const [fx,fy]=layout.plots[side].farm[slot],set=new Set(p),beds=[];
       // A modest patch of low crops beside or behind each animal shelter, never blocking the front door.
       for(const i of p){const x=i%W,y=i/W|0;for(const [w,h]of [[2,2],[3,1],[1,3]]){
-        const cells0=[];let ok=true;for(let j=0;j<h;j++)for(let k=0;k<w;k++){const xx=x+k,yy=y+j,c=idx(xx,yy);if(!set.has(c)||blocked.has(c)||cells[c]!==OPEN||(yy>=fy+2&&Math.abs(xx-fx-1)<=1))ok=false;cells0.push(c);}
+        const cells0=[];let ok=true;for(let j=0;j<h;j++)for(let k=0;k<w;k++){const xx=x+k,yy=y+j,c=idx(xx,yy);if(!set.has(c)||cropCells.has(c)||blocked.has(c)||cells[c]!==OPEN||(yy>=fy+2&&Math.abs(xx-fx-1)<=1))ok=false;cells0.push(c);}
         if(ok&&Math.hypot(x+w/2-fx-1,y+h/2-fy-1)<4.4)beds.push({cells:cells0,q:Math.abs(Math.hypot(x+w/2-fx-1,y+h/2-fy-1)-2.5)+r()*.8+(w*h===4?0:.75),w,h});
       }}
       beds.sort((a,b)=>a.q-b.q);if(!beds.length)throw new Error('No crop bed '+seed+' '+side+' '+slot);
-      layout.farmCrops[side][slot]=beds[0].cells;
+      layout.farmCrops[side][slot]=beds[0].cells;for(const i of beds[0].cells)cropCells.add(i);
     }
   }
   layout.groves=layout.groves.filter(i=>cells[i]===TREE);

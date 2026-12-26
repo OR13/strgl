@@ -6,7 +6,7 @@ import {FARM_PASTURE, W, idx, PLOTS} from '../src/map.js';
 if(!process.argv.includes('--economy-only')){
 let minimum=Infinity, room=Infinity;
 for(let seed=1;seed<=40;seed++){
- const g=new Sim({seed}),M=g.map,L=g.layout,yes=new Set();
+ const g=new Sim({seed}),M=g.map,L=g.layout,yes=new Map();
  assert.ok(L.evilGraph,'the winding Evil town survives');
  for(const S of g.sides){
   const s=S.s;
@@ -21,12 +21,17 @@ for(let seed=1;seed<=40;seed++){
  for(const S of g.sides)for(const [n,p]of L.farmPastures[S.s].entries()){
   const [x,y]=L.plots[S.s].farm[n],door=idx(x+1,y+2);
   assert.ok(g.open(x+1,y+2)&&R[door]===g.mainRegion,'farm door');
-  let free=0;for(const i of p){assert.ok(!yes.has(i),'pastures must not overlap');yes.add(i);assert.ok(g.homeBan()[i],'no future house or planted tree in the grazing area');if(g.open(i%W,i/W|0)&&R[i]===g.mainRegion)free++;}
+  let free=0;for(const i of p){yes.set(i,(yes.get(i)||0)+1);assert.ok(g.homeBan()[i],'no future house or planted tree in the grazing area');if(g.open(i%W,i/W|0)&&R[i]===g.mainRegion)free++;}
   assert.ok(free>=39,'each farm has a broad genuine connected grazing ring');room=Math.min(room,free);
+ }
+ for(const S of g.sides)for(const [n,p]of L.farmPastures[S.s].entries()){
+  const exclusive=p.filter(i=>yes.get(i)===1&&g.open(i%W,i/W|0));
+  assert.ok(exclusive.length>=29,'each pasture keeps substantial individual grazing ground');
+  for(let j=0;j<n;j++)assert.ok(p.filter(i=>L.farmPastures[S.s][j].includes(i)).length<=FARM_PASTURE.shared,'only small open fringes may overlap');
  }
  for(const b of g.buildings){const d=g.door(b);assert.ok(g.open(d.x|0,d.y|0)&&R[idx(d.x|0,d.y|0)]===g.mainRegion,`all doors: ${seed} ${b.type}`);}
 }
-console.log('40 fully built valleys; all independent pasture centers >=',minimum.toFixed(2),'and at least',room,'reachable grazing tiles.');
+console.log('40 fully built valleys; all nearby pasture centers >=',minimum.toFixed(2),'and at least',room,'reachable grazing tiles.');
 const g=new Sim({seed:7});
 for(const S of g.sides){const s=S.s;for(let n=1;n<PLOTS.farm.length;n++)g.place(s,'farm',n,true);}
 g.stepAnimals(.05);const old=new Map(g.animals.map(a=>[a.id,[a.x,a.y]])),moved=new Set();
@@ -36,7 +41,7 @@ for(let n=0;n<1800;n++){g.time+=RULES.tick;g.stepAnimals(RULES.tick);for(const a
  const [x,y]=old.get(a.id);if(Math.hypot(x-a.x,y-a.y)>.9)moved.add(a.id);
 }}
 assert.ok(moved.size>=g.animals.length*.90,'animals actually use the space');
-console.log(g.animals.length,'stocked animals,',moved.size,'walked around their independent home pastures.');
+console.log(g.animals.length,'stocked animals,',moved.size,'walked around their home pastures.');
 }
 
 // Naturally funded building and training: reduced farm output and capacity must encourage expansion,
