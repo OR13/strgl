@@ -15,7 +15,7 @@ const BIRDS = [[{ body: '#7a5a40', breast: '#e0582c', wing: '#4f3a2b', beak: '#e
   [{ body: '#221f29', breast: '#2e2a37', wing: '#15131a', beak: '#9a94a0' }, { body: '#2b2630', breast: '#3b3340', wing: '#1b1820', beak: '#c9bfa8' }, { body: '#3a2b2e', breast: '#7a2a26', wing: '#1e181b', beak: '#9a94a0' }]];
 
 export function drawDeer(p, a, x, y, z, dir, t, dt = 0.016) {
-  const K = WILD.deer, grown = Math.min(1, a.age / K.grow), s = (0.5 + 0.5 * grown) * 1.4, run = a.moving === 2, C = DEER[a.bank];
+  const K = WILD.deer, grown = Math.min(1, a.age / K.grow), s = (0.5 + 0.5 * grown) * 1.4, run = a.moving === 2, C = DEER[a.homeSide ?? a.bank];
   const ph = t * (run ? 15 : 7) + a.id, go = a.moving ? Math.sin(ph) : 0, bob = run ? Math.abs(Math.sin(ph)) * 0.12 : 0;
   const down = a.state === 'graze' && !a.moving && Math.sin(t * 0.45 + a.id * 2.1) > -0.35; // head to the grass, with a look round now and then
   const nod = a.nod = lerp(a.nod ?? 0.3, down ? 2.25 + Math.sin(t * 5 + a.id) * 0.06 : run ? 0.75 : a.state === 'hide' ? 0.12 : 0.3, Math.min(1, dt * 6));
@@ -68,7 +68,7 @@ export function drawBeetle(p, a, x, y, z, dir, t, dt = 0.016) {
   p.flat();
 }
 export function drawRabbit(p, a, x, y, z, dir, t) {
-  const grown = Math.min(1, a.age / WILD.rabbit.grow), s = (0.6 + 0.4 * grown) * 1.3, run = a.moving === 2, C = RABBIT[a.bank];
+  const grown = Math.min(1, a.age / WILD.rabbit.grow), s = (0.6 + 0.4 * grown) * 1.3, run = a.moving === 2, C = RABBIT[a.homeSide ?? a.bank];
   const ph = t * (run ? 17 : 10) + a.id, hop = a.moving ? Math.abs(Math.sin(ph)) * (run ? 0.17 : 0.1) : 0;
   const up = !a.moving && (a.state === 'hide' || Math.sin(t * 0.7 + a.id * 1.7) > 0.55); // sits up to listen
   p.at(x, y + hop, z, dir, s, a.moving ? -Math.cos(ph) * 0.25 : 0);
@@ -101,7 +101,7 @@ export function drawFish(p, f, x, alt, z, t, surface, night) {
 
 // What the hunter left: the animal on its side with the arrow in it, less of it as it is butchered.
 export function drawCarcass(p, c, life) {
-  const C = c.kind === 'deer' ? DEER[c.bank] : c.kind === 'beetle' ? BEETLE : RABBIT[c.bank], k = 0.45 + 0.55 * c.meat / c.full, fade = Math.min(1, Math.max(0.2, (life - c.age) / 12));
+  const C = c.kind === 'deer' ? DEER[c.homeSide ?? c.bank] : c.kind === 'beetle' ? BEETLE : RABBIT[c.homeSide ?? c.bank], k = 0.45 + 0.55 * c.meat / c.full, fade = Math.min(1, Math.max(0.2, (life - c.age) / 12));
   if (c.kind === 'beetle') { // on its back, domed shell to the ground, legs curled up; butchering prises the wing cases apart
     const open = (1 - c.meat / c.full) * 0.07;
     p.at(c.x, 0, c.y, c.dir, 1.4 * fade);
@@ -151,6 +151,10 @@ export function drawWildlife(view, wild, p, alpha, dt, t, lamps) {
   }
   for (const f of wild.fish) drawFish(p, f, lerp(f.px, f.x, alpha), Math.max(0, lerp(f.palt, f.alt, alpha)), lerp(f.py, f.y, alpha), t, SURFACE, night);
   for (const c of wild.carcasses) drawCarcass(p, c, 150);
+  for (const f of wild.feasts || []) if (f?.meat>0) {
+    const u=f.u;
+    p.at(lerp(u.px ?? u.x,u.x,alpha),0,lerp(u.py ?? u.y,u.y,alpha),u.dir).box(0,.75,-.27,.38,.28,.20,'#8f3422').box(0,.81,-.3,.22,.1,.12,'#c8694a').box(.22,.76,-.27,.13,.07,.07,'#efe6cf');
+  }
   for (const sp of wild.spits) drawSpit(view, p, sp, dt, t, lamps);
   for (const a of wild.arrows) { // the same arrow the archers loose
     const k = Math.min(1, (a.age + alpha * 0.05) / a.life), len = Math.hypot(a.tx - a.x0, a.ty - a.y0) || 1;

@@ -2,7 +2,7 @@
 // rest of the simulation. Everything here rolls its own dice (this.rand), reads the map through cell queries and
 // never touches a soldier, so the woods can be switched off (new Sim({ wildlife: false })) without changing a battle.
 import { MountainGoats } from './mountain-goats.js';
-import { W, H, WATER, TREE, ROCK, idx, inside, rng, riverX, bankHalf, isleHalf, ISLE } from './map.js';
+import { W, H, WATER, TREE, ROCK, idx, inside, rng, riverX, bankHalf, isleHalf, ISLE, standEdge } from './map.js';
 
 // cap: most animals one bank's woods will carry; trees: forest cells needed per animal; scare: how near anyone may come.
 export const WILD = {
@@ -39,6 +39,9 @@ export class Wildlife {
     this.cover = new Uint8Array(W * H); this.depth = new Uint8Array(W * H); this.meadow = new Uint8Array(W * H); this.trees = [[], []]; this.sites = [[], []];
     this.survey(); this.populate();
     this.mountainGoats = new MountainGoats(sim.map, seed);
+    this.islandRand = rng(seed * 197 + 9731); this.feasts = [null, null]; this.feastRetry = [0,0]; this.islandBirth = [0, 0];
+    this.islandLedger = [0, 1].map(() => ({ killed: 0, butchered: 0, delivered: 0, cooked: 0, eaten: 0, lost: 0, wood: 0 }));
+    this.populateIsland();
     this.birthAt = KINDS.map(ks => Object.fromEntries(ks.map(k => [k, WILD[k].breed]))); this.loneAt = KINDS.map(ks => Object.fromEntries(ks.map(k => [k, null])));
   }
 
@@ -73,6 +76,8 @@ export class Wildlife {
       }
       if (n >= 12 && edge && this.pass(x + 0.5, y + 0.5, b)) this.sites[b].push(i);
     }
+    this.sites[2] = [];
+    for (let i = 0; i < W * H; i++) if (c[i] === TREE && this.pass(i % W + .5, (i / W | 0) + .5, 2)) this.sites[2].push(i);
     for (const a of this.prey) if (this.cover[idx(a.hx | 0, a.hy | 0)] > 2) this.rehome(a); // their wood was felled: move to the nearest one left
   }
   capacity(bank, kind) { return Math.min(WILD[kind].cap, Math.floor(this.trees[bank].length / WILD[kind].trees)); }
@@ -81,12 +86,13 @@ export class Wildlife {
   pass(x, y, bank, clear = false) { // clear: not under a tree either
     if (!(x > 0.3 && y > 0.3 && x < W - 0.3 && y < H - 0.3)) return false;
     const i = idx(x | 0, y | 0), m = this.sim.map;
+    if (bank === 2) return !!m.island[i] && !m.isle[i] && m.cells[i] !== WATER && m.cells[i] !== ROCK && !(clear && m.cells[i] === TREE) && !m.bridge[i] && !this.sim.block[i] && m.lane[i] > 1.5 && standEdge(x,y) > .7 && Math.hypot(x-ISLE.x,y-ISLE.y) > ISLE.len + 1;
     return m.cells[i] !== WATER && m.cells[i] !== ROCK && !(clear && m.cells[i] === TREE) && !m.bridge[i] && !this.sim.block[i] && (x - riverX(y)) * (bank ? 1 : -1) > bankHalf(y) + 0.45;
   }
   hiddenAt(x, y) { return this.sim.map.cells[idx(clamp(x | 0, 0, W - 1), clamp(y | 0, 0, H - 1))] === TREE; }
   rehome(a) {
     let bd = 1e9;
-    for (const i of this.sites[a.bank]) { const x = i % W + 0.5, y = ((i / W) | 0) + 0.5, d = Math.hypot(x - a.x, y - a.y); if (d < bd) { bd = d; a.hx = x; a.hy = y; } }
+    for (const i of this.sites[a.bank]) { const x = i % W + 0.5, y = ((i / W) | 0) + 0.5; if(a.bank===2&&bankOf(x,y)!==a.homeSide)continue; const d = Math.hypot(x - a.x, y - a.y); if (d < bd) { bd = d; a.hx = x; a.hy = y; } }
   }
 
   // ---------- founding stock ----------
@@ -142,7 +148,7 @@ export class Wildlife {
     for (const r of this.ripples) r.age += dt;
     if (this.ripples.length && this.ripples[0].age >= this.ripples[0].life) this.ripples = this.ripples.filter(r => r.age < r.life);
     this.stepArrows(dt); this.stepCarcasses(dt); this.stepSpits(dt);
-    this.breed();
+    this.breed(); this.checkFeasts(); this.breedIsland();
   }
 
   // Whoever is nearest, soldier, worker or creep. Looked for a few times a second, not every tick.
@@ -161,7 +167,8 @@ export class Wildlife {
     const off = wrap(Math.atan2(dx, dy) - a.dir); a.dir += clamp(off, -turn * dt, turn * dt);
     const v = Math.min(d, speed * dt * Math.max(0.3, Math.cos(off)));
     let nx = a.x + Math.sin(a.dir) * v, ny = a.y + Math.cos(a.dir) * v;
-    if (!this.pass(nx, ny, a.bank, clear)) { if (this.pass(nx, a.y, a.bank, clear)) ny = a.y; else if (this.pass(a.x, ny, a.bank, clear)) nx = a.x; else return null; }
+    const pass = (x,y) => this.pass(x,y,a.bank,clear) && (a.bank !== 2 || bankOf(x,y) === a.homeSide);
+    if (!pass(nx, ny)) { if (pass(nx, a.y)) ny = a.y; else if (pass(a.x, ny)) nx = a.x; else return null; }
     a.x = nx; a.y = ny; a.moving = speed > 2 ? 2 : 1;
     return false;
   }
@@ -171,14 +178,14 @@ export class Wildlife {
   // (flee), where they stand still (hide) until it has been quiet for a while. Under the canopy they hold their nerve
   // far longer than in the open.
   stepPrey(a, dt) {
-    const K = WILD[a.kind], r = this.rand;
+    const K = WILD[a.kind], r = a.bank === 2 ? this.islandRand : this.rand;
     a.px = a.x; a.py = a.y; a.moving = 0; a.age += dt;
     if (!this.pass(a.x, a.y, a.bank)) return this.stepOff(a, dt); // something was built where they stood
     this.live(a, K, r, dt); a.hidden = this.hiddenAt(a.x, a.y);
   }
   stepOff(a, dt) {
     let best = null, bd = 1e9;
-    for (let y = (a.y | 0) - 3; y <= (a.y | 0) + 3; y++) for (let x = (a.x | 0) - 3; x <= (a.x | 0) + 3; x++) if (this.pass(x + 0.5, y + 0.5, a.bank)) { const d = Math.hypot(x + 0.5 - a.x, y + 0.5 - a.y); if (d < bd) { bd = d; best = [x + 0.5, y + 0.5]; } }
+    for (let y = (a.y | 0) - 3; y <= (a.y | 0) + 3; y++) for (let x = (a.x | 0) - 3; x <= (a.x | 0) + 3; x++) if (this.pass(x + 0.5, y + 0.5, a.bank) && (a.bank!==2||bankOf(x+.5,y+.5)===a.homeSide)) { const d = Math.hypot(x + 0.5 - a.x, y + 0.5 - a.y); if (d < bd) { bd = d; best = [x + 0.5, y + 0.5]; } }
     if (!best) return;
     const v = Math.min(bd, WILD[a.kind].run * dt); a.x += (best[0] - a.x) / bd * v; a.y += (best[1] - a.y) / bd * v; a.dir = Math.atan2(best[0] - a.x, best[1] - a.y); a.moving = 2; a.state = 'graze'; a.wait = 1;
   }
@@ -199,7 +206,7 @@ export class Wildlife {
         if (mum) { a.hx = mum.x; a.hy = mum.y; }
         for (let i = 0; i < 6; i++) {
           const ang = r() * 6.283, d = (mum ? 0.4 : 0.8) + r() * (mum ? 1.2 : K.roam), x = a.hx + Math.cos(ang) * d, y = a.hy + Math.sin(ang) * d;
-          if (!this.pass(x, y, a.bank)) continue; const c = idx(x | 0, y | 0);
+          if (!this.pass(x, y, a.bank) || (a.bank === 2 && bankOf(x,y) !== a.homeSide)) continue; const c = idx(x | 0, y | 0);
           if (this.cover[c] > K.edge || this.sim.map.lane[c] < 1.3 || (i < 4 && !this.meadow[c])) continue; // the grass beside the trees first, off the road: that is where the grazing is
           a.tx = x; a.ty = y; a.state = 'walk'; break;
         }
@@ -211,7 +218,7 @@ export class Wildlife {
   bolt(a, fx, fy) {
     const c = this.sim.map.cells, x0 = a.x | 0, y0 = a.y | 0; let best = null, bs = -1e9;
     for (let y = y0 - 6; y <= y0 + 6; y++) for (let x = x0 - 6; x <= x0 + 6; x++) {
-      if (!inside(x, y) || c[idx(x, y)] !== TREE || !this.pass(x + 0.5, y + 0.5, a.bank)) continue;
+      if (!inside(x, y) || (a.bank === 2 && bankOf(x+.5,y+.5) !== a.homeSide) || c[idx(x, y)] !== TREE || !this.pass(x + 0.5, y + 0.5, a.bank)) continue;
       const dT = Math.hypot(x + 0.5 - fx, y + 0.5 - fy), dS = Math.hypot(x + 0.5 - a.x, y + 0.5 - a.y); if (dT < dS + 1) continue;
       const s = dT - dS * 0.7 + Math.min(3, this.depth[idx(x, y)]) * 1.2; if (s > bs) { bs = s; best = [x + 0.5, y + 0.5]; }
     }
@@ -247,6 +254,165 @@ export class Wildlife {
         this.rehome(a); this.loneAt[bank][kind] = now;
       }
     }
+  }
+
+  // The sanctuary is a separate habitat, not an extension of either town's hunting grounds.
+  populateIsland() {
+    for (const s of [0,1]) for (const kind of KINDS[s]) {
+      const sites = this.sites[2].filter(i => bankOf(i%W+.5,(i/W|0)+.5) === s);
+      if (!sites.length) continue;
+      for (let n=0;n<3;n++) {
+        const i=sites[Math.floor(this.islandRand()*sites.length)], x=i%W+.5,y=(i/W|0)+.5;
+        const a=this.addPrey(kind,2,x,y,this.islandRand()*6.283,x,y,WILD[kind].grow,n===0&&WILD[kind].males,2+this.islandRand()*5);
+        a.homeSide=s;
+      }
+    }
+  }
+  breedIsland() {
+    for(const s of [0,1]) {
+      if(this.sim.time<this.islandBirth[s]) continue;
+      this.islandBirth[s]=this.sim.time+80;
+      for(const kind of KINDS[s]) {
+        const a=this.prey.filter(a=>a.bank===2&&a.homeSide===s&&a.kind===kind);
+        const m=a.find(a=>!a.male&&a.age>=WILD[kind].grow&&a.state!=='flee');
+        if(a.length>=2&&a.length<3&&m&&this.pass(m.x,m.y,2)) {
+          const baby=this.addPrey(kind,2,m.x,m.y,m.dir,m.hx,m.hy,0,false,2);
+          baby.homeSide=s; baby.mother=m.id;
+        }
+      }
+    }
+  }
+  // Four-neighbour paths cannot cross a bridge, arena, opposing wood or a road.
+  feastOpen(x,y,s) {
+    if(!inside(x,y))return false;
+    const i=idx(x,y),m=this.sim.map,px=x+.5,py=y+.5;
+    return m.island[i]&&!m.isle[i]&&!m.bridge[i]&&m.lane[i]>1.05&&this.sim.open(x,y)&&bankOf(px,py)===s&&Math.hypot(px-ISLE.x,py-ISLE.y)>ISLE.len+.8;
+  }
+  feastSight(x,y,tx,ty) {
+    const n=Math.ceil(Math.hypot(tx-x,ty-y)*2.5);
+    for(let k=1;k<n;k++) {
+      const px=x+(tx-x)*k/n,py=y+(ty-y)*k/n;
+      if((px|0)===(tx|0)&&(py|0)===(ty|0))continue;
+      if(!this.sim.open(px|0,py|0))return false;
+    }
+    return true;
+  }
+  feastPath(u,goal) {
+    const start=idx(u.x|0,u.y|0), prev=new Int32Array(W*H).fill(-1), q=[start];prev[start]=start;
+    for(let h=0;h<q.length;h++) {
+      const i=q[h],x=i%W,y=i/W|0;
+      if(goal(x+.5,y+.5)&&this.feastOpen(x,y,u.s)) {
+        const path=[];for(let j=i;j!==start;j=prev[j])path.push({x:j%W+.5,y:(j/W|0)+.5});
+        return {path:path.reverse(),x:x+.5,y:y+.5};
+      }
+      for(const [dx,dy] of [[0,1],[1,0],[0,-1],[-1,0]]) {
+        const nx=x+dx,ny=y+dy,j=idx(nx,ny);
+        if(this.feastOpen(nx,ny,u.s)&&prev[j]===-1){prev[j]=i;q.push(j);}
+      }
+    }
+    return null;
+  }
+  feastWalk(u,f,dt) {
+    const p=f.route?.[0]; if(!p)return true;
+    if(Math.hypot(p.x-u.x,p.y-u.y)<.06){f.route.shift();return !f.route.length;}
+    const oldX=u.x,oldY=u.y;
+    this.sim.steer(u,p.x,p.y,dt);
+    if(!this.feastOpen(u.x|0,u.y|0,u.s)){u.x=oldX;u.y=oldY;f.route=null;}
+    u.anchor=false;u.squeeze=this.sim.time+.3;u.still=0;return false;
+  }
+  checkFeasts() {
+    if(!this.feasts)return;
+    for(const s of [0,1]){
+      const f=this.feasts[s],u=f?.u;
+      if(f&&(this.sim.duel.phase!=='fight'||!u.watch||u.hp<=0||!this.sim.units.includes(u))){
+        if(f.meat>0)this.islandLedger[s].lost+=f.meat;
+        this.feasts[s]=null;
+      }
+    }
+  }
+  watchFeast(u,dt) {
+    if(this.sim.duel.phase!=='fight'||!u.watch)return false;
+    const s=u.s,L=this.islandLedger[s],S=this.sim.sides[s],d=Math.hypot(u.x-u.watch.x,u.y-u.watch.y);
+    let f=this.feasts[s],sp=this.spits.find(p=>p.island&&p.s===s);
+    if(!f&&['melee','pike','ranged'].includes(u.type)&&this.sim.time>=this.feastRetry[s]&&d<.23&&this.feastOpen(u.x|0,u.y|0,s)&&(!sp||(sp.raw<.01&&sp.ready<2))&&S.wood>=SPIT.wood) {
+      this.feastRetry[s]=this.sim.time+4;
+      const target=this.prey.filter(a=>a.bank===2&&a.homeSide===s&&!a.gone&&a.age>=WILD[a.kind].grow)
+        .sort((a,b)=>Math.hypot(a.x-u.x,a.y-u.y)-Math.hypot(b.x-u.x,b.y-u.y));
+      for(const a of target) {
+        const path=this.feastPath(u,(x,y)=>Math.hypot(x-a.x,y-a.y)<4.1&&this.feastSight(x,y,a.x,a.y));
+        if(!path)continue;
+        const p=sp||this.feastPath(u,(x,y)=>Math.hypot(x-u.watch.x,y-u.watch.y)>1.8&&Math.hypot(x-u.watch.x,y-u.watch.y)<3.8&&standEdge(x,y)>.5);
+        if(!p)continue;
+        f=this.feasts[s]={u,prey:a,phase:'stalk',route:path.path,until:this.sim.time+32,clock:0,meat:0,site:p};
+        break;
+      }
+    }
+    if(f?.u!==u) {
+      if(sp?.ready>=1&&d<.23&&this.sim.time>=(u.feastEat||0)) {
+        sp.ready--; L.eaten++; u.feastEat=this.sim.time+9;u.swing=.32;
+        this.sim.emit('ration',{s,x:u.x,y:u.y});
+      }
+      return false;
+    }
+    if(f.until<this.sim.time&&f.phase==='stalk'){f.phase='return';f.route=null;}
+    if(f.phase==='stalk') {
+      const a=f.prey;
+      if(a.gone||!this.prey.includes(a)){f.phase='return';f.route=null;}
+      else if(Math.hypot(a.x-u.x,a.y-u.y)<4.2&&this.feastSight(u.x,u.y,a.x,a.y)){
+        u.dir=Math.atan2(a.x-u.x,a.y-u.y);u.swing=.35;
+        if((f.clock+=dt)>=1.2){
+          f.clock=0;
+          if(!this.arrows.some(p=>p.island&&p.hunter===f)){
+            this.arrows.push({id:this.nextId++,s,by:u.id,prey:a,x0:u.x,y0:u.y,tx:a.x,ty:a.y,age:0,life:Math.max(.12,Math.hypot(a.x-u.x,a.y-u.y)/HUNT.arrow),island:true,hunter:f});
+            this.sim.emit('loose',{x:u.x,y:u.y});
+          }
+        }
+      }else{
+        f.clock=0;
+        if(!f.route?.length||this.sim.time>(f.replan||0)){
+          f.route=this.feastPath(u,(x,y)=>Math.hypot(x-a.x,y-a.y)<4.1&&this.feastSight(x,y,a.x,a.y))?.path;
+          f.replan=this.sim.time+1;
+        }
+        this.feastWalk(u,f,dt);
+      }
+      return true;
+    }
+    if(f.phase==='fetch'){
+      const c=f.carcass;
+      if(c.gone){f.phase='return';f.route=null;return true;}
+      if(Math.hypot(c.x-u.x,c.y-u.y)<2.4){
+        u.dir=Math.atan2(c.x-u.x,c.y-u.y);u.swing=.35;
+        if((f.clock+=dt)>=2){f.meat=c.meat;L.butchered+=c.meat;c.meat=0;c.gone=true;f.phase='haul';f.route=null;}
+      }else{
+        f.route ||=this.feastPath(u,(x,y)=>Math.hypot(x-c.x,y-c.y)<2.3)?.path;
+        if(!f.route){f.phase='return';f.route=null;return true;}
+        this.feastWalk(u,f,dt);
+      }
+      return true;
+    }
+    if(f.phase==='haul'){
+      const p=sp||f.site;
+      if(Math.hypot(p.x-u.x,p.y-u.y)<.4) {
+        if(!sp&&S.wood>=SPIT.wood){
+          S.wood-=SPIT.wood;L.wood+=SPIT.wood;
+          sp={id:this.nextId++,s,x:p.x,y:p.y,raw:0,ready:0,turn:0,heat:0,lit:false,cooked:0,gone:false,island:true};
+          this.spits.push(sp);this.sim.emit('spit',{s,x:p.x,y:p.y});
+        }
+        if(sp){sp.raw+=f.meat;L.delivered+=f.meat;this.sim.emit('spitted',{x:p.x,y:p.y});}
+        else L.lost+=f.meat;
+        f.meat=0;f.phase='return';f.route=null;
+      }else{
+        f.route ||=this.feastPath(u,(x,y)=>Math.hypot(x-p.x,y-p.y)<.1)?.path;
+        if(!f.route){L.lost+=f.meat;f.meat=0;f.phase='return';return true;}
+        this.feastWalk(u,f,dt);
+      }
+      return true;
+    }
+    // Return on the same safe ground to the slot, retaining ownership during the excursion.
+    if(d<.25){this.feasts[s]=null;return false;}
+    f.route ||= this.feastPath(u,(x,y)=>Math.hypot(x-u.watch.x,y-u.watch.y)<.72)?.path;
+    if(this.feastWalk(u,f,dt)&&d<.95)this.sim.steer(u,u.watch.x,u.watch.y,dt);
+    return true;
   }
 
   // ---------- birds ----------
@@ -400,7 +566,7 @@ export class Wildlife {
   assignHunters(S, workers) {
     const sim = this.sim, now = sim.time;
     if (!this.hunting || !sim.hasLodge(S.s) || S.grain >= this.larder(S) || now < (S.huntAt || 0)) return; // no finished, standing lodge: no hunt
-    const out = workers.filter(w => w.state === 'hunt'), mine = this.spits.filter(p => p.s === S.s);
+    const out = workers.filter(w => w.state === 'hunt'), mine = this.spits.filter(p => p.s === S.s && !p.island);
     if (out.length >= (workers.length >= HUNT.second && S.grain < HUNT.hungry ? 2 : workers.length >= HUNT.first ? 1 : 0)) return;
     if (mine.reduce((n, p) => n + p.raw, 0) + out.reduce((n, w) => n + (w.meat || 0) + HUNT.carry, 0) > SPIT.cap * Math.max(1, mine.length)) return; // the spits are loaded: nothing more could be cooked
     const free = workers.filter(w => (w.state === 'gather' || w.state === 'idle') && !w.carry && !w.meat); if (!free.length) return;
@@ -469,6 +635,18 @@ export class Wildlife {
     for (const a of this.arrows) {
       if ((a.age += dt) < a.life) continue;
       a.dead = true; const p = a.prey;
+      if(a.island){
+        const s=a.s,f=a.hunter,L=this.islandLedger[s];
+        if(this.sim.duel.phase!=='fight'||this.feasts[s]!==f||f.phase!=='stalk'||p.gone||!this.prey.includes(p))continue;
+        if(Math.hypot(p.x-a.tx,p.y-a.ty)>HUNT.hit){p.fright={x:a.x0,y:a.y0};this.sim.emit('thud',{x:a.tx,y:a.ty});continue;}
+        p.hp--;p.fright={x:a.x0,y:a.y0};this.sim.emit('struck',{x:p.x,y:p.y,kill:p.hp<=0});
+        if(p.hp<=0){
+          p.gone=true;this.prey=this.prey.filter(q=>q!==p);
+          const c={id:this.nextId++,kind:p.kind,bank:2,homeSide:s,island:true,male:p.male,x:p.x,y:p.y,dir:p.dir,meat:WILD[p.kind].meat,full:WILD[p.kind].meat,age:0,s,gone:false};
+          this.carcasses.push(c);L.killed+=c.meat;f.carcass=c;f.phase='fetch';f.route=null;f.clock=0;
+        }
+        continue;
+      }
       for (const o of this.prey) if (o !== p && Math.hypot(o.x - a.tx, o.y - a.ty) < 3) o.fright = { x: a.x0, y: a.y0 }; // the rest of the herd scatters
       if (p.gone || !this.sim.hasLodge(a.s) || Math.hypot(p.x - a.tx, p.y - a.ty) > HUNT.hit) { if (!p.gone) p.fright = { x: a.x0, y: a.y0 }; this.sim.emit('thud', { x: a.tx, y: a.ty }); continue; } // it had moved: a miss
       if (--p.hp > 0) { p.fright = { x: a.x0, y: a.y0 }; this.sim.emit('struck', { x: p.x, y: p.y }); continue; }
@@ -481,7 +659,7 @@ export class Wildlife {
     if (this.arrows.some(a => a.dead)) this.arrows = this.arrows.filter(a => !a.dead);
   }
   stepCarcasses(dt) {
-    for (const c of this.carcasses) if (!c.gone && (c.age += dt) > HUNT.spoil && !this.sim.units.some(u => u.state === 'hunt' && u.hunt && u.hunt.carcass === c && u.hp > 0)) { c.gone = true; this.ledger[c.s].lost += c.meat; } // left too long: the crows have it
+    for (const c of this.carcasses) if (!c.gone && (c.age += dt) > HUNT.spoil && !this.sim.units.some(u => u.state === 'hunt' && u.hunt && u.hunt.carcass === c && u.hp > 0)) { c.gone = true; (c.island ? this.islandLedger : this.ledger)[c.s].lost += c.meat; } // left too long: the crows have it
     if (this.carcasses.some(c => c.gone)) this.carcasses = this.carcasses.filter(c => !c.gone);
   }
 
@@ -491,7 +669,7 @@ export class Wildlife {
   // while the fire is fed with wood; nothing else here ever adds to a town's food.
   spitSite(S) {
     const sim = this.sim, R = sim.region(), f = sim.fieldTo(S.keep), M = sim.plotMask ? sim.plotMask() : null, order = ['tavern', 'keep', 'farm'];
-    const mine = this.spits.filter(p => p.s === S.s), rank = b => (order.indexOf(b.type) + 1 || 9);
+    const mine = this.spits.filter(p => p.s === S.s && !p.island), rank = b => (order.indexOf(b.type) + 1 || 9);
     const anchors = sim.buildings.filter(b => b.s === S.s && b.done && b.hp > 0 && b.type !== 'tower' && !mine.some(p => Math.hypot(p.x - sim.cx(b), p.y - sim.cy(b)) < 6)).sort((a, b) => rank(a) - rank(b) || a.id - b.id);
     for (const b of anchors) {
       let best = null, bd = 1e9;
@@ -509,7 +687,7 @@ export class Wildlife {
   }
   // A spit of this town's with room on it, building one (or a second, once the first is loaded) if wood allows.
   spitFor(S) {
-    const mine = this.spits.filter(p => p.s === S.s), room = mine.find(p => p.raw < SPIT.cap - 1e-9);
+    const mine = this.spits.filter(p => p.s === S.s && !p.island), room = mine.find(p => p.raw < SPIT.cap - 1e-9);
     if (room) return room;
     if (mine.length >= SPIT.max || S.wood < SPIT.wood) return null;
     const at = this.spitSite(S); if (!at) return null;
@@ -520,10 +698,10 @@ export class Wildlife {
   }
   stepSpits(dt) {
     for (const p of this.spits) {
-      const S = this.sim.sides[p.s], L = this.ledger[p.s];
+      const S = this.sim.sides[p.s], L = (p.island ? this.islandLedger : this.ledger)[p.s];
       if (!this.sim.open(p.x | 0, p.y | 0)) { p.gone = true; L.lost += p.raw; p.raw = 0; continue; } // built over: the fire is gone, and whatever was on it
-      const fuel = SPIT.fuel * dt; p.lit = p.raw > 0 && S.wood >= fuel && this.sim.winner < 0;
-      if (p.lit) { const n = Math.min(p.raw, SPIT.rate * dt); S.wood -= fuel; L.wood += fuel; p.raw -= n; if (p.raw < 1e-9) p.raw = 0; S.grain += n; L.cooked += n; p.cooked += n; p.turn += dt * 2.4; }
+      const fuel = SPIT.fuel * dt; p.lit = p.raw > 0 && (!p.island || this.sim.duel.phase === 'fight') && S.wood >= fuel && this.sim.winner < 0;
+      if (p.lit) { const n = Math.min(p.raw, SPIT.rate * dt); S.wood -= fuel; L.wood += fuel; p.raw -= n; if (p.raw < 1e-9) p.raw = 0; if (p.island) p.ready += n; else S.grain += n; L.cooked += n; p.cooked += n; p.turn += dt * 2.4; }
       p.heat = clamp(p.heat + (p.lit ? dt / 2 : -dt / 8), 0, 1);
     }
     if (this.spits.some(p => p.gone)) this.spits = this.spits.filter(p => !p.gone);

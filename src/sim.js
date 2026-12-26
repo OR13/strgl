@@ -1204,6 +1204,7 @@ export class Sim {
     }
   }
   watchStep(u, dt) {
+    if (this.wild?.watchFeast(u, dt)) return;
     const p = u.watch, d = Math.hypot(p.x - u.x, p.y - u.y);
     if (d > 0.15) { this.approach(u, p, dt); return; }
     if (d > 0.02) this.steer(u, p.x, p.y, dt * 0.5); // settling in: a last shuffle onto the spot
