@@ -8,7 +8,7 @@ for(let seed=1;seed<=8;seed++){
  const g=new Sim({seed});
  for(const s of [0,1]){
    const center=g.feastCenter(s),st=DUEL_STANDS[s],slots=g.standSlots(s),inner=slots.filter(p=>p.rank===0);
-   assert.ok(Math.hypot(center.x-st.x,center.y-st.y)<.3);assert.ok(g.wild.feastOpen(center.x|0,center.y|0,s));
+   assert.ok(Math.hypot(center.x-st.x,center.y-st.y)<.3);const hearth=g.wild.islandHearths[s];assert.deepEqual([hearth.x,hearth.y],[center.x,center.y]);assert.equal(hearth.raw,0);assert.equal(hearth.heat,0);assert.ok(g.wild.feastOpen(center.x|0,center.y|0,s));
    assert.equal(inner.length,9);assert.ok(slots.length>=25);
    const angles=inner.map(p=>Math.atan2(p.y-center.y,p.x-center.x)).sort((a,b)=>a-b);
    assert.ok(Math.max(...angles.map((v,i)=>((angles[(i+1)%angles.length]-v+2*Math.PI)%(2*Math.PI))))<.8,'full circle');

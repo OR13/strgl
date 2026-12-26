@@ -267,7 +267,7 @@ export function drawUnit(p, u, x, y, z, dir, t, alpha = 1, meal = 0) {
         else p.put('cone',-0.24, 1.05, 0, 0.12, 0.24, 0.12, '#e9e0c0', 0, 0, 0.5).put('cone',0.24, 1.05, 0, 0.12, 0.24, 0.12, '#e9e0c0', 0, 0, -0.5).put('cone',-.29,.86,0,.14,.24,.14,IRON).put('cone',.29,.86,0,.14,.24,.14,IRON);
       }
       arm(-1, -0.7, evilAxe ? '#8e302b' : s ? skin : STEEL,s?skin:STEEL);
-      if(u.type!=='pike') {
+      if(u.type!=='pike'&&u.islandHunt!=='stalk'&&u.islandHunt!=='haul') {
         if(!s) {
           p.box(-.06,-.13,.2,.36,.3,.08,T.main).put('pyr',-.06,-.34,.2,.36,.22,.08,T.main,0,0,Math.PI).box(-.06,-.17,.25,.08,.28,.04,T.trim).box(-.06,-.15,.25,.27,.07,.04,T.trim);
           if(hero)p.box(-.06,-.02,.25,.4,.055,.04,T.trim).put('drum',-.06,-.15,.3,.11,.04,.11,T.trim,Math.PI/2);
@@ -277,7 +277,11 @@ export function drawUnit(p, u, x, y, z, dir, t, alpha = 1, meal = 0) {
         }
       }
       arm(1, 0.2 - 1.0 - sw * 1.6 - (evilAxe ? (1 - sw) * 0.30 : 0), evilAxe ? '#8e302b' : s ? skin : STEEL,s?skin:STEEL);
-      if(u.type==='pike') {
+      if(u.islandHunt==='stalk'){
+        p.box(0,-.24,.42,.054,.68,.065,'#6e472b').box(0,-.49,.35,.052,.27,.048,'#6e472b',.45).box(0,.02,.35,.052,.27,.048,'#6e472b',-.45).box(0,-.24,.29,.015,.76,.018,'#dfd6b9');
+      } else if(u.islandHunt==='haul'){
+        // The returned meat is displayed below using the real haul state.
+      } else if(u.type==='pike') {
         p.box(0,-.23,.7,.065,.065,1.75,WOOD).put('pyr',0,-.23,1.62,.16,.28,.12,STEEL,Math.PI/2);
         if(s)p.box(0,-.23,1.4,.12,.16,.16,IRON).box(-.14,-.23,1.4,.25,.3,.1,STEEL).put('pyr',-.3,-.23,1.4,.18,.14,.1,STEEL,0,0,Math.PI/2);
       } else if(!s) {
@@ -421,6 +425,12 @@ export function drawUnit(p, u, x, y, z, dir, t, alpha = 1, meal = 0) {
     p.flat().box(0,.73,-.14,width+.05,.13,.28,cape);
     p.bend(0,.77,-.19,flutter).box(0,-.24,-.05,width,.52,.09,cape).box(-width*.25,-.51,-.05,width*.46,.16,.09,cape,0,0,.06).box(width*.25,-.51,-.05,width*.46,.16,.09,cape,0,0,-.06).box(-width*.25,-.56,-.1,width*.42,.045,.035,hem).box(width*.25,-.56,-.1,width*.42,.045,.035,hem);
     if(u.meal){p.flat();const lift=Math.max(0,Math.sin(t*2.6+u.id))*.22;p.box(-.3,.62+lift,.26,.15,.18,.15,'#9a6a3a').box(-.3,.73+lift,.26,.12,.05,.12,'#f6f1e2').box(-.4,.62+lift,.26,.05,.1,.05,'#9a6a3a');}
+  }
+  if(u.islandHunt==='haul'){
+    const h=type==='heavy'?1.12:.67;
+    p.at(x,y+bob,z,dir,big).put('blob',-.20,h,.30,.36,.29,.26,'#9d3825')
+      .box(-.20,h+.10,.29,.24,.085,.15,'#ca7150').box(-.42,h,.30,.15,.08,.08,'#e9d7bb')
+      .put('drum',-.48,h,.30,.09,.12,.09,'#d7c9a9',Math.PI/2);
   }
   if(meal>0){
     // A real bowl carried in front of the diner, lifting to the mouth in short bites.

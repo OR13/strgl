@@ -3672,6 +3672,7 @@ const tests = {
     g.hurt(k,1e6,0);g.reap();assert.ok(!g.units.includes(k));assert.equal(g.census(1).army,army);
     assert.ok(g.events.some(e=>e.type==='death'&&e.kind==='skeleton'),'a real death, not a fade');
   },
+  async 'duel feast hearths, first arrival hunts, two cooked rounds and visible hauls'(){await import('./island-feast-test.mjs');await import('./duel-staggered-feast-test.mjs');},
   async 'every duel requires new bilateral hunted, cooked and shared meals in a natural repeated match'(){await import('./mandatory-duel-feast-test.mjs');await import('./duel-prey-retry-test.mjs');},
   async 'god powers: real earned summoned archers and raised soldiers march beyond birth and attack without disturbing the duel'(){await import('./summon-march-test.mjs');},
   'god powers: the AI casts by the same rules only once unlocked and only on a worthwhile target; the player side never auto-casts; nothing reaches the duellists'() {

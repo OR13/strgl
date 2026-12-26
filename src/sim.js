@@ -1,7 +1,7 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
 import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES, GOD_POWERS, GOD_POWER_IDS, GOD, HOMES, WALL, FARM_YIELD } from './data.js';
 import { W, H, MID, OPEN, TREE, WATER, ROCK, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, bankHalf, ISLE, DUEL_STANDS, courtCells, TOWN, GARDEN, FARM_PASTURE } from './map.js';
-import { Wildlife, SPIT } from './wildlife.js';
+import { ISLAND_ROUNDS, Wildlife, SPIT } from './wildlife.js';
 import { Social, PIG_RITUAL } from './social.js';
 import { Pets } from './pets.js';
 import { Civilians } from './civilians.js';
@@ -22,7 +22,7 @@ export const DEFEND = { every: 0.5, reach: 20, strike: 1.5, per: 2, extra: 1, mo
 // Watching a duel from the stands (planWatch). front: the front rank's distance from the stand's middle toward the
 // isle; gap: the space between files and between ranks; files: files each side of the middle one; ranks: the most a
 // stand lays out; spill: how far past the stand's own edge the rear ranks may stand when it is full.
-export const DUEL_RITUAL = { min: 40, max: 180, tauntEvery: 2, feastMin: 24, countdown: 8, diners: 2, crowd: .75, crowdHold: 75, workerMax: 2, workerInvite: 2.5 };
+export const DUEL_RITUAL = { min: 40, max: 180, tauntEvery: 2, feastMin: 24, rounds: ISLAND_ROUNDS, countdown: 8, diners: 2, crowd: .75, crowdHold: 75, workerMax: 2, workerInvite: 2.5 };
 const DUEL_TAUNTS = 4; // purely abstract speech marks; no readable insults
 const DUEL_PACE = [[1.15,-1.75],[2.25,0],[1.4,1.75],[.9,.20]]; // mirrored pacing around the duellists’ own half
 export const WATCH = { front: 2.2, gap: 0.92, files: 3, ranks: 9, spill: 2.6 };
@@ -1663,11 +1663,10 @@ export class Sim {
   // reachable prey. An existing or manually called challenge still gets its full wait.
   retryFeastReady() {
     const D=this.duel;
-    if(!D.foodDeferred)return true;
-    if(this.time<(D.foodCheckAt||0))return false;
+    if(this.time<(D.foodCheckAt||0))return !D.foodDeferred;
     D.foodCheckAt=this.time+5;
     const w=this.wild;
-    if(!w?.hunting||![GOOD,EVIL].every(s=>w.feastReachable(s)))return false;
+    if(!w?.hunting||![GOOD,EVIL].every(s=>w.feastReachable(s,DUEL_RITUAL.rounds))){D.foodDeferred=true;return false;}
     D.foodDeferred=false;return true;
   }
   stepChallenge() {
@@ -1713,7 +1712,7 @@ export class Sim {
   // Every duel meal comes from finite freshly hunted and cooked meat. Distinct participants
   // are tracked for this challenge, never counted twice just because they eat a second helping.
   duelMeals(C=this.duel.challenge){
-    if(C){C.consumers||=[new Set(),new Set()];C.packed||=[[0,0,0],[0,0,0]];C.lastMeal||=[-Infinity,-Infinity];
+    if(C){C.consumers||=[new Set(),new Set()];C.packed||=[[0,0,0],[0,0,0]];C.lastMeal||=[-Infinity,-Infinity];C.rounds||=[[],[]];C.hunters||=[new Set(),new Set()];C.heroArrived||=[false,false];
       // Freeze this challenge's hunting baseline once; no wildlife ledger means no feast can ever qualify.
       if(C.feastBase===undefined){const L=this.wild?.islandLedger;C.feastBase=L?[0,1].map(s=>L[s]?{killed:+L[s].killed||0,delivered:+L[s].delivered||0,cooked:+L[s].cooked||0,eaten:+L[s].eaten||0,raw:this.wild.spits.filter(p=>p.island&&p.s===s&&!p.gone).reduce((sum,p)=>sum+p.raw,0)}:null):null;}}
     return C;
@@ -1743,7 +1742,7 @@ export class Sim {
   }
   duelFeastEnough(s){
     const C=this.duel.challenge?this.duelMeals():null,h=this.duel.seat[s],B=C?.feastBase?.[s],L=this.wild?.islandLedger?.[s];
-    if(!C||!h||!B||!L||!C.consumers[s].has(h.id))return false;
+    if(!C||!h||!B||!L||!C.consumers[s].has(h.id)||C.rounds[s].filter(r=>r.complete).length<DUEL_RITUAL.rounds)return false;
     // This side must have really hunted, hauled, cooked and eaten during this challenge.
     if(!['killed','delivered','cooked','eaten'].every(k=>(+L[k]||0)>B[k]))return false;
     let n=0;for(const id of C.consumers[s]){if(id===h.id)continue;const a=this.units.find(v=>v.id===id);if(a&&a.s===s&&a.hp>0&&!a.dead&&!a.gone)n++;}
@@ -1774,7 +1773,8 @@ export class Sim {
       for(const s of [GOOD,EVIL])if(R.sideAt[s]==null&&parties[s].seated.length){
         R.sideAt[s]=this.time;this.emit('duelFeastStart',{s,x:DUEL_STANDS[s].x,y:DUEL_STANDS[s].y});
       }
-      if(R.allAt==null&&D.seat.every(atStand)){R.allAt=this.time;C.until=this.time+DUEL_RITUAL.max+8;}
+      for(const h of D.seat)if(h&&atStand(h))C.heroArrived[h.s]=true;
+      if(R.allAt==null&&C.heroArrived.every(Boolean)){R.allAt=this.time;C.until=this.time+DUEL_RITUAL.max+8;}
       const ready=[GOOD,EVIL].every(s=>{
         const hero=D.seat[s],{crowd,seated}=parties[s],age=this.duelFeastAge(s);
         if(R.sideAt[s]==null||age<DUEL_RITUAL.feastMin||!atStand(hero)||!this.duelFeastEnough(s)||seated.filter(u=>u!==hero&&C.consumers[s].has(u.id)).length<DUEL_RITUAL.diners)return false;

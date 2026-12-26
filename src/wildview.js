@@ -234,6 +234,7 @@ export function drawWildlife(view, wild, p, alpha, dt, t, lamps) {
     const u=f.u,x=lerp(u.px??u.x,u.x,alpha),z=lerp(u.py??u.y,u.y,alpha);
     p.at(x,landActorSupportY(view.sim,x,z,view.unitGroundSampler),z,u.dir).box(0,.75,-.27,.38,.28,.20,'#8f3422').box(0,.81,-.3,.22,.1,.12,'#c8694a').box(.22,.76,-.27,.13,.07,.07,'#efe6cf');
   }
+  for(const sp of wild.islandHearths||[])if(!wild.spits.some(p=>p.island&&p.s===sp.s&&!p.gone))drawSpit(view,p,sp,dt,t,lamps,landActorSupportY(view.sim,sp.x,sp.y,view.unitGroundSampler));
   for (const sp of wild.spits) drawSpit(view,p,sp,dt,t,lamps,landActorSupportY(view.sim,sp.x,sp.y,view.unitGroundSampler));
   for (const a of wild.arrows) { // the same arrow the archers loose
     const k = Math.min(1, (a.age + alpha * 0.05) / a.life), len = Math.hypot(a.tx - a.x0, a.ty - a.y0) || 1;
