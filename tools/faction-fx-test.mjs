@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import {Sim} from '../src/sim.js';
+import {View} from '../src/view.js';
+import {GOD_POWER_IDS,GOD_POWERS,TECH,RESOURCES,UPGRADES,HEROES,UNITS} from '../src/data.js';
+import {researchStyle} from '../src/hud.js';
+
+const make=(sim,calm=false)=>Object.assign(Object.create(View.prototype),{
+ sim,fx:[],bits:[],flashes:[],heat:[],t:0,shake:0,look:{x:50,y:45},zoom:60,lw:1000,lh:600,
+ weatherOpts:{reducedFlashes:calm,reducedMotion:calm}
+});
+const snapshot=g=>JSON.stringify([g.sides.map(S=>[...RESOURCES.map(k=>S[k]),[...S.tech],S.casts,S.powerAt,S.ups]),g.units.map(u=>[u.id,u.s,u.type,u.x,u.y,u.hp,u.doom]),g.buildings.map(b=>[b.id,b.hp,b.done])]);
+function collect(g,fn,calm=false){
+ g.events.length=0;assert.ok(fn(),'the real simulation must accept the action');
+ const before=snapshot(g),v=make(g,calm);
+ for(const e of g.events)v.onEvent(e);
+ assert.equal(snapshot(g),before,'visual event dispatch must not mutate the battle');
+ return v;
+}
+function geometry(v){
+ const f=v.fx[0];if(f)v.look={x:f.x??f.x0,y:f.z??f.z0};
+ let n=0;const p={at(...xs){assert.ok(xs.every(Number.isFinite),'finite transform');return this;},put(kind,...xs){assert.ok(['flat','cone','glow','blob'].includes(kind));for(const x of xs)if(typeof x==='number')assert.ok(Number.isFinite(x),'finite geometry');n++;return this;}};
+ v.drawShapes(p,.2);assert.ok(n<=40*28,'bounded geometry workload');return n;
+}
+const g=new Sim({seed:3,human:0,startingHeroes:false,startingTowers:false,wildlife:false});
+g.waveAt=1e9;for(const S of g.sides){S.duelWins=1;S.think=1e9;for(const k of RESOURCES)S[k]=1000;}
+const barracks=[0,1].map(s=>g.place(s,'barracks',0,true)),units=[0,1].map(s=>g.spawn(s,'melee',barracks[s]));
+for(const u of units){const a=g.openNear(g.cx(g.sides[u.s].keep)+(u.s?-4:4),g.cy(g.sides[u.s].keep));Object.assign(u,{x:a[0],y:a[1]});u.hp*=.4;}
+const kinds={};
+for(const id of GOD_POWER_IDS){
+ const s=GOD_POWERS[id].side,own=units[s],foe=units[1-s],t=id==='elvenArchers'||id==='goblinArchers'||id==='healingLight'?own:foe;
+ const v=collect(g,()=>g.castPower(s,id,t.x,t.y));
+ assert.ok(v.fx.length>0,'actual cast has a shape '+id);assert.ok(geometry(v)>0,'real geometry '+id);
+ kinds[id]=v.fx.map(f=>f.k);
+}
+assert.ok(kinds.elvenArchers.includes('crystals')&&kinds.elvenArchers.includes('pillar'));
+assert.ok(kinds.goblinArchers.every(k=>k==='sigil'));
+assert.ok(kinds.blizzardShards.includes('crystals')&&!kinds.blizzardShards.includes('pillar'));
+assert.ok(kinds.healingLight.includes('pillar')&&!kinds.healingLight.includes('crystals'));
+assert.ok(kinds.meteorStrike.includes('ring')&&!kinds.meteorStrike.includes('beam'));
+assert.ok(kinds.raiseDead.includes('beam')&&!kinds.raiseDead.includes('pillar'));
+// Actual cursed death raises a skeleton and dispatches the matching seal. No periodic fake resurrection.
+const vRise=collect(g,()=>{g.hurt(units[0],1e6,1);g.reap();return g.units.some(u=>u.summon==='skeleton');});
+assert.ok(vRise.fx.some(f=>f.k==='sigil'&&f.sides===3));
+for(const s of [0,1]){
+ const S=g.sides[s],v=collect(g,()=>g.buyTech(s,'a1'));
+ assert.ok(v.fx.some(f=>f.k==='sigil'&&f.sides===(s?3:4)&&f.lift>1.9),'visible research crest above roof');
+ const host=g.standing(s,TECH.a1.at)||S.keep;assert.ok(v.fx.every(f=>Math.hypot(f.x-g.cx(host),f.z-g.cy(host))<1e-8),'actual research host');
+ const b=g.place(s,'forge',0,true); const v2=collect(g,()=>g.buyUpgrade(s,b,'forge'),true);
+ assert.ok(v2.fx.every(f=>f.spin===0));assert.ok(v2.flashes.every(f=>f.power<=2));assert.ok(geometry(v2)>0);
+}
+// Receive actual spell impact events from the previously accepted and paid casts, rather than
+// presenting a false contact at the warning. Blizzard fragments and the meteor rock have distinct geometry.
+const impact=collect(g,()=>{for(let i=0;i<80&&g.shots.length;i++)g.stepShots(.05);return g.events.some(e=>e.type==='shard')&&g.events.some(e=>e.type==='boom'&&e.god);});
+assert.ok(impact.fx.some(f=>f.k==='crystals')&&impact.fx.some(f=>f.k==='ring'&&f.c==='#ff903e'));
+assert.ok(geometry(impact)>0);
+const sigKinds={};
+for(const type of Object.keys(HEROES))for(const s of [0,1]){
+ const m=new Sim({seed:6,human:0,startingHeroes:false,startingTowers:false,wildlife:false});
+ const B=m.place(s,UNITS[type].building,0,true);m.sides[s].losses[HEROES[type].class]=99;B.train=type;
+ const h=m.spawn(s,type,B);B.train=null;
+ const target=m.spawn(1-s,'melee',m.place(1-s,'barracks',0,true));
+ Object.assign(h,{x:40,y:4,specialAt:0});Object.assign(target,{x:41.2,y:4.1});h.target=target;
+ const v=collect(m,()=>{const ok=m.heroSignature(h);for(let i=0;i<30&&m.shots.length;i++)m.stepShots(.05);return ok&&target.hp<target.max;});
+ assert.ok(v.fx.length>0&&geometry(v)>0,'actual signature geometry '+type);
+ sigKinds[type+':'+s]=v.fx.map(f=>[f.k,f.sides,f.c]);
+ if(type==='ranger')assert.ok(v.fx.some(f=>f.k==='beam'));
+ else assert.ok(v.fx.some(f=>f.k==='sigil'&&f.sides===(s?3:type==='archmage'?6:4)));
+}
+for(const type of Object.keys(HEROES))assert.notDeepEqual(sigKinds[type+':0'],sigKinds[type+':1']);
+// Direct overlap stress: same event geometry still bounded, expires even when offscreen,
+// and reduced flashes/motion lower output without changing cast semantics.
+const v=make(g,true),events=GOD_POWER_IDS.map(id=>({type:'power',id,s:GOD_POWERS[id].side,x:40,y:40,r:2.5,spots:[[41,40],[40,41],[39,40]]}));
+for(let i=0;i<40;i++)for(const e of events)v.onEvent(e);
+assert.ok(v.fx.length<=40&&v.bits.length<=900&&v.flashes.length<=48);
+assert.ok(v.fx.every(f=>f.spin===0));assert.ok(v.flashes.every(f=>f.power<=8.5));
+geometry(v);v.look={x:-1000,y:-1000};v.drawShapes({at(){throw Error('offscreen geometry submitted');}},.1);v.drawShapes({at(){throw Error('expired geometry submitted');}},10); // age/cull without geometry
+assert.equal(v.fx.length,0);
+assert.notEqual(researchStyle(0).background,researchStyle(1).background);
+assert.notEqual(researchStyle(0).accent,researchStyle(1).accent);
+assert.deepEqual(researchStyle(0,false),researchStyle(1,false),'dormant is neutral and readable');
+console.log('Faction FX: six genuine casts, six hero signatures, actual impacts, raised skeleton and research purchases; distinct geometry, no simulation mutation, bounded queues and reduced-motion/flash preference.');

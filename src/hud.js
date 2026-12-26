@@ -191,6 +191,21 @@ function housing() {
 <path fill="${ST[4]}" d="${px(knot.map(([x, y]) => [x + 1, y + 1]).filter(([x, y]) => !kd.has(x + ',' + y)).map(([x, y]) => [x, y + ky]))}"/><path fill="${ST[0]}" d="${px(knot.map(([x, y]) => [x, y + ky]))}"/></svg>`;
 }
 
+// The same compact socket and read-only state in both factions; blue-gold enamel for
+// the castle, scorched iron and a small green glint for the fortress. No new HUD controls.
+export const researchStyle = (s,active=true) => !active?{state:'dormant',accent:'#7e7884',background:null,shadow:null}:s?{
+  state:'active',accent:'#e07b4b',background:'linear-gradient(145deg,#492c2d,#25191d 65%,#171b14)',
+  shadow:'inset 1px 1px 0 #9a5145,inset -1px -1px 0 #170d12,inset 0 0 0 2px #582e2d'
+}:{
+  state:'active',accent:'#8bc8f5',background:'linear-gradient(145deg,#303f56,#1c2735 65%,#211b18)',
+  shadow:'inset 1px 1px 0 #b49b62,inset -1px -1px 0 #101721,inset 0 0 0 2px #365b7c'
+};
+function researchSocket(li,s,active) {
+  const a=researchStyle(s,active);
+  li.dataset.state=a.state;li.style.setProperty('--gold',a.accent);
+  if(a.background)li.style.background=a.background;
+  if(a.shadow)li.style.boxShadow=a.shadow;
+}
 const sides = [];
 export function mountHud() {
   const clock = document.querySelector('#clock');
@@ -280,7 +295,7 @@ export function updateHud(sim) {
     h.key = key; h.ups.replaceChildren();
     for (const id of S.tech) {
       const li = document.createElement('li'), name = document.createElement('span'), on = sim.active(S.s, id);
-      li.dataset.id = id; li.title = TECH[id].name[S.s]; li.className = (on ? '' : 'dormant') + (had && !had.has(id) ? ' new' : '');
+      researchSocket(li,S.s,on);li.dataset.id = id; li.title = TECH[id].name[S.s]; li.className = (on ? '' : 'dormant') + (had && !had.has(id) ? ' new' : '');
       name.className = 'sr'; name.textContent = TECH[id].name[S.s] + (on ? '' : ' (building lost)');
       li.append(icon(id, S.s), name); h.ups.append(li);
     }
@@ -288,7 +303,7 @@ export function updateHud(sim) {
     if (local.length) {
       const li = document.createElement('li'), name = document.createElement('span'), count = document.createElement('span');
       const total = local.reduce((n, [, levels]) => n + levels, 0);
-      li.dataset.id = 'up:local'; li.className = 'local-levels';
+      researchSocket(li,S.s,local.some(([,n,active])=>active>0));li.dataset.id = 'up:local'; li.className = 'local-levels'+(local.every(([,n,active])=>!active)?' dormant':'');
       li.title = local.map(([id, n, active]) => UPGRADES[id].name[S.s] + ' · ' + n + (active ? '' : ' (building lost)')).join('; ');
       name.className = 'sr'; name.textContent = li.title;
       count.className = 'local-count'; count.textContent = total > 99 ? '99+' : String(total); count.setAttribute('aria-hidden', 'true');
@@ -307,7 +322,7 @@ export function mountPowers(select, challenge) {
     for (const [id, power] of Object.entries(powers)) {
       if (power.side !== side) continue;
       const button = document.createElement('button'), badge = document.createElement('small');
-      button.dataset.power = id;
+      button.dataset.power = id;button.style.setProperty('--gold',researchStyle(side).accent);
       button.disabled = true;
       button.append(icon(id, side), badge);
       button.onclick = () => select(id);
@@ -332,6 +347,12 @@ export function mountPowers(select, challenge) {
       const state = sim.powerState?.(power.side, id);
       const status = !state?.unlocked ? 'Locked' : state.remaining > 0 ? Math.ceil(state.remaining) + 's' : state.ready ? 'Ready' : 'Unavailable';
       badge.textContent = status;
+      const st=!state?.unlocked?'locked':state.remaining>0?'cooldown':state.ready?'ready':'unavailable';
+      if(button.dataset.state!==st){
+        button.dataset.state=st;
+        button.style.borderColor=st==='ready'?(power.side?'#a57b49':'#79a9ce'):st==='cooldown'?'#736d77':'#4d4852';
+        button.style.background=st==='ready'?researchStyle(power.side).background:'';
+      }
       button.disabled = player !== power.side || !state?.ready || !state.unlocked || !sim.castPower;
       button.setAttribute('aria-pressed', armed === id);
       button.title = [power.name, status, state?.reason, state?.unlocked ? power.target : 'Win a hero duel to unlock'].filter(Boolean).join(' · ');

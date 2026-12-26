@@ -8,7 +8,7 @@ import { drawCoastalWildlife } from './coastal-view.js';
 import { drawWildlife, wildEvent } from './wildview.js';
 import { drawMountainGoats } from './mountain-goats.js';
 import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, ALPINE_LEVELS, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
-import { GOOD, EVIL, RULES } from './data.js';
+import { GOOD, EVIL, RULES, TECH } from './data.js';
 import { dress } from './dress.js';
 import { shore, shoreProfile, marshProfile, marshBank, swampCoast } from './shore.js';
 import * as WX from './weather.js';
@@ -408,7 +408,9 @@ function weatherMesh(geo, uniforms, vertexShader, fragmentShader) {
   m.frustumCulled = false; m.visible = false; m.raycast = () => {}; return m;
 }
 // Faction magic palettes: Good's radiance is gold and sky blue, Evil's shadow is violet and crimson over smoke.
-const FX = [{ core: '#fff8dc', main: '#ffd75a', alt: '#7cc4ff', deep: '#3f8cff', smoke: '#cfd8e8' }, { core: '#ff4a5a', main: '#b04dff', alt: '#e0203c', deep: '#5a1a78', smoke: '#2a1030' }];
+// One palette per faction; Good is polished gold and ice-blue, Evil is hot iron, marrow and sickly green.
+const FX = [{ core: '#fff8dc', main: '#ffd75a', alt: '#7cc4ff', deep: '#3f8cff', smoke: '#cfd8e8' },
+  { core: '#ffb06f', main: '#dd372d', alt: '#a7c45b', deep: '#641d29', smoke: '#32262c' }];
 const MAX_FX = 40; // rings, beams and pillars alive at once
 
 // Every tree on the battlefield and in its forest border, from the match's own dice. Returns, for each tree on the map,
@@ -2034,25 +2036,62 @@ export class View {
   // ---------- effects ----------
   bit(o) { if (this.bits.length < 900) this.bits.push({ vx: 0, vy: 0, vz: 0, g: 0, age: 0, life: 0.6, size: 0.12, c: '#fff', k: 'flat', ...o }); }
   burst(n, x, y, z, sp, o) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = sp * (0.4 + Math.random() * 0.6); this.bit({ x, y, z, vx: Math.cos(a) * v, vz: Math.sin(a) * v, vy: (0.4 + Math.random()) * sp, g: 9, ...o, life: (o.life || 0.6) * (0.6 + Math.random() * 0.7) }); } }
-  light(x, y, z, c, power, life) { this.flashes.push({ x, y, z, c, power, life, age: 0 }); }
+  light(x, y, z, c, power, life) { if(this.flashes.length<48)this.flashes.push({ x, y, z, c, power:power*(this.weatherOpts?.reducedFlashes ? .24 : 1), life, age: 0 }); }
   // Shaped spell effects, drawn from the shared glow batch and capped: a ground ring growing from r0 to r1, a beam between
   // two points, a column of light. `at` delays the start. Nothing flickers: each shape only grows, thins and fades.
-  shape(o) { if (this.fx.length < MAX_FX) this.fx.push({ age: -(o.at || 0), life: 0.5, y: 0.08, ...o }); }
+  shape(o) { if (this.fx.length < MAX_FX) this.fx.push({ age: -(o.at || 0), life: 0.5, y: 0.08, ...o, spin:this.weatherOpts?.reducedMotion?0:o.spin }); }
   ring(x, z, r0, r1, c, life, o) { this.shape({ k: 'ring', x, z, r0, r1, c, life, ...o }); }
   beam(x0, z0, x1, z1, c, core, life, o) { this.shape({ k: 'beam', x0, z0, x1, z1, c, core, life, y: 1, w: 0.22, ...o }); }
   pillar(x, z, c, core, life, o) { this.shape({ k: 'pillar', x, z, c, core, life, h: 5, w: 0.7, ...o }); }
-  marks(s, spots) { // a ward (Good) or a curse (Evil) settling on each soldier
+  sigil(x,z,r,c,core,life,o={}) {this.shape({k:'sigil',x,z,r,c,core,life,sides:4,...o});}
+  crystals(x,z,r,c,core,life,o={}) {this.shape({k:'crystals',x,z,r,c,core,life,n:5,...o});}
+  // Short, legible sealed glyph on the actual researched building; no passive particles or invented unlocks.
+  researchFlare(e) {
+    const S=this.sim?.sides?.[e.s],P=FX[e.s];if(!P||!S)return;
+    const b=e.type==='tech'?(this.sim.standing?.(e.s,TECH[e.id]?.at)||S.keep):
+      this.sim.buildings?.find(b=>b.s===e.s&&b.done&&Math.abs(b.x+b.w/2-e.x)<1e-6&&Math.abs(b.y+b.h/2-e.y)<1e-6);
+    const x=e.x??(b?.x+b?.w/2),z=e.y??(b?.y+b?.h/2);if(!Number.isFinite(x)||!Number.isFinite(z))return;
+    const good=e.s===GOOD,r=e.type==='tech'?.75:.57,lift=b?roofOf(b)+.42:.6;
+    // Set the crest above the roofline: a ground decal inside a building could never be seen.
+    this.sigil(x,z,r,good?P.alt:P.main,good?P.main:P.alt,.86,{sides:good?4:3,broken:!good,spin:good?.25:-.25,lift});
+    this.crystals(x,z,r*.78,good?P.alt:P.deep,good?P.core:P.alt,.72,{n:good?4:3,lift});
+    this.burst(5,x,lift+.12,z,.65,{c:good?P.main:P.alt,k:'glow',g:-1.2,life:.65,size:.07});
+    if(!good)this.burst(4,x,lift-.05,z,.6,{c:P.smoke,g:-.6,life:.8,size:.13});
+    this.light(x,lift+.3,z,good?P.alt:P.main,8,.65);
+  }
+  marks(s, spots=[]) { // a ward (Good) or a curse (Evil) settling on each soldier
     const P = FX[s]; if (!P) return;
-    for (const [x, y] of spots.slice(0, 10)) { if (s === GOOD) this.ring(x, y, 0.15, 0.5, P.alt, 0.55, { y: 0.1 }); this.burst(3, x, s === GOOD ? 0.4 : 1.2, y, 0.6, { c: s === GOOD ? P.main : P.main, k: 'glow', g: s === GOOD ? -2.5 : 2, life: 0.6, size: 0.07 }); }
+    for (const [x, y] of spots.slice(0, 8)) { this.sigil(x,y,.46,s===GOOD?P.alt:P.main,s===GOOD?P.main:P.alt,.58,{sides:s===GOOD?4:3,broken:s===EVIL}); this.burst(3, x, s === GOOD ? 0.4 : 1.2, y, 0.6, { c: s === GOOD ? P.main : P.alt, k: 'glow', g: s === GOOD ? -2.5 : 2, life: 0.6, size: 0.07 }); }
   }
   drawShapes(p, dt) {
     for (const f of this.fx) {
-      f.age += dt; if (f.age < 0) continue;
+      f.age += dt; if (f.age < 0 || f.age >= f.life) continue;
       const k = Math.min(1, f.age / f.life), fade = 1 - k;
+      const cx=f.x??(f.x0+f.x1)/2,cz=f.z??(f.z0+f.z1)/2;
+      if(this.look&&this.zoom&&Math.hypot(cx-this.look.x,cz-this.look.y)>this.zoom*Math.max(1,this.lw/this.lh)+8)continue;
+      const calm=this.weatherOpts?.reducedMotion;
       if (f.k === 'ring') {
-        const r = lerp(f.r0, f.r1, 1 - (1 - k) * (1 - k)), n = Math.max(10, Math.min(28, Math.round(r * 9)));
+        const r = calm?f.r1:lerp(f.r0, f.r1, 1 - (1 - k) * (1 - k)), n = Math.max(10, Math.min(28, Math.round(r * 9)));
         p.at(f.x, f.y, f.z);
         for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + (f.spin || 0) * f.age; p.put('glow', Math.cos(a) * r, 0, Math.sin(a) * r, 6.2832 * r / n * 0.62, 0.05 + 0.06 * fade, 0.09 * fade + 0.02, f.c, 0, -a - 1.5708, 0); }
+      } else if(f.k==='sigil'){
+        const r=f.r*(calm?1:.75+.25*Math.min(1,k*4)),n=Math.min(6,Math.max(3,f.sides||4)),angle=(f.spin||0)*f.age+Math.PI/n;
+        // Draw a few beveled straight edges rather than another circle; faction symbols still read at pixel scale.
+        for(let i=0;i<n;i++){
+          const a=angle+i*6.2832/n,b=angle+(i+1)*6.2832/n,x0=f.x+Math.cos(a)*r,z0=f.z+Math.sin(a)*r,x1=f.x+Math.cos(b)*r,z1=f.z+Math.sin(b)*r;
+          const x=(x0+x1)/2,z=(z0+z1)/2,h=f.lift??(this.sim?.map?.terrain?Math.max(0,groundY(this.sim.map.terrain,x,z))+.09:.09);
+          const len=Math.hypot(x1-x0,z1-z0)*(f.broken?.59:.94),ry=Math.atan2(z0-z1,x1-x0);
+          p.at(x,h,z).put('glow',0,0,0,len,.035+.035*fade,.05+.045*fade,f.c,0,ry,0);
+          p.at(x0,h+.018,z0).put('glow',0,0,0,.08+.1*fade,.04,.08+.1*fade,f.core,0,angle,0);
+        }
+      } else if(f.k==='crystals'){
+        const n=Math.min(6,f.n||5);
+        for(let i=0;i<n;i++){
+          const a=i*6.2832/n+.25,r=f.r*(calm?1:.7+.3*k),x=f.x+Math.cos(a)*r,z=f.z+Math.sin(a)*r;
+          const h=f.lift??(this.sim?.map?.terrain?Math.max(0,groundY(this.sim.map.terrain,x,z))+.08:.08);
+          const tall=(.24+(i%3)*.10)*fade,s=.08+.10*fade,rise=calm?0:Math.sin(Math.PI*k)*.22;
+          p.at(x,h+rise,z,a).put('cone',0,tall*.42,0,s,tall,s,f.c,0,0,(i%2?1:-1)*.22).put('glow',0,tall*.32,0,s*.42,tall*.55,s*.42,f.core);
+        }
       } else if (f.k === 'beam') {
         const dx = f.x1 - f.x0, dz = f.z1 - f.z0, len = Math.hypot(dx, dz) || 0.01, ry = Math.atan2(dx, dz), w = f.w * (0.3 + 0.7 * fade);
         p.at((f.x0 + f.x1) / 2, f.y, (f.z0 + f.z1) / 2, ry).put('glow', 0, 0, 0, w, w, len, f.c).put('glow', 0, 0, 0, w * 0.4, w * 0.4, len, f.core);
@@ -2065,20 +2104,31 @@ export class View {
   }
   // A god power's cast (sim.castPower): each of the six its own look. Shards and the meteor land later as shots.
   godPower(e) {
-    const P = FX[e.s] || FX[1], r = e.r || 1.5;
-    switch (e.id) {
-      case 'elvenArchers': for (const [x, y] of e.spots || []) { this.pillar(x, y, '#dff8e6', '#ffffff', 0.9, { w: 0.45, h: 4 }); this.burst(10, x, 0.2, y, 1.2, { c: '#bff7d0', k: 'glow', g: -2, life: 0.9, size: 0.08 }); }
-        this.ring(e.x, e.y, 0.2, 1.6, '#bff7d0', 0.8); this.light(e.x, 2, e.y, '#dff8e6', 30, 0.8); break;
-      case 'goblinArchers': for (const [x, y] of e.spots || []) { this.burst(14, x, 0.1, y, 1.8, { c: '#4a3a26', g: 5, life: 0.7, size: 0.15 }); this.burst(6, x, 0.4, y, 1, { c: '#3a3646', g: -0.8, life: 1.4, size: 0.3 }); this.burst(5, x, 0.3, y, 1.2, { c: '#ffd21a', k: 'glow', life: 0.4, size: 0.06 }); }
-        this.ring(e.x, e.y, 0.2, 1.4, '#7fae3a', 0.6, { spin: -2 }); break;
-      case 'blizzardShards': this.ring(e.x, e.y, r + 0.4, r, '#bfe9ff', 3, { spin: 0.8 }); for (let i = 0; i < 24; i++) this.bit({ x: e.x + (Math.random() - 0.5) * r * 2, y: 3 + Math.random() * 2, z: e.y + (Math.random() - 0.5) * r * 2, vy: -1.5, vx: -0.6, life: 2.2, c: '#f2fbff', size: 0.06, wind: true }); this.light(e.x, 3, e.y, '#bfe9ff', 20, 2.5); break;
-      case 'healingLight': this.pillar(e.x, e.y, FX[0].main, FX[0].core, 1.1, { w: r * 0.9, h: 7 }); this.ring(e.x, e.y, 0.3, r, FX[0].alt, 0.9);
-        for (const [x, y] of (e.spots || []).slice(0, 12)) { this.burst(6, x, 0.3, y, 0.8, { c: '#fff0a0', k: 'glow', g: -3, life: 0.9, size: 0.08 }); this.ring(x, y, 0.15, 0.5, FX[0].alt, 0.6, { y: 0.1 }); }
-        this.light(e.x, 3, e.y, '#fff2b0', 70, 1.1); break;
-      case 'meteorStrike': this.ring(e.x, e.y, r + 0.8, r, P.alt, 1.2, { spin: -1.4 }); this.ring(e.x, e.y, 0.4, r * 0.5, '#ff7a30', 1.2, { spin: 2 }); break; // the mark where it will fall
-      case 'raiseDead': this.ring(e.x, e.y, 0.3, r, FX[1].deep, 1, { spin: -2 }); this.burst(16, e.x, 0.1, e.y, 2, { c: '#2a1a30', g: -0.6, life: 1.6, size: 0.3 });
-        for (const [x, y] of (e.spots || []).slice(0, 6)) this.beam(e.x, e.y, x, y, FX[1].main, FX[1].alt, 0.6, { w: 0.14, y: 0.6 });
-        this.light(e.x, 1, e.y, '#8030c0', 30, 0.8); break;
+    const P=FX[e.s]||FX[1],r=e.r||1.5,spots=(e.spots||[]).slice(0,8);
+    switch(e.id){
+      case 'elvenArchers': // blue crystal gateways and gilded diamond seals
+        for(const [x,y] of spots){this.pillar(x,y,P.alt,P.core,.72,{w:.29,h:3.6});this.sigil(x,y,.62,P.alt,P.main,.8);this.crystals(x,y,.48,P.deep,P.core,.72,{n:4});}
+        this.light(e.x,2,e.y,P.alt,25,.7);break;
+      case 'goblinArchers': // earthen fissures, black dust and toxic green claw-marks
+        for(const [x,y] of spots){this.sigil(x,y,.7,P.deep,P.alt,.85,{sides:3,broken:true,spin:-.5});this.burst(8,x,.1,y,1.4,{c:'#4a3a26',g:5,life:.7,size:.15});this.burst(5,x,.35,y,.9,{c:P.smoke,g:-.8,life:1.3,size:.24});this.burst(4,x,.3,y,.9,{c:P.alt,k:'glow',g:-1,life:.65,size:.07});}
+        this.light(e.x,.7,e.y,P.alt,14,.6);break;
+      case 'blizzardShards': // a stationary six-sided ice boundary; the actual shards rain down later
+        this.sigil(e.x,e.y,r,'#88caff','#f2fbff',2.7,{sides:6,spin:.2});
+        this.crystals(e.x,e.y,r*.8,'#619ed9','#dff6ff',1.2,{n:6});
+        for(let i=0;i<18;i++){const a=i*2.39996,q=r*.85*Math.sqrt((i+.5)/18);this.bit({x:e.x+Math.cos(a)*q,y:3+(i%4)*.4,z:e.y+Math.sin(a)*q,vy:-1.5,vx:-.35,life:1.8,c:'#f2fbff',size:.06,wind:true});}
+        this.light(e.x,3,e.y,'#bfe9ff',18,2);break;
+      case 'healingLight': // narrow sun column, sacred gold cross motes and blue wards at healed people
+        this.pillar(e.x,e.y,P.main,P.core,1.05,{w:Math.max(.45,r*.35),h:5.5});this.sigil(e.x,e.y,r,P.main,P.alt,1,{sides:4});
+        for(const [x,y] of spots){this.sigil(x,y,.48,P.alt,P.main,.65);for(let i=0;i<3;i++)this.bit({x:x+(i-1)*.12,y:.5+i*.14,z:y,vy:.85,g:-1,life:.8,c:i%2?P.alt:P.main,k:'glow',plus:i===1,size:.09});}
+        this.light(e.x,2,e.y,P.main,35,.9);break;
+      case 'meteorStrike': // a contracting broken warning ring, red-hot impact target, no false damage animation
+        this.ring(e.x,e.y,r+.8,r,'#e05232',1.2,{spin:-1.1});this.sigil(e.x,e.y,r*.83,'#a62925','#ffb06f',1.2,{sides:3,broken:true,spin:-.45});
+        this.ring(e.x,e.y,.15,r*.38,'#ff903e',.8);break;
+      case 'raiseDead': // a low necromantic seal, green soul tethers to the genuinely cursed targets and black smoke
+        this.sigil(e.x,e.y,r,P.deep,P.alt,1.1,{sides:3,broken:true,spin:-1});
+        this.burst(11,e.x,.1,e.y,1.6,{c:P.smoke,g:-.6,life:1.4,size:.26});
+        for(const [x,y] of spots){this.beam(e.x,e.y,x,y,P.deep,P.alt,.6,{w:.11,y:.55});this.sigil(x,y,.48,P.main,P.alt,.7,{sides:3,broken:true});}
+        this.light(e.x,1,e.y,P.alt,19,.7);break;
     }
   }
   // A hero's signature (sim.heroSignature): distinct for each class and each side, never a screen-wide strobe.
@@ -2087,26 +2137,26 @@ export class View {
     const good = e.s === GOOD;
     if (e.unit === 'archmage') {
       if (e.cast) { // a sigil marks where the strike will fall; the caster gathers light or shadow
-        this.ring(e.tx, e.ty, e.r + 0.6, 0.3, good ? P.main : P.alt, 1, { spin: good ? 1.2 : -1.2 });
+        this.sigil(e.tx,e.ty,e.r+.2,good?P.alt:P.main,good?P.main:P.alt,1,{sides:good?6:3,broken:!good,spin:good?.3:-.8});
         this.burst(8, e.x, 1.4, e.y, 0.8, { c: good ? P.core : P.main, k: 'glow', g: good ? -3 : -1, life: 0.9, size: 0.08 });
       } else {
         if (good) this.pillar(e.x, e.y, P.main, P.core, 0.7, { w: 0.9, h: 6 }); else this.pillar(e.x, e.y, P.deep, P.alt, 0.6, { w: 0.6, h: 3.5 });
-        this.ring(e.x, e.y, 0.3, e.r + 0.9, good ? P.main : P.alt, 0.55); this.ring(e.x, e.y, 0.2, e.r + 0.3, good ? P.alt : P.main, 0.75, { at: 0.08 });
+        this.sigil(e.x,e.y,e.r+.35,good?P.alt:P.main,good?P.main:P.alt,.72,{sides:good?6:3,broken:!good});this.crystals(e.x,e.y,e.r*.8,P.deep,good?P.core:P.alt,.7,{n:good?6:3});
       }
     } else if (e.unit === 'champion') { // Aegis (Good): a golden shockwave and a blue dome; Soul rend (Evil): a crimson tear and flying shards
-      this.ring(e.x, e.y, 0.3, e.r + 0.4, good ? P.main : P.alt, 0.45); this.ring(e.x, e.y, 0.2, e.r, good ? P.alt : P.main, 0.6, { at: 0.06, spin: good ? 0.8 : -1.5 });
+      this.ring(e.x,e.y,.3,e.r+.3,P.main,.46);this.sigil(e.x,e.y,e.r,good?P.alt:P.deep,good?P.main:P.alt,.62,{sides:good?4:3,broken:!good,at:.06});
       if (good) { this.burst(16, e.x, 0.3, e.y, 2.2, { c: P.main, k: 'glow', g: -2, life: 0.8, size: 0.1 }); this.ring(e.x, e.y, 0.6, 0.6, P.alt, 0.5, { y: 1.3, at: 0.1 }); }
       else { this.burst(14, e.x, 0.3, e.y, 3.2, { c: P.smoke, g: 6, life: 0.6, size: 0.14 }); this.burst(10, e.x, 0.5, e.y, 2.4, { c: P.alt, k: 'glow', g: 3, life: 0.5, size: 0.09 }); }
-      this.light(e.x, 1.4, e.y, good ? '#ffe08a' : '#b04dff', 32, 0.5); this.impact(e,0.07);
-    } else { // Sunlance (Good): a straight beam of light; Shadow lance (Evil): a violet bolt trailing smoke
-      this.beam(e.x, e.y, e.tx, e.ty, good ? P.main : P.main, good ? P.core : P.alt, good ? 0.35 : 0.45, { w: good ? 0.26 : 0.22 });
+      this.light(e.x, 1.4, e.y, good ? '#ffe08a' : P.main, 32, 0.5); this.impact(e,0.07);
+    } else { // Sunlance (Good): a straight beam of light; Shadow lance (Evil): a crimson bolt trailing smoke
+      this.beam(e.x, e.y, e.tx, e.ty, P.main, good ? P.core : P.alt, good ? 0.35 : 0.45, { w: good ? 0.26 : 0.22 });
       for (let i = 1; i <= 6; i++) { const f = i / 7; this.bit({ x: lerp(e.x, e.tx, f), y: 1, z: lerp(e.y, e.ty, f), vy: good ? 0.6 : 0.3, life: 0.5, c: good ? P.alt : P.smoke, k: good ? 'glow' : 'flat', size: good ? 0.07 : 0.13 }); }
-      this.light(e.x, 1.2, e.y, good ? '#fff0b0' : '#a040ff', 20, 0.35);
+      this.light(e.x, 1.2, e.y, good ? '#fff0b0' : FX[1].alt, 20, 0.35);
     }
-    for (const [x, y] of e.hits.slice(0, 8)) this.burst(4, x, 0.8, y, 1.4, { c: good ? P.core : P.alt, k: 'glow', life: 0.4, size: 0.09 });
+    for (const [x, y] of (e.hits||[]).slice(0, 8)) this.burst(4, x, 0.8, y, 1.4, { c: good ? P.core : P.alt, k: 'glow', life: 0.4, size: 0.09 });
     this.marks(e.s, good ? e.wards : e.hits);
   }
-  impact(e, strength) { const weight=impactWeight(this.look,this.zoom,this.lw/this.lh,e.x,e.y); if(weight>0) this.shake=Math.max(this.shake,strength*weight); }
+  impact(e, strength) { if(this.weatherOpts?.reducedMotion)return;const weight=impactWeight(this.look,this.zoom,this.lw/this.lh,e.x,e.y); if(weight>0) this.shake=Math.max(this.shake,strength*weight); }
   onEvent(e) {
     recordPitStain(this,e);
     const hot = k => e.x != null && this.heat.push({ x: e.x, y: e.y, k, t: this.t });
@@ -2120,16 +2170,22 @@ export class View {
       case 'slam': this.impact(e,0.12); this.burst(12, e.x, 0.2, e.y, 3, { c: e.s ? '#f58a4c' : '#fff0a0', k: 'glow', life: 0.4 }); this.light(e.x, 1, e.y, e.s ? '#ff7a30' : '#ffe9a0', 9, 0.3); break;
       case 'boom': { hot(2); this.impact(e,e.big ? 0.22 : 0.05); const P = FX[e.s];
         if (!P) { this.burst(e.big ? 26 : 12, e.x, 0.4, e.y, e.big ? 5 : 3, { c: '#ff8a2a', k: 'glow', life: 0.45, size: e.big ? 0.26 : 0.18 }); this.burst(6, e.x, 0.5, e.y, 1.2, { c: '#443a38', g: -1, life: 1, size: 0.28 }); this.light(e.x, 1.2, e.y, '#ff7a30', e.big ? 60 : 24, 0.4); break; }
+        if(e.god&&e.s===EVIL){ // the actual meteor contact: molten rock, orange fracture and ash, not a necromantic spell
+          this.burst(18,e.x,.25,e.y,4.1,{c:'#ec6635',k:'glow',g:5,life:.48,size:.19});
+          this.burst(10,e.x,.55,e.y,1.3,{c:P.smoke,g:-1.1,life:1.25,size:.28});
+          this.burst(6,e.x,.14,e.y,2.4,{c:'#5a3a31',g:8,life:.63,size:.16});
+          this.ring(e.x,e.y,.15,e.r||2.4,'#ff903e',.5);this.light(e.x,1,e.y,'#f98238',34,.45);break;
+        }
         if (e.s === GOOD) { // a radiant bolt bursts into gold light with a blue fringe and no smoke
           this.burst(e.big ? 22 : 10, e.x, 0.5, e.y, e.big ? 4.2 : 2.6, { c: P.main, k: 'glow', g: 2, life: 0.45, size: e.big ? 0.2 : 0.14 }); this.burst(e.big ? 10 : 5, e.x, 0.5, e.y, 1.6, { c: P.alt, k: 'glow', g: -2, life: 0.7, size: 0.08 });
           this.ring(e.x, e.y, 0.2, (e.r || 1.2) * 1.05, P.main, 0.35); this.light(e.x, 1.2, e.y, '#ffe8a0', e.big ? 50 : 20, 0.4);
-        } else { // a hex cracks open violet and crimson and leaves a curl of dark smoke
+        } else { // a hex cracks open red and sickly green and leaves a curl of dark smoke
           this.burst(e.big ? 22 : 10, e.x, 0.4, e.y, e.big ? 4.6 : 2.8, { c: P.main, k: 'glow', life: 0.45, size: e.big ? 0.22 : 0.15 }); this.burst(e.big ? 8 : 4, e.x, 0.4, e.y, 2, { c: P.alt, k: 'glow', life: 0.4, size: 0.1 });
-          this.burst(e.big ? 9 : 5, e.x, 0.5, e.y, 1.1, { c: P.smoke, g: -1, life: 1.1, size: 0.3 }); this.ring(e.x, e.y, 0.2, (e.r || 1.2) * 1.05, P.alt, 0.4, { spin: -2 }); this.light(e.x, 1.2, e.y, '#c040ff', e.big ? 50 : 20, 0.4);
+          this.burst(e.big ? 9 : 5, e.x, 0.5, e.y, 1.1, { c: P.smoke, g: -1, life: 1.1, size: 0.3 }); this.ring(e.x, e.y, 0.2, (e.r || 1.2) * 1.05, P.alt, 0.4, { spin: -2 }); this.light(e.x, 1.2, e.y, FX[1].alt, e.big ? 50 : 20, 0.4);
         }
         if (e.marks) this.marks(e.s, e.marks); break; }
       case 'heal': hot(0.4);
-        if (e.s === EVIL) { // a necromancer's mending: crimson threads sink into the wound, violet motes, no light
+        if (e.s === EVIL) { // a necromancer's mending: crimson threads sink into the wound, green motes, no light
           for (let i = 1; i < 6; i++) this.bit({ x: lerp(e.fx, e.x, i / 6), y: 1.2 - Math.sin(i / 6 * Math.PI) * 0.35, z: lerp(e.fy, e.y, i / 6), life: 0.25 + i * 0.03, c: FX[1].alt, k: 'glow', size: 0.07 });
           for (let i = 0; i < 4; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.6, y: 1.3 + Math.random() * 0.3, z: e.y + 0.2, vy: -1, life: 0.7, c: FX[1].main, k: 'glow', size: 0.08 });
           this.light(e.x, 1.2, e.y, '#c03050', 5, 0.35); break;
@@ -2142,11 +2198,12 @@ export class View {
         this.burst(3, e.x, 0.9, e.y, 0.8, { c: FX[1].smoke, life: 0.5, size: 0.1 });
         for (let i = 0; i < 5; i++) { const lf = 0.35 + i * 0.05; this.bit({ x: e.x, y: 1, z: e.y, vx: (e.tx - e.x) / lf, vz: (e.ty - e.y) / lf, vy: 0.3, life: lf, c: i % 2 ? FX[1].alt : FX[1].main, k: 'glow', size: 0.08 }); }
         break;
+      case 'tech': case 'upgrade': this.researchFlare(e); break;
       case 'sig': hot(3); this.signature(e); break;
       case 'power': hot(4); this.godPower(e); break;
-      case 'shard': hot(1); this.burst(10, e.x, 0.3, e.y, 2.4, { c: '#dff6ff', k: 'glow', g: 6, life: 0.45, size: 0.09 }); this.burst(5, e.x, 0.2, e.y, 1.2, { c: '#8fd0ff', life: 0.7, size: 0.12 }); this.ring(e.x, e.y, 0.1, e.r, '#bfe9ff', 0.4); this.light(e.x, 1, e.y, '#bfe9ff', 14, 0.3);
+      case 'shard': hot(1); this.crystals(e.x,e.y,e.r*.72,FX[0].deep,FX[0].core,.52,{n:4}); this.burst(10, e.x, 0.3, e.y, 2.4, { c: '#dff6ff', k: 'glow', g: 6, life: 0.45, size: 0.09 }); this.burst(5, e.x, 0.2, e.y, 1.2, { c: '#8fd0ff', life: 0.7, size: 0.12 }); this.ring(e.x, e.y, 0.1, e.r, '#bfe9ff', 0.4); this.light(e.x, 1, e.y, '#bfe9ff', 14, 0.3);
         for (const [x, y] of e.hits.slice(0, 6)) this.burst(4, x, 0.6, y, 0.8, { c: '#9fdcff', k: 'glow', g: -1, life: 0.6, size: 0.07 }); break; // an ice shard bursts; the chilled steam a little
-      case 'raise': hot(2); this.pillar(e.x, e.y, FX[1].deep, FX[1].alt, 0.7, { w: 0.5, h: 2.6 }); this.burst(14, e.x, 0.1, e.y, 1.6, { c: '#5a4a3a', g: 3, life: 0.8, size: 0.13 }); this.burst(8, e.x, 0.4, e.y, 1, { c: '#c040ff', k: 'glow', g: -2, life: 0.8, size: 0.08 }); this.light(e.x, 1, e.y, '#a040ff', 18, 0.6); break; // the cursed dead claw out of the ground
+      case 'raise': hot(2); this.sigil(e.x,e.y,.65,FX[1].deep,FX[1].alt,.85,{sides:3,broken:true}); this.pillar(e.x, e.y, FX[1].deep, FX[1].alt, 0.7, { w: 0.5, h: 2.6 }); this.burst(14, e.x, 0.1, e.y, 1.6, { c: '#5a4a3a', g: 3, life: 0.8, size: 0.13 }); this.burst(8, e.x, 0.4, e.y, 1, { c: FX[1].alt, k: 'glow', g: -2, life: 0.8, size: 0.08 }); this.light(e.x, 1, e.y, FX[1].alt, 18, 0.6); break; // the cursed dead claw out of the ground
       case 'unrisen': this.burst(6, e.x, 0.4, e.y, 0.8, { c: '#6a5a7a', g: -1, life: 0.7, size: 0.1 }); break;
       case 'rise': this.burst(14, e.x, 0.3, e.y, 1.5, { c: '#ffe67a', k: 'glow', g: -3, life: 0.9 }); this.light(e.x, 1.4, e.y, '#ffe67a', 24, 0.7); break;
       case 'grace': for (const [x, y] of e.spots) for (let i = 0; i < 8; i++) this.bit({ x: x + (Math.random() - 0.5) * 0.3, y: 5 - i * 0.6, z: y, vy: -1, life: 0.9, c: i % 3 ? '#fff0a0' : FX[0].alt, k: 'glow', size: 0.16 });
@@ -2159,7 +2216,7 @@ export class View {
       case 'built':
         this.burst(16, e.x, 0.3, e.y, 2.5, { c: '#e6cb95', life: 0.7, size: 0.16 }); break;
       case 'meal': this.burst(e.first ? 9 : 3, e.x, 1.25, e.y, 1.1, { c: e.first ? '#fcc84a' : '#f6e7b0', life: 0.5, size: 0.07 }); break;
-      case 'level': hot(1); this.burst(18, e.x, 0.4, e.y, 2, { c: '#ffe67a', k: 'glow', g: -3, life: 1 }); this.light(e.x, 1.6, e.y, '#ffe67a', 30, 0.8); break;
+      case 'level': { hot(1);const P=FX[e.s]||FX[0],good=e.s===GOOD;this.sigil(e.x,e.y,.82,good?P.alt:P.main,good?P.main:P.alt,.8,{sides:good?4:3,broken:!good});this.burst(10,e.x,.4,e.y,1.4,{c:good?P.main:P.alt,k:'glow',g:-2,life:.9,size:.09});this.light(e.x,1.6,e.y,P.main,16,.65);break; }
       case 'errand': { const c = { forge: '#ffb14a', armory: '#d2d3d8', tavern: '#fcc84a', farm: '#e3c877', temple: '#fff0a0', guild: '#c58cff', academy: '#ff9a3a' }[e.building]; if (c) this.burst(4, e.x, 1.1, e.y, 0.9, { c, life: 0.5, size: 0.07 }); break; }
       case 'thud': this.burst(3, e.x, 0.7, e.y, 1.2, { c: '#e3c877', life: 0.35, size: 0.08 }); break;
       case 'tune': this.burst(4, e.x, 1.1, e.y, 0.5, { c: e.kind === 'beat' ? '#ff7a4a' : '#ffe67a', k: 'glow', g: -1, life: 0.8, size: 0.08 }); break; // a musician strikes up
@@ -2332,9 +2389,12 @@ export class View {
       if(!b.done&&b.accessWaiting&&b.progress>=.9){p.at(bx,roofOf(b)+.32,bz,0,1,-PITCH).put('flat',0,0,0,.50,.36,.02,'#27242a').put('flat',-.12,.045,.03,.18,.13,.02,'#a6a099').put('flat',.08,-.055,.035,.22,.13,.02,'#c7b88a');}
       if (b.done && f < 0.999) this.bar(bx, b.type === 'keep' ? 4.6 : b.type === 'tower' ? 3.5 : ['home','mill'].includes(b.type) ? roofOf(b)+.18 : 2.6, bz, b.w * 0.8, f, b.s);
       if (this.cues.has(b.id) && b.s === this.me) { // an upgrade here can be bought now: a small outlined exclamation mark above the roof
-        const y = roofOf(b) + 1.1 + Math.sin(t * 3) * 0.08;
-        p.at(bx, y, bz).box(0, 0.32, 0, 0.3, 0.62, 0.14, '#17141f').box(0, -0.12, 0, 0.3, 0.26, 0.14, '#17141f')
-          .box(0, 0.34, 0.02, 0.18, 0.5, 0.14, '#fcc84a').box(0, -0.12, 0.02, 0.18, 0.15, 0.14, '#fcc84a').glow(0, 0.15, 0, 0.3, 0.3, 0.3, '#fcc84a');
+        const y=roofOf(b)+1.1+(this.weatherOpts.reducedMotion?0:Math.sin(t*2)*.05),good=b.s===GOOD,P=FX[b.s];
+        // Keep the familiar exclamation silhouette, but put it in a faction-shaped enamel seal.
+        p.at(bx,y,bz).box(0,.10,0,.45,.84,.12,'#17141f');
+        if(good){p.box(0,.1,.025,.55,.55,.08,P.deep,0,0,Math.PI/4).box(0,.10,.05,.47,.47,.065,'#203c59',0,0,Math.PI/4);}
+        else {p.box(0,.1,.025,.39,.76,.10,P.deep).put('cone',-.21,.42,.02,.15,.24,.14,P.main,0,0,-.29).put('cone',.21,.42,.02,.15,.24,.14,P.main,0,0,.29);}
+        p.box(0,.27,.09,.13,.38,.055,good?P.main:P.core).box(0,-.075,.09,.13,.13,.055,good?P.main:P.alt);
       }
       if (b.type === 'keep') lamps.push({ x: bx, y: 2.2, z: bz + 2.4, c: b.s ? '#ff5a24' : '#ffc060', power: 5 + night * 22 });
     }
@@ -2399,11 +2459,11 @@ export class View {
       let turn = u.dir - (u.face ??= u.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); u.face += turn * Math.min(1, dt * 12);
       const y = sim.map.bridge[i] || sim.map.isle[i] ? 0.14 : 0; drawUnit(p, u, x, y, z, u.face, t, alpha, Math.max(0,(u.duelMealUntil||0)-sim.time));
       if (u.hp < u.max * 0.995 || ['champion','ranger','archmage'].includes(u.type)) this.bar(x, y + (['champion','ranger','archmage'].includes(u.type) ? u.type === 'archmage' ? 1.98 : 1.7 : u.type === 'heavy' ? 2.2 : 1.65), z, u.type === 'champion' ? 1.4 : 0.8, u.hp / u.max, u.s);
-      if (u.ward > sim.time) { const k = Math.min(1, (u.ward - sim.time) / 0.5); p.at(x, y + 0.07, z); for (let i = 0; i < 6; i++) { const a = t * 1.4 + i * 1.0472; p.put('glow', Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42, 0.16 * k, 0.04, 0.05, i & 1 ? FX[0].main : FX[0].alt, 0, -a - 1.5708, 0); } } // a Good ward: a slow gold and blue circle at the feet
-      if (u.curse > sim.time) { const h = y + (u.type === 'heavy' ? 1.85 : u.type === 'archmage' ? 1.5 : 1.3), k = Math.min(1, (u.curse - sim.time) / 0.5); p.at(x, h, z); for (let i = 0; i < 3; i++) { const a = -t * 2.2 + i * 2.0944; p.put('glow', Math.cos(a) * 0.24, Math.sin(t * 3 + i) * 0.04, Math.sin(a) * 0.24, 0.07 * k, 0.07 * k, 0.07 * k, i ? FX[1].main : FX[1].core); } } // an Evil curse: motes circling the head
-      if (u.doom > sim.time) { p.at(x, y + (u.type === 'heavy' ? 2.05 : 1.5), z, t * 0.8); p.box(0, Math.sin(t * 2 + u.id) * 0.04, 0, 0.16, 0.14, 0.14, '#e3dcc4').glow(-0.04, Math.sin(t * 2 + u.id) * 0.04, 0.07, 0.035, 0.035, 0.02, '#c040ff').glow(0.04, Math.sin(t * 2 + u.id) * 0.04, 0.07, 0.035, 0.035, 0.02, '#c040ff'); } // Raise Dead: a little bone skull hangs over the cursed
+      if (u.ward > sim.time) { const k = Math.min(1, (u.ward - sim.time) / 0.5); p.at(x, y + 0.07, z); for (let i = 0; i < 6; i++) { const a = (this.weatherOpts.reducedMotion?0:t*1.4)+i*1.0472; p.put('glow', Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42, 0.16 * k, 0.04, 0.05, i & 1 ? FX[0].main : FX[0].alt, 0, -a - 1.5708, 0); } } // a Good ward: a slow gold and blue circle at the feet
+      if (u.curse > sim.time) { const h = y + (u.type === 'heavy' ? 1.85 : u.type === 'archmage' ? 1.5 : 1.3), k = Math.min(1, (u.curse - sim.time) / 0.5); p.at(x, h, z); for (let i = 0; i < 3; i++) { const a = (this.weatherOpts.reducedMotion?0:-t*2.2)+i*2.0944; p.put('glow', Math.cos(a) * 0.24, Math.sin(t * 3 + i) * 0.04, Math.sin(a) * 0.24, 0.07 * k, 0.07 * k, 0.07 * k, i ? FX[1].main : FX[1].core); } } // an Evil curse: motes circling the head
+      if (u.doom > sim.time) { p.at(x, y + (u.type === 'heavy' ? 2.05 : 1.5), z, (this.weatherOpts.reducedMotion?0:t*.8)); p.box(0, (this.weatherOpts.reducedMotion?0:Math.sin(t*2+u.id)*.04), 0, 0.16, 0.14, 0.14, '#e3dcc4').glow(-0.04, (this.weatherOpts.reducedMotion?0:Math.sin(t*2+u.id)*.04), 0.07, 0.035, 0.035, 0.02, FX[1].alt).glow(0.04, (this.weatherOpts.reducedMotion?0:Math.sin(t*2+u.id)*.04), 0.07, 0.035, 0.035, 0.02, FX[1].alt); } // Raise Dead: a little bone skull hangs over the cursed
       if (u.chill > sim.time && Math.random() < dt * 6) this.bit({ x: x + (Math.random() - 0.5) * 0.5, y: 0.3 + Math.random() * 0.8, z, vy: 0.3, life: 0.6, c: '#dff6ff', k: 'glow', size: 0.05 }); // chilled by blizzard shards
-      if (u.level) for (let k = 0; k < u.level; k++) p.at(x, y + (u.type === 'archmage' ? 2.25 : 1.97), z, 0, 1, -PITCH).put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0, 0.14, 0.14, 0.02, '#0b0a12').put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0.03, 0.09, 0.09, 0.02, '#fcc84a'); // one pip per hero level
+      if (u.level) for (let k = 0; k < u.level; k++) p.at(x, y + (u.type === 'archmage' ? 2.25 : 1.97), z, 0, 1, -PITCH).put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0, 0.14, 0.14, 0.02, '#0b0a12').put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0.03, 0.09, 0.09, 0.02, u.s?FX[1].main:FX[0].main); // faction-tinted hero level pips
       if (u.taunt || u.social || u.friend || u.grief || u.blood) this.social(u, x, y, z, dt);
 
       if (['champion','ranger','archmage'].includes(u.type)) lamps.push({ x, y: 2.6, z: z + 1, c: u.s ? '#ff5a24' : '#fff0b0', power: 3 + night * 6 });
@@ -2423,8 +2483,9 @@ export class View {
         const P = FX[s.s] || FX[1], good = s.s === GOOD, b = s.kind === 'meteor' ? 0.7 : 0.3;
         if (good && s.kind === 'meteor') p.glow(0, 0, 0, b * 0.5, b * 0.5, b * 2.6, P.main).glow(0, 0, 0, b * 0.28, b * 0.28, b * 2.8, P.core); // a falling star
         else if (good) p.glow(0, 0, 0, b * 0.55, b * 0.55, b * 1.6, P.alt).glow(0, 0, 0, b * 0.3, b * 0.3, b * 1.8, P.core); // a radiant bolt: a straight lance of light
-        else { p.glow(0, 0, 0, b, b, b, P.main).glow(0, 0, 0, b * 0.5, b * 0.5, b * 0.5, P.alt); if (s.kind === 'meteor') p.box(0, 0, 0.1, b * 1.1, b * 0.8, b * 0.8, '#2a1030'); }
-        if (Math.random() < dt * 40) this.bit({ x, y, z, vy: good ? 0.2 : 0.5, life: 0.4, c: good ? P.main : (Math.random() < 0.5 ? P.alt : P.smoke), k: good || Math.random() < 0.5 ? 'glow' : 'flat', size: b * 0.45 }); lamps.push({ x, y, z, c: good ? '#ffe08a' : '#b040ff', power: b * 30 });
+        else if(s.kind==='meteor')p.put('blob',0,0,.05,b*1.35,b*.92,b*1.1,'#332526',.2,.6).glow(0,0,-.12,b*.9,b*.5,b*1.65,'#f36b37').glow(-.12,.03,.22,b*.25,b*.25,b*.55,'#ffaf56');
+        else p.glow(0,0,0,b*.78,b*.78,b*1.12,P.main).glow(0,0,-.1,b*.32,b*.32,b*.7,P.alt).put('blob',0,0,-.24,b*.64,b*.64,b*.8,P.smoke);
+        if (Math.random() < dt * 40) this.bit({ x, y, z, vy: good ? 0.2 : 0.5, life: 0.4, c: good ? P.main : (Math.random() < 0.5 ? P.alt : P.smoke), k: good || Math.random() < 0.5 ? 'glow' : 'flat', size: b * 0.45 }); lamps.push({ x, y, z, c: good ? '#ffe08a' : FX[1].main, power: b * 30 * (this.weatherOpts.reducedFlashes ? .25 : 1) });
       }
     }
     for(const [i,[x,z,y,size,rate]] of (this.ruinSmoke||[]).entries()) {
@@ -2438,7 +2499,7 @@ export class View {
       if(Math.random()<dt*(2+scale))this.bit({x,y:.15+h,z,vy:.27,life:2.4,c:'#595252',size:.07+scale*.1,wind:1});
       if(Math.random()<dt*1.1)this.bit({x,y:.14+h,z,vy:.39,life:.65,c:'#f98433',k:'glow',size:.035});
     }
-    for (const f of sim.fires) { const P = FX[f.s] || FX[1], good = f.s === GOOD; if (Math.random() < dt * 26) { const a = Math.random() * 6.28, q = Math.random() * f.r; this.bit({ x: f.x + Math.cos(a) * q, y: 0.1, z: f.y + Math.sin(a) * q, vy: good ? 1.6 : 1.1, life: 0.5, c: Math.random() < 0.4 ? P.alt : P.main, k: 'glow', size: good ? 0.12 : 0.17 }); } lamps.push({ x: f.x, y: 0.6, z: f.y, c: good ? '#ffd870' : '#a030e0', power: 5 }); } // consecrated ground (Good) or hellfire (Evil)
+    for (const f of sim.fires) { const P = FX[f.s] || FX[1], good = f.s === GOOD; if (Math.random() < dt * 26) { const a = Math.random() * 6.28, q = Math.random() * f.r; this.bit({ x: f.x + Math.cos(a) * q, y: 0.1, z: f.y + Math.sin(a) * q, vy: good ? 1.6 : 1.1, life: 0.5, c: Math.random() < 0.4 ? P.alt : P.main, k: 'glow', size: good ? 0.12 : 0.17 }); } lamps.push({ x: f.x, y: 0.6, z: f.y, c: good ? '#ffd870' : FX[1].main, power: 5 }); } // consecrated ground (Good) or hellfire (Evil)
     this.drawShapes(p, dt);
     // Particles
     for (const b of this.bits) {
