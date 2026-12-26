@@ -563,7 +563,7 @@ export function drawPortPlatform(p,b,height){
 // Land-building art is deterministic from the actual world and plot identity,
 // not animation time, AI/random streams, or resources. The full foundation is
 // sampled once per building by the view; no terrain queries per frame.
-export const EARTHEN_BUILDINGS=Object.freeze(['keep','farm','barracks','tavern','temple','stable','forge','armory','range','pikehall','lodge','guild','academy','bakery']);
+export const EARTHEN_BUILDINGS=Object.freeze(['keep','farm','barracks','tavern','temple','stable','forge','armory','range','pikehall','lodge','guild','academy','bakery','market','orchard','fishery']);
 export function buildingArt(b,worldSeed=0,ground=()=>0,base=0){
   let h=(worldSeed>>>0)^Math.imul(b.id||0,0x9e3779b1)^Math.imul(b.x+1,0x85ebca6b)^Math.imul(b.y+1,0xc2b2ae35)^Math.imul((b.slot||0)+1,0x27d4eb2f);
   for(const c of b.type)h=Math.imul(h^c.charCodeAt(0),0x85ebca6b);
@@ -627,6 +627,23 @@ export function buildingArt(b,worldSeed=0,ground=()=>0,base=0){
     earth(-.27,-.22,1.30,1.16);earth(.46,.09,.94,.88);earth(-.44,.57,.64,.61);
     for(const xx of [-.78,.34])for(const zz of [-.72,.18])add('blob',xx,zz,.29,.24,.070,stone[variant],dice()*.48);
     for(const zz of [-.23,.33])add('blob',.60,zz,.37,.31,.053,stone[0],dice()*.30);
+  }else if(b.type==='market'){
+    // Trampled trading yard and grounded sockets for the actual stall posts.
+    earth(0,-.10,1.65,1.34);earth(-.50,.43,.74,.83);earth(.48,.48,.75,.72);
+    for(const xx of [-.78,.78])for(const zz of [-.65,.38])add('blob',xx,zz,.25,.23,.060,stone[variant],dice()*.45);
+    for(const xx of [-.69,.65])add('blob',xx,.73,.20,.13,.028,soil[0],dice()*.5);
+  }else if(b.type==='orchard'){
+    // Four cultivated root beds or small irregular fungal loam mounds,
+    // not a solid rectangle of uniformly colored sod.
+    for(const xx of [-.53,.53])for(const zz of [-.50,.42])earth(xx,zz,.70+dice()*.08,.66+dice()*.09);
+    earth(-.05,.61,.44,.59);
+    for(const xx of [-.83,.83])for(const zz of [-.76,.69])add('blob',xx,zz,.22,.19,.037,stone[variant],dice()*.48);
+  }else if(b.type==='fishery'){
+    // Damp shoreline yard, land post sockets, and entrance stones; the
+    // actual fishing shore/boat/harbor remain independent simulation sites.
+    earth(-.20,-.30,1.44,1.14);earth(-.45,.54,.67,.65);earth(.54,.36,.72,.78);
+    for(const xx of [-.78,.31])for(const zz of [-.77,.15])add('blob',xx,zz,.27,.24,.066,stone[variant],dice()*.45);
+    for(const xx of [-.69,.62])add('blob',xx,.69,.20,.16,.025,s?'#5c4b42':'#738068',dice()*.5);
   }else if(!s){
     const specs={
       keep:[2.72,2.64,-.04,0],barracks:[2.53,1.43,-.17,0],tavern:[1.62,1.33,-.17,-.07],
@@ -764,12 +781,12 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
   const door = (dx,dz,w=.5,h=.65) => {
     // Workers stand ~1.0 units tall. The larger civic halls have enough wall
     // above their old undersized apertures for a clearer full-height entrance.
-    const hall=['barracks','range','pikehall','temple','academy','tavern','guild','armory','forge','musichall','stable','lodge','bakery'].includes(b.type);
+    const hall=['barracks','range','pikehall','temple','academy','tavern','guild','armory','forge','musichall','stable','lodge','bakery','fishery'].includes(b.type);
     if(hall){w=Math.max(w,.46);h=Math.max(h,.96);}
     return p.box(dx,h/2,dz,w+.14,h+.12,.08,BEAM[s]).box(dx,h/2,dz+.03,w,h,.08,'#1a141a');
   };
   const flag = (fx, fy, fz) => { p.box(fx, fy + 0.45, fz, 0.07, 0.9, 0.07, '#3a2c28'); for (let i = 0; i < 3; i++) p.box(fx + 0.17 + i * 0.2, fy + 0.72 + Math.sin(t * 5 + fx - i * 1.1) * 0.05, fz, 0.21, 0.32 - i * 0.05, 0.06, TEAM[s].main); };
-  const materialRoof=['barracks','stable','forge','range','pikehall','lodge','academy','bakery'].includes(b.type);
+  const materialRoof=['barracks','stable','forge','range','pikehall','lodge','academy','bakery','fishery','market'].includes(b.type);
   // Broad hide skirt and raised smoke cap share one pole axis.
   const hideCap = (cx, y, cz, w, h, d, hide, binding) => {
     p.put('drum', cx, y + .04, cz, w, .1, d, binding)
@@ -1488,18 +1505,39 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
       p.put('blob',-.86,.15,.51,.20,.28,.24,s?'#684e40':'#c5ac82');
       break;
     }
-    case 'market': { // a trading stall under a striped awning (Evil: a hide awning on bone poles); an order waits on the counter until the trader carts it off
-      const G = { wood: ['#8a5a30', '#a06d3c'], gold: ['#e8a92c', '#ffd94f'], food: ['#c98a42', '#e0b070'], gems: ['#2f6fe0', '#8fd0ff'] }[b.stall];
-      p.box(0, .06, 0, 1.95, .12, 1.95, s ? '#2c2224' : '#8a6a3a').box(0, .45, .1, 1.5, .5, .7, BEAM[s]).box(0, .72, .1, 1.6, .06, .8, s ? '#3e3238' : '#c9a85a');
-      for (const i of [-.75, .75]) p.box(i, .8, .45, .08, 1.5, .08, s ? '#d8cfae' : WOOD).box(i, .8, -.25, .08, 1.5, .08, s ? '#d8cfae' : WOOD);
-      if (s) hideCap(0, 1.53, .1, 1.92, .34, 1.24, '#a35441', '#5e3837');
-      else for (let i = 0; i < 5; i++) p.box(-.64 + i * .32, 1.55, .1, .32, .08, .95, s ? (i % 2 ? '#5a4238' : '#8a231c') : (i % 2 ? '#f6f4ea' : TEAM[0].main), -.18);
-      p.box(-.55, .2, -.6, .4, .35, .4, '#8a5a30').box(.1, .18, -.65, .36, .3, .36, '#7a4e2c'); // crates behind the stall
-      if (s) { // Tie the hide awning to the front poles.
-        p.box(0, 1.52, .45, 1.6, .09, .1, WOOD);
-        p.box(-.75, 1.3, .45, .14, .4, .03, '#8a1414');
+    case 'market': { // A fabric-covered trading yard, with actual order stock on its counter.
+      const wood=s?'#4a3433':'#745337',trim=s?'#85604d':'#b48d61',
+        goods=b.stall==='timber'?'wood':b.stall,cloth=['#4b7795','#51798b','#55718e'][art.variant];
+      // The broad counter is back from the open southern apron. Its four
+      // legs and shelf look like furniture rather than a second building.
+      p.box(0,.60,-.31,1.48,.11,.60,trim).box(0,.23,-.31,1.40,.075,.53,wood);
+      for(const xx of [-.65,.65])for(const zz of [-.52,-.10])p.box(xx,.29,zz,.095,.58,.09,wood);
+      for(const xx of [-.76,.76])for(const zz of [-.66,.36]){
+        p.box(xx,.77,zz,.10,1.54,.10,s?'#b39c7b':wood);
+        p.box(xx,1.32,zz,.08,.32,.10,trim,zz<0?.42:-.42);
       }
-      if (G) { p.box(0, .82, .2, .5, .14, .34, G[0]).box(0, .92, .2, .3, .08, .22, G[1]); if (b.stall === 'gems') p.glow(0, .95, .2, .1, .08, .1, '#8fd0ff'); }
+      if(!s){
+        // A real cloth awning has sewn alternating fabric panels by design,
+        // distinct from the town's shingle roofs; a small hanging valance.
+        p.box(0,1.49,-.66,1.61,.08,.09,wood).box(0,1.43,.36,1.61,.08,.10,wood);
+        for(let i=0;i<5;i++){
+          p.box((i-2)*.326,1.53,-.14,.323,.07,1.13,i%2?'#e3d5b0':cloth,-.08);
+          p.box((i-2)*.326,1.40,.43,.31,.17,.04,i%2?'#e3d5b0':cloth);
+        }
+        p.box(-.79,1.09,.35,.08,.28,.30,'#96704a').box(-.79,1.09,.51,.23,.18,.04,'#c7aa72');
+      }else{
+        hideCap(0,1.52,-.15,1.87,.45*art.pitch,1.35,['#854539','#79443a','#8d513b'][art.variant],'#523239');
+        for(const xx of [-.76,.76])horn(p,xx,1.53,.33,.06,.34,xx<0?.24:-.24,'#d5c4a0');
+        p.box(-.76,1.17,.39,.15,.43,.035,'#8a2428');
+        p.put('blob',.76,1.23,.37,.18,.19,.13,'#c8ae8b');
+      }
+      // Empty crates and baskets are actual furniture, not displayed stock.
+      p.box(-.64,.18,.48,.40,.36,.39,wood).box(-.64,.37,.48,.42,.06,.41,trim);
+      p.put('drum',.65,.14,.48,.36,.26,.36,s?'#685048':'#b79b65').put('drum',.65,.277,.48,.38,.05,.38,trim);
+      if(goods==='wood')for(const x of [-.33,-.08,.17])p.put('drum',x,.73,-.25,.20,.48,.20,'#8a5a30',Math.PI/2).put('drum',x,.73,.008,.15,.025,.15,'#c4a172',Math.PI/2);
+      else if(goods==='gold'){p.box(-.20,.77,-.22,.37,.24,.34,'#805b31').box(-.20,.91,-.22,.39,.05,.35,'#e8a92c');for(const x of [.11,.29])p.put('drum',x,.69,-.18,.15,.055,.15,'#ffd94f');}
+      else if(goods==='food')for(const x of [-.33,-.06,.22])p.put('blob',x,.77,-.24,.24,.28,.24,s?'#a28760':'#dbb884');
+      else if(goods==='gems')for(const x of [-.27,.05,.29])p.put('pyr',x,.78,-.22,.15,.28,.15,'#63b1e0',0,x*4).glow(x,.82,-.22,.06,.07,.06,'#8fd0ff');
       break;
     }
     case 'dock': { // A little open-sided net loft and a working jetty; south is the water-facing edge.
@@ -1608,51 +1646,72 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
       // under a hide roof, with a skull lantern and bone hooks. The drying rack fills with what the fisher has landed (b.landed).
       const hung = Math.min(4, b.landed || 0);
       if (!s) {
-        p.box(0, .05, 0, 1.95, .08, 1.95, '#6f7a4a').box(-.3, .5, -.35, 1.2, .9, 1.0, '#b59a6a');
+        p.box(-.23,.51,-.35,1.21,1.02,1.0,['#b59a6a','#bda77b','#ac9365'][art.variant]);
         for (let i = 0; i < 4; i++) p.box(-.3, .14 + i * .22, .16, 1.22, .03, .02, '#8a6a42'); // plank seams
-        gable(-.3, .95, -.35, 1.45, .6, 1.25, '#5f7040', '#465a30'); // a mossy shingle roof, not the town's blue slate
-        door(-.45, .16, .36, .55); window_(.05, .58, .16, .2, .2);
+        gable(-.23,1.05,-.35,1.43,.57*art.pitch,1.21,['#5f7040','#677b4c','#526940'][art.variant],'#465a30'); // a mossy shingle roof, not the town's blue slate
+        door(-.20,.16,.40,.94); window_(.26,.60,.16,.18,.22);
         p.box(.12, 1.5, -.55, .16, .5, .16, STONE2[0]);
-        p.put('blob', -.45, .14, .72, .95, .2, .38, '#7a5332').box(-.45, .2, .72, .9, .03, .05, '#5a3a22'); // an upturned boat by the door
-        p.box(.95, .2, .2, .22, .3, .22, '#8a5a30').box(.95, .36, .2, .24, .03, .24, '#5d5866'); // a barrel
-        for (const nx of [.45, .95]) p.box(nx, .45, -.55, .05, .9, .05, WOOD);
+        p.put('blob',-.69,.14,.53,.41,.25,.86,'#7a5332').box(-.69,.27,.53,.055,.04,.70,'#5a3a22'); // an upturned boat by the door
+        p.box(.84,.2,.20,.22,.3,.22,'#8a5a30').box(.84,.36,.20,.24,.03,.24,'#5d5866'); // a barrel
+        for (const nx of [.45,.89]) p.box(nx, .45, -.55, .05, .9, .05, WOOD);
         p.box(.7, .62, -.55, .55, .5, .02, '#a89468').box(.7, .87, -.55, .6, .03, .04, WOOD); // the net hung to dry
         for (const [fx, fy] of [[.55, .5], [.75, .7], [.85, .45]]) p.put('blob', fx, fy, -.53, .06, .06, .03, '#d23a2a'); // its floats
       } else {
-        p.box(0, .05, 0, 1.95, .08, 1.95, '#2c2224');
         for (const [sx, sz] of [[-.85, -.8], [.25, -.8], [-.85, .1], [.25, .1]]) p.box(sx, .14, sz, .1, .28, .1, '#3a2c28'); // stilts
-        p.box(-.3, .62, -.35, 1.2, .72, .98, '#2b2228').box(-.3, .3, -.35, 1.26, .06, 1.04, '#1e171b');
-        hideCap(-.3, .97, -.35, 1.48, .59, 1.28, '#6d5040', '#433438');
-        door(-.45, .14, .36, .52);
+        p.box(-.23,.77,-.35,1.2,.94,.98,['#2b2228','#382a2b','#30252b'][art.variant])
+          .box(-.23,.30,-.35,1.27,.09,1.04,'#1e171b');
+        hideCap(-.23,1.27,-.35,1.43,.50*art.pitch,1.22,['#6d5040','#79513e','#654638'][art.variant],'#433438');
+        // Raised floor has a fitted doorway and a real-looking short step
+        // on the dry plot, no imaginary offshore boardwalk.
+        p.box(-.20,.78,.16,.61,1.02,.09,'#6a5144').box(-.20,.78,.205,.46,.91,.07,'#1a141a');
+        p.box(-.20,.14,.34,.58,.25,.22,'#4d3c36').box(-.20,.07,.54,.58,.12,.20,'#675043');
 
         p.box(.18, .9, .16, .16, .18, .12, '#e3d9b8').glow(.13, .92, .23, .04, .04, .02, '#ff5a1a').glow(.23, .92, .23, .04, .04, .02, '#ff5a1a'); // skull lantern
         for (let i = 0; i < 3; i++) horn(p, .55 + i * .16, .55, -.6, .04, .22, 3.1, '#cfc4a0'); // bone hooks hanging point down
         p.box(.62, .82, -.6, .6, .04, .04, '#3a2c28').box(.95, .45, -.6, .05, .9, .05, '#3a2c28');
-        p.box(.95, .7, .5, .03, .55, .18, '#8a1414'); // a crimson rag
+        p.box(.89,.7,.50,.03,.55,.18,'#8a1414'); // a crimson rag
       }
       // the drying rack by the door: two posts and a pole, a fish (Evil: an eel) for each one landed, up to four
-      p.box(.35, .42, .55, .05, .84, .05, s ? '#3a2c28' : WOOD).box(.95, .42, .55, .05, .84, .05, s ? '#3a2c28' : WOOD).box(.65, .82, .55, .66, .04, .04, s ? '#3a2c28' : WOOD);
+      p.box(.36,.42,.55,.05,.84,.05,s?'#3a2c28':WOOD).box(.90,.42,.55,.05,.84,.05,s?'#3a2c28':WOOD).box(.63,.82,.55,.61,.04,.04,s?'#3a2c28':WOOD);
       for (let i = 0; i < hung; i++) p.box(.45 + i * .15, .64, .55, s ? .04 : .07, s ? .32 : .24, .03, s ? '#3c4232' : '#b9c4cf');
       break;
     }
-    case 'orchard': { // Good: four fruit trees in a fenced plot; Evil: a dug cellar mound with glowing mushroom beds. Fruit swells with the crop (b.grow) and the trees are bare once picked.
-      const g = b.grow || 0, ripe = g > 0.25 ? Math.min(1, (g - 0.25) / 0.75) : 0;
-      if (!s) {
-        p.box(0, .05, 0, 1.95, .08, 1.95, '#5f8a3a');
-        for (const i of [-.9, .9]) p.box(i, .22, 0, .06, .34, 1.9, WOOD).box(0, .22, i, 1.9, .06, .06, WOOD);
-        for (const [tx, tz] of [[-.45, -.45], [.45, -.45], [-.45, .45], [.45, .45]]) {
-          p.box(tx, .35, tz, .1, .6, .1, '#6b432a').put('blob', tx, .85, tz, .62, .5, .62, '#3f7a35');
-          if (ripe) for (const [fx, fz] of [[-.18, .2], [.2, .12], [0, -.2]]) p.put('blob', tx + fx, .78 + (fx + fz) * .3, tz + fz + .1, .1 * ripe + .02, .1 * ripe + .02, .1 * ripe + .02, '#d23a2a');
+    case 'orchard': { // Fruit remains tied to actual ripening; Evil grows fungal loam.
+      const g=b.grow||0,ripe=g>.25?Math.min(1,(g-.25)/.75):0;
+      if(!s){
+        // Split-rail fence leaves a generous open southern entry. Four
+        // fruit trees stand in individually worn earth, not a green pad.
+        const rail='#886744',post='#765233';
+        for(const xx of [-.85,.85])for(const zz of [-.84,.02,.84])p.box(xx,.25,zz,.073,.50,.073,post);
+        for(const y of [.20,.38]){
+          for(const xx of [-.85,.85])p.box(xx,y,0,.065,.058,1.72,rail);
+          p.box(0,y,-.84,1.72,.058,.065,rail);
+          for(const xx of [-.69,.69])p.box(xx,y,.84,.34,.058,.065,rail);
         }
-      } else {
-        p.box(0, .05, 0, 1.95, .08, 1.95, '#2c2224').put('blob', -.2, .25, -.35, 1.5, .75, 1.1, '#3e2c26').box(-.45, .25, .2, .44, .4, .06, '#120d12');
-        for (const [mx, mz] of [[.35, .45], [.65, .1], [.6, .65], [-.1, .6], [.85, .4]]) {
-          const k = .3 + ripe * .7; p.box(mx, .12 * k, mz, .05, .24 * k, .05, '#cfc4a0').put('blob', mx, .26 * k + .04, mz, .22 * k, .1 * k, .22 * k, '#7c3f8a');
-          if (ripe > .5) p.glow(mx, .3 * k, mz, .06, .04, .06, '#c070ff');
+        for(let i=0;i<4;i++){
+          const tx=i%2?.54:-.54,tz=i<2?-.49:.43,hh=.62+.075*((i+art.variant)%3);
+          p.box(tx,hh*.46,tz,.11,hh*.92,.11,'#6b432a');
+          p.put('blob',tx,hh+.20,tz,.60,.46,.58,['#427a3b','#4c863c','#52783b'][(i+art.variant)%3])
+            .put('blob',tx+.10*(i%2?1:-1),hh+.28,tz-.07,.34,.31,.39,'#54833d');
+          if(ripe)for(const [fx,fz]of [[-.15,.19],[.17,.12],[0,-.17]])p.put('blob',tx+fx,hh+.13+(fx+fz)*.25,tz+fz+.07,.105*ripe+.02,.105*ripe+.02,.105*ripe+.02,'#c64c31');
         }
-        // bone stakes ring the dug cellar, a crimson rag marks the crop
-        for (const [hx, hz] of [[-.85, -.8], [.85, -.8], [-.85, .8], [.85, .8]]) horn(p, hx, .2, hz, .07, .55, hx < 0 ? .45 : -.45, '#cfc4a0');
-        p.box(.88, .45, .1, .03, .6, .16, '#8a1414');
+        p.put('drum',.70,.12,.65,.26,.21,.25,'#a78b58').put('drum',.70,.235,.65,.28,.045,.27,'#c4aa6c');
+      }else{
+        // Low dark cellar rooted in a mound with recessed stone-framed
+        // service opening; varied living mushroom beds flank the aisle.
+        p.put('blob',-.13,.31,-.35,1.48,.75,1.05,['#3e2c26','#493429','#41332e'][art.variant])
+          .put('blob',-.42,.14,-.18,.79,.29,.68,'#554139');
+        p.box(-.13,.28,.20,.65,.47,.10,'#6d5548').box(-.13,.28,.255,.43,.38,.07,'#120d12');
+        for(const xx of [-.43,.17])p.put('blob',xx,.18,.27,.25,.36,.29,'#5e5049');
+        for(const [i,mx,mz]of [[0,.43,.40],[1,.67,-.15],[2,.65,.67],[3,-.67,.61],[4,-.63,.23]]){
+          const k=.30+ripe*.70,h=(.22+.06*((i+art.variant)%3))*k;
+          p.put('blob',mx,.025,mz,.39,.085,.32,'#574038')
+            .put('drum',mx,h*.50+.035,mz,.07,h,.075,'#bba583')
+            .put('blob',mx,h+.062,mz,.25*k,.17*k,.24*k,['#966749','#89614e','#80506c'][(i+art.variant)%3]);
+          if(ripe>.50)p.put('blob',mx+.04,h+.09,mz+.06,.055,.045,.045,'#bc9872');
+        }
+        for(const [hx,hz] of [[-.83,-.75],[.83,-.75],[-.83,.78],[.83,.78]])horn(p,hx,.22,hz,.065,.46,hx<0?.28:-.28,'#cfc4a0');
+        p.box(.85,.40,.10,.035,.53,.16,'#8a1414');
       }
       break;
     }
@@ -1683,7 +1742,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
     }
   }
   if (b.type === 'home') home(p, b, t, lit, win);
-  if (b.w > 1 && !['keep','farm','dock','shipyard','navy','forestry','home','mill','temple','stable','forge','armory','range','pikehall','lodge','guild','academy','bakery'].includes(b.type)) streetProps(p.at(x, base, z), b, t);
+  if (b.w > 1 && !['keep','farm','dock','shipyard','navy','forestry','home','mill','temple','stable','forge','armory','range','pikehall','lodge','guild','academy','bakery','market','orchard','fishery'].includes(b.type)) streetProps(p.at(x, base, z), b, t);
   p.flash = 0;
 }
 

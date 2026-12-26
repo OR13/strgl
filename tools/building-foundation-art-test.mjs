@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
 import {Sim} from '../src/sim.js';
+import{TRADES}from '../src/data.js';
 import{buildingArt,drawBuilding,drawBuildingFooting,EARTHEN_BUILDINGS,Pen}from '../src/models.js';
 import{groundY,roofOf}from '../src/view.js';
 import{buildingSupportY}from '../src/ground.js';
@@ -41,7 +42,7 @@ for(const seed of [1,3,7,23,73,127]){
    assert(sloped.length<=38,'bounded roof detail');
    assert(tiles.some((o,i)=>i&&o.c!==tiles[0].c),'subtle deterministic slate shade variation');
   }
-  if(['temple','stable','forge','armory','range','pikehall','lodge','guild','academy','bakery'].includes(type)){
+  if(['temple','stable','forge','armory','range','pikehall','lodge','guild','academy','bakery','market','orchard','fishery'].includes(type)){
    const partScale=new THREE.Vector3(),center=new THREE.Vector3(),rot=new THREE.Quaternion();
    // Entire new silhouette and footing share the existing footprint; not
    // even decorative parts protrude into neighboring routes or future lots.
@@ -77,6 +78,29 @@ for(const seed of [1,3,7,23,73,127]){
     }
     for(const o of slopedArt.parts){assert(o.y+o.h*.5>o.bed&&o.y-o.h*.5<o.bed+.025,'footing terrain contact');}
    }
+   if(['market','orchard','fishery'].includes(type)){
+    const slope=(_T,x,z)=>.13+.08*(x-(b.x+b.w*.5))+.04*(z-(b.y+b.h*.5)),
+      base=buildingSupportY(g,b,slope),groundArt=buildingArt(b,seed,(x,z)=>slope(null,x,z),base);
+    const states=type==='market'?[{stall:null},...Object.keys(TRADES).map(stall=>({stall}))]:type==='orchard'?[{grow:0},{grow:1}]:[{landed:0},{landed:4}];
+    const streams=states.map(st=>capture(p=>drawBuilding(p,{...b,...st},1,0,groundArt,base)));
+    for(const stream of streams)for(const o of stream)for(const i of [-.5,.5])for(const j of [-.5,.5])for(const k of [-.5,.5]){
+      const q=new THREE.Vector3(i,j,k).applyMatrix4(o.m);
+      assert(q.x>=b.x-.025&&q.x<=b.x+b.w+.025&&q.z>=b.y-.025&&q.z<=b.y+b.h+.025,tag+' stock/crop outside plot');
+      assert(q.y<=base+roofOf(b)+.025,tag+' roof higher than picking');
+    }
+    for(const active of streams.slice(1))assert(active.length>streams[0].length,tag+' actual stocked/ripe/landed state distinguishable');
+    if(type==='fishery')assert.equal(streams[1].length-streams[0].length,4,'each of four actually landed fish gets one rack piece');
+    if(type==='orchard'&&!s)assert.equal(streams[1].length-streams[0].length,12,'actual ripeness adds three fruits per real tree');
+    if(type==='market'||type==='orchard'&&!s){
+      // The exterior service/cultivation approach has a clear south gap.
+      for(const o of streams[0]){
+       const a=new THREE.Vector3(),q=new THREE.Quaternion(),pos=new THREE.Vector3();o.m.decompose(pos,q,a);
+       if(pos.y-base>.70||a.y<.055)continue;
+       const box=new THREE.Box3();for(const i of [-.5,.5])for(const j of [-.5,.5])for(const k of [-.5,.5])box.expandByPoint(new THREE.Vector3(i,j,k).applyMatrix4(o.m));
+       assert(!(box.min.x<b.x+b.w*.5+.20&&box.max.x>b.x+b.w*.5-.20&&box.max.z>b.y+b.h*.5+.40&&box.min.z<b.y+b.h-.08&&box.max.y>base+.20),tag+' front entry obstructed');
+      }
+    }
+   }
    if(type==='lodge'&&!s){
     const trophy=first.filter(o=>o.c==='eadbb7'||o.c==='e9dfc2');
     assert.equal(trophy.length,7,'readable paired antlers/ivory skull');
@@ -86,7 +110,7 @@ for(const seed of [1,3,7,23,73,127]){
      assert(center.y-partScale.y/2>1.15,'trophy above adult doorway');
     }
    }
-   if(['stable','armory','lodge','guild','academy','bakery'].includes(type)||type==='temple'&&!s){
+   if(['stable','armory','lodge','guild','academy','bakery','fishery'].includes(type)||type==='temple'&&!s){
     const doors=first.filter(o=>o.c==='1a141a');
     assert(doors.length>=1);
     for(const d of doors){d.m.decompose(center,rot,partScale);assert(partScale.y>=.90,'adult doorway');}
