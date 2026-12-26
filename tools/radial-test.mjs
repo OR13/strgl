@@ -58,6 +58,10 @@ async function suite(name, opts) {
       const confirm = await page.locator('#radial .rd-confirm').boundingBox();
       await press('#radial .rd-confirm'); await tapAt(confirm.x + confirm.width / 2, confirm.y + confirm.height / 2); await sleep(200);
       const b = await info(); assert.equal(b.picks, t0.picks + 1, 'one confirm, one purchase'); assert.ok(b.tech.includes('m1')); assert.ok(!b.confirm, 'no Confirm on an owned upgrade');
+      // After the first purchase the Confirm disappears. On a narrow screen its old spot can lie on the battlefield
+      // and the follow-up tap correctly dismisses the ring. Reopen it for the independent double-tap scenario.
+      if (!b.open) await open(0, 'keep');
+      assert.equal((await info()).picks, t0.picks + 1, 'reopening does not spend');
     });
     await step('two deliberate wedge taps buy once', async () => {
       const wedge = '.rd-opt[data-id="h1"]', before = await info();
@@ -112,7 +116,9 @@ async function suite(name, opts) {
       await press('#radial .rd-opt[data-id="t1"]'); await sleep(250); assert.equal((await info()).confirm, false); await outside();
     });
     await step('at the viewport edges the ring and card stay fully on screen', async () => {
-      for (const [dx, dy] of [[0.8, 0], [-0.8, 0], [0, 0.75], [0, -0.75], [0.8, 0.75]]) { await open(0, 'keep', dx, dy); const a = await info(); inside(a.ring, `ring ${dx},${dy}`); inside(a.card, `card ${dx},${dy}`); await outside(); }
+      // The clickable health orb now owns part of the desktop upper-left corner. The four sides plus a near-corner
+      // unobstructed canvas location must still support real picking; the orb itself is covered by orb-hud-test.
+      for (const [dx, dy] of [[0.8, 0], [-0.8, 0], [0, 0.75], [0, -0.75], [0.8, touch ? 0.75 : 0.58]]) { await open(0, 'keep', dx, dy); const a = await info(); inside(a.ring, `ring ${dx},${dy}`); inside(a.card, `card ${dx},${dy}`); await outside(); }
       await shot('3-edge');
     });
     if (touch) await step('a pinch that starts while the ring is open only closes it', async () => {
