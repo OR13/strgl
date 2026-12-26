@@ -561,7 +561,7 @@ export function drawPortPlatform(p,b,height){
 // Land-building art is deterministic from the actual world and plot identity,
 // not animation time, AI/random streams, or resources. The full foundation is
 // sampled once per building by the view; no terrain queries per frame.
-export const EARTHEN_BUILDINGS=Object.freeze(['keep','farm','barracks','tavern']);
+export const EARTHEN_BUILDINGS=Object.freeze(['keep','farm','barracks','tavern','temple','stable','forge','armory']);
 export function buildingArt(b,worldSeed=0,ground=()=>0){
   let h=(worldSeed>>>0)^Math.imul(b.id||0,0x9e3779b1)^Math.imul(b.x+1,0x85ebca6b)^Math.imul(b.y+1,0xc2b2ae35)^Math.imul((b.slot||0)+1,0x27d4eb2f);
   for(const c of b.type)h=Math.imul(h^c.charCodeAt(0),0x85ebca6b);
@@ -585,30 +585,46 @@ export function buildingArt(b,worldSeed=0,ground=()=>0){
     // Isolated low stones under the shelter posts enlarge the earthy footing
     // without laying an artificial road or blocking the trough.
     for(const dx of [-.61,.61])add('blob',dx,-.54,.34,.30,.044,stone[0],dice()*.3);
+  }else if(b.type==='stable'){
+    // Stables keep a broad trampled paddock under the actual stall roof;
+    // its entrance is earth/straw or mud, not a large square platform.
+    earth(-.2,-.18,2.42,1.28);earth(.72,.21,1.15,.99);
+    earth(-.67,.48,1.11,.70);earth(.51,.58,.88,.55);
+    for(const [px,pz]of [[-1.22,-.62],[-1.22,.14],[.50,-.61],[.50,.14]])add('blob',px,pz,.27,.27,.061,stone[variant],dice()*.35);
+    for(const z of [.34,.54])for(const dx of [-.45,.28])add('blob',dx,z,.17,.11,.031,s?'#473a35':'#bda478',dice()*.28);
   }else if(!s){
-    const w=b.type==='keep'?2.72:b.type==='barracks'?2.53:1.62,d=b.type==='keep'?2.64:b.type==='barracks'?1.43:1.33,zz=b.type==='keep'?-.04:-.17;
+    const specs={
+      keep:[2.72,2.64,-.04,0],barracks:[2.53,1.43,-.17,0],tavern:[1.62,1.33,-.17,-.07],
+      temple:[1.29,1.65,-.08,0],forge:[1.34,1.40,-.21,-.27],armory:[1.73,1.73,0,0]
+    };
+    const [w,d,zz,xx]=specs[b.type];
     // Chamfered stepped perimeter courses, uneven sized limestone blocks.
     // The center of the footing under the wall is flush earth; the visible
     // course is made of individual overlapping mortared stones.
     const seg=Math.ceil(w/.57),len=w/seg;
     for(const sign of [-1,1])for(let i=0;i<seg;i++){
-      const dx=-w/2+len*(i+.5),z=zz+sign*d*.47;
+      const dx=xx-w/2+len*(i+.5),z=zz+sign*d*.47;
       if(sign>0&&Math.abs(dx)<.42)continue; // doorway joins ground naturally
       add('box',dx,z,len*(.93+dice()*.05),.22+dice()*.08,.09+dice()*.045,stone[(i+variant)%3],(dice()-.5)*.07);
     }
     const ds=Math.ceil(d/.54),dl=d/ds;
     for(const side of [-1,1])for(let i=0;i<ds;i++){
       const dz=zz-d/2+dl*(i+.5);
-      add('box',side*w*.47,dz,.24+dice()*.08,dl*(.92+dice()*.055),.08+dice()*.035,stone[(i+variant+1)%3],(dice()-.5)*.07);
+      add('box',xx+side*w*.47,dz,.24+dice()*.08,dl*(.92+dice()*.055),.08+dice()*.035,stone[(i+variant+1)%3],(dice()-.5)*.07);
     }
     // Footing shoulders crumble into tiny stones and moss, staying inside
     // the actual plot. No broad raised pad over the surrounding ground.
     for(const sign of [-1,1]){
-      earth(sign*w*.40,zz+d*.42,.37,.28);
-      if(dice()<.67)add('blob',sign*w*.42,zz+d*.41,.20+dice()*.09,.16,.062,['#65734c','#75835a','#58684a'][variant],dice()*.24);
+      earth(xx+sign*w*.40,zz+d*.42,.37,.28);
+      if(dice()<.67)add('blob',xx+sign*w*.42,zz+d*.41,.20+dice()*.09,.16,.062,['#65734c','#75835a','#58684a'][variant],dice()*.24);
+    }
+    if(b.type==='forge'){
+      add('box',.62,-.55,.44,.43,.12,stone[0]);
+      earth(.40,.60,.73,.43);
     }
   }else{
-    const rx=b.type==='keep'?1.21:b.type==='barracks'?1.22:.74,rz=b.type==='keep'?1.20:b.type==='barracks'?.67:.72;
+    const rx=b.type==='keep'?1.21:b.type==='barracks'?1.22:b.type==='armory'?.82:b.type==='temple'?.77:.74,
+      rz=b.type==='keep'?1.20:b.type==='barracks'?.67:b.type==='armory'?.81:b.type==='temple'?.77:.72;
     const count=b.type==='keep'?12:10;
     // Tribal circles rise from packed earth, irregular boulders and timber
     // sockets rather than a mechanical identical disk. Break at south gate.
@@ -656,7 +672,7 @@ export function drawBuilding(p, b, t, night, art=null) {
   const door = (dx,dz,w=.5,h=.65) => {
     // Workers stand ~1.0 units tall. The larger civic halls have enough wall
     // above their old undersized apertures for a clearer full-height entrance.
-    const hall=['barracks','range','pikehall','temple','academy','tavern','guild','armory','forge','musichall'].includes(b.type);
+    const hall=['barracks','range','pikehall','temple','academy','tavern','guild','armory','forge','musichall','stable'].includes(b.type);
     if(hall){w=Math.max(w,.46);h=Math.max(h,.96);}
     return p.box(dx,h/2,dz,w+.14,h+.12,.08,BEAM[s]).box(dx,h/2,dz+.03,w,h,.08,'#1a141a');
   };
@@ -803,32 +819,74 @@ export function drawBuilding(p, b, t, night, art=null) {
       break;
     }
     case 'temple': {
-      if (!s) {
-        p.box(0, 0.08, 0, 1.9, 0.14, 1.9, STONE2[0]).box(0, 0.7, -0.05, 1.1, 1.2, 1.6, '#ece6d4'); 
-        for (let i = 0; i < 4; i++) p.box(0, 1.35 + i * 0.2, -0.05, 1.4 * (1 - i / 4.4), 0.21, 1.75, i % 2 ? ROOF[0] : ROOF2[0]);
-        p.box(0, 1.1, 0.6, 0.6, 2.0, 0.5, '#f6f1e2').put('pyr', 0, 2.55, 0.6, 0.75, 0.95, 0.65, ROOF[0]).glow(0, 3.25, 0.6, 0.08, 0.5, 0.08, '#fff0a0').glow(0, 3.32, 0.6, 0.32, 0.08, 0.08, '#fff0a0'); door(0, 0.86, 0.32, 0.6); p.glow(0, 1.5, 0.87, 0.26, 0.4, 0.05, '#8fd0ff');
-      } else {
-        p.put('drum', 0, .12, 0, 1.95, .24, 1.95, STONE2[1]).put('drum', 0, .36, 0, 1.4, .26, 1.4, STONE[1]).put('drum', 0, 0.62, 0, 0.8, 0.3, 0.8, '#2b2430');
-        for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) p.put('cone', i * 0.75, 1.05, j * 0.75, 0.36, 1.9, 0.36, '#3b2a4a', j * -0.18, 0, i * 0.18).glow(i * 0.75, 0.6, j * 0.75 + 0.18, 0.08, 0.2, 0.04, '#c050d8');
-        for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) horn(p, i * 0.98, 0.62, j * 0.98, 0.12, 1.0, -i * 0.5, '#cfc4a0'); // leaning bone tusks
-        p.box(0, 0.05, 0, 1.95, 0.1, 0.07, '#8a1414').box(0, 0.05, 0, 0.07, 0.1, 1.95, '#8a1414'); // crimson cross on the plinth
-        hornPair(p, 1.28, 0.18, 0.34, 0.09, 0.5, '#e3d9b8');
-        const f = 1 + Math.sin(t * 9 + b.id) * 0.18; p.glow(0, 0.95 * f, 0, 0.5, 0.5 * f, 0.5, '#ff6a1c').glow(0, 1.25 * f, 0, 0.3, 0.4 * f, 0.3, '#ffc23a');
+      if(!s){
+        // Quiet white limestone chapel: slender bell gable, stained glass and
+        // low wall buttresses, not a generic tall box on a square platform.
+        const stone='#e3dbca',trim='#b9ae95',blue=['#466d99','#3e5d91','#537ba5'][art.variant];
+        p.box(0,.73,-.10,1.14,1.36,1.55,stone).box(0,.24,-.10,1.29,.23,1.62,trim);
+        gable(0,1.39,-.10,1.36,.63*art.pitch,1.67,blue,'#2b4c76');
+        for(const x of [-.54,.54]){
+          p.box(x,.37,.08,.24,.57,.28,trim).box(x,.72,.08,.16,.44,.23,stone);
+          p.box(x,.90,-.40,.045,.66,.35,'#93c0be');
+          p.box(x,.90,-.39,.056,.07,.35,'#d8c9a9');
+        }
+        // Framed lancet and bell opening above the real southern entrance.
+        p.box(0,1.04,.60,.61,1.99,.51,stone).box(0,1.74,.875,.29,.48,.045,'#3b4757');
+        p.put('drum',0,1.57,.895,.22,.10,.22,'#bca87c',Math.PI/2);
+        p.box(0,2.05,.6,.73,.13,.63,trim).put('pyr',0,2.53,.6,.75,.86,.67,blue);
+        p.box(0,3.13,.60,.075,.34,.075,'#d2b97a').box(0,3.22,.60,.31,.06,.075,'#d2b97a');
+        p.glow(0,1.32,.87,.20,.28,.035,'#92c3ea');
+        door(0,.86,.40,.96);
+        p.box(0,.062,.88,.58,.09,.21,trim);
+      }else{
+        // Bone-and-basalt shrine: a low recessed altar under a crooked
+        // raised canopy rather than the Good chapel silhouette. Southern
+        // gate stays open on the existing ritual approach.
+        const stone='#51434a',bone='#bda98b',hide=['#683e47','#76383e','#594151'][art.variant];
+        p.put('drum',0,.21,-.11,1.41,.40,1.30,stone)
+          .put('drum',0,.47,-.13,.84,.24,.85,'#2b2430');
+        for(const [x,z]of [[-.69,-.59],[.69,-.59],[-.69,.30],[.69,.30]]){
+          const lean=(x<0?-1:1)*(.08+art.trim*.08);
+          p.put('drum',x,.82,z,.17,1.59,.17,'#60463e',0,0,lean);
+          p.put('cone',x,1.77,z,.22,.46,.22,bone,0,0,lean);
+          p.glow(x,.57,z+.06,.085,.24,.065,'#b75fd9');
+        }
+        hideCap(0,1.54,-.26,1.75,.66*art.pitch,1.31,hide,'#382b36');
+        p.box(0,1.28,.38,1.34,.11,.14,'#47313a');
+        p.box(-.49,.56,.63,.14,.95,.14,bone).box(.49,.56,.63,.14,.95,.14,bone);
+        for(const x of [-.79,.79])horn(p,x,1.29,.36,.08,.50,x<0?.42:-.42,bone);
+        p.box(0,.05,.59,.97,.07,.27,'#493137');
+        const f=1+Math.sin(t*9+b.id)*.15;
+        p.glow(0,.91*f,-.11,.44,.48*f,.43,'#ff6a1c').glow(0,1.19*f,-.11,.23,.30,.23,'#ffc23a');
+        p.box(0,1.44,.41,.29,.28,.07,'#d1c2a0').glow(-.052,1.46,.45,.04,.04,.024,'#ef5532').glow(.052,1.46,.45,.04,.04,.024,'#ef5532');
       }
       break;
     }
     case 'stable': {
       if (s) {
-        p.put('drum', 0, .05, 0, 2.95, .1, 1.95, '#44332d');
         p.put('drum', -.4, .63, -.3, 2, 1.16, 1.24, WALL[1]);
-        hideCap(-.4, 1.2, -.3, 2.2, .78, 1.4, '#71493a', '#453338');
+        hideCap(-.4,1.2,-.3,2.2,.78*art.pitch,1.4,['#71493a','#865139','#68433c'][art.variant],'#453338');
         door(-.85, .26, .5, .75); door(.05, .26, .5, .75);
       } else {
-        p.box(0, 0.05, 0, 2.95, 0.1, 1.95, s ? '#3f2c26' : '#9a7a48').box(-0.4, 0.65, -0.3, 2.0, 1.15, 1.1, WALL[s]);
-        gable(-0.4, 1.2, -0.3, 2.3, 0.8, 1.5, ROOF[s], ROOF2[s]); door(-0.85, 0.26, 0.5, 0.75); door(0.05, 0.26, 0.5, 0.75);
+        p.box(-.4,.61,-.3,2.0,1.22,1.1,WALL[s]);
+        gable(-.35,1.25,-.28,2.22,.8*art.pitch,1.34,['#42658c','#52728b','#3d6590'][art.variant],ROOF2[s]); door(-0.85, 0.26, 0.5, 0.75); door(0.05, 0.26, 0.5, 0.75);
       }
+      // Real stall partitions and tack storage; the horse/boar units are actual
+      // gameplay actors, no static decorative animals masquerading as recruits.
+      const rail=s?'#5a3c30':'#795431';
+      for(const xx of [-1.29,-.40,.50]){
+        p.box(xx,.52,.34,.095,1.00,.09,rail);
+        p.box(xx,.10,.34,.16,.18,.15,s?'#6c5949':'#948a77');
+      }
+      p.box(-.40,1.04,.34,1.96,.11,.10,rail);
+      p.box(.84,.87,-.38,.53,.055,.08,rail);
+      for(const xx of [.72,.99]){
+        p.put('blob',xx,.64,-.35,.23,.35,.08,s?'#8a4035':'#956a46');
+        p.box(xx,.46,-.33,.055,.23,.035,s?'#bda989':'#695432');
+      }
+      // Split rail and worn paddock remain within the actual footprint.
       for (let i = 0; i < 4; i++) p.box(0.75 + i * 0.2, 0.35, 0.85, 0.07, 0.6, 0.07, WOOD); p.box(1.05, 0.45, 0.85, 0.8, 0.07, 0.07, WOOD);
-      p.box(1.05, 0.25, -0.1, 0.5, 0.4, 0.5, s ? '#8f8674' : '#e0b740');
+      p.put('blob',1.05,.20,-.10,.48,.37,.47,s?'#8f7869':'#d6b35b');
       if (s) { // A trophy pole between the stalls and a blanket on the feed bale.
         p.box(-.4, .78, .45, .13, 1.55, .13, WOOD);
         p.box(-0.4, 1.5, 0.5, 0.44, 0.36, 0.2, '#e3d9b8').put('cone', -0.7, 1.7, 0.5, 0.16, 0.5, 0.16, '#e3d9b8', 0, 0, 0.7).put('cone', -0.1, 1.7, 0.5, 0.16, 0.5, 0.16, '#e3d9b8', 0, 0, -0.7);
@@ -891,7 +949,7 @@ export function drawBuilding(p, b, t, night, art=null) {
       if(kind==='guild'||kind==='academy') p.put('drum',0,.07,0,2.0,.14,2.0,STONE2[s]);
       else if(s && kind==='range') p.put('drum',0,.06,0,1.98,.12,1.98,'#534039');
       else if(kind==='range') p.box(0,.06,0,1.94,.12,1.94,GOOD?'#8a7a58':'#3a2e30');
-      else p.box(0,.07,0,1.94,.14,1.94,STONE2[s]);
+      else if(!EARTHEN_BUILDINGS.includes(kind))p.box(0,.07,0,1.94,.14,1.94,STONE2[s]);
       if(kind==='pikehall'){
         // open training pavilion: corner posts + gable roof, weapon rack inside
         for(const px of [-.8,.8])for(const pz of [-.8,.8]) p.box(px,.85,pz,.14,1.4,.14,GOOD?'#3f6fae':'#8a3b2a');
@@ -965,15 +1023,21 @@ export function drawBuilding(p, b, t, night, art=null) {
         // low hall + tall stone chimney, glowing furnace, brick stacks, anvil
         if (s) {
           p.put('drum', -.3, .54, -.2, 1.22, .96, 1.3, '#66504a')
-            .put('blob', -.3, .97, -.2, 1.52, 1.22, 1.52, '#824632')
+            .put('blob',-.3,.97,-.2,1.40,1.22,1.46,'#824632')
             .put('drum', .62, 1.49, -.55, .44, 2.8, .44, STONE2[1])
             .put('drum', .62, 2.95, -.55, .52, .14, .52, IRON);
         } else {
           p.box(-.3,.55,-.2,1.2,1.0,1.3,WALL[s]);
-          gable(-.3,1.05,-.2,1.4,.5,1.5,ROOF[s],ROOF2[s]);
+          gable(-.3,1.05,-.2,1.35,.5*art.pitch,1.46,['#526b80','#3d5b7c','#65747e'][art.variant],ROOF2[s]);
           p.box(.62,1.5,-.55,.34,2.8,.34,STONE2[s]);
           p.box(.62,2.95,-.55,.44,.12,.44,IRON);
+          for(const yy of [.76,1.44,2.12,2.72])p.box(.62,yy,-.34,.33,.04,.055,'#857c74');
         }
+        // Open southern work bay, posts and soot wall, aligned with the old
+        // doorway tile; a light lean-to reads as a workshop not another barn.
+        const post=s?'#503531':'#6d4b32';
+        p.box(-.85,.54,.61,.09,1.05,.10,post).box(.42,.54,.61,.10,1.05,.10,post);
+        p.box(-.22,1.09,.53,1.39,.10,.74,s?'#724338':'#5c7184',.11);
         p.box(-.72,.45,.3,.4,.7,.5,STONE2[s]);
         p.glow(-.72,.45,.56,.24,.3,.05,'#ff8a32');
         p.box(.2,.16,.8,.5,.14,.3,GOOD?'#b3552f':'#7e2f22');
@@ -987,15 +1051,17 @@ export function drawBuilding(p, b, t, night, art=null) {
       if(kind==='armory'){
         // secure crenellated store with shield and weapon racks
         if (s) {
-          p.put('drum', 0, .72, 0, 1.7, 1.24, 1.7, '#62504a')
+          p.put('drum',0,.67,0,1.7,1.34,1.7,['#62504a','#695049','#55464a'][art.variant])
             .put('drum', 0, 1.38, 0, 1.84, .18, 1.84, '#49333a');
           for (let i = 0; i < 8; i++) {
             const a = i * Math.PI / 4;
-            p.put('cone', .8 * Math.sin(a), 1.58, .8 * Math.cos(a), .19, .43, .19, '#c6ae8d');
+            p.put('cone',.8*Math.sin(a),1.58+.026*Math.sin(a+art.trim*6.28),.8*Math.cos(a),.19,.43,.19,'#c6ae8d');
           }
         } else {
-          p.box(0,.7,0,1.62,1.2,1.62,WALL[s]);
-          p.box(0,1.36,0,1.74,.12,1.74,ROOF[s]);
+          p.box(0,.67,0,1.62,1.26,1.62,['#c3b79e','#b5b5ae','#cbbda2'][art.variant]);
+          p.box(0,1.36,0,1.74,.12,1.74,['#4d6b91','#496283','#3e5b8b'][art.variant]);
+          for(const x of [-.68,.68])p.box(x,.49,.78,.22,.74,.21,STONE2[s]);
+          for(const y of [.36,.81,1.15])p.box(0,y,.817,1.38,.035,.03,'#9c9182');
           for(let i=0;i<4;i++){
             const c=-.66+i*.44;
             p.box(c,1.56,.8,.24,.28,.16,STONE2[s]);p.box(c,1.56,-.8,.24,.28,.16,STONE2[s]);
@@ -1442,7 +1508,7 @@ export function drawBuilding(p, b, t, night, art=null) {
     }
   }
   if (b.type === 'home') home(p, b, t, lit, win);
-  if (b.w > 1 && !['keep', 'farm', 'dock', 'shipyard', 'navy', 'forestry','home','mill'].includes(b.type)) streetProps(p.at(x, 0, z), b, t);
+  if (b.w > 1 && !['keep','farm','dock','shipyard','navy','forestry','home','mill','temple','stable','forge','armory'].includes(b.type)) streetProps(p.at(x, 0, z), b, t);
   p.flash = 0;
 }
 

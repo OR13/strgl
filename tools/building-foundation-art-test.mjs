@@ -28,6 +28,22 @@ for(const seed of [1,3,7,23,73,127]){
   const first=capture(p=>drawBuilding(p,b,1,0,art)),again=capture(p=>drawBuilding(p,b,1,0,art));
   assert.deepEqual(first.map(r=>[r.c,r.m.toArray()]),again.map(r=>[r.c,r.m.toArray()]));
   assert(first.length<=170&&first.every(o=>o.m.toArray().every(Number.isFinite)));
+  if(['temple','stable','forge','armory'].includes(type)){
+   const partScale=new THREE.Vector3(),center=new THREE.Vector3(),rot=new THREE.Quaternion();
+   // Entire new silhouette and footing share the existing footprint; not
+   // even decorative parts protrude into neighboring routes or future lots.
+   for(const o of first)for(const i of [-.5,.5])for(const j of [-.5,.5])for(const k of [-.5,.5]){
+    const q=new THREE.Vector3(i,j,k).applyMatrix4(o.m);
+    assert(q.x>=b.x-.025&&q.x<=b.x+b.w+.025&&q.z>=b.y-.025&&q.z<=b.y+b.h+.025,tag+' model outside plot '+q.toArray());
+   }
+   if(type==='stable'||type==='armory'||type==='temple'&&!s){
+    const doors=first.filter(o=>o.c==='1a141a');
+    assert(doors.length>=1);
+    for(const d of doors){d.m.decompose(center,rot,partScale);assert(partScale.y>=.90,'adult doorway');}
+   }
+   const d=g.door(b);assert(g.open(d.x|0,d.y|0),'real entrance still walkable');
+  }
+
   const future=capture(p=>drawBuilding(p,{...b,done:false,progress:0},1,0,art));
   assert(future.length<first.length&&future.length<=10,'no prebuilt decorative foundation on unfunded site');
  }
