@@ -95,7 +95,7 @@ const tests = {
       assert.ok(island>=750&&arena>=30&&mountain>100&&sea>100);
       for(const s of [0,1]){
         for(const t in PLOTS) PLOTS[t].forEach((_,slot)=>{const [x,y]=g.plot(s,t,slot),d=BUILDINGS[t];for(let dy=0;dy<d.h;dy++)for(let dx=0;dx<d.w;dx++){const k=idx(x+dx,y+dy);assert.ok(!occupied.has(k)&&m.cells[k]===OPEN,'no overlap or blocked footprint');occupied.add(k);}});
-        assert.ok(g.layout.gemMine[s][1]<TY+14&&g.layout.stoneMine[s][1]<TY,'rear mountain mines');
+        assert.ok(g.layout.gemMine[s][1]<TY+19&&g.layout.stoneMine[s][1]<TY,'rear mountain mines');
       }
     }
   },

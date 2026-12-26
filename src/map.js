@@ -931,20 +931,20 @@ function allocateResources(seed, layout, cells, lane, terrain) {
       for(let dy=0;dy<b.h;dy++)for(let dx=0;dx<b.w;dx++)blocked.add(idx(x+dx,y+dy));
     }
     const K=layout.plots[side].keep[0],gate=idx(side?K[0]+5:K[0]-3,Math.floor(layout.court[side].axis));
-    const rearKeepX=side?W-K[0]-BUILDINGS.keep.w:K[0],maxRear=rearKeepX-4;
+    const rearKeepX=side?W-K[0]-BUILDINGS.keep.w:K[0],rearGap=10,maxRear=rearKeepX-rearGap-1;
     layout.mineGate[side]=[gate%W,Math.floor(gate/W)];
     // All shafts and their approach corridors stay behind the rear wall of the castle. The entire north/south
     // frontage of the settlement remains free for its buildings, gardens, forests and civic paths.
     for(let y=0;y<H;y++)for(let x=rearKeepX-1;x<W;x++)blocked.add(T(x,y));
-    const sites={mine:[maxRear+.25,TY-6],gemMine:[4,TY+9],stoneMine:[9.7,TY-10]};
+    const sites={mine:[maxRear+.2,TY-6],gemMine:[3.3,TY+12],stoneMine:[5.9,TY-2.8]};
     const rr = rng(seed * 929 + 27);
     for(const k of Object.keys(sites)){sites[k][0]+=(rr()-.5)*5;sites[k][1]+=(rr()-.5)*3;}
     for (const kind of ['mine','gemMine', 'stoneMine']) {
       let best = null;
       for (let pass = 0; pass < 3 && !best; pass++) {
         let bs = Infinity;
-        for (let y = (kind==='gemMine'?TY+1:TY-16); y <= (kind==='gemMine'?TY+16:TY-2); y++) for (let x = 2; x <= maxRear; x++) {
-          if(kind==='gemMine' ? (x>8 || terrain.flank(side?W-x-1:x+1,y+1)<.7) : (kind==='mine' ? x<Math.max(13,maxRear-5) : x<7 || x>Math.min(13,maxRear-6)))continue;
+        for (let y = (kind==='gemMine'?(pass===0?TY+8:TY+1):TY-16); y <= (kind==='gemMine'?TY+18:kind==='stoneMine'?TY-1:TY-2); y++) for (let x = kind==='gemMine'?1:2; x <= maxRear; x++) {
+          if(kind==='gemMine' ? (x>6 || terrain.flank(side?W-x-1:x+1,y+1)<.7) : (kind==='mine' ? x<Math.max(9,maxRear-1) : x<3 || x>Math.min(8,maxRear-4)))continue;
           const foot = [T(x, y), T(x + 1, y), T(x, y + 1), T(x + 1, y + 1)], front = [T(x, y + 2), T(x + 1, y + 2)], back = [T(x, y - 1), T(x + 1, y - 1)];
           if (foot.some(i => cells[i] === WATER || lane[i] < 2.2 || blocked.has(i)||tracks.has(i)) || front.some(i => cells[i] === WATER||blocked.has(i)) || back.some(i=>blocked.has(i)||tracks.has(i)||cells[i]===WATER||lane[i]<2.4)) continue;
           if (pass < 2 && back.some(i => cells[i] !== ROCK)) continue; // set into the rock face
@@ -955,7 +955,8 @@ function allocateResources(seed, layout, cells, lane, terrain) {
           const apron=[];for(let dy=1;dy<=4;dy++)for(let dx=-1;dx<=2;dx++)if(!(dy===1&&(dx===0||dx===1)))apron.push(T(x+dx,y+dy));
           if(apron.some(i=>blocked.has(i)||tracks.has(i)||cells[i]===WATER))continue;
           const rock = foot.filter(i => cells[i] === ROCK).length;
-          const v = Math.abs(x + 1 - sites[kind][0]) + Math.abs(y + 1 - sites[kind][1]) + rock * .7 + random() * 3;
+          const h=terrain.mountain(side?W-x-1:x+1,y+1);
+          const v = Math.abs(x + 1 - sites[kind][0]) + Math.abs(y + 1 - sites[kind][1]) + rock * .7 + h*(kind==='stoneMine'?.35:.12) + random() * 3;
           if (v < bs) { bs = v; best = [x, y]; }
         }
       }
@@ -973,7 +974,7 @@ function allocateResources(seed, layout, cells, lane, terrain) {
         cells[i]=OPEN;aprons.add(i);
       }
       if (!carve(cells, [T(x, y + 2), T(x + 1, y + 2)], i => i===gate||prior.has(i),blocked,tracks)) throw new Error('No rear track to ' + kind + ', seed ' + seed);
-      terrain.flats.push([at[0] + 1, at[1] + 1, 1.25],[at[0]+1,at[1]+3.12,1.85]);
+      terrain.flats.push([at[0] + 1, at[1] + 1, 1.45],[at[0]+1,at[1]+3.12,2.05]);
       for(const i of tracks)if(terrain.mountain(i%W+.5,Math.floor(i/W)+.5)>.25)terrain.flats.push([i%W+.5,Math.floor(i/W)+.5,.8]);
       for(const i of aprons)tracks.add(i);
     }
