@@ -117,7 +117,7 @@ const LEAVE = { from: 33, until: 15 }; // off duty while the next wave is betwee
 const MUSTER = { army: 4, after: R.armyCap, opening: 3 };
 // Watch is a paced exhibition: build a living settlement first, contest the middle roads with real
 // patrols, then lift the strategic siege limit. No price, damage, health or unlock rule is bypassed.
-export const WATCH_DEVELOPMENT={min:780,max:1500,patrolHold:14,patrolPush:9,waveEvery:62,homeGoal:4,siegeArmy:9};
+export const WATCH_DEVELOPMENT={min:780,max:1800,patrolHold:14,patrolPush:9,waveEvery:62,homeGoal:4,siegeArmy:9};
 const WATCH_RESEARCH=['t1','l1','h1','m1','a1','t5','t6','t4','t8','t7','n1','n2','n3','n4','m4','h2','a3','a2','h3','m2','h4','t2','t3','m3','c1','c2'];
 
 const START_TOWERS = [0,1]; // middle and northern approach posts; coastal and farther posts remain buildable
@@ -843,7 +843,11 @@ export class Sim {
   raiseHome(S) {
     const s = S.s; if (this.winner >= 0 || S.muster || S.wants || this.watchGalleySaving(S) || this.time < Math.max(HOMES.warm,S.homeAt||0)) return null;
     const mine = this.buildings.filter(b => b.s === s && b.hp > 0);
-    if (mine.some(b => !b.done) || mine.filter(b => b.type === 'home').length >= this.homeAllowance(s)) return null;
+    const homes=mine.filter(b=>b.type==='home').length;
+    // Keep a genuine growing village, but after six homes do not divert the sole paving crew and
+    // mineral/wood supply into extra cottages while Watch still needs the broad civic research tree.
+    if(this.watchingDevelopment()&&S.tech.size<20&&homes>=WATCH_DEVELOPMENT.homeGoal+2)return null;
+    if (mine.some(b => !b.done) || homes >= this.homeAllowance(s)) return null;
     if (this.units.filter(u => u.s === s && u.type === 'worker' && u.hp > 0 && u.state !== 'march').length <= WORKFORCE.min) return null;
     if (S.gold - HOMES.gold < HOMES.spare.gold || S.wood - HOMES.wood < HOMES.spare.wood) return null;
     const b = this.buildHome(s); if (!b) S.homeAt = this.time + 10; // no gap fits yet: look again in a while, not every round
