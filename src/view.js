@@ -330,16 +330,28 @@ function waterfallMaterial(uniforms){
 // ring reaches a step under that ground, dropped out of sight, so no seam can open between the two.
 // Ridge material shared by the detailed map and its continuing backdrop. Three weathered strata, dark fissures,
 // gravel at foot and sparse snow only on the highest windswept facets. World-space coordinates avoid tiling seams.
-export function mountainRGB(h,x,z,seed,grain=0) {
+export function mountainRGB(h,x,z,seed,grain=0,slope=.85,evil=false,aspect=0) {
   const p=(seed%997)*.027;
-  const folds=Math.sin(x*.52+z*.32+Math.sin(z*.35+p)*1.5)+.53*Math.sin(x*1.44-z*.89+p);
-  const strata=Math.sin(h*1.45+x*.16+z*.35+folds*.8);
-  const rock=(folds*.55+strata*.24+grain*.31);
-  const wet=smooth(-.6,.6,-rock),snow=smooth(12.6,16.8,h+folds*1.38)*smooth(-.58,.66,folds+.41*strata);
-  const rim=smooth(.1,4,h);
-  const a=[104-23*wet+rock*8,100-24*wet+rock*7,91-22*wet+rock*5];
-  const talus=[103+grain*9,109+grain*8,83+grain*7],ice=[198+rock*9,207+rock*8,210+rock*8];
-  return a.map((v,i)=>Math.round(lerp(lerp(talus[i],v,rim),ice[i],snow*.85)));
+  const folds=Math.sin(x*.37+z*.22+Math.sin(z*.31+p)*1.2)+.42*Math.sin(x*1.12-z*.73+p);
+  // The strata follow elevation, not the pixel grid: shale/limestone beds, weathered
+  // ridge caps and occasional narrow clefts interrupt the broad exposed face.
+  const bed=h*1.40+x*.12+z*.22+folds*.72;
+  const strata=Math.sin(bed),layer=smooth(-.72,.72,strata),cleft=1-smooth(.075,.27,Math.abs(Math.sin(bed*.52+.9)));
+  const exposed=smooth(.28,1.65,slope),soil=1-smooth(.30,3.2,h);
+  const weather=smooth(-.68,.72,folds+.20*aspect),vein=smooth(.55,.90,Math.sin(x*.28-z*.19+p+strata*.45));
+  const grit=Math.max(-1,Math.min(1,grain));
+  const relief=(layer-.48)*(10+exposed*9)+(weather-.5)*8-cleft*(3+exposed*9)+grit*4-aspect*2.3*(1-exposed*.30);
+  const a=evil?[93+relief+vein*5,91+relief*.96,87+relief*.88]:[110+relief+vein*6,105+relief*.96+vein*2,94+relief*.9];
+  const talus=evil?[101+grit*5,96+grit*4,89+grit*4]:[112+grit*6,116+grit*5,92+grit*4];
+  const snow=smooth(12.6,16.8,h+folds*1.38)*smooth(-.58,.66,folds+.41*strata),ice=[198+relief*.25,207+relief*.22,210+relief*.20];
+  return a.map((v,i)=>Math.round(lerp(lerp(v,talus[i],soil*.65*(1-exposed*.55)),ice[i],snow*.85)));
+}
+export function terrainGrade(T,x,z,step=.5){
+  return Math.hypot(groundY(T,x+step,z)-groundY(T,x-step,z),groundY(T,x,z+step)-groundY(T,x,z-step))/(2*step);
+}
+export function terrainAspect(T,x,z,step=.5){
+  const dx=groundY(T,x+step,z)-groundY(T,x-step,z),dz=groundY(T,x,z+step)-groundY(T,x,z-step);
+  return dz/(Math.hypot(dx,dz)||1); // north-facing downhill falls toward -z (cool, sheltered mineral)
 }
 export function backdropGeometry(T) {
   const s = BACK.step, x0 = -BACK.x, z0 = -BACK.z, nx = Math.round((W + 2 * BACK.x) / s) + 1, nz = Math.round((H + 2 * BACK.z) / s) + 1;
@@ -361,7 +373,7 @@ export function backdropGeometry(T) {
       const hinter=land*(1-rock)*smooth(.7,2.6,riverDist(x,z));
       y+=(.55+.25*n)*hinter; // fade the distant canopy into scree and sand
     }
-    if(rock>.001){const rgb=mountainRGB(Math.max(m,cape*3.5),x,z,T.seed,n*.4);bed.setRGB(rgb[0]/255,rgb[1]/255,rgb[2]/255,THREE.SRGBColorSpace);c.lerp(bed,rock);}
+    if(rock>.001){const rgb=mountainRGB(Math.max(m,cape*3.5),x,z,T.seed,n*.4,terrainGrade(T,x,z,1),evil,terrainAspect(T,x,z,1));bed.setRGB(rgb[0]/255,rgb[1]/255,rgb[2]/255,THREE.SRGBColorSpace);c.lerp(bed,rock);}
     if (inner(x, z)) y -= 1.2;
     pos[k] = x; pos[k + 1] = y; pos[k + 2] = z; col[k] = c.r; col[k + 1] = c.g; col[k + 2] = c.b;
   }
@@ -486,6 +498,22 @@ export function mineMineralTint(x,z,faces,grain=0){
     weight=Math.max(weight,main,flank*.72);
   }
   return weight;
+}
+
+// A fan of ore-earth is aligned to the south-facing working mouth and becomes
+// narrow broken gravel toward the surrounding meadow. A caller still gates it
+// by the true reserved apron: it never paints an approach path in advance.
+export function mineApronWeights(x,z,faces,seed,broad=0,detail=0,out=new Float32Array(2)){
+  let a=0,shoulder=0;
+  for(const f of faces){
+    const dz=z-f.z,dx=x-f.x;if(dz<.7||dz>4.1||Math.abs(dx)>2.25)continue;
+    const width=.73+.19*Math.max(0,dz-1),flank=dx-(.13*Math.sin(dz*1.12+seed*.07)+f.sign*.11);
+    const rag=detail*.10+broad*.21+.10*Math.sin(x*4.8+z*1.6+seed*.13);
+    const taper=smooth(.65,1.0,dz)*(1-smooth(2.15,3.9,dz+.38*broad));
+    const fan=(1-smooth(width*.38,width*1.30,Math.abs(flank)+rag))*taper;
+    a=Math.max(a,fan);shoulder=Math.max(shoulder,(1-smooth(width*.74,width*1.62,Math.abs(flank)+rag))*taper);
+  }
+  out[0]=a;out[1]=shoulder;return out;
 }
 
 // Only genuine existing mountain rock may carry the surrounding mine buttress.
@@ -902,7 +930,8 @@ export class View {
     const flag = [['#aaa193', '#948a7c', '#71695f'], ['#77716c', '#655e59', '#4b4542']].map(l => l.map(hex)), courts = this.sim.layout.court;
     const yards=[keepYardCells(this.sim,0),keepYardCells(this.sim,1)]; const portTrack=new Set((map.layout.harbor||[]).flatMap(h=>h.track));
     const mineApron=new Set((map.layout.mineAprons||[]).flat()),forestryTrack=new Set((map.layout.forestryTracks||[]).flat());
-    const mineHeads=[map.layout.mine,map.layout.gemMine,map.layout.stoneMine].flat().map(([x,y])=>[x+1,y+2.8]),faces=mineFaces(map);
+    const faces=mineFaces(map),apronSample=new Float32Array(2);
+    const mineWest=Math.max(...faces.filter(m=>m.s===0).map(m=>m.x+5.4)),mineEast=Math.min(...faces.filter(m=>m.s===1).map(m=>m.x-5.4));
     const pixels = im.data, GW = W + PAD * 2, GH = H + PAD * 2;
     const coastByColumn=Float32Array.from({length:gw},(_,i)=>T.shoreY(i/K-PAD+.5/K));
     const beachByColumn=Float32Array.from({length:gw},(_,i)=>T.beachW(i/K-PAD+.5/K));
@@ -913,8 +942,9 @@ export class View {
     // Distance to the actual raised terrain at tile-centres, interpolated at texel
     // scale. This produces a scree apron in the valley beside slopes without added
     // per-pixel map-height evaluations or artificial circular pads.
-    const talusDist=new Float32Array(GW*GH);
-    for(let by=0;by<GH;by++)for(let ax=0;ax<GW;ax++)talusDist[by*GW+ax]=T.mountain(ax-PAD+.5,by-PAD+.5)>.75?0:16;
+    const talusDist=new Float32Array(GW*GH),slopeField=new Float32Array(GW*GH),aspectField=new Float32Array(GW*GH),elevation=new Float32Array(GW*GH);
+    for(let by=0;by<GH;by++)for(let ax=0;ax<GW;ax++){const x=ax-PAD+.5,z=by-PAD+.5,i=by*GW+ax;const mountain=T.mountain(x,z);talusDist[i]=mountain>.75?0:16;elevation[i]=groundY(T,x,z,mountain);}
+    for(let by=0;by<GH;by++)for(let ax=0;ax<GW;ax++){const i=by*GW+ax,l=ax?i-1:i,r=ax<GW-1?i+1:i,n=by?i-GW:i,s=by<GH-1?i+GW:i;const dx=(elevation[r]-elevation[l])/(r===i||l===i?1:2),dz=(elevation[s]-elevation[n])/(s===i||n===i?1:2);slopeField[i]=Math.hypot(dx,dz);aspectField[i]=dz/(slopeField[i]||1);}
     for(let by=0;by<GH;by++)for(let ax=0;ax<GW;ax++){
       const j=by*GW+ax;let d=talusDist[j];
       if(ax>0)d=Math.min(d,talusDist[j-1]+1);
@@ -927,11 +957,17 @@ export class View {
       if(by<GH-1){d=Math.min(d,talusDist[j+GW]+1);if(ax>0)d=Math.min(d,talusDist[j+GW-1]+1.414);if(ax<GW-1)d=Math.min(d,talusDist[j+GW+1]+1.414);}
       talusDist[j]=d;
     }
-    // Bilinear texel sampling of the coarse foot-distance, not nearest grid cells.
-    const foot=(x,y)=>{
-      const fx=Math.max(0,Math.min(GW-1.001,x+PAD-.5)),fy=Math.max(0,Math.min(GH-1.001,y+PAD-.5)),i=fx|0,j=fy|0,u=fx-i,v=fy-j,a=j*GW+i;
-      return lerp(lerp(talusDist[a],talusDist[a+1],u),lerp(talusDist[a+GW],talusDist[a+GW+1],u),v);
+    // Bilinear texel sampling of the coarse foot-distance and actual slope/aspect.
+    // Reuse the same interpolation address/weights for all fields; no new per-texel
+    // height lookups, trigonometry or indexing clamps are needed for those samples.
+    const fieldCols=new Uint32Array(gw),fieldRows=new Uint32Array(gh),fieldU=new Float64Array(gw),fieldV=new Float64Array(gh);
+    for(let i=0;i<gw;i++){const f=Math.max(0,Math.min(GW-1.001,i/K+.5/K-.5));fieldCols[i]=f|0;fieldU[i]=f-(f|0);}
+    for(let j=0;j<gh;j++){const f=Math.max(0,Math.min(GH-1.001,j/K+.5/K-.5));fieldRows[j]=(f|0)*GW;fieldV[j]=f-(f|0);}
+    const sampleGroundField=(field,i,j)=>{
+      const a=fieldRows[j]+fieldCols[i],u=fieldU[i],v=fieldV[j];
+      return lerp(lerp(field[a],field[a+1],u),lerp(field[a+GW],field[a+GW+1],u),v);
     };
+    const foot=(i,j)=>sampleGroundField(talusDist,i,j),grade=(i,j)=>sampleGroundField(slopeField,i,j),aspect=(i,j)=>sampleGroundField(aspectField,i,j);
     this.pavement = townPavement(this.sim);
     this.streetTex?.dispose();
     this.streetTex = new THREE.DataTexture(this.pavement.mask, W, H, THREE.RedFormat);
@@ -1110,26 +1146,30 @@ export class View {
         }
         if(coastFade<.85 && shore>.28 && cape<.22){
           const j0=(Math.min(GH-1,(j/K)|0))*GW+Math.min(GW-1,(i/K)|0);
-          if(talusDist[j0]<6){
-            const d=foot(x,y),pocket=.50*broadNoise+.21*detail+.68*Math.sin(x*.42+y*.49+map.seed*.11);
-            const halo=terrainTransition(d,.65,4.7,1.25*pocket)*(1-smooth(.38,1.9,high));
-            if(halo>.01)c=mix(c,pick(evil?talusAsh:talusMoss,k),halo*.73);
+          if(talusDist[j0]<7){
+            const d=foot(i,j),pocket=.45*broadNoise+.14*detail+.66*Math.sin(x*.31+y*.43+map.seed*.11);
+            const halo=terrainTransition(d,.48,5.7,1.05*pocket)*(1-smooth(.38,2.1,high));
+            if(halo>.01){const bed=pick(evil?talusAsh:talusMoss,k),verdure=pick(evil?peat:meadow,k),shelter=smooth(-.25,.65,pocket)*(1-smooth(.35,1.3,grade(i,j)));
+              const shoulder=mix(bed,verdure,.22+shelter*.42);c=mix(c,shoulder,halo*.82);
+              if(q>.89&&halo>.25&&pocket<.38)c=mix(c,bed,(q-.89)*3*halo);
+            }
           }
         }
         if(high>.045){
-          const lower=1-smooth(.6,3.5,high),patch=.53*Math.sin(x*.33+Math.sin(y*.36+map.seed*.07)*2.4)+.26*Math.sin(y*.46+x*.16+map.seed*.13)+.21*broadNoise;
-          const tongues=lower*smooth(-.27,.58,patch)*(1-smooth(.5,2.9,high));
-          const rock=smooth(.06,2.35,high+.38*broadNoise+.13*detail)*(1-.64*tongues);
-          const rocky=mountainRGB(high,x,y,map.seed,detail+(q-.5)*.58);
+          const slope=grade(i,j),facing=aspect(i,j),shelter=1-smooth(.42,1.58,slope-.13*facing);
+          const lower=1-smooth(.62,4.1,high),patch=.53*Math.sin(x*.33+Math.sin(y*.36+map.seed*.07)*2.4)+.26*Math.sin(y*.46+x*.16+map.seed*.13)+.21*broadNoise;
+          const tongues=lower*smooth(-.42,.58,patch)*(.38+.62*shelter)*(1-smooth(.55,3.55,high));
+          const rock=smooth(.06,2.7,high+.32*broadNoise+.10*detail)*(1-.70*tongues);
+          const rocky=mountainRGB(high,x,y,map.seed,detail*.72+(q-.5)*.38,slope,evil,facing);
           c=mix(c,rocky,rock);
           // Vegetated pockets extend up the sheltered hollow and mossy scree bleeds downhill.
           // Keep the high bare face and exposed capes mineral, not uniformly green.
-          if(tongues>.01&&cape<.18&&shore>1.1)c=mix(c,pick(evil?peat:moss,k),tongues*.62);
+          if(tongues>.01&&cape<.18&&shore>1.1)c=mix(c,pick(evil?peat:moss,k),tongues*.79);
           if(rock>.40)turf=128;
         }
         if(cape>.015){
           const shoreGap=Math.abs(y-T.shoreY(x)),wet=1-smooth(.15,2.3,shoreGap);
-          const bedrock=mountainRGB(Math.max(3.6,high),x,y,map.seed,detail+(q-.5)*.65);
+          const bedrock=mountainRGB(Math.max(3.6,high),x,y,map.seed,detail*.72+(q-.5)*.42,grade(i,j),evil,aspect(i,j));
           const exposed=bedrock.map(v=>Math.round(v*(1-.18*wet)));
           const toe=smooth(.025,.70,cape+.13*detail+.11*broadNoise);
           c=mix(c,exposed,toe);if(cape>.35)turf=128;
@@ -1173,9 +1213,13 @@ export class View {
         if(x>=0&&x<W&&y>=0&&y<H){
           const cell=idx(x|0,y|0);
           if(mineApron.has(cell)){
-            let d=4;for(const [mx,my] of mineHeads)d=Math.min(d,Math.hypot(x-mx,(y-my)*.86));
-            const a=1-smooth(1.0,1.75,d+detail*.09+broadNoise*.08);
-            c=mix(c,pick(evil?clay:dirt,k),a*.86);if(a>.4)turf=200;
+            // The excavated face sheds a tapered fan of mixed gravel and soil.
+            // It is strongest against the real south-facing mouth, never a circular dirt decal.
+            const [a,shoulder]=mineApronWeights(x,y,faces,map.seed,broadNoise,detail,apronSample);
+            const loose=pick(evil?talusAsh:talusMoss,k),earth=mix(pick(evil?clay:dirt,k),loose,.38+.20*smooth(-.35,.7,habitat));
+            c=mix(c,loose,shoulder*.43);c=mix(c,earth,a*.75);
+            if(q>.83&&shoulder>.20)c=mix(c,loose,.32*shoulder);
+            if(a>.47)turf=200;
           }else if(forestryTrack.has(cell)&&!yards[evil?1:0].has(cell)){
             const cx=x|0,cy=y|0;let dist=4;
             for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
@@ -1256,11 +1300,11 @@ export class View {
         // The rock face extends through the artificial flattened grass seam
         // into the actual mountain flank. Dust fades around the working apron;
         // the real dirt approach remains visibly distinct and traversable.
-        if(x<15||x>W-15){
+        if(x<mineWest||x>mineEast){
           const mineral=mineMineralTint(x,y,faces,.55*broadNoise+.32*detail);
           if(mineral>.01){
             const h=Math.max(2.0,high+mineRelief(map,x,y,faces));
-            c=mix(c,mountainRGB(h,x,y,map.seed,detail+(q-.5)*.46),mineral*.94);
+            c=mix(c,mountainRGB(h,x,y,map.seed,detail*.73+(q-.5)*.38,grade(i,j),evil,aspect(i,j)),mineral*.94);
             if(mineral>.56)turf=128;
           }
         }
@@ -1274,7 +1318,7 @@ export class View {
     const P = geo.attributes.position, shore = new Float32Array(P.count);
     for (let i = 0; i < P.count; i++) {
       const x=P.getX(i), z=P.getZ(i), d=shoreDist(x,z); shore[i]=d;
-      P.setY(i,groundY(T,x,z)+((x<15||x>W-15)?mineRelief(map,x,z,faces):0)+(d>1.5&&!T.beach(x,z)&&distToLane(x,z)>3 ? n(x,z)*.035:0));
+      P.setY(i,groundY(T,x,z)+((x<mineWest||x>mineEast)?mineRelief(map,x,z,faces):0)+(d>1.5&&!T.beach(x,z)&&distToLane(x,z)>3 ? n(x,z)*.035:0));
     }
     geo.computeVertexNormals(); geo.setAttribute('aShore', new THREE.BufferAttribute(shore, 1));
     // Worn ground: the sim's wear grid as a small texture, blended into the terrain in the shader. Grass is trodden

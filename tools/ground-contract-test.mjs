@@ -14,7 +14,7 @@ for(let i=-20;i<30;i++){const d=i*.1;assert.equal(riverbedY(d),-.9*(1-smooth(-.7
 for(const seed of [1,7,19,47,73,99]){
  const g=new Sim({seed,wildlife:false}),T=g.map.terrain;let samples=0;
  for(let z=-24;z<H+20;z+=.51)for(let x=-8;x<W+8;x+=.67){
-   const actual=groundY(T,x,z);assert.equal(actual,old(T,x,z),'ground extraction must not change even fractional world coordinates');assert.ok(Number.isFinite(actual));samples++;
+   const actual=groundY(T,x,z);assert.equal(actual,groundY(T,x,z,T.mountain(x,z)),'cached mountain is the same analytic support');assert.equal(actual,old(T,x,z),'ground extraction must not change even fractional world coordinates');assert.ok(Number.isFinite(actual));samples++;
  }
  // Actual map support and surrounding terrain remain coherent, including offshore/alpine.
  for(let z=0;z<17;z+=.2)assert.ok(groundY(T,riverX(z),z)<alpineWaterLevel(z)-.3,'lake/river geometry stays below water');
