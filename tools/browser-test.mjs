@@ -38,13 +38,22 @@ async function suite(name, opts) {
   const time = () => page.evaluate(() => __strgl.sim.time);
   const runs = async (secs = 1) => { const t = await time(); await page.waitForFunction(([t, s]) => __strgl.sim.time > t + s, [t, secs], { timeout: 20000 }); };
   const visible = ([x, y]) => x > 30 && x < VW - 30 && y > 110 && y < VH - 90;
-  async function bring(side) { // pan with real drags until that keep is comfortably on screen (the player's own town: a few drags at most)
-    for (let i = 0; i < 8; i++) {
-      await settle(); const p = await keepPt(side); if (visible(p)) return p;
+  async function bring(side) { // real drags only: scale the finite travel budget to the projected map, not the old 64-wide field
+    await settle();
+    const { W, H } = await page.evaluate(async () => { const { W, H } = await import('./src/map.js'); return { W, H }; });
+    const { zoom } = await cam(), cap = 2 + Math.ceil((W + 4) * VH / (zoom * VW * .8)) + Math.ceil((H + 4) / (zoom * .5));
+    let p = await keepPt(side);
+    for (let i = 0; i < cap; i++) {
+      if (visible(p)) return p;
       const c = (v, m) => Math.max(-m, Math.min(m, v)), dx = c(VW / 2 - p[0], VW * 0.8), dy = c(VH / 2 - p[1], VH * 0.5);
+      const distance = q => Math.hypot(q[0] - VW / 2, q[1] - VH / 2);
       await drag(VW / 2 - dx / 2, VH / 2 - dy / 2, VW / 2 + dx / 2, VH / 2 + dy / 2);
+      await settle(); const q = await keepPt(side);
+      assert.ok(visible(q) || distance(q) < distance(p) - 1, 'real drag did not advance toward keep ' + side + ': ' + p + ' -> ' + q);
+      p = q;
     }
-    throw new Error('could not pan keep ' + side + ' into view');
+    assert.ok(visible(p), 'could not pan keep ' + side + ' into view after ' + cap + ' real drags: ' + p);
+    return p;
   }
   // Fixture for the far town: one real drag stops Follow, then the game's own camera (view.setZoom / view.aim, the same
   // calls the input handlers make) frames that keep. Only the camera is placed; the tap that follows is real and goes through picking.
