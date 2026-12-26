@@ -2,7 +2,7 @@
 // Fixed seed, a real click starts the match, a real Space pauses the game's own clock; the test then steps the real sim.
 // Shows every unit class of both factions, formation drills in both towns, and a real wave leaving its ranks to fight.
 // Needs Playwright on NODE_PATH. node tools/drill-fixture.mjs [port | https://live.url/]   STRGL_SHOTS=dir saves screenshots.
-import { devices, selectDevices, startServer, pressControl } from './browser-support.mjs';
+import { launchFixtureBrowser, devices, selectDevices, startServer, pressControl } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -34,6 +34,7 @@ async function suite(name, opts) {
     await step('real click starts seed 5, real Space pauses, town AI off', async () => {
       await pressControl(page,'#sides [data-side="0"]',touch);
       await page.waitForFunction(() => __strgl.sim.human === 0 && __strgl.sim.time > 0);
+      await page.evaluate(()=>document.activeElement?.blur()); // map hotkey, not Space activation of the focused Menu button
       await page.keyboard.press(' '); assert.equal(await page.evaluate(() => __strgl.speed), 0, 'Space must pause');
       const S = await page.evaluate(async () => {
         const g = __strgl.sim, { rng } = await import('./src/map.js'); __strgl.view.auto = false;
@@ -49,15 +50,15 @@ async function suite(name, opts) {
     await step('every unit class of both factions, heroes included, is drawn by the real renderer', async () => {
       for (const s of [0, 1]) {
         const R = await page.evaluate(async ([s, CLASSES, zoom]) => {
-          const { UNITS, HEROES } = await import('./src/data.js'), { W } = await import('./src/map.js'), g = __strgl.sim, v = __strgl.view, cx = s ? W - 16 : 16, out = [];
+          const { UNITS, HEROES } = await import('./src/data.js'), g = __strgl.sim, v = __strgl.view, C=g.sides[s].court, cx = C.face+C.dir*6, cy=C.axis, out = [];
           CLASSES.forEach((type, i) => {
             const need = UNITS[type].building, b = (b => (b.done || Object.assign(b, { done: true, progress: 1, hp: b.max }), b))(g.standing(s, need) || g.place(s, need, 0, true));
             if (HEROES[type]) { g.sides[s].losses[HEROES[type].class] = 99; b.train = type; }
             const u = g.spawn(s, type, b); b.train = null; if (!u) { out.push(null); return; }
-            const x = cx + ((i % 5) - 2) * 1.5, y = 17.6 + ((i / 5) | 0) * 1.9;
+            const x = cx + ((i % 5) - 2) * 1.5, y = cy - .95 + ((i / 5) | 0) * 1.9;
             Object.assign(u, { x, y, px: x, py: y, dir: 0, lineup: true, state: type === 'worker' ? 'idle' : 'guard' }); out.push(u);
           });
-          v.setZoom(zoom); v.aim(cx, 18.6, true); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+          v.setZoom(zoom); v.aim(cx, cy, true); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
           return out.map(u => u && { type: u.type, pt: v.screen(u.x, 0.8, u.y) });
         }, [s, CLASSES, touch ? 18 : 9]);
         assert.deepEqual(R.map(u => u?.type), CLASSES, 'a class failed to spawn'); onScreen(R.map(u => u.pt), 'a unit in the line-up');
@@ -79,16 +80,16 @@ async function suite(name, opts) {
       });
       assert.deepEqual(n, [24, 24]);
       const MW = await page.evaluate(async () => (await import('./src/map.js')).W); // the battlefield's width: drill fronts are given in Good's frame
-      const Z = touch ? 24 : 12, stats = s => page.evaluate(s => { const g = __strgl.sim, us = g.units.filter(u => u.s === s && u.state === 'guard'); return { swinging: us.filter(u => u.swing > 0).length, ranks: new Set(us.map(u => u.post.rank)).size, front: g.sides[s].drill.front }; }, s);
+      const Z = touch ? 24 : 12, stats = s => page.evaluate(s => { const g = __strgl.sim, us = g.units.filter(u => u.s === s && u.state === 'guard'); return { swinging: us.filter(u => u.swing > 0).length, ranks: new Set(us.map(u => u.post.rank)).size, front: g.sides[s].drill.front, axis:g.sides[s].court.axis }; }, s);
       for (const s of [0, 1]) {
         const side = s ? 'evil' : 'good', D = `g.sides[${s}].drill`, mx = x => s ? MW - x : x;
         assert.ok(await advance(45, `g.time>14&&${D}.phase==='arms'&&${inRanks(s)}&&g.units.filter(u=>u.s===${s}&&u.swing>.2).length>=4`), side + ' ranks never formed for arms practice');
-        const A = await stats(s); await look(mx(A.front - 3.2), 18.5, Z);
+        const A = await stats(s); await look(mx(A.front - 3.2), A.axis, Z);
         assert.ok(A.ranks >= 6, 'classes should parade in separate ranks: ' + A.ranks); assert.ok(A.swinging >= 4, 'nobody was practising: ' + JSON.stringify(A));
         onScreen(await screenOf(s), `a drilling ${side} soldier`); await shot(`drill-arms-${side}`);
         assert.ok(await advance(8, `g.shots.some(p=>p.drill&&p.s===${s}&&p.age>p.life*.4)`), side + ' archers never loosed a practice volley'); await shot(`drill-volley-${side}`);
         assert.ok(await advance(25, `${D}.phase==='march'&&g.units.filter(u=>u.s===${s}&&u.state==='guard').every(u=>u.drill==='march'&&u.moving>0)`), `the ${side} block never marched`);
-        const M = await stats(s); await look(mx(M.front - 3.2), 18.5, Z); onScreen(await screenOf(s), `a marching ${side} soldier`); await shot(`drill-march-${side}`);
+        const M = await stats(s); await look(mx(M.front - 3.2), M.axis, Z); onScreen(await screenOf(s), `a marching ${side} soldier`); await shot(`drill-march-${side}`);
       }
       const H = await page.evaluate(() => { const g = __strgl.sim; return { hurt: g.units.filter(u => u.s < 2 && u.hp < u.max).length, bld: g.buildings.filter(b => b.hp < b.max && b.done).length, n: g.units.filter(u => u.s < 2).length }; });
       assert.deepEqual(H, { hurt: 0, bld: 0, n: 48 }, 'drilling must be harmless');
@@ -96,7 +97,7 @@ async function suite(name, opts) {
     });
 
     await step('a real wave musters, leaves from its ranks, fights and deals damage without stacking', async () => {
-      await look(19, 18.5, touch ? 24 : 14);
+      const court=await page.evaluate(()=>__strgl.sim.sides[0].court); await look(court.face+court.dir*6,court.axis,touch ? 24 : 14);
       await page.evaluate(() => { const g = __strgl.sim; g.waveAt = g.time + 7; g.rand = () => 0.5; });
       assert.ok(await advance(6.9, `g.sides[0].drill.phase==='muster'&&g.waveAt-g.time<.2`), 'no muster before the wave'); await shot('wave-muster');
       const before = await page.evaluate(() => ({ x0: Math.min(...__strgl.sim.units.filter(u => u.s === 0 && u.state === 'guard').map(u => u.x)), waveNo: __strgl.sim.waveNo }));
@@ -136,7 +137,7 @@ async function suite(name, opts) {
 }
 
 try {
-  browser = await chromium.launch({ channel: process.env.STRGL_CHROME_CHANNEL || 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  browser = await launchFixtureBrowser(chromium);
   console.log("browser-build "+browser.version());
   for (const [name, opts] of selectDevices().map(name => [name, devices[name]])) await suite(name, opts);
 } finally { await browser?.close(); server?.close(); }

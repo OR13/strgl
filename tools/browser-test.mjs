@@ -2,7 +2,7 @@
 // the map fills the viewport, a keep tap opens its radial and health orbs open the Main Menu's read-only Guide, drags/pinches never open it,
 // a local purchase requires two activations (tools/orb-hud-test.mjs covers that and the orb HUD in detail), only the player's own research is buyable, and neutral deaths, repairs and all building types keep the loop alive.
 // Needs Playwright on NODE_PATH. node tools/browser-test.mjs [port | https://live.url/]   STRGL_SHOTS=dir saves screenshots.
-import { openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer, pressControl } from './browser-support.mjs';
+import { launchFixtureBrowser, openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer, pressControl } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -267,7 +267,7 @@ async function suite(name, opts) {
 }
 
 try {
-  browser = await chromium.launch({ channel: process.env.STRGL_CHROME_CHANNEL || 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  browser = await launchFixtureBrowser(chromium);
   console.log("browser-build "+browser.version());
   for (const [name, opts] of selectDevices().map(name => [name, devices[name]])) await suite(name, opts);
 } finally { await browser?.close(); server?.close(); }

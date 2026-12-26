@@ -65,5 +65,6 @@ export async function openControlPage(page,selector,touch=false){
 }
 export async function pressControl(page,selector,touch=false){
   await openControlPage(page,selector,touch);
-  return touch?page.tap(selector):page.click(selector);
+  await (touch?page.tap(selector):page.click(selector));
+  if(selector==='#watch'||selector==='#restart'||selector.startsWith('#sides ')) await page.waitForFunction(()=>!globalThis.__strgl?.loading);
 }
