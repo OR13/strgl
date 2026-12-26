@@ -2467,9 +2467,9 @@ export class View {
     if(!good)this.burst(4,x,lift-.05,z,.6,{c:P.smoke,g:-.6,life:.8,size:.13});
     this.light(x,lift+.3,z,good?P.alt:P.main,8,.65);
   }
-  marks(s, spots=[], hero=false) { // a ward (Good) or a curse (Evil) settling on each soldier
+  marks(s, spots=[]) { // a ward (Good) or a curse (Evil) settling on each soldier
     const P = FX[s]; if (!P) return;
-    for (const [x, y] of spots.slice(0, 8)) { if(hero||s===GOOD)this.ring(x,y,.15,.5,s===GOOD?P.alt:P.main,.55,{y:.1,grounded:true});else this.sigil(x,y,.46,P.main,P.alt,.58,{sides:3,broken:true}); this.burst(3, x, s === GOOD ? 0.4 : 1.2, y, 0.6, { c: s === GOOD ? P.main : P.alt, k: 'glow', g: s === GOOD ? -2.5 : 2, life: 0.6, size: 0.07 }); }
+    for (const [x, y] of spots.slice(0, 8)) { this.ring(x,y,.15,.5,s===GOOD?P.alt:P.main,.55,{y:.1,grounded:true}); this.burst(3, x, s === GOOD ? 0.4 : 1.2, y, 0.6, { c: s === GOOD ? P.main : P.alt, k: 'glow', g: s === GOOD ? -2.5 : 2, life: 0.6, size: 0.07 }); }
   }
   drawShapes(p, dt) {
     for (const f of this.fx) {
@@ -2550,11 +2550,11 @@ export class View {
   godPower(e) {
     const P=FX[e.s]||FX[1],r=e.r||1.5,spots=(e.spots||[]).slice(0,8);
     switch(e.id){
-      case 'elvenArchers': // blue crystal gateways and gilded diamond seals
-        for(const [x,y] of spots){this.pillar(x,y,P.alt,P.core,.72,{w:.29,h:3.6});this.rune(x,y,.73,P.alt,P.main,.86,'gate',{under:'#375574'});}
+      case 'elvenArchers': // blue crystal gateways surrounded by circular arrival marks
+        for(const [x,y] of spots){this.pillar(x,y,P.alt,P.core,.72,{w:.29,h:3.6});this.ring(x,y,.3,.73,P.alt,.86,{grounded:true});}
         this.light(e.x,2,e.y,P.alt,25,.7);break;
-      case 'goblinArchers': // earthen fissures, black dust and toxic green claw-marks
-        for(const [x,y] of spots){this.rune(x,y,.76,P.main,P.alt,.85,'claw',{under:'#382525'});this.burst(8,x,.1,y,1.4,{c:'#4a3a26',g:5,life:.7,size:.15});this.burst(5,x,.35,y,.9,{c:P.smoke,g:-.8,life:1.3,size:.24});this.burst(4,x,.3,y,.9,{c:P.alt,k:'glow',g:-1,life:.65,size:.07});}
+      case 'goblinArchers': // circular infernal arrivals, black dust and toxic green motes
+        for(const [x,y] of spots){this.ring(x,y,.3,.76,P.main,.85,{grounded:true});this.burst(8,x,.1,y,1.4,{c:'#4a3a26',g:5,life:.7,size:.15});this.burst(5,x,.35,y,.9,{c:P.smoke,g:-.8,life:1.3,size:.24});this.burst(4,x,.3,y,.9,{c:P.alt,k:'glow',g:-1,life:.65,size:.07});}
         this.light(e.x,.7,e.y,P.alt,14,.6);break;
       case 'blizzardShards': // a stationary six-sided ice boundary; the actual shards rain down later
         this.rune(e.x,e.y,r,'#88caff','#f2fbff',2.7,'frost',{under:'#537d9a'});
@@ -2569,11 +2569,11 @@ export class View {
       case 'meteorStrike': // a contracting broken warning ring, red-hot impact target, no false damage animation
         this.rune(e.x,e.y,r,'#e05232','#ffb06f',1.2,'ember',{under:'#4c2722'});
         this.ring(e.x,e.y,.15,r*.38,'#ff903e',.8);break;
-      case 'raiseDead': // a low necromantic seal, green soul tethers to the genuinely cursed targets and black smoke
-        this.rune(e.x,e.y,r,P.main,P.alt,1.3,'soul',{under:'#38252c'});
+      case 'raiseDead': // a circular necromantic seal, green soul tethers to the genuinely cursed targets and black smoke
+        this.ring(e.x,e.y,r*.92,r,P.main,1.3,{grounded:true});
         for(let i=0;i<9;i++){const a=i*2.39996,q=r*.76*Math.sqrt((i+.5)/9);this.bit({x:e.x+Math.cos(a)*q,y:.25,z:e.y+Math.sin(a)*q,vx:Math.cos(a)*.13,vz:Math.sin(a)*.13,vy:.55,g:-.1,life:1.1,c:i%3?P.alt:P.main,k:'glow',size:.065});}
         this.burst(11,e.x,.1,e.y,1.6,{c:P.smoke,g:-.6,life:1.4,size:.26});
-        for(const [x,y] of spots){this.beam(e.x,e.y,x,y,P.deep,P.alt,.6,{w:.11,y:.55});this.sigil(x,y,.48,P.main,P.alt,.7,{sides:3,broken:true});}
+        for(const [x,y] of spots){this.beam(e.x,e.y,x,y,P.deep,P.alt,.6,{w:.11,y:.55});this.ring(x,y,.16,.48,P.main,.7,{grounded:true});}
         this.light(e.x,1,e.y,P.alt,19,.7);break;
     }
   }
@@ -2583,11 +2583,11 @@ export class View {
     const good = e.s === GOOD;
     if (e.unit === 'archmage') {
       if (e.cast) { // a sigil marks where the strike will fall; the caster gathers light or shadow
-        if(good)this.ring(e.tx,e.ty,e.r+.2,e.r+.2,P.alt,1,{grounded:true});else this.rune(e.tx,e.ty,e.r+.2,P.main,P.alt,1,'claw');
+        this.ring(e.tx,e.ty,e.r+.2,e.r+.2,good?P.alt:P.main,1,{grounded:true});
         this.burst(8, e.x, 1.4, e.y, 0.8, { c: good ? P.core : P.main, k: 'glow', g: good ? -3 : -1, life: 0.9, size: 0.08 });
       } else {
         if (good) this.pillar(e.x, e.y, P.main, P.core, 0.7, { w: 0.9, h: 6 }); else this.pillar(e.x, e.y, P.deep, P.alt, 0.6, { w: 0.6, h: 3.5 });
-        if(good)this.ring(e.x,e.y,e.r*.72,e.r+.35,P.alt,.72,{grounded:true});else this.rune(e.x,e.y,e.r+.35,P.main,P.alt,.72,'claw');
+        this.ring(e.x,e.y,e.r*.72,e.r+.35,good?P.alt:P.main,.72,{grounded:true});
       }
     } else if (e.unit === 'champion') { // Aegis (Good): a golden shockwave and a blue dome; Soul rend (Evil): a crimson tear and flying shards
       // Return to the expanding circular shockwaves. Sample the actual arena surface
@@ -2603,7 +2603,7 @@ export class View {
       this.light(e.x, 1.2, e.y, good ? '#fff0b0' : FX[1].alt, 20, 0.35);
     }
     for (const [x, y] of (e.hits||[]).slice(0, 8)) this.burst(4, x, 0.8, y, 1.4, { c: good ? P.core : P.alt, k: 'glow', life: 0.4, size: 0.09 });
-    this.marks(e.s, good ? e.wards : e.hits, true);
+    this.marks(e.s, good ? e.wards : e.hits);
   }
   impact(e, strength) { if(this.weatherOpts?.reducedMotion)return;const weight=impactWeight(this.look,this.zoom,this.lw/this.lh,e.x,e.y); if(weight>0) this.shake=Math.max(this.shake,strength*weight); }
   onEvent(e) {
@@ -2657,7 +2657,7 @@ export class View {
       case 'power': hot(4); this.godPower(e); break;
       case 'shard': hot(1); this.crystals(e.x,e.y,e.r*.72,FX[0].deep,FX[0].core,.52,{n:4}); this.burst(10, e.x, 0.3, e.y, 2.4, { c: '#dff6ff', k: 'glow', g: 6, life: 0.45, size: 0.09 }); this.burst(5, e.x, 0.2, e.y, 1.2, { c: '#8fd0ff', life: 0.7, size: 0.12 }); this.ring(e.x, e.y, 0.1, e.r, '#bfe9ff', 0.4); this.light(e.x, 1, e.y, '#bfe9ff', 14, 0.3);
         for (const [x, y] of e.hits.slice(0, 6)) this.burst(4, x, 0.6, y, 0.8, { c: '#9fdcff', k: 'glow', g: -1, life: 0.6, size: 0.07 }); break; // an ice shard bursts; the chilled steam a little
-      case 'raise': hot(2); this.sigil(e.x,e.y,.65,FX[1].deep,FX[1].alt,.85,{sides:3,broken:true}); this.pillar(e.x, e.y, FX[1].deep, FX[1].alt, 0.7, { w: 0.5, h: 2.6 }); this.burst(14, e.x, 0.1, e.y, 1.6, { c: '#5a4a3a', g: 3, life: 0.8, size: 0.13 }); this.burst(8, e.x, 0.4, e.y, 1, { c: FX[1].alt, k: 'glow', g: -2, life: 0.8, size: 0.08 }); this.light(e.x, 1, e.y, FX[1].alt, 18, 0.6); break; // the cursed dead claw out of the ground
+      case 'raise': hot(2); this.ring(e.x,e.y,.24,.65,FX[1].deep,.85,{grounded:true}); this.pillar(e.x, e.y, FX[1].deep, FX[1].alt, 0.7, { w: 0.5, h: 2.6 }); this.burst(14, e.x, 0.1, e.y, 1.6, { c: '#5a4a3a', g: 3, life: 0.8, size: 0.13 }); this.burst(8, e.x, 0.4, e.y, 1, { c: FX[1].alt, k: 'glow', g: -2, life: 0.8, size: 0.08 }); this.light(e.x, 1, e.y, FX[1].alt, 18, 0.6); break; // the cursed dead claw out of the ground
       case 'unrisen': this.burst(6, e.x, 0.4, e.y, 0.8, { c: '#6a5a7a', g: -1, life: 0.7, size: 0.1 }); break;
       case 'rise': this.burst(14, e.x, 0.3, e.y, 1.5, { c: '#ffe67a', k: 'glow', g: -3, life: 0.9 }); this.light(e.x, 1.4, e.y, '#ffe67a', 24, 0.7); break;
       case 'grace': for (const [x, y] of e.spots) for (let i = 0; i < 8; i++) this.bit({ x: x + (Math.random() - 0.5) * 0.3, y: 5 - i * 0.6, z: y, vy: -1, life: 0.9, c: i % 3 ? '#fff0a0' : FX[0].alt, k: 'glow', size: 0.16 });
@@ -2672,7 +2672,7 @@ export class View {
       case 'built':
         this.burst(16, e.x, 0.3, e.y, 2.5, { c: '#e6cb95', life: 0.7, size: 0.16 }); break;
       case 'meal': this.burst(e.first ? 9 : 3, e.x, 1.25, e.y, 1.1, { c: e.first ? '#fcc84a' : '#f6e7b0', life: 0.5, size: 0.07 }); break;
-      case 'level': { hot(1);const P=FX[e.s]||FX[0],good=e.s===GOOD;if(good)this.ring(e.x,e.y,.3,.82,P.alt,.8,{grounded:true});else this.sigil(e.x,e.y,.82,P.main,P.alt,.8,{sides:3,broken:true});this.burst(10,e.x,.4,e.y,1.4,{c:good?P.main:P.alt,k:'glow',g:-2,life:.9,size:.09});this.light(e.x,1.6,e.y,P.main,16,.65);break; }
+      case 'level': { hot(1);const P=FX[e.s]||FX[0],good=e.s===GOOD;this.ring(e.x,e.y,.3,.82,good?P.alt:P.main,.8,{grounded:true});this.burst(10,e.x,.4,e.y,1.4,{c:good?P.main:P.alt,k:'glow',g:-2,life:.9,size:.09});this.light(e.x,1.6,e.y,P.main,16,.65);break; }
       case 'errand': { const c = { forge: '#ffb14a', armory: '#d2d3d8', tavern: '#fcc84a', farm: '#e3c877', temple: '#fff0a0', guild: '#c58cff', academy: '#ff9a3a' }[e.building]; if (c) this.burst(4, e.x, 1.1, e.y, 0.9, { c, life: 0.5, size: 0.07 }); break; }
       case 'thud': this.burst(3, e.x, 0.7, e.y, 1.2, { c: '#e3c877', life: 0.35, size: 0.08 }); break;
       case 'tune': this.burst(4, e.x, 1.1, e.y, 0.5, { c: e.kind === 'beat' ? '#ff7a4a' : '#ffe67a', k: 'glow', g: -1, life: 0.8, size: 0.08 }); break; // a musician strikes up
