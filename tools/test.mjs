@@ -1351,12 +1351,12 @@ const tests = {
     const eb=g.place(1,'barracks',0,true),raider=g.spawn(1,'melee',eb);
     for(let i=0;i<20*20&&g.dist(w,S.mine)>.35;i++){g.step();g.events.length=0;}assert.ok(g.dist(w,S.mine)<=.35,'never reached the mine');
     const hold=()=>{Object.assign(raider,{x:w0[0]+2.5,y:w0[1],hp:raider.max,state:'idle',target:null,cd:99});},w0=[w.x,w.y];raider.x=-99;
-    assert.ok(Math.hypot(w0[0]+2.5-g.cx(K),w0[1]-g.cy(K))<16,'the fixture raider must stand inside the town');
+    assert.ok(Math.hypot(w0[0]+2.5-g.cx(K),w0[1]-g.cy(K))>16,'the fixture raider must stand beyond the old town radius, at the rear mine');
     const gold=S.gold,step=()=>{const p=[w.x,w.y];hold();g.step();g.events.length=0;assert.ok(Math.hypot(w.x-p[0],w.y-p[1])<=g.speed(w)*.05+1e-9,'a worker teleported');};
-    for(let i=0;i<15*20&&!(w.refuge&&g.dist(w,w.refuge)<=.35);i++)step();
+    for(let i=0;i<60*20&&!(w.refuge&&g.dist(w,w.refuge)<=.35);i++)step();
     const R=w.refuge;assert.ok(R&&R.s===0&&R.done&&R.hp>0&&g.dist(w,R)<=.35,'never reached cover');assert.ok(Math.hypot(w.x-raider.x,w.y-raider.y)>2.5,'took cover towards the raider');
     for(let i=0;i<3*20;i++){step();assert.ok(g.dist(w,R)<=.4,'left cover with a raider about');}assert.ok(S.gold<=gold+17*1.5,'cover made gold');
-    g.units=g.units.filter(u=>u!==raider);for(let i=0;i<20*20&&g.dist(w,S.mine)>.35;i++){g.step();g.events.length=0;}
+    g.units=g.units.filter(u=>u!==raider);for(let i=0;i<60*20&&g.dist(w,S.mine)>.35;i++){g.step();g.events.length=0;}
     assert.ok(!(w.cover>g.time)&&!w.refuge&&g.dist(w,S.mine)<=.35&&w.state==='gather','never went back to work');
   },
   'workers on campaign are at real risk, hack at what their escort attacks, go home when it falls, and are replaced at cost'(){
