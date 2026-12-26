@@ -15,7 +15,7 @@ const SPACING = 0.72; // room one soldier needs in a fighting line
 // Ground wears under real footsteps and grows back when left alone. res: wear cells per map cell. gain: wear per cell
 // walked. fade, bare: share and flat amount regrown each second. tread: wear at which a cell counts as path, then road.
 // pave: seconds of road-level traffic, net of quiet spells, after which a cell is laid with cobbles that stay for good.
-export const WEAR = { res: 2, gain: 0.12, fade: 0.004, bare: 0.0004, tread: [0.28, 0.6], pave: 90 };
+export const WEAR = { res: 2, gain: 0.12, fade: 0.0035, bare: 0.0004, tread: [0.28, 0.6], pave: 90 }; // fade: worn tracks linger a while after the traffic stops, then grass over
 // Stone streets are laid by hand, one tile at a time, outward from the civic square toward each finished building's
 // door. secs: labour per tile, hammering; beat: seconds between hammer blows; keep: gatherers that must stay on the
 // gold and wood after the crew is taken; giveUp, rest: a crew that cannot reach its tile goes back to gathering for a

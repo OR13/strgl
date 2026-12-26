@@ -1,13 +1,14 @@
 // Riverbank dressing: rooted rush beds, broken wet outcrops and low silt bars.
 // Every clump follows the seeded river edge and the carved bank beneath it, with
-// clean gaps at lanes and bridges. Purely visual and deterministic on its own stream.
-import { W, H, rng, distToLane, riverX, bankHalf, standEdge, CAMPS, ISLE } from './map.js';
+// clean gaps at lanes and bridges: along both outer banks, round the island's rim and
+// round its backwaters. Purely visual and deterministic on its own stream.
+import { W, H, rng, distToLane, riverX, bankHalf, isleHalf, standEdge, CAMPS, ISLE, ROCK, WATER, idx, POOLS, shoreDist, TY } from './map.js';
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const groundY = d => -0.9 * (1 - smooth(-0.7, 0.35, d)); // same dip makeGround() carves
-const bankY = (x, z) => groundY(Math.abs(x - riverX(z)) - bankHalf(z));
+const bankY = (x, z) => groundY(shoreDist(x, z));
 const pick = (r, a) => a[(r() * a.length) | 0];
-const ROCK = [
+const ROCKS = [
   { wet: ['#303c39', '#37443f', '#3d4942'], face: ['#4b5750', '#536058', '#46534d'], edge: ['#626c60', '#59645a'], moss: ['#35532d', '#426135', '#4b6838'] },
   { wet: ['#25272b', '#2c2d31', '#323237'], face: ['#3c393e', '#454146', '#38363b'], edge: ['#50494c', '#494448'], moss: ['#514b43', '#49453f'] },
 ];
@@ -24,11 +25,14 @@ const SILT = [
 const patch = t => 0.5 + 0.5 * Math.sin(t * 0.83 + 1.7) * Math.sin(t * 0.29 + 4.2);
 
 export function shore(p, map) {
-  const r = rng(map.seed + 4177);
+  const r = rng(map.seed + 4177), T = map.terrain;
   // Camps and trails use a footprint margin; established road/deck clearance is unchanged.
   const clear = (x, y, pad) => {
+    if (x < 0.5 || y < 0.5 || x > W - 0.5 || y > H - 0.5) return false;
+    const c = map.cells[idx(x | 0, y | 0)];
+    if (c === ROCK || (T && (T.beach(x, y) || y < T.ridge(x) + 0.6))) return false; // not in the gorge rock, not on the beach
     if (standEdge(x, y) < pad + 0.5 || distToLane(x, y) < 3.6) return false;
-    if (Math.abs(y - ISLE.y) < 0.75 + pad && Math.abs(x - ISLE.x) < bankHalf(y) + 1.5 + pad) return false; // the duel isle and its stones keep their own shore
+    if (Math.hypot(x - ISLE.x, y - ISLE.y) < ISLE.len + 1.2 + pad) return false; // the duel floor keeps its own stone rim
     for (const c of CAMPS) {
       if (Math.abs(x - c.x) <= 2 + pad && Math.abs(y - c.y) <= 2 + pad) return false;
       const cy = c.y | 0, y0 = Math.min(cy, H >> 1) - 1, y1 = Math.max(cy, H >> 1) + 1;
@@ -38,18 +42,12 @@ export function shore(p, map) {
     return true;
   };
 
-  for (let y = 0; y < H; y++) for (const side of [-1, 1]) {
-    const cy = y + 0.5, evil = side > 0 ? 1 : 0;
-    // The duel approaches reserve a large part of the bank; fill more of the remaining safe habitat.
-    if (r() >= 0.88 + 0.11 * patch(cy + side * 3.1)) continue;
-    // Neighbouring clumps favour the same habitat, but never form an even stripe.
-    const drift = Math.sin(cy * 0.47 + side * 2.4), kind = r();
-    const type = kind < 0.36 + drift * 0.1 ? 0 : kind < 0.76 ? 1 : 2;
-    const sd = type === 0 ? 0.09 + r() * 0.34 : type === 1 ? 0.1 + r() * 0.3 : 0.07 + r() * 0.43;
-    const x = riverX(cy) + side * (bankHalf(cy) + sd) + (r() - 0.5) * 0.14;
-    const z = cy + (r() - 0.5) * 0.42, pad = type === 1 ? 0.5 : 0.38;
-    if (!clear(x, z, pad)) continue;
-    const base = bankY(x, z), C = ROCK[evil];
+  // One clump at (x, z), its land side toward `out` (+1 or -1 in x), on the bank's carved slope.
+  const clump = (x, z, out, evil, type, sd, along) => {
+    const pad = type === 1 ? 0.5 : 0.38;
+    if (!clear(x, z, pad)) return;
+    if (map.cells[idx(x | 0, z | 0)] === WATER && shoreDist(x, z) < -0.2) return;
+    const base = bankY(x, z), C = ROCKS[evil], side = out;
     p.at(x, base, z);
     const gy = (dx, dz) => bankY(x + dx, z + dz) - base;
     // Each fragment is grounded at its own centre instead of bridging the slope.
@@ -104,7 +102,7 @@ export function shore(p, map) {
       for (let i = 0; i < n; i++) {
         const dz = (i - (n - 1) / 2) * 0.25 + (r() - 0.5) * 0.08;
         const pz = z + dz, psd = Math.max(0.04, sd + (r() - 0.5) * 0.15);
-        const dx = riverX(pz) + side * (bankHalf(pz) + psd) - x;
+        const dx = along(pz, psd) - x;
         const w = 0.2 + r() * 0.18, h = 0.035 + r() * 0.025, d = 0.31 + r() * 0.1;
         lay(dx, dz, w, h, d, mud, 0.022);
         if (i > 0 && i < n - 1 && r() < 0.62) {
@@ -112,6 +110,40 @@ export function shore(p, map) {
           p.box(dx + (r() - 0.5) * w * 0.4, gy(dx, dz) + h - 0.025 + gh / 2, dz, w * 0.34, gh, d * 0.3, pick(r, S.gravel));
         }
       }
+    }
+  };
+  const kindOf = (cy, key) => {
+    const drift = Math.sin(cy * 0.47 + key * 2.4), kind = r();
+    const type = kind < 0.36 + drift * 0.1 ? 0 : kind < 0.76 ? 1 : 2;
+    return [type, type === 0 ? 0.09 + r() * 0.34 : type === 1 ? 0.1 + r() * 0.3 : 0.07 + r() * 0.43];
+  };
+
+  // The outer banks, the whole way down the valley from the gorge to the sand.
+  for (let y = 0; y < H; y++) for (const side of [-1, 1]) {
+    const cy = y + 0.5, evil = side > 0 ? 1 : 0;
+    if (r() >= 0.6 + 0.3 * patch(cy + side * 3.1)) continue;
+    const [type, sd] = kindOf(cy, side);
+    const along = (z, d) => riverX(z) + side * (bankHalf(z) + d);
+    clump(along(cy, sd) + (r() - 0.5) * 0.14, cy + (r() - 0.5) * 0.42, side, evil, type, sd, along);
+  }
+  // The island's rim: reed beds and wet ledges just inside its edge, facing the channel.
+  for (let y = TY; y < H - TY; y++) for (const side of [-1, 1]) {
+    const cy = y + 0.5, half = isleHalf(cy);
+    if (half < 1.5 || r() >= 0.45 + 0.35 * patch(cy - side * 1.7)) continue;
+    const [type, sd] = kindOf(cy, side + 3), evil = side > 0 ? 1 : 0;
+    const along = (z, d) => riverX(z) + side * Math.max(0, isleHalf(z) - d);
+    clump(along(cy, sd) + (r() - 0.5) * 0.14, cy + (r() - 0.5) * 0.42, -side, evil, type, sd, along);
+  }
+  // The backwaters: rushes round each pond and inlet.
+  for (const [ax, ay, bx, by, rad] of POOLS) {
+    const n = Math.round(4 + rad * 4 + Math.hypot(bx - ax, by - ay) * 1.2);
+    for (let k = 0; k < n; k++) {
+      if (r() < 0.35) continue;
+      const t = r(), a = r() * 6.283, sd = 0.12 + r() * 0.25, px = ax + (bx - ax) * t + Math.cos(a) * (rad + sd), pz = ay + (by - ay) * t + Math.sin(a) * (rad + sd);
+      if (shoreDist(px, pz) < 0.05) continue; // that edge lies on the inlet's other side, or in the river
+      const ex = Math.cos(a), evil = px > riverX(pz) ? 1 : 0;
+      const along = () => px; // a pond's silt bar keeps to its own spot
+      clump(px, pz, ex >= 0 ? 1 : -1, evil, r() < 0.7 ? 0 : 1, sd, along);
     }
   }
 }

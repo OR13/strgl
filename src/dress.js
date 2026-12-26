@@ -1,7 +1,7 @@
 // Ground dress: sparse grass tufts, moss, dead scrub and low rock clusters along the
 // forest margins, river banks and open outskirts, so bare ground reads as terrain.
 // Purely visual: no cells, sim state or pathfinding are touched. Deterministic per seed.
-import { W, H, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, CAMPS, COURT, courtCells, PLOTS } from './map.js';
+import { W, H, TREE, WATER, ROCK as ROCK_CELL, idx, rng, distToLane, riverX, shoreDist, CAMPS, COURT, courtCells, PLOTS } from './map.js';
 import { BUILDINGS } from './data.js';
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -14,7 +14,7 @@ const ROCK_E = ['#6e655b', '#5c544c', '#7d7266', '#665e52'];
 const STUB = '#3b2f2c', SCRUB = '#4a3c38';
 
 export function dress(p, map, sim) {
-  const { cells, seed } = map, r = rng(seed + 913);
+  const { cells, seed } = map, r = rng(seed + 913), T = map.terrain;
   // ---- exclusion masks ----
   // block: all dress (plots +1, mine, camps and their trails). Tuft/moss reach is ~0.34
   // so they stay inside their host cell; rocks reach ~0.8, so rockBlock adds a ±2 plot
@@ -114,10 +114,11 @@ export function dress(p, map, sim) {
   const rr = rng(seed + 2711), spots = [];
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
     const v = cells[idx(x, y)];
-    if (block[idx(x, y)] || v === TREE || v === WATER) continue;
+    if (block[idx(x, y)] || v === TREE || v === WATER || v === ROCK_CELL) continue;
     const cx = x + 0.5, cy = y + 0.5;
     if (blightAt(cx, cy) <= 0.55) continue; // Evil ground only
-    if (Math.abs(cx - riverX(cy)) - riverHalf < 1.5) continue; // off the sand band
+    if (map.island?.[idx(x, y)] || (T && T.beach(cx, cy))) continue; // never on the island or the beach
+    if (shoreDist(cx, cy) < 1.5) continue; // off the sand band
     if (distToLane(cx, cy) < 3.2) continue; // off roads
     if (map.layout.court.some(c => (cx - c.face) * c.dir >= 0 && (cx - c.face) * c.dir <= COURT.depth && Math.abs(cy - c.axis) <= COURT.half)) continue;
     if (Math.min(...map.layout.court.map(c => Math.hypot(cx - c.face, cy - c.axis))) < 4.4) continue; // muster yards
@@ -141,11 +142,20 @@ export function dress(p, map, sim) {
   }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const v = cells[idx(x, y)];
-    if (block[idx(x, y)] || v === TREE || v === WATER) continue;
+    if (block[idx(x, y)] || v === TREE || v === WATER || v === ROCK_CELL) continue;
     const cx = x + 0.5, cy = y + 0.5;
+    if (T && T.beach(cx, cy)) { // the beach: a rare shell, pebble or bleached drift branch, nothing green
+      const q = r();
+      if (q < 0.05 && !T.sea(cx, cy + 0.6)) {
+        p.at(cx + (r() - 0.5) * 0.5, 0, cy + (r() - 0.5) * 0.4, r() * 6.28);
+        if (q < 0.02) p.box(0, 0.03, 0, 0.62 + r() * 0.5, 0.06, 0.07, '#b9ab90', 0, 0, 0.05).box(0.2, 0.04, 0.05, 0.22, 0.05, 0.05, '#a3957b', 0, 0.6, 0);
+        else p.box(0, 0.03, 0, 0.12, 0.05, 0.1, q < 0.035 ? '#e8dccb' : '#8f897b');
+      }
+      continue;
+    }
     // Gates carry the max jitter offset (tuft ±0.15, rock ±0.46) so the placed
     // position itself stays clear of water, roads, yards and reservations.
-    const sd = Math.abs(cx - riverX(cy)) - riverHalf;
+    const sd = shoreDist(cx, cy) - (map.island?.[idx(x, y)] ? 0.4 : 0);
     if (sd < 0.85) continue; // water, bridge deck and sand band
     const lane = distToLane(cx, cy);
     if (lane < 1.95) continue; // roads

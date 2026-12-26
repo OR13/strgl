@@ -1054,13 +1054,15 @@ export function drawKid(p, k, x, y, z, dir, t) {
 // x,z are the minimum world coordinates of the 2×2 footprint. height is peak
 // height in world units (clamped to .65–1.65, default 1.2). seed is numeric.
 // side is optional: GOOD (0, default) or EVIL (1). Ground level is y=0.
-export function drawMountain(p, x, z, height = 1.2, seed = 0, side = GOOD) {
+// y lifts the crag onto raised ground; scale grows the whole crag; snow caps its crest.
+export function drawMountain(p, x, z, height = 1.2, seed = 0, side = GOOD, y = 0, scale = 1, snow = false) {
   const h = Number.isFinite(height) ? Math.max(.65, Math.min(3.2, height)) : 1.2;
   const turn = Math.sin(Number.isFinite(seed) ? seed : 0);
   const evil = side !== GOOD;
   const foot = evil ? '#39353c' : '#666856', face = evil ? '#565156' : '#898777';
-  const seam = evil ? '#755d58' : '#b2a994', crust = evil ? '#964f3b' : '#758651';
-  p.at(x + 1, 0, z + 1, turn * Math.PI);
+  const seam = evil ? '#755d58' : '#b2a994', crust = snow ? '#e4e8ee' : evil ? '#964f3b' : '#758651';
+  p.at(x + 1, y, z + 1, turn * Math.PI, Number.isFinite(scale) && scale > 0 ? scale : 1);
+  if (snow) p.put('pyr', -.19, 1.02 * h - .02, -.09, .5, .16 * h, .38, '#f2f5f8', 0, .14);
   // The bedding planes taper toward an offset crest. A lower spur breaks the skyline.
   p.put('blob', 0, .15*h, 0, 1.92, .53*h, 1.53, foot)
     .put('blob', -.09, .35*h, -.03, 1.65, .33*h, 1.33, seam)
