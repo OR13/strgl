@@ -28,8 +28,10 @@ const E = x => W - x; // measured from the east edge, where Evil's town stands
 const spin = pts => pts.map(([x, y]) => [W - x, H - y]);
 // Good's view of the lanes, west to east. Points by a town are measured from its own edge, points in the wild belt from
 // MID. The roads bend through the belt, and each crosses the river nearly level, once, where its bridge stands.
-const top = [[8.5, 14.5], [14, 6.5], [27, 5.5], [MID - 7, 7.2], [MID, 5.5], [MID + 7, 4.6], [E(27), 6.5], [E(14), 7.5], [E(8.5), 14.5]];
-const middle = [[10.5, H / 2], [21, H / 2], [29, H / 2], [MID - 9, H / 2 - 2.3], [MID - 4.5, H / 2], [MID + 4.5, H / 2], [MID + 9, H / 2 + 2.3], [E(29), H / 2], [E(21), H / 2], [E(10.5), H / 2]];
+// This tile lies in the forward three columns of every seeded square.
+const mouth = [20.5, H / 2], eastMouth = [E(mouth[0]), mouth[1]];
+const top = [mouth, [27, 5.5], [MID - 7, 7.2], [MID, 5.5], [MID + 7, 4.6], [E(27), 6.5], eastMouth];
+const middle = [mouth, [29, H / 2], [MID - 9, H / 2 - 2.3], [MID - 4.5, H / 2], [MID + 4.5, H / 2], [MID + 9, H / 2 + 2.3], [E(29), H / 2], eastMouth];
 export const LANES = [top, middle, spin(top).reverse()];
 export const riverX = y => MID + 3 * Math.sin((y - H / 2) * 0.27);
 export const riverHalf = 1.7;
@@ -201,7 +203,9 @@ function tryLayout(r, ground, LD, south, otherColumn) {
   const forward = [...lots].sort((a,b) => b.x-a.x || Math.abs(a.row-axis)-Math.abs(b.row-axis));
   plots.tower = [];
   for (let i=0; i<SLOTS.tower; i++) {
-    const tower = lot('tower',forward,1.8);
+    const candidates = forward.filter(p => (i ? p.x <= plots.tower[i-1].x : p.x >= TOWN.edge - 5) &&
+      (i >= 2 || Math.hypot(p.x + .5 - face - COURT.depth, p.row + (south ? -.5 : 1.5) - axis) < 11.5));
+    const tower = lot('tower',candidates,1.8);
     if (!tower) return null;
     plots.tower.push(tower);
   }
@@ -209,7 +213,7 @@ function tryLayout(r, ground, LD, south, otherColumn) {
   const mine = lot('mine',mineLots,2.6);
   if (!mine) return null;
   sites.pop();
-  const rallyX = 8 + r()*9, rallyY = axis - 4 + r()*4;
+  const rallyX = 6 + r()*12, rallyY = axis - 5 + r()*8;
   const muster = [...lots].sort((a,b) => Math.hypot(a.x-rallyX,a.row-rallyY)-Math.hypot(b.x-rallyX,b.row-rallyY));
   for (const type of ['barracks','range','stable','tavern','fishery','pikehall','mill','bakery','orchard','temple','academy','forge','armory','guild','market','musichall']) {
     const site = lot(type,type === 'fishery' ? forward : type === 'barracks' ? muster : lots);

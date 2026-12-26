@@ -10,6 +10,38 @@ import { shore } from './shore.js';
 import * as WX from './weather.js';
 import { WEAR } from './sim.js';
 
+// Build the planned street tree once. Completing a frontage only walks its
+// branch back to the nearest already laid stone.
+function townPavement(sim) {
+  const mask = new Uint8Array(W * H), parent = new Int16Array(W * H).fill(-1);
+  const planned = new Set(sim.layout.streets), queue = [];
+  for (const court of sim.layout.court) for (const cell of courtCells(court)) {
+    mask[cell] = 255;
+    queue.push(cell);
+  }
+  for (let head = 0; head < queue.length; head++) {
+    const cell = queue[head];
+    for (const next of [cell - W, cell + W, cell - 1, cell + 1]) {
+      if (!planned.delete(next)) continue;
+      parent[next] = cell;
+      queue.push(next);
+    }
+  }
+  function extend(b) {
+    if (!b.done || ['keep', 'farm', 'lodge'].includes(b.type)) return false;
+    const door = sim.door(b);
+    let cell = idx(Math.floor(door.x), Math.floor(door.y));
+    if (parent[cell] < 0 || mask[cell]) return false;
+    while (!mask[cell]) {
+      mask[cell] = 255;
+      cell = parent[cell];
+    }
+    return true;
+  }
+  for (const b of sim.buildings) extend(b);
+  return { mask, extend };
+}
+
 const PITCH = 0.92, PAD = 9, DAY = 210, KEEP_TOP = 4.4; // keep roofline in world units, for picking
 const FIT = 4, NEAR = 9; // widest view: the whole battlefield with FIT/2 of forest border either way; closest: NEAR tiles tall
 const BEYOND = '#0c1a16'; // past the forest border, where a far view on a tall or wide screen looks: the deep wood at dusk
@@ -146,7 +178,10 @@ export class View {
     // keeps that sample (it moves at most 0.71 within the tile and the wobble at most 0.47, while the widest road blending radius is 1.34).
     const coarse = new Float32Array(GW * GH); for (let b = 0; b < GH; b++) for (let a = 0; a < GW; a++) coarse[b * GW + a] = distToLane(a - PAD + 0.5, b - PAD + 0.5);
     const pavement = new Uint8Array(W * H);
-    for (const cell of this.sim.layout.streets) pavement[cell] = 1;
+    this.pavement = townPavement(this.sim);
+    this.streetTex?.dispose();
+    this.streetTex = new THREE.DataTexture(this.pavement.mask, W, H, THREE.RedFormat);
+    this.streetTex.needsUpdate = true;
     for (const court of courts) for (const cell of courtCells(court)) pavement[cell] = 1;
     for (let j = 0; j < gh; j++) {
       const y = j / K - PAD + 0.5 / K, rowRiverX = riverX(y), cb = Math.min(GH - 1, (j / K) | 0) * GW;
@@ -218,19 +253,28 @@ export class View {
     this.wearTex?.dispose(); this.wearTex = new THREE.DataTexture(this.wearPx, W * R, H * R, THREE.RedFormat); this.wearTex.magFilter = this.wearTex.minFilter = THREE.LinearFilter; this.wearTex.needsUpdate = true;
     const mat = new THREE.MeshLambertMaterial({ map: tex }), wearTex = this.wearTex;
     mat.onBeforeCompile = sh => {
-      Object.assign(sh.uniforms, { wearMap: { value: wearTex }, wearA: { value: [lin('#7f9a4c'), lin('#6b5349')] }, wearB: { value: [lin('#a37c4e'), lin('#7a5146')] }, wearC: { value: [lin('#8a6538'), lin('#62403a')] }, cobA: { value: [lin('#9a958a'), lin('#5b5357')] }, cobB: { value: [lin('#b3ab98'), lin('#6e6266')] }, cobM: { value: [lin('#6d6658'), lin('#3a3236')] } });
+      Object.assign(sh.uniforms, { streetMap: { value: this.streetTex }, wearMap: { value: wearTex }, wearA: { value: [lin('#7f9a4c'), lin('#6b5349')] }, wearB: { value: [lin('#a37c4e'), lin('#7a5146')] }, wearC: { value: [lin('#8a6538'), lin('#62403a')] }, cobA: { value: [lin('#9a958a'), lin('#5b5357')] }, cobB: { value: [lin('#b3ab98'), lin('#6e6266')] }, cobM: { value: [lin('#6d6658'), lin('#3a3236')] } });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWear = (modelMatrix * vec4(transformed, 1.)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear; uniform sampler2D wearMap; uniform vec3 wearA[2], wearB[2], wearC[2], cobA[2], cobB[2], cobM[2];').replace('#include <map_fragment>', `#include <map_fragment>
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear; uniform sampler2D wearMap, streetMap; uniform vec3 wearA[2], wearB[2], wearC[2], cobA[2], cobB[2], cobM[2];').replace('#include <map_fragment>', `#include <map_fragment>
         { vec2 wuv = vWear.xz / vec2(${W}., ${H}.);
           if (wuv.x > 0. && wuv.x < 1. && wuv.y > 0. && wuv.y < 1. && vWear.y > -.2) {
-            float w = texture2D(wearMap, wuv).r, n = fract(sin(dot(floor(vWear.xz * 8.), vec2(12.9898, 78.233))) * 43758.5453);
+            float n = fract(sin(dot(floor(vWear.xz * 8.), vec2(12.9898, 78.233))) * 43758.5453);
             float e = step(.5, smoothstep(-2.5, 3.5, vWear.x - (${MID.toFixed(1)} + 3. * sin((vWear.z - ${(H / 2).toFixed(1)}) * .27))) + (n - .5) * .5);
-            if (diffuseColor.a > .9 && w > .05 + n * .18) diffuseColor.rgb = mix(wearA[0], wearA[1], e);
-            if (diffuseColor.a > .9 && w > .18 + n * .42) diffuseColor.rgb = mix(wearB[0], wearB[1], e);
-            if (diffuseColor.a > .6 && w > .68 + n * .5) diffuseColor.rgb = mix(wearC[0], wearC[1], e);
-            if (diffuseColor.a > .6 && w > .985) { // cobbles: staggered rows of stones, each its own shade, in mortar; pale grey for Good, slate for Evil
-              vec2 q = vWear.xz * vec2(4., 5.); q.x += step(1., mod(floor(q.y), 2.)) * .5; vec2 f = fract(q); float h = fract(sin(dot(floor(q), vec2(7.13, 31.7))) * 917.3);
-              diffuseColor.rgb = f.x < .13 || f.y < .16 ? mix(cobM[0], cobM[1], e) : mix(mix(cobA[0], cobA[1], e), mix(cobB[0], cobB[1], e), h); }
+            if (texture2D(streetMap, wuv).r > .5) {
+              vec2 q = vWear.xz * vec2(1.6, 2.);
+              q.x += mod(floor(q.y), 2.) * .5;
+              vec2 joint = fract(q);
+              diffuseColor.rgb = joint.x < .13 || joint.y < .16 ? mix(cobM[0], cobM[1], e)
+                : mix(mix(cobA[0], cobA[1], e), mix(cobB[0], cobB[1], e), mod(floor(q.x) + floor(q.y), 2.));
+            } else {
+              float w = texture2D(wearMap, wuv).r;
+              if (diffuseColor.a > .9 && w > .05 + n * .18) diffuseColor.rgb = mix(wearA[0], wearA[1], e);
+              if (diffuseColor.a > .9 && w > .18 + n * .42) diffuseColor.rgb = mix(wearB[0], wearB[1], e);
+              if (diffuseColor.a > .6 && w > .68 + n * .5) diffuseColor.rgb = mix(wearC[0], wearC[1], e);
+              if (diffuseColor.a > .6 && w > .985) { // cobbles: staggered rows of stones, each its own shade, in mortar; pale grey for Good, slate for Evil
+                vec2 q = vWear.xz * vec2(4., 5.); q.x += step(1., mod(floor(q.y), 2.)) * .5; vec2 f = fract(q); float h = fract(sin(dot(floor(q), vec2(7.13, 31.7))) * 917.3);
+                diffuseColor.rgb = f.x < .13 || f.y < .16 ? mix(cobM[0], cobM[1], e) : mix(mix(cobA[0], cobA[1], e), mix(cobB[0], cobB[1], e), h); }
+            }
           } diffuseColor.a = 1.; }`);
       Object.assign(sh.uniforms, { uWet: this.wU.uWet, uRain: this.wU.uRain, uLightning: this.wU.uLightning, uTime: this.wU.uTime });
       sh.vertexShader = WX.GROUND_VERT_DECL + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WX.GROUND_VERT_MAIN);
@@ -475,7 +519,9 @@ export class View {
       case 'death': hot(1); this.burst(9, e.x, 0.6, e.y, 2.2, { c: e.s ? '#7a9a3a' : '#bd3427', life: 0.7 }); this.burst(4, e.x, 0.6, e.y, 1.6, { c: e.s ? '#8f2320' : '#2a5bb4', life: 0.9, size: 0.18 }); break;
       case 'razed': hot(8); this.shake = 0.35; this.burst(40, e.x, 0.8, e.y, 4.5, { c: '#7c7a8a', life: 1.2, size: 0.3 }); this.burst(20, e.x, 0.8, e.y, 3, { c: '#ff8a2a', k: 'glow', life: 0.8, size: 0.24 }); this.burst(16, e.x, 0.6, e.y, 1.5, { c: '#3a3646', g: -1.2, life: 2.2, size: 0.45 }); this.light(e.x, 2, e.y, '#ff8a40', 90, 0.8); break;
       case 'repair': this.burst(5,e.x,.6,e.y,1.5,{c:'#ffd184',life:.35,size:.075}); this.burst(3,e.x,.4,e.y,.9,{c:'#b89b71',life:.45,size:.09}); break;
-      case 'built': this.burst(16, e.x, 0.3, e.y, 2.5, { c: '#e6cb95', life: 0.7, size: 0.16 }); break;
+      case 'built':
+        for (const b of this.sim.buildings) if (b.s === e.s && b.type === e.building && this.pavement.extend(b)) this.streetTex.needsUpdate = true;
+        this.burst(16, e.x, 0.3, e.y, 2.5, { c: '#e6cb95', life: 0.7, size: 0.16 }); break;
       case 'meal': this.burst(e.first ? 9 : 3, e.x, 1.25, e.y, 1.1, { c: e.first ? '#fcc84a' : '#f6e7b0', life: 0.5, size: 0.07 }); break;
       case 'level': hot(1); this.burst(18, e.x, 0.4, e.y, 2, { c: '#ffe67a', k: 'glow', g: -3, life: 1 }); this.light(e.x, 1.6, e.y, '#ffe67a', 30, 0.8); break;
       case 'errand': { const c = { forge: '#ffb14a', armory: '#d2d3d8', tavern: '#fcc84a', farm: '#e3c877', temple: '#fff0a0', guild: '#c58cff', academy: '#ff9a3a' }[e.building]; if (c) this.burst(4, e.x, 1.1, e.y, 0.9, { c, life: 0.5, size: 0.07 }); break; }

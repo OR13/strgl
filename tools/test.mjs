@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim, WEAR, SOLDIERS } from '../src/sim.js';
 const Sim0 = Sim;
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
-import { W, H, MID, idx, inside, COURT, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane, ISLE } from '../src/map.js';
+import { W, H, MID, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane, ISLE } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
 import { SOCIAL } from '../src/social.js';
@@ -265,6 +265,12 @@ const tests = {
       const gap=(a,b)=>Math.max(a.x-b.x-b.w,b.x-a.x-a.w,a.y-b.y-b.h,b.y-a.y-a.h);
       for(const s of [0,1]){
         const R=rects(s),C=g.sides[s].court;
+        const court=new Set(courtCells(C));
+        const mouth=s?LANES[0].at(-1):LANES[0][0];
+        assert.ok(court.has(idx(Math.floor(mouth[0]),Math.floor(mouth[1]))));
+        assert.ok(Math.abs(C.face+C.dir*COURT.depth-mouth[0])<=2);
+        for(const lane of LANES)assert.deepEqual(s?lane.at(-1):lane[0],mouth);
+        for(const unit of g.units.filter(u=>u.s===s))assert.ok(g.open(Math.floor(unit.x),Math.floor(unit.y)),'legal starting spawn');
         for(const a of R){
           assert.ok(a.x>=1&&a.y>=1&&a.x+a.w<=W-1&&a.y+a.h<=H-1&&(s?a.x>=W-TOWN.edge:a.x+a.w<=TOWN.edge),`${a.t} off its bank, seed ${seed}`);
           for(let j=0;j<a.h;j++)for(let i=0;i<a.w;i++){const x=a.x+i,y=a.y+j,u=(x+.5-C.face)*C.dir;
@@ -368,24 +374,25 @@ const tests = {
       }
     }
   },
-  async 'the terrain raster paves every pixel of both forecourts and grid streets'(){
+  async 'the terrain raster paves both forecourts and completed buildings grow permanent streets'(){
     const {View}=await import('../src/view.js'),sim=new Sim({seed:3});
     let raster;
+    const view={sim,scene:{add(){}},burst(){}};
     const context={createImageData:(width,height)=>({width,height,data:new Uint8ClampedArray(width*height*4)}),putImageData(im){raster=im;}};
     const previous=globalThis.document;
     try{
       globalThis.document={createElement:()=>({getContext:()=>context})};
-      View.prototype.makeGround.call({sim,scene:{add(){}}});
+      View.prototype.makeGround.call(view);
     }finally{
       if(previous===undefined)delete globalThis.document;
       else globalThis.document=previous;
     }
-    const streets=new Set(sim.layout.streets),scale=(raster.width-raster.height)/(W-H),pad=(raster.width/scale-W)/2;
+    const scale=(raster.width-raster.height)/(W-H),pad=(raster.width/scale-W)/2;
     let shades=new Set();
     for(let j=0;j<raster.height;j++)for(let i=0;i<raster.width;i++){
       const x=(i+.5)/scale-pad,y=(j+.5)/scale-pad;
       if(!inside(Math.floor(x),Math.floor(y)))continue;
-      if(!streets.has(idx(Math.floor(x),Math.floor(y)))&&!sim.layout.court.some(c=>{
+      if(!sim.layout.court.some(c=>{
         const u=(x-c.face)*c.dir;return u>=0&&u<COURT.depth&&Math.abs(y-c.axis)<=COURT.half;
       }))continue;
       const offset=4*(j*raster.width+i);
@@ -393,6 +400,33 @@ const tests = {
       shades.add(raster.data[offset]);
     }
     assert.ok(shades.size>=6,'mortar and two flagstone shades on each bank');
+    const mask=view.pavement.mask, initial=mask.slice(), ground=view.ground, tex=view.streetTex;
+    const court=new Set(sim.layout.court.flatMap(c=>[...courtCells(c)]));
+    for(let i=0;i<mask.length;i++)assert.equal(mask[i],court.has(i)?255:0,'opening square only');
+    // Start with the actual starting buildings, then finish a previously empty frontage.
+    const plot=Object.entries(sim.layout.plots[0]).find(([type,[[x,y]]])=>
+      !['farm','keep','tower','lodge'].includes(type) && !sim.standing(0,type) &&
+      !mask[idx(x+(BUILDINGS[type].w>>1),y+BUILDINGS[type].h)]);
+    const b=sim.place(0,plot[0],0),door=sim.door(b),cell=idx(door.x|0,door.y|0);
+    assert.equal(mask[cell],0);
+    assert.equal(view.pavement.extend(b),false);
+    b.done=true;
+    View.prototype.onEvent.call(view,{type:'built',building:b.type,s:b.s});
+    assert.equal(mask[cell],255);
+    const queue=[cell], seen=new Set(queue);
+    for(let head=0;head<queue.length;head++)for(const next of [queue[head]-1,queue[head]+1,queue[head]-W,queue[head]+W]){
+      if(mask[next]&&!seen.has(next)){seen.add(next);queue.push(next);}
+    }
+    assert.ok([...seen].some(i=>court.has(i)),'finished door has a continuous stone path to the court');
+    assert.equal(view.ground,ground);
+    assert.equal(view.streetTex,tex);
+    const version=tex.version;
+    View.prototype.onEvent.call(view,{type:'built',building:b.type,s:b.s});
+    assert.equal(tex.version,version);
+    sim.buildings.splice(sim.buildings.indexOf(b),1);
+    assert.equal(mask[cell],255);
+    for(let i=0;i<mask.length;i++)if(initial[i])assert.equal(mask[i],255);
+    assert.ok(sim.layout.streets.some(i=>!mask[i]),'vacant frontages remain unpaved');
   },
   async 'the far view fits the whole battlefield on wide, tall and ordinary screens, keeps the close view, and still picks buildings'(){
     const THREE=await import('../vendor/three.module.js'),{View,roofOf}=await import('../src/view.js'),g=new Sim({seed:4});
@@ -548,7 +582,7 @@ const tests = {
     // Muster: in the last seconds before the wave the block stands at the front of the parade ground.
     g.waveAt=g.time+9;run(8.9);assert.equal(S.drill.phase,'muster');assert.ok(army.every(u=>u.drill==='muster'));
     const x0=new Map(army.map(u=>[u.id,u.x]));g.rand=()=>.5;run(.2);g.waveAt=1e9;
-    assert.ok(army.every(u=>u.state==='march'&&u.lane===1&&!u.drill&&u.step>=1),'the wave should leave from the ranks');
+    assert.ok(army.every(u=>u.state==='march'&&u.lane===1&&!u.drill&&(u.step>=1||LANES[1][0][0]>=x0.get(u.id))),'the wave should leave from the ranks');
     let back=0;const hp=F.keep.hp+g.buildings.filter(b=>b.s===1).reduce((a,b)=>a+b.hp,0);
     assert.ok(run(60,()=>{for(const u of army)back=Math.max(back,x0.get(u.id)-u.x);return army.some(u=>u.hp>0&&u.target&&u.target.s===1&&g.dist(u,u.target)<=g.range(u));}),'the wave never engaged');
     assert.ok(back<.6,'soldiers walked back '+back.toFixed(2)+' before leaving');assert.ok(army.filter(u=>u.hp>0).every(u=>u.x>W/2-6),'the column should have marched out to the river');
