@@ -963,7 +963,7 @@ export class Sim {
       const lane = openLanes[siege&&this.time-this.watchSiegeAt>240?(this.waveNo+S.s)%openLanes.length:drawn];
       const L = LANES[lane], wp = k => L[S.s ? L.length - 1 - k : k], gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
       for (const u of army) { // leave straight from the drill ranks: a waypoint already behind the soldier is not walked back to
-        u.state = 'march'; u.lane = lane; u.wave = this.waveNo;u.patrolAt=null; u.step = 0; u.still = 0; u.lx = null; u.drill = null; u.post = null; u.errand = null;
+        u.state = 'march'; u.lane = lane; u.wave = this.waveNo;u.marchStartX=u.x;u.patrolAt=null; u.step = 0; u.still = 0; u.lx = null; u.drill = null; u.post = null; u.errand = null;
         while (u.step < L.length - 1 && gap([u.x, u.y], wp(u.step + 1)) < gap(wp(u.step), wp(u.step + 1))) u.step++;
       }
       const allHands=this.waveWorkers(S.s,army.length),hands=this.watchingDevelopment()?allHands.slice(0,1):allHands;
@@ -1230,9 +1230,11 @@ export class Sim {
       if(f.leader===u)dt*=f.pace;
       else if(f.leader.hp>0&&!f.leader.target&&!f.leader.watch&&f.leader.state==='march'){
         const x=f.leader.x+f.dx,y=f.leader.y+f.dy,d=Math.hypot(x-u.x,y-u.y);
+        const forward=u.s?-1:1,departing=Number.isFinite(u.marchStartX)&&(u.x-u.marchStartX)*forward<6;
+        const backToRank=departing&&(x-u.x)*forward<-.02; // first join the road; dress into a trailing row only as it catches up
         // Only steer locally into a slot on real walkable ground; at a bend, obstruction or wider gap use
         // the usual waypoint field. Never invent a path across a river, nor wait for a leader unable to move.
-        if(d<5&&this.open(x|0,y|0)&&this.clearLine(u,x,y)&&u.still<1.2){
+        if(!backToRank&&d<5&&this.open(x|0,y|0)&&this.clearLine(u,x,y)&&u.still<1.2){
           if(d>.08)this.steer(u,x,y,dt);else u.dir=f.leader.dir;
           if(d<.2)u.still=0;
           return;
