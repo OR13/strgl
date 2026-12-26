@@ -2147,7 +2147,11 @@ const tests = {
     const g=new Sim({seed:6,human:0});const sw=mk(g,0,'melee');g.time=99;assert.equal(g.heroSignature(sw),false);
     const b=g.buildings.find(b=>b.s===0&&b.type==='barracks');const ch=mk(g,0,'champion');b.train='champion';assert.equal(g.spawn(0,'champion',b),null,'a second champion');assert.equal(g.heroAvailable(0,'champion'),false);void ch;
   },
-  'matches end'() { for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), 1800).winner >= 0); },
+  'matches end within the expanded battlefield travel budget'() {
+    // The 30-minute bound applied to the former 84-wide map. Scale with the longer march, not an arbitrary time cap.
+    const limit = Math.ceil(1800 * W / 84);
+    for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), limit).winner >= 0, 'seed ' + seed + ' failed to finish within ' + limit + 's');
+  },
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {
     const record = (g) => { const calls = []; const pen = { at(x, y, z) { calls.push(['at', x, y, z]); }, box(...a) { calls.push(['box', ...a]); }, put(...a) { calls.push(['put', ...a]); } }; shore(pen, g.map); return calls; };
     for (let seed = 1; seed <= 10; seed++) { // at least eight maps
