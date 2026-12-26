@@ -40,18 +40,18 @@ export function drawTurtle(p,a,coast,alpha,dt,t,ground,surface){
   const wet=coast.wet(x,z),bask=a.state==='bask',phase=a.travel*(wet?10:17)+a.phase;
   // Real surfacing: the head and shell crest sit above the same water plane, while the flippers dip beneath.
   const y=wet?Math.max(ground(x,z),surface-.10)+Math.sin(t*2.7+a.phase)*.022:ground(x,z);
-  const hull='#5b6840',ridge='#85885a',edge='#ad9362',dark='#34483b',skin='#6b8161',shellW=.48;
+  const hull='#3c7549',ridge='#79a660',edge='#839a5b',dark='#244b37',skin='#5e995d',shellW=.48;
   p.at(x,y,z,dir,1.15);
   p.put('blob',0,.145,0,shellW,.25,.65,dark).put('blob',0,.115,0,shellW*.96,.075,.62,edge)
     .put('blob',0,.198,-.015,shellW*.91,.20,.58,hull);
   // Irregular overlapping, inset shell scutes and a central ridge, not a plain green cube.
   for(const j of [-1,1])for(let i=0;i<3;i++){
     const zz=.17-i*.17,xx=j*(i===1?.145:.125),h=.25-Math.abs(zz)*.16;
-    p.put('blob',xx,h,zz,.129,.045,.145,(i+j)%2===0?ridge:'#69784d').box(xx,h+.025,zz,.035,.013,.078,'#a49a6a',0,j*.15);
+    p.put('blob',xx,h,zz,.129,.045,.145,(i+j)%2===0?ridge:'#4f8653').box(xx,h+.025,zz,.035,.013,.078,'#92ac70',0,j*.15);
   }
-  for(let i=0;i<3;i++)p.put('blob',0,.29-Math.abs(i-1)*.02,.15-i*.15,.144,.04,.16,i===1?'#83875a':'#758252');
+  for(let i=0;i<3;i++)p.put('blob',0,.29-Math.abs(i-1)*.02,.15-i*.15,.144,.04,.16,i===1?'#80aa67':'#63965e');
   const neck=bask?.22:.19;
-  p.put('blob',0,.14,.31,.105,.105,neck,skin).put('blob',0,.16,.42,.15,.125,.20,skin).box(0,.133,.51,.10,.036,.07,'#b3a47c');
+  p.put('blob',0,.14,.31,.105,.105,neck,skin).put('blob',0,.16,.42,.15,.125,.20,skin).box(0,.133,.51,.10,.036,.07,'#95b37a');
   for(const j of [-1,1]){
     p.box(j*.063,.192,.45,.026,.025,.035,'#e2cd92').box(j*.071,.193,.461,.018,.018,.023,'#263123');
     const k=a.moving?Math.sin(phase+(j>0?0:Math.PI))*(wet?.65:.34):0;
