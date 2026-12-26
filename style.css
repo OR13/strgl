@@ -108,7 +108,7 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 #diff { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 #settings { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; } #settings button { display: block; margin: 0; font-size: 18px; }
 .match-actions { display: flex; justify-content: center; gap: 8px; }
-#resume[hidden], #restart[hidden], #match-note[hidden], #sides .act[hidden] { display: none; }
+#resume[hidden], #watch-main[hidden], #restart[hidden], #match-note[hidden], #sides .act[hidden] { display: none; }
 #sides .act { display: block; margin-top: 6px; font-weight: 700; } #sides button.current { outline: 3px solid #ffe08a; outline-offset: 2px; }
 #match-note { margin: 2px 0 0; font-size: 15px; opacity: .85; text-align: center; }
 

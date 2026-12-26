@@ -165,6 +165,8 @@ const live = () => started && !over;
 // while one is under way they take over, switch or hand back a side of that same battle, and only Restart starts anew.
 function labelMenu() {
   const on = live();
+  $('#resume').textContent=on && me < 0 ? 'Resume watching' : 'Resume battle';
+  $('#watch-main').hidden = on && me < 0; // the Resume button already offers the same action while spectating
   $('#setup-open').textContent=on?'Game setup / switch side':'Play / choose side';
   $('#setup-hint').textContent=on?'Switch sides or watch without resetting the match.':'Choose a difficulty and a faction, or simply watch.';
   for (const b of $$('#sides button')) {
@@ -294,7 +296,7 @@ $('#restart').onclick = () => begin(me, true);
 $('#guide-open').onclick = () => openGuide(Math.max(0, me));
 for (const s of [0, 1]) $('#orb' + s).onclick = () => { if (started && !over) openGuide(s, 'research'); };
 const choose = side => { if (loading) return; if (!live()) return begin(side); takeControl(side); resume(); }; // live: same battle, resumed at the selected speed
-$$('#sides button').forEach(b => b.onclick = () => choose(+b.dataset.side)); $('#watch').onclick = () => choose(-1);
+$$('#sides button').forEach(b => b.onclick = () => choose(+b.dataset.side)); for (const id of ['#watch', '#watch-main']) $(id).onclick = () => choose(-1);
 
 // A press that stays put is a tap, and a tap on a building opens its radial. Anything that travels past the
 // slop, lasts too long or involves a second finger is camera movement and never opens anything.

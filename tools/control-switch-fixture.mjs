@@ -65,7 +65,8 @@ async function suite(name, opts) {
     await page.goto(url); await page.waitForFunction(() => globalThis.__strgl?.sim); await page.evaluate(HELPERS);
 
     await step('4x chosen before Just watch stays 4x in real sim ticks', async () => {
-      await press('.watch-speed [data-speed="4"]'); await press('#watch');
+      assert.equal(await page.locator('#watch-main').isVisible(), true, 'Just watch is available on the initial main menu');
+      await press('.watch-speed [data-speed="4"]'); await press('[data-menu-home]:visible'); await press('#watch-main');
       await page.waitForFunction(() => !__strgl.paused && __strgl.sim.time > 0.5);
       assert.equal(await page.evaluate(() => __strgl.speed), 4);
       await page.evaluate(() => __cs.hook());
@@ -77,6 +78,8 @@ async function suite(name, opts) {
       await menu(); const L = await labels(page), t = await page.evaluate(() => __strgl.sim.time); await sleep(400);
       assert.equal(await page.evaluate(() => __strgl.sim.time), t, 'the menu must freeze the clock');
       assert.deepEqual([L.good, L.evil, L.watch, L.restart, L.restartShown, L.resumeShown, L.note], ['Take control: Good', 'Take control: Evil', 'Watching both · Resume', 'Restart: new match', true, true, true]);
+      assert.equal(await page.locator('#watch-main').isVisible(), false, 'spectators see Resume watching rather than duplicate actions');
+      assert.equal(await page.locator('#resume').textContent(), 'Resume watching');
       out.labelsWatching = L;
     });
 
@@ -104,7 +107,8 @@ async function suite(name, opts) {
 
     await step('Watch both hands Evil back to the AI, view only, camera kept', async () => {
       const cam = await page.evaluate(() => [__strgl.view.goal.x, __strgl.view.goal.y]);
-      await switchTo('#watch', -1);
+      assert.equal(await page.locator('#watch-main').isVisible(), true, 'a player can hand the live battle back from the main menu');
+      await switchTo('#watch-main', -1);
       assert.deepEqual(await page.evaluate(() => [__strgl.view.goal.x, __strgl.view.goal.y]), cam, 'watching must not move the camera');
       const P = await perms(); assert.deepEqual(P, { radial: ['Spectating · view only', 'Spectating · view only'], powers: true });
       const ai = await aiResearch(); assert.ok(ai[0] > 0 && ai[1] > 0, 'AI researches for both while watching');
@@ -131,6 +135,9 @@ async function suite(name, opts) {
       await page.waitForFunction(() => document.querySelector('#title').classList.contains('open'), null, { timeout: 8000 });
       const L = await labels(page); assert.deepEqual([L.goodAct, L.watch, L.resumeShown, L.note], [false, 'Just watch', false, false]);
       await press('#sides [data-side="1"]'); await page.waitForFunction(() => __strgl.sim !== __cs.ref && __strgl.me === 1 && !__strgl.paused);
+      await page.evaluate(() => { __cs.hook(); const k = __strgl.sim.sides[0].keep; __strgl.sim.events.push({ type: 'win', s: 0, x: k.x, y: k.y }); });
+      await page.waitForFunction(() => document.querySelector('#title').classList.contains('open'), null, { timeout: 8000 });
+      await press('#watch-main'); await page.waitForFunction(() => __strgl.sim !== __cs.ref && __strgl.me === -1 && !__strgl.paused);
     });
 
     assert.deepEqual(errors, []);
