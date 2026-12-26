@@ -94,21 +94,26 @@ export class View {
     const dirt = ['#a37c4e', '#96703f', '#b08a5a'].map(hex), clay = ['#7a5146', '#6d473f', '#875c4e'].map(hex), sand = ['#c4a872', '#b4965f'].map(hex), gravel = ['#a89468', '#93805a', '#b5a170'].map(hex);
     const n = (x, y) => Math.sin(x * 1.3 + Math.sin(y * 0.9) * 2) + Math.sin(y * 1.7 + Math.cos(x * 0.7) * 2);
     const flag = [['#8f93a0', '#7d818f', '#6a6e7c'], ['#5a4f55', '#4d4349', '#443a41']].map(l => l.map(hex)), courts = this.sim.layout.court;
-    for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
-      const x = i / K - PAD + 0.5 / K, y = j / K - PAD + 0.5 / K, q = r(), wob = n(x, y) * 0.16 + (q - 0.5) * 0.3;
-      const evil = blightAt(x, y) + (q - 0.5) * 0.5 > 0.5, lane = distToLane(x, y) + wob, shore = Math.abs(x - riverX(y)) - riverHalf + wob * 0.6;
-      let set = evil ? ash : grass;
-      // Broken sand/gravel transition: darker wet gravel creeps in toward the waterline.
-      if (shore < 0.45) set = shore < 0.14 || q < 0.3 ? gravel : sand; if (lane < 0.95) set = evil ? clay : dirt;
-      const tuft = n(x * 2.1, y * 2.3); let k = q < 0.12 ? 2 : q > 0.93 ? set.length - 1 : tuft > 0.7 ? 1 : 0;
-      let c = set[Math.min(k, set.length - 1)], turf = set === grass || set === ash ? 255 : 200; // alpha marks ground that can still be worn bare (never 0: a canvas drops the colour of clear pixels)
-      // The forecourt before each keep's gate: a flagged apron at the gate, then a mown parade ground.
-      for (const C of courts) {
-        const u = (x - C.face) * C.dir, v = Math.abs(y - C.axis);
-        if (u > 0 && u < 2.3 && v < 1.55) c = flag[C.dir < 0 ? 1 : 0][(u * 2.6 % 1 < 0.13 || (y - C.axis + 9) * 2.6 % 1 < 0.13) ? 2 : ((u * 2.6 | 0) + ((y - C.axis + 9) * 2.6 | 0)) & 1], turf = 200;
-        else if (u > 0 && Math.max(u - COURT.depth + 1.6, v - COURT.half + 0.5) + wob * 1.6 < 0 && q > 0.62 && lane >= 0.95) c = (C.dir < 0 ? ash : grass)[3]; // kept short; the bare earth comes from the drilling itself
+    const pixels = im.data;
+    for (let j = 0; j < gh; j++) {
+      const y = j / K - PAD + 0.5 / K, rowRiverX = riverX(y);
+      for (let i = 0; i < gw; i++) {
+        const x = i / K - PAD + 0.5 / K, q = r(), wob = n(x, y) * 0.16 + (q - 0.5) * 0.3;
+        const evil = smooth(-2.5, 3.5, x - rowRiverX) + (q - 0.5) * 0.5 > 0.5, lane = distToLane(x, y) + wob, shore = Math.abs(x - rowRiverX) - riverHalf + wob * 0.6;
+        let set = evil ? ash : grass;
+        // Broken sand/gravel transition: darker wet gravel creeps in toward the waterline.
+        if (shore < 0.45) set = shore < 0.14 || q < 0.3 ? gravel : sand; if (lane < 0.95) set = evil ? clay : dirt;
+        const tuft = n(x * 2.1, y * 2.3); let k = q < 0.12 ? 2 : q > 0.93 ? set.length - 1 : tuft > 0.7 ? 1 : 0;
+        let c = set[Math.min(k, set.length - 1)], turf = set === grass || set === ash ? 255 : 200; // alpha marks ground that can still be worn bare (never 0: a canvas drops the colour of clear pixels)
+        // The forecourt before each keep's gate: a flagged apron at the gate, then a mown parade ground.
+        for (const C of courts) {
+          const u = (x - C.face) * C.dir, v = Math.abs(y - C.axis);
+          if (u > 0 && u < 2.3 && v < 1.55) c = flag[C.dir < 0 ? 1 : 0][(u * 2.6 % 1 < 0.13 || (y - C.axis + 9) * 2.6 % 1 < 0.13) ? 2 : ((u * 2.6 | 0) + ((y - C.axis + 9) * 2.6 | 0)) & 1], turf = 200;
+          else if (u > 0 && Math.max(u - COURT.depth + 1.6, v - COURT.half + 0.5) + wob * 1.6 < 0 && q > 0.62 && lane >= 0.95) c = (C.dir < 0 ? ash : grass)[3]; // kept short; the bare earth comes from the drilling itself
+        }
+        const offset = (j * gw + i) * 4;
+        pixels[offset] = c[0]; pixels[offset + 1] = c[1]; pixels[offset + 2] = c[2]; pixels[offset + 3] = turf;
       }
-      im.data.set([c[0], c[1], c[2], turf], (j * gw + i) * 4);
     }
     g.putImageData(im, 0, 0);
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = 4;

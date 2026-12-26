@@ -24,6 +24,26 @@ try {
     };
     const view = new View(document.createElement('canvas')), old = new Baseline(document.createElement('canvas'));
     for (const v of [view, old]) { v.resize(320, 240); v.load(new Sim({ seed: 5 })); }
+    const compareGround = () => {
+      const pixels = v => {
+        const cv = v.ground.material.map.image;
+        return cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      };
+      sameBytes(pixels(view), pixels(old), 'ground texture');
+      const geometry = view.ground.geometry, reference = old.ground.geometry;
+      sameBytes(geometry.index.array, reference.index.array, 'ground indices');
+      for (const key of Object.keys(reference.attributes)) {
+        sameBytes(geometry.attributes[key].array, reference.attributes[key].array, key);
+      }
+      for (const v of [old, view]) {
+        v.sim.wear[0] = 0.5;
+        v.sim.paved[1] = 1;
+        v.sim.wearRev++;
+        v.render(0, 0);
+      }
+      sameBytes(view.wearPx, old.wearPx, 'wear texture');
+    };
+    compareGround();
     const compareFixed = () => {
       check(JSON.stringify([...view.tops]) === JSON.stringify([...old.tops]), 'tree tops');
       for (const [name, { m }] of Object.entries(old.fixed)) {
@@ -58,6 +78,7 @@ try {
     for (const v of [view, old]) v.load(new Sim({ seed: 17 }));
     view.render(0, 0);
     check(plants === 2 && draws === 3, 'reload consumed pending rebuild');
+    compareGround();
   });
   console.log('Render fixture passed.');
 } finally {
