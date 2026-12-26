@@ -91,20 +91,66 @@ export class View {
     const cv = document.createElement('canvas'); cv.width = gw; cv.height = gh;
     const g = cv.getContext('2d'), im = g.createImageData(gw, gh), hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
     const grass = ['#4b8038', '#558b3c', '#437534', '#639a44'].map(hex), ash = ['#54423f', '#5e4a44', '#4a3a3a', '#6b5349'].map(hex);
+    const moss = ['#3d7133', '#497e38', '#355f2d', '#568640'].map(hex), meadow = ['#668b3e', '#759848', '#597c37', '#829e4d'].map(hex);
+    const peat = ['#443b3b', '#514343', '#393538', '#5c4945'].map(hex), dust = ['#66564e', '#725e53', '#594a47', '#7b6658'].map(hex);
     const dirt = ['#a37c4e', '#96703f', '#b08a5a'].map(hex), clay = ['#7a5146', '#6d473f', '#875c4e'].map(hex), sand = ['#c4a872', '#b4965f'].map(hex), gravel = ['#a89468', '#93805a', '#b5a170'].map(hex);
+    const wet = ['#756d55', '#84775b', '#696650'].map(hex), mire = ['#61584d', '#6d6152', '#514c46'].map(hex);
+    const litter = [['#82974d', '#3b6a31'], ['#79695a', '#49413f']].map(l => l.map(hex));
     const n = (x, y) => Math.sin(x * 1.3 + Math.sin(y * 0.9) * 2) + Math.sin(y * 1.7 + Math.cos(x * 0.7) * 2);
+    // Each texture field is separable under sin(a+b). Cache the trigonometry
+    // per row/column so grass, peat and road detail do not cost extra match setup.
+    function field(xs, xo, ys, yo) {
+      const cols = Array.from({ length: gw }, (_, i) => {
+        const x = (i / K - PAD + 0.5 / K) * xs + xo, a = x * 1.3, b = Math.cos(x * 0.7) * 2;
+        return [Math.sin(a), Math.cos(a), Math.sin(b), Math.cos(b)];
+      });
+      const rows = Array.from({ length: gh }, (_, j) => {
+        const y = (j / K - PAD + 0.5 / K) * ys + yo, a = Math.sin(y * 0.9) * 2, b = y * 1.7;
+        return [Math.cos(a), Math.sin(a), Math.cos(b), Math.sin(b)];
+      });
+      return (i, j) => {
+        const a = cols[i], b = rows[j];
+        return a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3];
+      };
+    }
+    const baseNoise = field(1, 0, 1, 0), broad = field(.42, 7.1, .42, -3.7),
+      fine = field(1.55, -2.3, 1.55, 8.2), tufts = field(2.1, 0, 2.3, 0), shoulders = field(2.8, 4, 2.8, -3);
+    const blended = [0, 0, 0], mix = (a, b, t) => {
+      for (let k = 0; k < 3; k++) blended[k] = Math.round(lerp(a[k], b[k], t));
+      return blended;
+    };
+    const pick = (set, k) => set[Math.min(k, set.length - 1)];
     const flag = [['#8f93a0', '#7d818f', '#6a6e7c'], ['#5a4f55', '#4d4349', '#443a41']].map(l => l.map(hex)), courts = this.sim.layout.court;
     const pixels = im.data;
     for (let j = 0; j < gh; j++) {
       const y = j / K - PAD + 0.5 / K, rowRiverX = riverX(y);
       for (let i = 0; i < gw; i++) {
-        const x = i / K - PAD + 0.5 / K, q = r(), wob = n(x, y) * 0.16 + (q - 0.5) * 0.3;
-        const evil = smooth(-2.5, 3.5, x - rowRiverX) + (q - 0.5) * 0.5 > 0.5, lane = distToLane(x, y) + wob, shore = Math.abs(x - rowRiverX) - riverHalf + wob * 0.6;
-        let set = evil ? ash : grass;
-        // Broken sand/gravel transition: darker wet gravel creeps in toward the waterline.
-        if (shore < 0.45) set = shore < 0.14 || q < 0.3 ? gravel : sand; if (lane < 0.95) set = evil ? clay : dirt;
-        const tuft = n(x * 2.1, y * 2.3); let k = q < 0.12 ? 2 : q > 0.93 ? set.length - 1 : tuft > 0.7 ? 1 : 0;
-        let c = set[Math.min(k, set.length - 1)], turf = set === grass || set === ash ? 255 : 200; // alpha marks ground that can still be worn bare (never 0: a canvas drops the colour of clear pixels)
+        const x = i / K - PAD + 0.5 / K, q = r(), wob = baseNoise(i, j) * 0.18 + (q - 0.5) * 0.16;
+        const evil = smooth(-2.5, 3.5, x - rowRiverX) + (q - 0.5) * 0.3 > 0.5, lane = distToLane(x, y) + wob, shore = Math.abs(x - rowRiverX) - riverHalf + wob * 0.6;
+        // Broad, interlocking habitats sit under the fine pixel grain: lush moss and dry meadow on
+        // Good's side, peat and powdery dead soil on Evil's. One seeded sample per texel keeps this stable.
+        const habitat = broad(i, j) + fine(i, j) * 0.32;
+        let set = evil ? habitat > 0.48 ? peat : habitat < -0.85 ? dust : ash : habitat > 0.62 ? moss : habitat < -0.9 ? meadow : grass;
+        const tuft = tufts(i, j); let k = q < 0.025 ? 2 : q > 0.975 ? set.length - 1 : tuft > 0.72 ? 1 : tuft < -0.85 ? 2 : 0;
+        let c = pick(set, k), turf = 255; // alpha marks ground that can still be worn bare (never 0: a canvas drops the colour of clear pixels)
+        if (q > 0.986) c = litter[evil ? 1 : 0][q > 0.994 ? 1 : 0]; // tiny leaves / bone-pale stone chips, not uniform confetti
+        // A dark, broken waterline grades through gravel and sand into the neighbouring habitat.
+        // This changes only ground colour: the carved bank, river mask and shoreline props are untouched.
+        if (shore < 1.05) {
+          const bank = evil ? shore < 0.28 ? wet : mire : shore < 0.18 ? wet : shore < 0.52 ? gravel : sand;
+          const t = shore < 0.48 ? 1 : 1 - smooth(0.48, 1.05, shore);
+          if (q > 0.08 || shore < 0.28) { c = mix(c, pick(bank, k), t); turf = t > 0.5 ? 200 : 255; }
+        }
+        // Soft, ragged shoulders and two subtle wagon ruts make the existing lanes feel travelled.
+        if (lane < 1.34) {
+          const road = pick(evil ? clay : dirt, k), edge = 1 - smooth(0.8, 1.34, lane + shoulders(i, j) * 0.055);
+          c = mix(c, road, edge); turf = edge > 0.45 ? 200 : 255;
+          if (lane < 0.96) {
+            const rut = 1 - smooth(0.07, 0.2, Math.abs(lane - 0.56));
+            c = mix(c, evil ? peat[2] : dirt[1], rut * 0.28);
+            if (q > 0.978) c = gravel[(q * 100 | 0) % gravel.length];
+          }
+        }
         // The forecourt before each keep's gate: a flagged apron at the gate, then a mown parade ground.
         for (const C of courts) {
           const u = (x - C.face) * C.dir, v = Math.abs(y - C.axis);
