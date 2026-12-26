@@ -63,6 +63,72 @@ export class Pen {
 const TEAM = [{ main: '#2f6fe0', dark: '#1b3f92', trim: '#f2c84b' }, { main: '#d3301f', dark: '#7c1717', trim: '#2b2430' }];
 const SKIN = ['#e8b588', '#7f9c4a'], STEEL = '#c3c9d6', IRON = '#5d5866', WOOD = '#7a4e2c';
 
+// Ships share the same world-space convention as units (+z bow, yaw radians), but the origin
+// floats at the actual ocean plane. x/y are the caller's interpolated hull centre. No world state mutation.
+export function drawShip(p, u, t, night = 0) {
+  const s = u.s === GOOD ? 0 : 1, galley = u.type === 'galley', cargo = u.type === 'shipping';
+  const L = galley ? 1.60 : cargo ? 1.44 : .95, W = galley ? .66 : cargo ? .83 : .53;
+  const seed = (u.id || 0) * 1.618, phase = t * 1.5 + seed, wreck = !!u.wreck;
+  const y = -.3 + (wreck ? -.22 : .035 + Math.sin(phase) * .035);
+  const trim = s ? '#751e23' : '#2f6bb0', wood = s ? '#574033' : '#b48a58', dark = s ? '#29212a' : '#674a35';
+  const rail = s ? '#806251' : '#dec294', cloth = s ? '#76403c' : '#e4d8b4';
+  p.flash = !wreck && u.flash > 0 ? .3 : 0;
+  p.at(u.x,y,u.y,u.face ?? u.dir ?? 0,1,wreck ? .31 : Math.sin(phase+1.2)*.022);
+  // Three overlapping tapered courses follow the hull's planform, with an elevated fore/aft sheer.
+  for(let i=0;i<5;i++) {
+    const z = (i-2)*L*.18, taper = [ .52,.86,1,.92,.43 ][i];
+    p.box(0,-.035,z,W*taper*.78,.19,L*.205,dark);
+    p.box(0,.095,z,W*taper,.13,L*.205,wood);
+    p.box(0,.175,z,W*taper*.90,.055,L*.22,galley && i===4?rail:wood);
+    for(const side of [-1,1]) p.box(side*W*taper*.46,.205,z,.055,.13,L*.20, i%2 ? trim : dark);
+  }
+  // Bow stem, rudder, and a distinctive pointed prow. Dark faction's prow is bound with bone.
+  p.box(0,.18,L*.50,.095,.37,.085,rail,.28)
+    .box(0,.065,-L*.53,.065,.19,.18,dark,-.16);
+  if (s) p.put('cone',0,.42,L*.46,.16,.26,.16,'#d7c5a3',.4);
+  else p.box(0,.32,L*.43,.11,.14,.12,trim);
+  if (wreck) { // Preserve the hull silhouette as a visible wreck, without upright fictional crew or gear.
+    p.box(.08,.20,.03,.08,.66,.075,rail,0,0,1.04);
+    p.flash=0; p.flat(); return;
+  }
+  const mastZ = cargo ? -.14 : galley ? -.05 : .03, mastH = cargo ? 1.14 : galley ? .85 : .63;
+  p.box(0,.27+mastH*.5,mastZ,.065,mastH,.065,dark);
+  const sailW = cargo ? .81 : galley ? .58 : .44;
+  p.box(0,.46+mastH*.70,mastZ,sailW+.08,.046,.046,rail);
+  for (let i=0;i<4;i++) {
+    const q=(i+.5)/4, width=sailW*(.48+q*.52), sway=Math.sin(t*2.6+seed+i*.32)*.025;
+    p.box(0,.34+mastH*(.28+q*.59),mastZ+sway+.045,width,mastH*.17,.047,i===1?trim:cloth,0,0,s?.07:0);
+  }
+  p.box(.13,.32+mastH,mastZ,.23,.13,.035,trim,0,.08,Math.sin(t*4+seed)*.09);
+  if (galley) {
+    // Oars are paired and sweep slowly while moving; tiny deck-mounted fantasy gun silhouettes.
+    for(const side of [-1,1]) {
+      for(let i=0;i<3;i++){
+        const z=(i-1)*.39-.18, sweep=u.moving?Math.sin(t*5+seed+i*.35)*.3:0;
+        p.bend(side*W*.44,.15,z,0,sweep,-side*.38)
+          .box(side*.23,0,0,.46,.035,.055,rail).box(side*.48,0,0,.21,.055,.11,wood).flat();
+      }
+      p.box(side*.20,.29,.36,.18,.15,.21,dark);
+      p.put('drum',side*.20,.37,.40,.15,.20,.15,s?'#6c5c60':'#677488',Math.PI/2);
+      p.box(side*.2,.38,.50,.13,.13,.07,dark);
+    }
+  } else if (cargo) {
+    for (const [cx,cz] of [[-.17,.38],[.17,.38],[-.15,.1],[.16,-.43]]) {
+      p.box(cx,.29,cz,.23,.20,.24,dark).box(cx,.405,cz,.235,.035,.245,wood)
+        .box(cx,.31,cz-.12,.23,.04,.025,rail);
+    }
+  } else {
+    p.put('drum',.12,.29,-.24,.26,.20,.26,wood).put('drum',.12,.405,-.24,.27,.035,.27,rail);
+    p.box(-.13,.24,.22,.24,.09,.31,s?'#776958':'#c5b28b');
+    for(let i=0;i<3;i++) p.put('blob',-.23+i*.09,.295,.21,.065,.05,.065,trim);
+    if (u.fish || u.cargo) for(let i=0;i<2;i++) p.box(.06+i*.1,.43,-.24,.045,.15,.07,s?'#b9b4a0':'#c2cee1',0,0,(i-.5)*.48);
+  }
+  // A single helmsman makes the scale of the different hulls clear.
+  p.box(0,.36,-L*.35,.16,.22,.14,trim).put('blob',0,.54,-L*.35,.14,.15,.14,SKIN[s]);
+  if(night>.45) p.glow(-W*.34,.29,-L*.41,.07,.08,.07,s?'#ff6d2c':'#eed3a5');
+  p.flash=0; p.flat();
+}
+
 // ---------- units ----------
 export function drawUnit(p, u, x, y, z, dir, t, alpha = 1) {
   p.flash = u.flash > 0 ? 0.45 : 0;
@@ -382,7 +448,7 @@ export function drawBuilding(p, b, t, night) {
   }
   p.at(x, 0, z);
   // Art is drawn for a nominal footprint (2×2, keeps 3×3, barracks/stable 3×2, towers 1×1); scale safely onto the real w×h.
-  const nom = b.type === 'keep' ? [3, 3] : (b.type === 'barracks' || b.type === 'stable') ? [3, 2] : (b.type === 'tower' || b.type === 'home') ? [1, 1] : [2, 2];
+  const nom = b.type === 'keep' ? [3, 3] : (['barracks', 'stable', 'dock', 'shipyard'].includes(b.type)) ? [3, 2] : (b.type === 'tower' || b.type === 'home') ? [1, 1] : [2, 2];
   if (b.w !== nom[0] || b.h !== nom[1]) p.span(b.w / nom[0], b.h / nom[1]);
   const window_ = (wx, wy, wz, w = 0.2, h = 0.28) => lit ? p.glow(wx, wy, wz, w, h, 0.06, win) : p.box(wx, wy, wz, w, h, 0.06, '#26283a');
   const door = (dx, dz, w = 0.5, h = 0.65) => p.box(dx, h / 2, dz, w + 0.14, h + 0.12, 0.08, BEAM[s]).box(dx, h / 2, dz + 0.03, w, h, 0.08, '#1a141a');
@@ -906,6 +972,93 @@ export function drawBuilding(p, b, t, night) {
       if (G) { p.box(0, .82, .2, .5, .14, .34, G[0]).box(0, .92, .2, .3, .08, .22, G[1]); if (b.stall === 'gems') p.glow(0, .95, .2, .1, .08, .1, '#8fd0ff'); }
       break;
     }
+    case 'dock': { // A little open-sided net loft and a working jetty; south is the water-facing edge.
+      const beam = s ? '#34292b' : '#755039', deck = s ? '#675044' : '#ad905f', cap = s ? '#a78d71' : '#d9c7a0';
+      // Timber boards extend to the southern edge. The gaps expose the sea beneath the pilings.
+      for (let i = 0; i < 9; i++) p.box(-1.32 + i * .33, .08, .25, .315, .13, 1.44, i % 3 ? deck : (s ? '#4c3c39' : '#93774e'));
+      for (const px of [-1.28, -.45, .45, 1.28]) {
+        p.box(px, -.19, .85, .15, .72, .15, beam).box(px, .22, .85, .21, .1, .21, cap);
+        p.box(px, -.18, -.4, .12, .65, .12, beam);
+      }
+      // The loft's roof never obscures the fishing deck, crates or the net trolley.
+      for (const px of [-1.19, -.08]) for (const zz of [-.88, -.04]) p.box(px, .57, zz, .11, 1.08, .11, beam);
+      if (!s) {
+        gable(-.64, 1.1, -.47, 1.54, .44, .98, '#527a9d', '#365578');
+        p.box(-.64, .46, -.88, 1.18, .7, .08, '#b9ac86');
+      } else {
+        hideCap(-.65, 1.05, -.47, 1.58, .48, 1.07, '#6b4338', '#35262f');
+        horn(p, -1.3, .86, -.05, .075, .48, -.32, '#d9c9aa');
+        horn(p, .06, .86, -.05, .075, .48, .32, '#d9c9aa');
+        p.box(-.65, .69, -.92, 1.05, .52, .08, '#4d3734');
+      }
+      p.box(.87, .52, -.65, .07, 1.0, .07, beam).box(.14, .52, -.65, .07, 1.0, .07, beam)
+        .box(.50, .92, -.65, .84, .065, .07, beam);
+      for (let i = 0; i < 4; i++) p.box(.22+i*.18,.65,-.65,.028,.52,.025,s?'#9d927e':'#c6b798',0,0,(i-1.5)*.13);
+      p.box(.5,.55,-.65,.65,.024,.025,cap).box(.5,.72,-.65,.65,.024,.025,cap);
+      for (const cx of [-.94,-.44]) p.put('drum',cx,.28,.36,.32,.32,.32,beam).put('drum',cx,.43,.36,.34,.035,.34,cap);
+      p.box(.75,.27,.55,.47,.3,.35,beam).box(.75,.43,.55,.48,.04,.35,cap);
+      if (night > .35 || s) p.glow(-1.17,.83,-.04,.09,.13,.08,s?'#f46928':'#ffd89f');
+      break;
+    }
+    case 'shipyard': { // A curved unfinished hull on launching ways, a timber gantry and winch.
+      const wood = s ? '#4d3632' : '#a97843', dark = s ? '#292228' : '#63462e';
+      const rail = s ? '#776359' : '#d9bd85';
+      for (const xx of [-.59,.22]) {
+        p.box(xx,.1,.15,.10,.16,1.62,dark).box(xx,.205,.15,.055,.06,1.64,rail);
+        for (const zz of [-.58,-.1,.38,.81]) p.box(xx,.065,zz,.25,.11,.12,wood);
+      }
+      for (const zz of [-.53,-.17,.22,.56]) {
+        const w = .26 + (1-Math.abs(zz)*1.2)*.35;
+        p.box(-.17,.29,zz,w,.10,.32,wood);
+        for (const sign of [-1,1]) p.box(-.17+sign*w*.43,.49,zz,.09,.40,.08,rail,0,0,-sign*.31);
+      }
+      p.box(-.17,.43,.16,.045,.38,1.75,dark).box(-.17,.68,.83,.10,.42,.075,wood, .27);
+      // The mast crane forms a distinctive open silhouette, not a solid workshop block.
+      const X=1.04;
+      p.box(X,.95,-.52,.18,1.82,.18,dark).box(X,.11,-.52,.45,.21,.45,STONE2[s]);
+      p.box(X-.48,1.86,-.52,1.22,.14,.13,wood).box(X-.24,1.4,-.52,.10,.8,.12,wood,0,0,-.70);
+      p.box(X-1.01,1.43,-.52,.035,.74,.035,rail).put('drum',X-1.01,1.04,-.52,.14,.1,.14,dark);
+      p.put('drum',X,.43,.22,.38,.2,.38,dark).box(X,.55,.22,.62,.07,.08,rail,0,.28);
+      if (s) {
+        p.box(-1.16,.57,-.59,.12,1.08,.12,dark).box(-1.16,.57,.04,.12,1.08,.12,dark);
+        hideCap(-1.09,1.07,-.29,.69,.40,.94,'#68413b','#342929');
+        p.box(X,.89,-.38,.28,.44,.04,'#96332c');
+        horn(p,X,1.99,-.52,.07,.31,.23,'#d9c9aa');
+      } else {
+        p.box(-1.10,.42,-.38,.51,.83,.85,WALL[0]); gable(-1.10,.83,-.38,.70,.44,1.01,ROOF[0],ROOF2[0]);
+        window_(-1.10,.57,.05,.19,.18); p.box(X,.89,-.38,.28,.44,.04,TEAM[0].main);
+      }
+      for (let i=0;i<3;i++) p.box(.65-i*.02,.09+i*.09,.66,.70,.08,.17, i%2?dark:wood,0,.09*i);
+      break;
+    }
+    case 'navy': { // Maritime academy: charts, signal pennants and a lookout instead of another generic barracks.
+      if (!s) {
+        p.box(-.30,.11,-.08,1.35,.22,1.65,STONE2[0]).box(-.30,.71,-.08,1.21,1.13,1.45,WALL[0]);
+        gable(-.30,1.31,-.08,1.52,.57,1.69,ROOF[0],ROOF2[0]);
+        door(-.55,.68,.31,.56); window_(.08,.8,.67,.25,.34);
+        p.box(.58,.78,-.45,.55,1.56,.63,STONE[0]).box(.58,1.58,-.45,.78,.15,.82,STONE2[0]);
+        for(const xx of [.29,.87]) for(const zz of [-.73,-.17]) p.box(xx,1.83,zz,.075,.43,.075,WOOD);
+        p.put('pyr',.58,2.14,-.45,.85,.37,.89,ROOF[0]);
+        p.box(-.30,1.83,-.08,.60,.08,.13,'#d9bd85');
+      } else {
+        p.put('drum',-.28,.46,-.08,1.5,.91,1.58,'#4b3332');
+        hideCap(-.28,.89,-.08,1.74,.61,1.77,'#8a3a34','#3e292e');
+        door(-.40,.69,.35,.61);
+        p.put('drum',.58,.62,-.46,.64,1.24,.72,'#3d3035').put('drum',.58,1.35,-.46,.86,.21,.83,'#6b5550');
+        for(const xx of [.27,.87]) for(const zz of [-.74,-.18]) horn(p,xx,1.53,zz,.065,.44,(.57-xx)*.7,'#d8c8a7');
+        p.box(.58,1.49,-.10,.21,.18,.05,'#cab99c').glow(.58,1.47,-.06,.11,.045,.018,'#ff6324');
+        // Bone signal rack and a shield-like red insignia on the circular wall.
+        p.put('blob',-.85,.60,.29,.26,.30,.09,'#87342c').box(-.85,.60,.35,.055,.26,.035,'#d4c7a7');
+        for(const off of [-.12,.12]) p.put('cone',-.54+off,1.04,.67,.085,.27,.085,'#c7b494',.1,0,-off*3);
+      }
+      // Hanging ensign and the chart chest on a weather-beaten bench.
+      p.box(-.89,.8,.62,.06,1.6,.06,BEAM[s]);
+      p.box(-.70,1.44,.62,.35,.29,.04,TEAM[s].main);
+      p.box(-.70,1.44,.648,.09,.25,.02,s?'#d4c7a7':'#f2d576');
+      p.box(.44,.28,.58,.63,.1,.51,BEAM[s]).box(.44,.36,.58,.42,.07,.34,s?'#a99b78':'#e5d3a9',0,-.18);
+      p.box(.46,.4,.58,.27,.014,.026,s?'#7b3b32':'#4d7da0',0,.18);
+      break;
+    }
     case 'fishery': { // Good: a mossy plank fishing shack with an upturned boat and a net on poles; Evil: a tarred stilt shack
       // under a hide roof, with a skull lantern and bone hooks. The drying rack fills with what the fisher has landed (b.landed).
       const hung = Math.min(4, b.landed || 0);
@@ -985,7 +1138,7 @@ export function drawBuilding(p, b, t, night) {
     }
   }
   if (b.type === 'home') home(p, b, t, lit, win);
-  if (b.w > 1 && b.type !== 'keep' && b.type !== 'farm') streetProps(p.at(x, 0, z), b, t);
+  if (b.w > 1 && !['keep', 'farm', 'dock', 'shipyard', 'navy'].includes(b.type)) streetProps(p.at(x, 0, z), b, t);
   p.flash = 0;
 }
 
