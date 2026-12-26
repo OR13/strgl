@@ -9,26 +9,29 @@
 //   friend while the friend lives: a small bonus to the unit's own trade (damage and healing, or loads carried).
 //   grief  the friend dies: the bonus is gone, the survivor mourns on the spot when off duty and works or fights worse
 //          until the grief runs out. Then they are free to make a new friend.
-//   duel   two off-duty Evil brawlers (thralls, swords, pikes, cavalry) walk up and strike each other with their real
-//          attacks. Nobody else is ever hurt. Half of duels are to the death; the rest end when one yields. Winning
-//          bloods the victor for the rest of their own life: a kill is worth a whole level, an honest yield half a
-//          level, at most maxBlood levels. Per level fighters deal 30% more and take 13% less, thralls carry 30% more.
-//          Yields are guarded against farming: they count only up to yieldCap (one level), only against a peer (not a
-//          much smaller unit) and never twice against the same opponent. It pays nothing else, counts for no kill and
-//          no hero recruitment, and dies with the winner.
+//   duel   two off-duty Evil adults (any class: thralls, soldiers, drummers, and heroes with nothing to hunt) walk up
+//          and brawl. Never to the death: each blow is applied directly to the opponent alone (no missile, fire, drain or
+//          splash, so no delayed or collateral harm), clamped so nobody drops below floor of their health, and the
+//          brawl ends when one yields. An honest completed brawl bloods BOTH for the rest of their own life, half a level
+//          each. Per level fighters deal 30% more and take 13% less, thralls carry 30% more. Guarded against farming:
+//          it counts only up to yieldCap (one level), only against a peer (not a much smaller unit) and never twice
+//          against the same partner. A brawl broken off (a raid, an alarm, the muster) or timed out pays nobody. It
+//          pays nothing else, counts for no kill, no hero experience or recruitment, and dies with the unit.
 //   spar   an off-duty Evil soldier may be dared by one of the town's little skeletons (civilians.js referees the bout).
 //          Play only: nobody is hurt, the grown-up earns nothing, and rests a long while before another.
-import { HEROES, GOOD, EVIL } from './data.js';
+import { HEROES, UNITS, GOOD, EVIL } from './data.js';
 import { rng } from './map.js';
 
 export const SOCIAL = {
   near: 6, meetTime: 9, talkTime: 4, sayEvery: 0.9, talkEvery: [7, 15], again: [40, 70], maxTalks: 2,
   friend: 1.08, grief: 0.85, griefTime: 22, mournTime: 2.5,
-  duelFirst: 80, duelEvery: [100, 160], duelRetry: [6, 12], duelTime: 26, mortal: 0.5, yieldAt: 0.35, duelHp: 0.8,
+  duelFirst: 80, duelEvery: [100, 160], duelRetry: [6, 12], duelTime: 26, yieldAt: 0.35, duelHp: 0.8,
   minWorkers: 8, minSoldiers: 5, maxBlood: 2, bloodDmg: 0.30, bloodArmour: 0.13, bloodWork: 0.30,
-  yieldGain: 0.5, yieldCap: 1, yieldPeer: 0.75, // a yield: half a level, never past one level, only over a unit at least 3/4 the winner's size
+  yieldGain: 0.5, yieldCap: 1, yieldPeer: 0.75, // a brawl: half a level each, never past one level, only against a partner at least 3/4 one's own size
+  floor: 0.3, reach: 1.2, // a brawl blow never takes anyone below 30% health; even archers and casters close to arm's length
 };
-export const BRAWLERS = ['worker', 'melee', 'pike', 'heavy'];
+export const BRAWLERS = ['worker', 'melee', 'pike', 'heavy']; // the grown-ups a little skeleton may dare (civilians.js)
+export const FIGHTERS = ['worker', 'melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy', 'bard', 'champion', 'ranger', 'archmage']; // every Evil adult who may brawl off duty
 const K = SOCIAL, ARMOURED = ['melee', 'pike', 'heavy'];
 const key = (a, b) => a < b ? a + ':' + b : b + ':' + a;
 
@@ -39,7 +42,7 @@ export class Social {
     this.bonds = new Map(); // 'idA:idB' -> [unitA, unitB], living friends only
     this.next = [20 + this.rand() * 10, K.duelFirst + this.rand() * 40];
     this.quiet = false;     // true: nobody new is paired up (tests of other systems; existing pairs and bonds carry on)
-    this.sweep = 0; this.stats = { talks: 0, bonds: 0, duels: 0, slain: 0, yields: 0, honours: 0 };
+    this.sweep = 0; this.stats = { talks: 0, bonds: 0, duels: 0, yields: 0, honours: 0 };
   }
   span([a, b]) { return a + this.rand() * (b - a); }
 
@@ -54,7 +57,10 @@ export class Social {
   // Off duty and unhurried: a soldier waiting in the ranks with no enemy in mind, a worker gathering. Never anyone
   // marching, fighting, building, repairing, eating, lost, or sent on a town errand (u.errand, reserved for those).
   free(u) {
-    if (u.hp <= 0 || u.s > 1 || u.lost || u.errand || HEROES[u.type] || u.type === 'bard') return false; // musicians keep their own step (sim.stepBard)
+    if (u.hp <= 0 || u.s > 1 || u.lost || u.errand || u.summon) return false;
+    // Heroes and musicians are off duty only while the sim finds them nothing to do (no camp, isle, rival, meal or
+    // tune): sim marks u.easy each tick it hands them to act(); a stale mark means duty called them away.
+    if ((HEROES[u.type] || u.type === 'bard') && !(u.s===EVIL && u.easy >= this.sim.time - 0.2 && !u.hunt && !u.rest && !u.meal && !u.sing && this.sim.duel?.seat?.[u.s] !== u)) return false;
     return u.type === 'worker' ? u.state === 'gather' : u.state === 'guard' && !u.target;
   }
   // Free, not already engaged, rested since the last time, and at a natural pause: soldiers only while the ranks are
@@ -62,7 +68,7 @@ export class Social {
   idle(u) {
     const g = this.sim, t = g.time;
     if (!this.free(u) || u.social || t < (u.socialAt ?? u.born + 15) || u.grief > t) return false;
-    return u.type === 'worker' ? !u.carry : u.drill === 'dress' && g.waveAt - t > 14;
+    return u.type === 'worker' ? !u.carry : (HEROES[u.type] || u.drill === 'dress') && g.waveAt - t > 14;
   }
   // The town is under attack, or was moments ago.
   emergency(s) {
@@ -79,7 +85,7 @@ export class Social {
     const g = this.sim, t = g.time;
     for (const p of this.pairs) {
       if (p.over) continue;
-      if (!this.holds(p) || (p.kind === 'talk' && this.emergency(p.s))) { this.end(p, 'broken'); continue; }
+      if (!this.holds(p) || this.emergency(p.s)) { this.end(p, 'broken'); continue; } // a broken-off brawl pays nobody
       if (p.phase === 'talk' && t >= p.sayAt) { // they take turns
         p.sayAt = t + K.sayEvery; p.speaker = p.speaker === p.a ? p.b : p.a; p.speaker.swing = 0.35;
         g.emit('chat', { s: p.s, x: p.speaker.x, y: p.speaker.y, fond: p.a.friend === p.b.id });
@@ -96,7 +102,7 @@ export class Social {
     const g = this.sim, t = g.time, duel = s === EVIL;
     this.next[s] = t + this.span(duel ? K.duelRetry : K.talkEvery);
     if (this.quiet || this.emergency(s) || this.pairs.filter(p => p.s === s).length >= (duel ? 1 : K.maxTalks)) return;
-    const pool = g.units.filter(u => u.s === s && this.idle(u) && (!duel || (BRAWLERS.includes(u.type) && (u.blood || 0) < K.maxBlood && u.hp >= u.max * K.duelHp)));
+    const pool = g.units.filter(u => u.s === s && this.idle(u) && (!duel || (FIGHTERS.includes(u.type) && (u.blood || 0) < K.yieldCap && u.hp >= u.max * K.duelHp)));
     if (pool.length < 2) return;
     const a = pool[(this.rand() * pool.length) | 0], worker = a.type === 'worker';
     if (duel) { // never thin a town that is already short of hands or of soldiers
@@ -104,14 +110,14 @@ export class Social {
       if (n < (worker ? K.minWorkers : K.minSoldiers)) return;
     }
     const c = g.regionAt(a.x, a.y); let b = null, bd = K.near;
-    for (const o of pool) if (o !== a && (o.type === 'worker') === worker && g.regionAt(o.x, o.y) === c) {
+    for (const o of pool) if (o !== a && (o.type === 'worker') === worker && g.regionAt(o.x, o.y) === c && (!duel || (Math.min(a.max,o.max)>=K.yieldPeer*Math.max(a.max,o.max) && !a.brawled?.has(o.id) && !o.brawled?.has(a.id)))) {
       const d = Math.hypot(o.x - a.x, o.y - a.y) - (o.id === a.friend ? 3 : 0); // an old friend is worth a longer walk
       if (d < bd) { bd = d; b = o; }
     }
-    if (b) this.start(duel ? 'duel' : 'talk', a, b, duel && this.rand() < K.mortal);
+    if (b) this.start(duel ? 'duel' : 'talk', a, b);
   }
-  start(kind, a, b, mortal = false) {
-    const t = this.sim.time, p = { kind, s: a.s, a, b, phase: 'meet', at: t, until: t + K.meetTime, mortal, speaker: null, sayAt: 0, over: false, why: null };
+  start(kind, a, b) {
+    const t = this.sim.time, p = { kind, s: a.s, a, b, phase: 'meet', at: t, until: t + K.meetTime, speaker: null, sayAt: 0, over: false, why: null };
     a.social = b.social = p; this.pairs.push(p);
     if (kind === 'duel') { this.stats.duels++; this.next[a.s] = t + this.span(K.duelEvery); this.sim.emit('challenge', { s: a.s, x: a.x, y: a.y, tx: b.x, ty: b.y }); }
     return p;
@@ -148,31 +154,32 @@ export class Social {
       }
       face(); return true;
     }
-    if (g.dist(u, o) > g.range(u)) { g.approach(u, o, dt); return true; }
+    if (g.dist(u, o) > Math.min(g.range(u), K.reach)) { g.approach(u, o, dt); return true; }
     if (p.phase === 'meet') { p.phase = 'fight'; p.until = g.time + K.duelTime; }
     face();
     if (u.cd <= 0) this.strike(p, u, o);
     return true;
   }
-  // One real blow, on the chosen opponent and nobody else. The victim's side gets no kill for it.
+  // One brawl blow, on the chosen opponent and nobody else, applied directly (never through sim.hurt or a missile: no
+  // splash, burn, drain, hero credit or kill) and clamped to the floor, so nobody ever dies of it, then or later.
   strike(p, u, o) {
-    const g = this.sim, d = g.dmg(u) * (u.type === 'pike' && o.type === 'heavy' ? 2 : 1);
-    u.cd = g.cooldown(u); u.swing = 0.35;
-    g.hurt(o, d, u.s); o.by = -1;
+    if(p.over||u.hp<=0||o.hp<=0||this.emergency(p.s)){this.end(p,'broken');return;}
+    const g = this.sim, base = Math.max(g.dmg(u), UNITS.worker.dmg) * (u.type === 'pike' && o.type === 'heavy' ? 2 : 1); // a drummer still has fists
+    u.cd = g.cooldown(u); u.swing = 0.35; u.dir = Math.atan2(o.x - u.x, o.y - u.y);
+    const d = Math.max(0, Math.min(Math.max(o.max*.085,Math.min(o.max*.18,base*this.armour(o))), o.hp - o.max * K.floor));
+    o.hp -= d; o.flash = 0.12; o.calm = g.time;
     g.emit('hit', { x: (u.x + o.x) / 2, y: (u.y + o.y) / 2, heavy: u.type === 'heavy', duel: true });
-    if (o.hp <= 0) {
-      o.feud = u.id; u.blood = Math.min(K.maxBlood, (u.blood || 0) + 1); this.stats.slain++;
-      g.emit('blooded', { s: u.s, unit: u.type, x: u.x, y: u.y, blood: u.blood });
-      this.end(p, 'death');
-    } else if (!p.mortal && o.hp < o.max * K.yieldAt) {
+    if (o.hp < o.max * K.yieldAt) {
       this.stats.yields++; g.emit('yield', { s: o.s, x: o.x, y: o.y });
-      const b = u.blood || 0;
-      if (b < K.yieldCap && o.max >= u.max * K.yieldPeer && u.beat !== o.id) { // an honest win over a peer, once per opponent
-        u.blood = Math.min(K.yieldCap, b + K.yieldGain); u.beat = o.id; this.stats.honours++;
-        g.emit('blooded', { s: u.s, unit: u.type, x: u.x, y: u.y, blood: u.blood, yield: true });
-      }
       this.end(p, 'yield');
+      if(Math.min(u.max,o.max)>=K.yieldPeer*Math.max(u.max,o.max)&&!u.brawled?.has(o.id)&&!o.brawled?.has(u.id))for (const [x, y] of [[u, o], [o, u]]) this.honour(x, y); // only now, the brawl honestly completed: both are blooded
     }
+  }
+  honour(u, o) {
+    const b = u.blood || 0, seen = u.brawled ||= new Set();
+    if (u.hp <= 0 || b >= K.yieldCap || o.max < u.max * K.yieldPeer || seen.has(o.id)) return; // capped, peers only, once per partner
+    seen.add(o.id); u.blood = Math.min(K.yieldCap, b + K.yieldGain); this.stats.honours++;
+    this.sim.emit('blooded', { s: u.s, unit: u.type, x: u.x, y: u.y, blood: u.blood, yield: true });
   }
 
   // ---------- death ----------

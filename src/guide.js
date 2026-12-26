@@ -268,6 +268,7 @@ export function makeGuide({ root, sim, me, live, onBack }) {
     const powers = Object.values(data.GOD_POWERS || {}).filter(power => power.side === s);
     if (powers.length) out.push(section('God powers',
       para('Win a one-on-one hero duel to unlock your faction’s powers. Select a power beneath your health statue, then tap the battlefield.'),
+      ...(s===1?[para('Off-duty Evil adults brawl with peers. Both earn a bounded lifetime blooded perk on a completed nonlethal bout; interrupted brawls earn nothing. These are separate from the sanctioned hero duels.')]:[]),
       ...powers.map(p => para(`${p.name} · ${p.cooldown}s cooldown. ${p.description} ${p.target}`))));
     out.push(section('Signatures and faction magic',
       para(`Both sides deal and heal the same amounts; the rider differs. ${s === 0 ? `Good's signatures ward allies within ${SPELLS.sig.wardR} of the blow: they take ${pct(SPELLS.ward.cut)}% less damage for ${SPELLS.ward.secs}s.` : `Evil's signatures curse those struck: they deal ${pct(SPELLS.curse.cut)}% less damage for ${SPELLS.curse.secs}s.`} Wards and curses refresh, never stack, and never touch neutral creeps.`),

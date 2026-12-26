@@ -838,6 +838,7 @@ export class Sim {
 
   // ---------- units ----------
   stepUnit(u, dt) {
+    u.easy=-Infinity; // refreshed only if a special unit actually reaches its off-duty social/drill turn
     if (u.moving > 0) u.moving--;
     if (u.flash > 0) u.flash -= dt;
     if (u.swing > 0) u.swing -= dt;
@@ -873,7 +874,7 @@ export class Sim {
     if (u.target && u.target.hp <= 0) { u.target = this.findTarget(u); this.defendAim(u); }
     if (u.slot && (u.slot.t !== u.target || u.slot.t.hp <= 0)) u.slot = null;
 
-    if (u.type === 'caster' && this.clericHeal(u)) return;
+    if (u.type === 'caster' && !this.social.feuding(u) && this.clericHeal(u)) return;
     if (u.type === 'bard') return this.stepBard(u, dt);
 
     let t = u.target;
@@ -922,6 +923,7 @@ export class Sim {
         const h = u.hunt = u.rest ? null : this.huntRival(u); // no camp left: look for the enemy's hero instead
         if (h) { if (h.t || Math.hypot(h.x - u.x, h.y - u.y) > 0.6) this.approach(u, h.t || h, dt); else u.dir = u.s ? -1.5708 : 1.5708; return; }
       }
+      if(HEROES[u.type]&&u.s===EVIL&&!u.rest)u.easy=this.time;
       if (this.social.act(u, dt)) return; // talking, duelling or mourning: the ranks can wait
       return this.drillStep(u, dt);
     }
@@ -973,7 +975,7 @@ export class Sim {
       return;
     }
     if (u.hp < u.max) u.hp = Math.min(u.max, u.hp + dt * 1.5);
-    if (!busy) this.drillStep(u, dt);
+    if (!busy) { if(u.s===EVIL){u.easy=this.time;if(this.social.act(u,dt))return;} this.drillStep(u, dt); }
   }
   // ---------- formation drill ----------
   // Soldiers waiting for the next wave parade on the road in front of their keep: one rank per class, pikes in front,

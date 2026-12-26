@@ -6,7 +6,7 @@ import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNIT
 import { W, H, MID, REAR, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge } from '../src/map.js';
 import { WILD, HUNT, SPIT, KINDS, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
-import { SOCIAL } from '../src/social.js';
+import { SOCIAL, FIGHTERS } from '../src/social.js';
 import { PETS } from '../src/pets.js';
 import { CIV } from '../src/civilians.js';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -1997,7 +1997,7 @@ const tests = {
     const g=new Sim({seed:5}),S=g.sides[0],so=g.social;g.waveAt=1e9;so.quiet=true;
     for(let i=0;i<60;i++)g.step();g.events.length=0;
     const [a,b,c]=g.units.filter(u=>u.s===0&&u.type==='worker'&&u.state==='gather');
-    a.x=5.5;a.y=11.5;b.x=9.5;b.y=12.5;c.x=7.5;c.y=13.5;for(const u of [a,b,c]){u.carry=0;u.px=u.x;u.py=u.y;}
+    const court=S.court;a.x=court.face+1.5;a.y=court.axis;b.x=court.face+5.5;b.y=court.axis;c.x=court.face+3.5;c.y=court.axis+1;for(const u of [a,b,c]){u.carry=0;u.px=u.x;u.py=u.y;}
     assert.equal(so.labour(a),1);const gap0=Math.hypot(a.x-b.x,a.y-b.y);
     const p=so.start('talk',a,b);let chats=0,faced=0,friends=0,talked=0,maxStep=0;const ev=[];
     for(let i=0;i<20*20&&!p.over;i++){
@@ -2015,7 +2015,7 @@ const tests = {
     const load=u=>{u.kind='gold';u.carry=0;u.x=S.mine.x-.3;u.y=S.mine.y+1;u.timer=1.59;u.social=null;g.stepWorker(u,.05);return u.carry;};
     assert.ok(Math.abs(load(a)/load(c)-SOCIAL.friend)<1e-9);
     // No stacking: more talk makes no second friend for either, and a third party stays friendless.
-    for(const [x,y] of [[a,c],[a,b]]){x.x=5.5;x.y=11.5;y.x=6.6;y.y=11.5;x.carry=y.carry=0;const q=so.start('talk',x,y);for(let i=0;i<12*20&&!q.over;i++)g.step();assert.equal(q.why,'done');}
+    for(const [x,y] of [[a,c],[a,b]]){x.x=S.court.face+2.5;x.y=S.court.axis;y.x=S.court.face+3.6;y.y=S.court.axis;x.carry=y.carry=0;const q=so.start('talk',x,y);for(let i=0;i<12*20&&!q.over;i++)g.step();assert.equal(q.why,'done');}
     assert.equal(so.bonds.size,1);assert.equal(a.friend,b.id);assert.ok(!c.friend);assert.equal(so.labour(a),SOCIAL.friend);
     // Soldiers get the same share on damage; a cleric on healing.
     const bk=g.place(0,'barracks',0,true)||Object.assign(g.standing(0,'barracks'),{done:true,progress:1}),m=g.spawn(0,'melee',bk),n=g.spawn(0,'melee',bk);const base=g.dmg(m);
@@ -2024,7 +2024,7 @@ const tests = {
   'social: a friend\'s real death ends the bonus, leaves a mourning survivor with a temporary penalty, then expires and is cleaned up'(){
     const g=new Sim({seed:5}),so=g.social;g.waveAt=1e9;so.quiet=true;for(let i=0;i<60;i++)g.step();g.events.length=0;
     const [a,b]=g.units.filter(u=>u.s===0&&u.type==='worker'&&u.state==='gather');
-    a.x=5.5;a.y=11.5;b.x=6.6;b.y=11.5;a.carry=b.carry=0;const p=so.start('talk',a,b);for(let i=0;i<12*20&&!p.over;i++)g.step();assert.equal(a.friend,b.id);g.events.length=0;
+    const court=g.sides[0].court;a.x=court.face+2.5;a.y=court.axis;b.x=court.face+3.6;b.y=court.axis;a.carry=b.carry=0;const p=so.start('talk',a,b);for(let i=0;i<12*20&&!p.over;i++)g.step();assert.equal(a.friend,b.id);g.events.length=0;
     g.hurt(b,999,1);g.step();const t0=g.time; // killed by the enemy, buried by the simulation
     assert.ok(!g.units.includes(b));assert.equal(so.bonds.size,0);assert.equal(a.friend,0);assert.equal(b.friend,0);
     assert.ok(g.events.some(e=>e.type==='grief'));assert.ok(a.grief>g.time);assert.equal(so.labour(a),SOCIAL.grief);assert.equal(so.power(a),SOCIAL.grief);
@@ -2036,64 +2036,33 @@ const tests = {
     const [c,d]=g.units.filter(u=>u.s===0&&u.type==='worker'&&u!==a);c.friend=d.id;d.friend=c.id;so.bonds.set(Math.min(c.id,d.id)+':'+Math.max(c.id,d.id),[c,d]);
     g.hurt(c,999,1);g.hurt(d,999,1);g.step();assert.equal(so.bonds.size,0);assert.ok(!g.units.some(u=>u.grief>g.time&&u!==a));
   },
-  'social: an Evil duel is fought with real blows between the two chosen only; a death is real and bloods the winner for life, by role, capped, with no other reward'(){
-    for(const type of ['melee','worker']){
-      const g=new Sim({seed:5}),S=g.sides[1],so=g.social;g.waveAt=1e9;so.quiet=true;for(const X of g.sides){X.gold=0;X.wood=0;X.rate=0;} // no income: any reward would show
-      const bk=g.place(1,'barracks',0,true);let a,b,c;
-      if(type==='melee'){[a,b,c]=[0,1,2].map(()=>g.spawn(1,'melee',bk));for(let i=0;i<16*20;i++)g.step();}
-      else{for(let i=0;i<60;i++)g.step();[a,b,c]=g.units.filter(u=>u.s===1&&u.type==='worker'&&u.state==='gather');a.x=W-6.5;a.y=25.5;b.x=W-9.5;b.y=24.5;c.x=W-8;c.y=25;for(const u of [a,b,c]){u.carry=0;u.kind='gold';}}
-      g.events.length=0;const base=g.dmg(a),losses={...S.losses},kills=g.sides.map(X=>X.kills),lost=S.lost,res=()=>['gold','wood','gems'].map(k=>S[k]),r0=res();
-      const others=g.units.filter(u=>u!==a&&u!==b),hp=new Map(others.map(u=>[u.id,u.hp])),n=g.units.length,p=so.start('duel',a,b,true);
-      let hits=0,maxStep=0,close=0;
-      for(let i=0;i<60*20&&!p.over;i++){
-        const at=[a,b].map(u=>[u.x,u.y]);g.step();[a,b].forEach((u,k)=>maxStep=Math.max(maxStep,Math.hypot(u.x-at[k][0],u.y-at[k][1])));
-        hits+=g.events.filter(e=>e.type==='hit').length;g.events.length=0;if(p.phase==='fight'&&!p.over){close++;assert.ok(g.dist(a,b)<1.3);}
-        for(const u of others)assert.ok(u.hp>=hp.get(u.id)-1e-9,'a bystander was hurt: '+u.type+' side '+u.s);
-        if(type==='worker')for(const u of [a,b])if(u.hp>0)assert.equal(u.carry,0,'no gathering during a duel');
-      }
-      assert.equal(p.why,'death',type);assert.ok(hits>=3&&close>20&&maxStep<.25,'a visible fight, on foot');
-      const w=a.hp>0?a:b,l=w===a?b:a;assert.ok(l.hp<=0&&!g.units.includes(l),'the loser is really dead');assert.equal(g.units.length,n-1);
-      assert.equal(w.blood,1);assert.ok(!w.social);assert.deepEqual(g.sides.map(X=>X.kills),kills,'nobody is credited a kill');assert.equal(S.lost,lost+1);
-      assert.deepEqual(S.losses,losses,'a duel death summons no hero');
-      if(type==='melee'){assert.deepEqual(res(),r0,'a duel pays nothing');assert.ok(Math.abs(g.dmg(w)/base-(1+SOCIAL.bloodDmg))<1e-9);assert.equal(so.armour(w),1-SOCIAL.bloodArmour);assert.equal(so.labour(c),1);
-        const h=w.hp;g.hurt(w,10,0);assert.ok(Math.abs(h-w.hp-10*(1-SOCIAL.bloodArmour))<1e-9,'and takes a little less');
-        assert.ok(!g.spawn(1,'melee',bk).blood,'nothing is inherited');assert.ok(!c.blood);}
-      else{assert.equal(so.power(w),1);assert.equal(so.armour(w),1);assert.equal(so.labour(w),1+SOCIAL.bloodWork);}
-      // Capped: a second kill is the last that counts, and a twice-blooded brawler is never picked again.
-      w.blood=SOCIAL.maxBlood;assert.equal(so.labour(w),1+SOCIAL.bloodWork*SOCIAL.maxBlood);
-      for(const u of g.units)if(u.s===1&&u!==w&&u!==c)u.socialAt=1e9;w.socialAt=c.socialAt=0;w.hp=w.max;if(type==='melee')w.drill=c.drill='dress';else w.carry=c.carry=0;
-      so.quiet=false;so.next[1]=0;S.keep.alarm=-99;so.plan(1);assert.equal(so.pairs.filter(q=>!q.over).length,0,'a twice-blooded brawler is left alone');
+  'social: every Evil adult class can complete a nonlethal peer brawl with mutual benefit and no collateral'(){
+    for(const type of FIGHTERS){
+      const g=quiet(5),S=g.sides[1],so=g.social;g.civ.adults=false;const b=hall(g,1,UNITS[type].building);
+      const a=HEROES[type]?hire(g,1,type,b):g.spawn(1,type,b);
+      const bType=HEROES[type]?(type==='champion'?'archmage':'champion'):type,home=hall(g,1,UNITS[bType].building);
+      const o=HEROES[type]?hire(g,1,bType,home):g.spawn(1,bType,home);
+      const spot=g.openNear(g.cx(S.keep)+S.court.dir*4,S.court.axis);
+      for(const u of [a,o])Object.assign(u,{x:spot[0],y:spot[1],state:type==='worker'?'gather':'guard',carry:0,target:null,drill:'dress',easy:g.time,socialAt:0,rest:false,hunt:null,meal:null,sing:0});
+      o.x+=.45;o.max=a.max;o.hp=a.max; // matched peer in controlled test
+      assert.ok(so.idle(a),type+' eligible while off duty');
+      const before=g.units.filter(u=>u!==a&&u!==o).map(u=>[u.id,u.hp]),counts=[S.lost,S.duelWins,JSON.stringify(S.losses),JSON.stringify(g.sides.map(z=>z.kills)),S.gold,S.wood,S.grain];
+      const p=so.start('duel',a,o,true);p.phase='fight';let hits=0;
+      for(let i=0;i<50&&!p.over;i++){so.strike(p,i%2?o:a,i%2?a:o);hits++;}
+      assert.equal(p.why,'yield',type);assert.ok(hits>=3&&a.hp>0&&o.hp>0&&Math.min(a.hp/a.max,o.hp/o.max)>=SOCIAL.floor-1e-8);
+      assert.equal(a.blood,SOCIAL.yieldGain);assert.equal(o.blood,SOCIAL.yieldGain);
+      assert.equal(so.stats.honours,2);assert.ok(!a.social&&!o.social);assert.equal(g.shots.length,0);assert.equal(g.fires.length,0);
+      assert.deepEqual(g.units.filter(u=>u!==a&&u!==o).map(u=>[u.id,u.hp]),before);
+      assert.deepEqual([S.lost,S.duelWins,JSON.stringify(S.losses),JSON.stringify(g.sides.map(z=>z.kills)),S.gold,S.wood,S.grain],counts);
     }
-    // A duel that is not to the death ends when one yields: both live, and the victor of an honest yield over a peer
-    // is blooded by half a level (the loser by nothing), with no kill, no hero credit and no pay.
-    const g=new Sim({seed:5}),so=g.social,S=g.sides[1];g.waveAt=1e9;so.quiet=true;for(const X of g.sides){X.gold=0;X.wood=0;X.rate=0;}
-    const bk=g.place(1,'barracks',0,true),a=g.spawn(1,'melee',bk),b=g.spawn(1,'melee',bk);for(let i=0;i<16*20;i++)g.step();
-    const kills=g.sides.map(X=>X.kills),losses={...S.losses},lost=S.lost,res=()=>['gold','wood','gems'].map(k=>S[k]),r0=res();g.events.length=0;
-    const p=so.start('duel',a,b,false);let honour=null;for(let i=0;i<60*20&&!p.over;i++){g.step();honour||=g.events.find(e=>e.type==='blooded');g.events.length=0;}
-    assert.equal(p.why,'yield');assert.ok(a.hp>0&&b.hp>0);assert.ok(Math.min(a.hp/a.max,b.hp/b.max)<SOCIAL.yieldAt);
-    const w=a.hp/a.max>b.hp/b.max?a:b,l=w===a?b:a;assert.equal(w.blood,SOCIAL.yieldGain);assert.ok(!l.blood,'the one who yielded gains nothing');assert.equal(w.beat,l.id);
-    assert.ok(honour&&honour.yield===true&&honour.blood===SOCIAL.yieldGain);assert.equal(so.stats.honours,1);
-    assert.deepEqual(g.sides.map(X=>X.kills),kills,'a yield is no kill');assert.deepEqual(S.losses,losses);assert.equal(S.lost,lost);assert.deepEqual(res(),r0,'a yield pays nothing');
-    assert.ok(Math.abs(so.power(w)-(1+SOCIAL.bloodDmg*SOCIAL.yieldGain))<1e-9);
   },
-  'social: winning is worth much more by role (30% blows or loads, 13% less harm, per level, two levels); yields are capped, peers only, once per opponent'(){
-    assert.ok(SOCIAL.bloodDmg>=0.25&&SOCIAL.bloodDmg<=0.35&&SOCIAL.bloodWork>=0.25&&SOCIAL.bloodWork<=0.35&&SOCIAL.bloodArmour>=0.12&&SOCIAL.bloodArmour<=0.15&&SOCIAL.maxBlood===2);
-    const g=new Sim({seed:5}),so=g.social;g.waveAt=1e9;so.quiet=true;g.civ.adults=false;for(let i=0;i<40;i++)g.step();
-    const bk=g.place(1,'barracks',0,true)||Object.assign(g.standing(1,'barracks'),{done:true,progress:1}),thrall=g.units.find(u=>u.s===1&&u.type==='worker');let [m,n,o,q]=[0,1,2,3].map(()=>g.spawn(1,'melee',bk));
-    // by role, at each level
-    for(const lv of [0,0.5,1,1.5,2]){m.blood=thrall.blood=lv;
-      assert.ok(Math.abs(so.power(m)-(1+SOCIAL.bloodDmg*lv))<1e-9);assert.ok(Math.abs(so.armour(m)-(1-SOCIAL.bloodArmour*lv))<1e-9);
-      assert.ok(Math.abs(so.labour(thrall)-(1+SOCIAL.bloodWork*lv))<1e-9);assert.equal(so.power(thrall),1);assert.equal(so.armour(thrall),1,'a thrall carries more, never fights better');}
-    assert.ok(so.power(m)>=1.5&&so.armour(m)<=0.75&&so.labour(thrall)>=1.5,'two wins are a big deal');
-    // Yields: forced to the brink, one blow ends each; a second yield over the same opponent earns nothing; a peer does.
-    const yieldTo=(w,l)=>{w.hp=w.max;l.hp=l.max*SOCIAL.yieldAt+0.01;w.socialAt=l.socialAt=0;l.x=w.x+.3;l.y=w.y;const p=so.start('duel',w,l,false);p.phase='fight';so.strike(p,w,l);assert.equal(p.why,'yield');assert.ok(l.hp>0&&!w.social&&!l.social);};
-    m.blood=0;yieldTo(m,n);assert.equal(m.blood,0.5);yieldTo(m,n);assert.equal(m.blood,0.5,'the same opponent twice earns nothing');
-    yieldTo(m,o);assert.equal(m.blood,SOCIAL.yieldCap);yieldTo(m,q);assert.equal(m.blood,SOCIAL.yieldCap,'yields stop at one level');
-    // a much smaller opponent is no honour
-    q.blood=0;q.beat=0;n.max=q.max*SOCIAL.yieldPeer-1;yieldTo(q,n);assert.ok(!q.blood,'beating a much smaller brawler earns nothing');n.max=m.max;
-    // only a kill takes a brawler past one level, and never past two
-    for(const [b0,b1] of [[1,2],[0.5,1.5],[1.5,2],[2,2]]){m.blood=b0;m.hp=m.max;n.hp=1;n.x=m.x+.3;n.y=m.y;n.socialAt=0;const p=so.start('duel',m,n,true);p.phase='fight';so.strike(p,m,n);assert.equal(p.why,'death');assert.equal(m.blood,b1);
-      g.reap();n=g.spawn(1,'melee',bk);}
+  'social: brawl rewards are mutual, bounded, once per peer and nothing for interrupted fights'(){
+    const g=quiet(5),so=g.social,S=g.sides[1],b=hall(g,1,'barracks'),[a,o,c]=[0,1,2].map(()=>g.spawn(1,'melee',b));
+    const bout=(u,v)=>{u.hp=u.max;v.hp=v.max*SOCIAL.yieldAt+.01;const p=so.start('duel',u,v,true);p.phase='fight';so.strike(p,u,v);assert.equal(p.why,'yield');assert.ok(v.hp>0);};
+    bout(a,o);assert.equal(a.blood,.5);assert.equal(o.blood,.5);bout(o,a);assert.equal(a.blood,.5);assert.equal(o.blood,.5);
+    bout(a,c);assert.equal(a.blood,SOCIAL.yieldCap);assert.equal(c.blood,.5);
+    const d=g.spawn(1,'melee',b),e=g.spawn(1,'melee',b);d.hp=d.max;e.hp=e.max;const p=so.start('duel',d,e,true);p.phase='fight';S.keep.alarm=g.time;so.step(0);assert.equal(p.why,'broken');assert.ok(!d.blood&&!e.blood);
+    assert.ok(so.power(a)>1&&so.armour(a)<1);const w=g.units.find(u=>u.s===1&&u.type==='worker');w.blood=.5;assert.ok(so.labour(w)>1);
   },
   'social: nobody is paired in an emergency, on the march, while building or carrying; a raid or the wave breaks a pair; Good never duels, Evil never befriends'(){
     const g=new Sim({seed:5}),so=g.social;g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;}g.civ.adults=false; // the skeletons' dares to grown-ups are tested on their own
@@ -2114,7 +2083,7 @@ const tests = {
     // An emergency: nobody new is paired, and a talk in progress breaks off at once.
     for(const p of so.pairs)so.end(p,'test');so.step(0);
     const [w1,w2]=g.units.filter(u=>u.s===0&&u.type==='worker'&&u.state==='gather');w1.carry=w2.carry=0;const talk=so.start('talk',w1,w2);
-    const raider=army[1][0];raider.x=12;raider.y=18.5;raider.state='march';g.step();assert.equal(talk.why,'broken');assert.ok(so.emergency(0));
+    const raider=army[1][0];raider.x=g.cx(g.sides[0].keep)+4;raider.y=g.cy(g.sides[0].keep);raider.state='march';g.step();assert.equal(talk.why,'broken');assert.ok(so.emergency(0));
     for(const u of g.units)u.socialAt=0;so.next=[0,0];so.plan(0);assert.equal(so.pairs.length,0);
     raider.hp=0;for(let i=0;i<20;i++)g.step();
     // Busy units are never eligible, whatever the dice say.
