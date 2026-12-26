@@ -261,9 +261,9 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 .rd-confirm:disabled { color: #7d7588; cursor: not-allowed; background: var(--deep); box-shadow: inset 2px 2px 0 #110e17; }
 @media (max-width: 760px), (max-height: 520px) { #radial { --rd-r: 58px; --rd-opt-size: 44px; } .rd-card { font-size: 16px; width: min(244px, calc(100vw - 16px)); } .rd-title { font-size: 20px; } .rd-opt canvas { width: 24px; height: 24px; } }
 
-@media (min-width: 1100px) and (min-height: 760px) { #top { --orb-w: 136px; } }
+@media (min-width: 1100px) and (min-height: 760px) { #top { --orb-w: 136px; --cols: 9; } }
 @media (max-width: 760px) {
-  #top { --gap: 5px; --orb-w: 68px; --tile: 17px; --tg: 1px; --tp: 2px; --cols: 4; --u: 1.5px; }
+  #top { --gap: 5px; --orb-w: 68px; --tile: 17px; --tg: 1px; --tp: 2px; --cols: 5; --u: 1.5px; }
   .ups { --sock: var(--sock-sm); } .ups canvas { width: 16px; height: 16px; }
   #clock b { font-size: 24px; }
   #log { font-size: 19px; }
@@ -280,7 +280,8 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 .evil > .power-row { left:auto; right:0 }
 .power-row button { width:clamp(30px, 3vw, 42px); padding:2px 0; display:grid; justify-items:center; gap:2px; background:#28272d; color:#e9e0cc; border:1px inset #807984; font:10px/1.2 system-ui }
 .power-row canvas { width:18px; height:18px; image-rendering:pixelated }
-.power-row small { font:inherit }
+.power-row small { font:inherit; white-space:nowrap }
+@media(max-width:760px) { .power-row button { width:35px; font-size:9px; } }
 .power-row button:disabled { opacity:1; cursor:default }
 .power-row button:disabled canvas { filter:saturate(.5) }
 .power-row button[aria-pressed=true] { outline:2px solid var(--gold); background:#494030 }
