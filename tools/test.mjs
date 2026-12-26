@@ -3333,6 +3333,20 @@ const tests = {
     assert.ok(all.filter(u => u.hp > 0).every(u => u.state === 'march'), 'still a wave');
     assert.ok(all.filter(u => u.hp > 0).every((u, i) => Math.hypot(u.x - spot[all.indexOf(u)][0], u.y - spot[all.indexOf(u)][1]) > 3), 'marching on along the lane');
   },
+  async 'camera impact shake is local to the center at any pan or zoom'(){
+    const {impactWeight,View}=await import('../src/view.js');
+    for(const zoom of [9,24,110])for(const aspect of [.5,1,2.4]){
+      const look={x:70,y:48},half=zoom*aspect/2;
+      assert.equal(impactWeight(look,zoom,aspect,look.x,look.y),1);
+      assert.ok(impactWeight(look,zoom,aspect,look.x+half*.32,look.y)>0&&impactWeight(look,zoom,aspect,look.x+half*.32,look.y)<1);
+      assert.equal(impactWeight(look,zoom,aspect,look.x+half*.6,look.y),0);
+      assert.equal(impactWeight(look,zoom,aspect,look.x,look.y+zoom),0);
+      const v=Object.assign(Object.create(View.prototype),{look,zoom,lw:aspect*100,lh:100,shake:0});
+      v.impact({x:look.x+half*.9,y:look.y},.35);assert.equal(v.shake,0);
+      v.impact({x:look.x,y:look.y},.35);assert.equal(v.shake,.35);
+      v.impact({x:look.x+half*.9,y:look.y},.12);assert.equal(v.shake,.35);
+    }
+  },
   'text is complete'() { for (const id in TECH) assert.ok(TECH[id].name.length === 2 && TECH[id].text.length === 2); },
 };
 // Every research a town may own at once: all but the field arm it forfeits (k=0 keeps cavalry, k=1 keeps pikes).

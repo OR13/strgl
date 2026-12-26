@@ -62,6 +62,13 @@ export const BACK = { step: 3, x: 150, z: 240 };
 export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : b.type === 'home' ? 1.3 : 2.4; // drawn height of each building, for picking and markers
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
+// Screen-relative impact locality, independent of pan and zoom. No shake beyond the central 55% of view radius.
+export function impactWeight(look, zoom, aspect, x, z) {
+  if(!look || !Number.isFinite(x) || !Number.isFinite(z) || !(zoom>0&&aspect>0))return 0;
+  const distance=Math.hypot((x-look.x)/(zoom*aspect*.5),(z-look.y)*Math.sin(PITCH)/(zoom*.5));
+  return 1-smooth(.16,.55,distance);
+}
+
 // The height of the ground anywhere, on the map or past it: the river and its backwaters carved down, the raised duel
 // floor, the mountains, and the sea floor falling away past the shore. T: the map's terrain (map.terrain).
 export function groundY(T, x, z) {
@@ -728,7 +735,7 @@ export class View {
       this.ring(e.x, e.y, 0.3, e.r + 0.4, good ? P.main : P.alt, 0.45); this.ring(e.x, e.y, 0.2, e.r, good ? P.alt : P.main, 0.6, { at: 0.06, spin: good ? 0.8 : -1.5 });
       if (good) { this.burst(16, e.x, 0.3, e.y, 2.2, { c: P.main, k: 'glow', g: -2, life: 0.8, size: 0.1 }); this.ring(e.x, e.y, 0.6, 0.6, P.alt, 0.5, { y: 1.3, at: 0.1 }); }
       else { this.burst(14, e.x, 0.3, e.y, 3.2, { c: P.smoke, g: 6, life: 0.6, size: 0.14 }); this.burst(10, e.x, 0.5, e.y, 2.4, { c: P.alt, k: 'glow', g: 3, life: 0.5, size: 0.09 }); }
-      this.light(e.x, 1.4, e.y, good ? '#ffe08a' : '#b04dff', 32, 0.5); this.shake = Math.max(this.shake, 0.07);
+      this.light(e.x, 1.4, e.y, good ? '#ffe08a' : '#b04dff', 32, 0.5); this.impact(e,0.07);
     } else { // Sunlance (Good): a straight beam of light; Shadow lance (Evil): a violet bolt trailing smoke
       this.beam(e.x, e.y, e.tx, e.ty, good ? P.main : P.main, good ? P.core : P.alt, good ? 0.35 : 0.45, { w: good ? 0.26 : 0.22 });
       for (let i = 1; i <= 6; i++) { const f = i / 7; this.bit({ x: lerp(e.x, e.tx, f), y: 1, z: lerp(e.y, e.ty, f), vy: good ? 0.6 : 0.3, life: 0.5, c: good ? P.alt : P.smoke, k: good ? 'glow' : 'flat', size: good ? 0.07 : 0.13 }); }
@@ -737,13 +744,14 @@ export class View {
     for (const [x, y] of e.hits.slice(0, 8)) this.burst(4, x, 0.8, y, 1.4, { c: good ? P.core : P.alt, k: 'glow', life: 0.4, size: 0.09 });
     this.marks(e.s, good ? e.wards : e.hits);
   }
+  impact(e, strength) { const weight=impactWeight(this.look,this.zoom,this.lw/this.lh,e.x,e.y); if(weight>0) this.shake=Math.max(this.shake,strength*weight); }
   onEvent(e) {
     const hot = k => e.x != null && this.heat.push({ x: e.x, y: e.y, k, t: this.t });
     switch (e.type) {
       case 'hit': hot(1); this.burst(3, e.x, 0.8, e.y, 2, { c: e.wood ? '#cba56b' : '#fff0a0', life: 0.3, size: 0.09 }); if (e.duel) this.burst(4, e.x, 0.9, e.y, 1.4, { c: '#e2553a', k: 'glow', life: 0.28, size: 0.07 }); break; // a duel blow: a brief puff of red sparks, nothing more
       case 'shoot': hot(0.4); break;
-      case 'slam': this.shake = Math.max(this.shake, 0.12); this.burst(12, e.x, 0.2, e.y, 3, { c: e.s ? '#f58a4c' : '#fff0a0', k: 'glow', life: 0.4 }); this.light(e.x, 1, e.y, e.s ? '#ff7a30' : '#ffe9a0', 9, 0.3); break;
-      case 'boom': { hot(2); this.shake = Math.max(this.shake, e.big ? 0.22 : 0.05); const P = FX[e.s];
+      case 'slam': this.impact(e,0.12); this.burst(12, e.x, 0.2, e.y, 3, { c: e.s ? '#f58a4c' : '#fff0a0', k: 'glow', life: 0.4 }); this.light(e.x, 1, e.y, e.s ? '#ff7a30' : '#ffe9a0', 9, 0.3); break;
+      case 'boom': { hot(2); this.impact(e,e.big ? 0.22 : 0.05); const P = FX[e.s];
         if (!P) { this.burst(e.big ? 26 : 12, e.x, 0.4, e.y, e.big ? 5 : 3, { c: '#ff8a2a', k: 'glow', life: 0.45, size: e.big ? 0.26 : 0.18 }); this.burst(6, e.x, 0.5, e.y, 1.2, { c: '#443a38', g: -1, life: 1, size: 0.28 }); this.light(e.x, 1.2, e.y, '#ff7a30', e.big ? 60 : 24, 0.4); break; }
         if (e.s === GOOD) { // a radiant bolt bursts into gold light with a blue fringe and no smoke
           this.burst(e.big ? 22 : 10, e.x, 0.5, e.y, e.big ? 4.2 : 2.6, { c: P.main, k: 'glow', g: 2, life: 0.45, size: e.big ? 0.2 : 0.14 }); this.burst(e.big ? 10 : 5, e.x, 0.5, e.y, 1.6, { c: P.alt, k: 'glow', g: -2, life: 0.7, size: 0.08 });
@@ -779,7 +787,7 @@ export class View {
         for (const [x, y] of e.spots.slice(0, 8)) this.pillar(x, y, FX[0].main, FX[0].core, 0.8, { w: 0.35, h: 4.5 });
         if (e.spots[0]) this.light(e.spots[0][0], 3, e.spots[0][1], '#fff0b0', 60, 1); break;
       case 'death': hot(1); this.burst(9, e.x, 0.6, e.y, 2.2, { c: e.s ? '#7a9a3a' : '#bd3427', life: 0.7 }); this.burst(4, e.x, 0.6, e.y, 1.6, { c: e.s ? '#8f2320' : '#2a5bb4', life: 0.9, size: 0.18 }); break;
-      case 'razed': hot(8); this.shake = 0.35; this.burst(40, e.x, 0.8, e.y, 4.5, { c: '#7c7a8a', life: 1.2, size: 0.3 }); this.burst(20, e.x, 0.8, e.y, 3, { c: '#ff8a2a', k: 'glow', life: 0.8, size: 0.24 }); this.burst(16, e.x, 0.6, e.y, 1.5, { c: '#3a3646', g: -1.2, life: 2.2, size: 0.45 }); this.light(e.x, 2, e.y, '#ff8a40', 90, 0.8); break;
+      case 'razed': hot(8); this.impact(e,0.35); this.burst(40, e.x, 0.8, e.y, 4.5, { c: '#7c7a8a', life: 1.2, size: 0.3 }); this.burst(20, e.x, 0.8, e.y, 3, { c: '#ff8a2a', k: 'glow', life: 0.8, size: 0.24 }); this.burst(16, e.x, 0.6, e.y, 1.5, { c: '#3a3646', g: -1.2, life: 2.2, size: 0.45 }); this.light(e.x, 2, e.y, '#ff8a40', 90, 0.8); break;
       case 'repair': this.burst(5,e.x,.6,e.y,1.5,{c:'#ffd184',life:.35,size:.075}); this.burst(3,e.x,.4,e.y,.9,{c:'#b89b71',life:.45,size:.09}); break;
       case 'paved': this.burst(6, e.x, 0.15, e.y, 1.2, { c: '#b8ae9c', life: 0.5, size: 0.08 }); break; // a street tile set
       case 'built':
