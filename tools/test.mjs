@@ -3356,7 +3356,7 @@ const tests = {
       assert.deepEqual(g.homeSite(1),g.homeSite(1));
       for(let i=0;i<4;i++)assert.equal(g.rand(),pristine.rand(),'housing selection changed the battle RNG');
       // A new exact seed keeps the fully ordinary random sequence for this match.
-      const live=new Sim({seed,startingHeroes:true,startingTowers:true}),attempted=[0,0],started=[0,0],build=live.buildHome.bind(live);
+      const live=new Sim({seed,startingHeroes:true,startingTowers:true,watchDevelopment:true}),attempted=[0,0],started=[0,0],build=live.buildHome.bind(live);
       live.buildHome=s=>{
         attempted[s]++;const S=live.sides[s],gold=S.gold,wood=S.wood,b=build(s);
         assert.equal(S.gold,gold-(b?HOMES.gold:0),'normal home gold charge');
@@ -3364,7 +3364,7 @@ const tests = {
         if(b)started[s]++;
         return b;
       };
-      for(let i=0;i<360*20&&live.winner<0;i++){
+      for(let i=0;i<480*20&&live.winner<0;i++){
         live.step();live.events.length=0;
         if(i%20===0)for(const S of live.sides)for(const k of RESOURCES)assert.ok(Number.isFinite(S[k])&&S[k]>=-1e-6,'negative town resource');
       }
