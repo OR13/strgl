@@ -35,7 +35,14 @@ try{
       await p.evaluate(s=>{
         const g=__strgl.sim,v=__strgl.view,homes=g.buildings.filter(b=>b.s===s&&b.type==='home');
         const center=homes.map(b=>({b,n:homes.filter(o=>Math.hypot(o.x-b.x,o.y-b.y)<5).length})).sort((a,b)=>b.n-a.n)[0].b;
-        v.setZoom(18);v.aim(center.x+.5,center.y+.5,true);
+        const adjacent=homes.filter(b=>b.w===(s===0?2:1)&&!g.buildings.some(o=>o!==b&&o.x<b.x+b.w+.3&&o.x+o.w>b.x-.3&&o.y>=b.y+b.h&&o.y<b.y+b.h+3));
+        const target=adjacent.sort((a,b)=>Math.hypot(a.x-center.x,a.y-center.y)-Math.hypot(b.x-center.x,b.y-center.y))[0]||center;
+        const doorway=g.door(target),worker=g.units.find(u=>u.s===s&&u.type==='worker');
+        // A real simulated adult worker with the real model, standing on this home's traversable doorstep.
+        Object.assign(worker,{x:doorway.x,y:doorway.y,px:doorway.x,py:doorway.y,moving:0});
+        // Freeze the simulation for the close comparison, not the camera or renderer.
+        g.step=()=>{};g.waveAt=g.time+45;
+        v.setZoom(14);v.aim(target.x+target.w/2,target.y+target.h/2+.5,true);
       },s);
       await p.waitForTimeout(650);await p.screenshot({path:out+'/'+name+'-'+s+'.png'});
       const batch=await p.evaluate(()=>Object.fromEntries(Object.entries(__strgl.view.pen.b).map(([k,b])=>[k,[b.m.count,b.max]])));

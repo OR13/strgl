@@ -627,9 +627,9 @@ export class Sim {
   }
   // Every cell walkable from side s's forecourt (4-way steps, so never through a corner) with every plot of both towns
   // built, everything standing now, and the extra cell `also` blocked. Returns the count of cells reached.
-  homeReach(s, also = -1) {
-    const pm = this.plotMask(), C = this.sides[s].court, start = idx(Math.floor(C.face + C.dir * 0.5), Math.floor(C.axis));
-    const ok = c => c !== also && !pm[c] && !this.block[c] && this.map.cells[c] === OPEN, seen = new Uint8Array(W * H), q = [start]; seen[start] = 1;
+  homeReach(s, also = []) {
+    const pm = this.plotMask(), C = this.sides[s].court, start = idx(Math.floor(C.face + C.dir * 0.5), Math.floor(C.axis)), extra=new Set(also);
+    const ok = c => !extra.has(c) && !pm[c] && !this.block[c] && this.map.cells[c] === OPEN, seen = new Uint8Array(W * H), q = [start]; seen[start] = 1;
     for (let h = 0; h < q.length; h++) { const c = q[h], x = c % W; for (const n of [c - W, c + W, x > 0 ? c - 1 : -1, x < W - 1 ? c + 1 : -1]) if (n >= 0 && n < W * H && !seen[n] && ok(n)) { seen[n] = 1; q.push(n); } }
     return { n: q.length, seen };
   }
@@ -650,38 +650,47 @@ export class Sim {
         if(way(c))return steps;
         if(steps>=HOMES.approach)continue;
         for(const n of [c-W,c+W,x>0?c-1:-1,x<W-1?c+1:-1]) {
-          if(n<0||n>=W*H||n===footprint||seen.has(n)||pm[n]||this.block[n]||this.map.cells[n]!==OPEN)continue;
+          if(n<0||n>=W*H||footprint.includes(n)||seen.has(n)||pm[n]||this.block[n]||this.map.cells[n]!==OPEN)continue;
           seen.add(n);q.push([n,steps+1]);
         }
       }
       return -1;
     };
-    const cands = [];
-    for (let y = 1; y < H - 2; y++) for (let x = 1; x < W - 1; x++) {
-      const c = idx(x, y), d = c + W;
-      if ((s===GOOD ? x>=TOWN.edge : x<W-TOWN.edge) || ban[c] || pm[c] || !this.open(x,y) || way(c) || !this.open(x,y+1) || pm[d]) continue;
-      let free = true; for (let j=-1;j<=1&&free;j++) for(let i=-1;i<=1;i++) if(inside(x+i,y+j)&&this.block[idx(x+i,y+j)]){free=false;break;}
+    const cands=[];
+    // A wide cottage or a narrow deep dwelling: both occupy exactly two cells, so a winding camp's
+    // gaps remain usable without squeezing the rendered house into one tiny square.
+    for(const [w,h] of [[HOMES.w,HOMES.h],[HOMES.h,HOMES.w]])
+    for(let y=1;y<H-h-1;y++)for(let x=1;x<W-w;x++){
+      if(s===GOOD?x+w>TOWN.edge:x<W-TOWN.edge)continue;
+      const cx=x+w*.5,cy=y+h*.5,d=idx(Math.floor(cx),y+h),c=idx(x,y),footprint=[];
+      if(!this.open(Math.floor(cx),y+h)||pm[d])continue;
+      let free=true;
+      for(let j=0;j<h&&free;j++)for(let i=0;i<w;i++){
+        const k=idx(x+i,y+j);
+        if(ban[k]||pm[k]||!this.open(x+i,y+j)||way(k)){free=false;break;}
+        footprint.push(k);
+      }
+      if(!free)continue;
+      for(let j=-1;j<=h&&free;j++)for(let i=-1;i<=w;i++)if(inside(x+i,y+j)&&this.block[idx(x+i,y+j)]){free=false;break;}
       if(!free)continue;
       let near=1e9;
       for(const b of halls){
-        const gx=Math.max(b.x-x,0,x-(b.x+b.w-1)),gy=Math.max(b.y-y,0,y-(b.y+b.h-1));
+        const gx=Math.max(b.x-(x+w-1),0,x-(b.x+b.w-1)),gy=Math.max(b.y-(y+h-1),0,y-(b.y+b.h-1));
         if(Math.max(gx,gy)>HOMES.near)continue;
-        const o=this.door(b);near=Math.min(near,Math.hypot(o.x-x-.5,o.y-y-.5));
+        const o=this.door(b);near=Math.min(near,Math.hypot(o.x-cx,o.y-cy));
       }
       if(near>1e8)continue;
-      const access=pathDist(d,c);if(access<0)continue;
+      const access=pathDist(d,footprint);if(access<0)continue;
       const jit=((Math.imul(seed^0x9e3779b9,31)^Math.imul(c+1,0x85ebca6b)^(s*0x27d4eb2f))>>>0)/4294967296;
-      // Small neighborhoods, not a single strip of homes: prefer a civic door and already-walked access, then
-      // seeded variation and a modest penalty for too many other houses in one little cluster.
-      const close=homes.filter(b=>Math.hypot(b.x-x,b.y-y)<4).length;
-      const pit=s===EVIL&&this.layout.evilGraph?.pits?.length?Math.min(...this.layout.evilGraph.pits.map(p=>Math.abs(Math.hypot(x+.5-p.x,y+.5-p.y)-p.r-1.4))):0;
-      cands.push({x,y,c,v:near+access*.8+jit*1.5+Math.max(0,close-2)*1.1+pit*.32});
+      const close=homes.filter(b=>Math.hypot(b.x+b.w*.5-cx,b.y+b.h*.5-cy)<4).length;
+      const pit=s===EVIL&&this.layout.evilGraph?.pits?.length?Math.min(...this.layout.evilGraph.pits.map(p=>Math.abs(Math.hypot(cx-p.x,cy-p.y)-p.r-1.4))):0;
+      cands.push({x,y,w,h,c,d,footprint,v:near+access*.8+jit*1.5+Math.max(0,close-2)*1.1+pit*.32+(w<h?.27:0)});
     }
-    cands.sort((a,b)=>a.v-b.v||a.c-b.c);
+    cands.sort((a,b)=>a.v-b.v||a.c-b.c||b.w-a.w);
     const before=this.homeReach(s);
     for(const k of cands.slice(0,48)){
-      if(!before.seen[k.c]||!before.seen[k.c+W])continue;
-      if(this.homeReach(s,k.c).n===before.n-1)return{x:k.x,y:k.y};
+      if(!before.seen[k.d]||k.footprint.some(c=>!before.seen[c]))continue;
+      if(this.homeReach(s,k.footprint).n===before.n-k.footprint.length)return{x:k.x,y:k.y,w:k.w,h:k.h};
     }
     return null;
   }
@@ -711,8 +720,9 @@ export class Sim {
     const at=this.homeSite(s); if(!at)return null;
     pay(S, HOMES); S.homeAt = this.time + HOMES.gap;
     const max = this.buildingHp(s, 'home'), look = (Math.imul((this.map.seed >>> 0) + 7, 0x9e3779b1) ^ Math.imul(idx(at.x, at.y) + 1, 0x85ebca6b) ^ s) >>> 0;
-    const b = { id: this.nextId++, s, type: 'home', slot: -1, x: at.x, y: at.y, w: 1, h: 1, hp: max * 0.1, max, done: false, progress: 0, train: null, timer: 0, cd: 0, flash: 0, alarm: -99, look };
-    this.block[idx(at.x, at.y)] = b.id; this.clearStump(idx(at.x,at.y)); this.buildings.push(b); this.changed();
+    const b = { id: this.nextId++, s, type: 'home', slot: -1, x: at.x, y: at.y, w: at.w, h: at.h, hp: max * 0.1, max, done: false, progress: 0, train: null, timer: 0, cd: 0, flash: 0, alarm: -99, look };
+    for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++){const c=idx(at.x+i,at.y+j);this.block[c]=b.id;this.clearStump(c);}
+    this.buildings.push(b); this.changed();
     return b;
   }
 

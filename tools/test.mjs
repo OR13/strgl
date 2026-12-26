@@ -3223,20 +3223,24 @@ const tests = {
       }
       const rects = [], court = new Set(L.court.flatMap(C => [...courtCells(C)])), streets = new Set(L.streets);
       for (const s of [0, 1]) for (const [t, pts] of Object.entries(L.plots[s])) for (const [x, y] of pts) rects.push({ t, x, y, w: BUILDINGS[t].w, h: BUILDINGS[t].h });
-      for (const s of [0, 1]) for (const b of made[s]) {
-        const c = idx(b.x, b.y), at = `home ${b.x},${b.y} of side ${s}, seed ${seed}:`;
-        assert.ok(s ? b.x >= W - TOWN.edge : b.x < TOWN.edge, at + ' outside its own town');
-        for (const r of rects) {
-          assert.ok(cheb(b.x, b.y, r) >= 2, `${at} on or against the ${r.t} plot`);
-          const d = g.door({ type: r.t, x: r.x, y: r.y, w: r.w, h: r.h }), dx = Math.floor(d.x), dy = Math.floor(d.y);
-          assert.ok(!(b.y >= dy && b.y <= dy + 2 && b.x >= Math.min(r.x, dx) - 1 && b.x <= Math.max(r.x + r.w, dx + 1)), `${at} on the ${r.t} doorstep`);
+      for(const s of [0,1])for(const b of made[s]){
+        const at=`home ${b.x},${b.y} of side ${s}, seed ${seed}:`;
+        assert.equal(b.w*b.h,2,at+' must occupy both real cells');
+        const door=g.door(b);assert.ok(g.open(door.x|0,door.y|0),at+' its own door is blocked');
+        for(let y=b.y;y<b.y+b.h;y++)for(let x=b.x;x<b.x+b.w;x++){
+          const c=idx(x,y);assert.equal(g.block[c],b.id,at+' missing occupied cell');
+          assert.ok(s?x>=W-TOWN.edge:x<TOWN.edge,at+' outside its own town');
+          for(const r of rects){
+            assert.ok(cheb(x,y,r)>=2,`${at} on or against the ${r.t} plot`);
+            const d=g.door({type:r.t,x:r.x,y:r.y,w:r.w,h:r.h}),dx=Math.floor(d.x),dy=Math.floor(d.y);
+            assert.ok(!(y>=dy&&y<=dy+2&&x>=Math.min(r.x,dx)-1&&x<=Math.max(r.x+r.w,dx+1)),`${at} on the ${r.t} doorstep`);
+          }
+          for(const S of g.sides)for(const m of [S.mine,S.gemMine,S.stoneMine])assert.ok(cheb(x,y,m)>=3,at+' at a mine mouth');
+          assert.ok(!streets.has(c)&&!g.square[c]&&g.streetParent[c]<0,at+' on a street');
+          for(const k of court)assert.ok(Math.max(Math.abs(k%W-x),Math.abs(((k/W)|0)-y))>=2,at+' on or against the forecourt');
+          assert.ok(distToLane(x+.5,y+.5)>=2.6&&g.map.cells[c]===OPEN&&!g.map.bridge[c]&&!g.map.isle[c],at+' on a road, river or rough ground');
+          for(const o of made[s])if(o!==b)assert.ok(cheb(x,y,o)>=2,at+' wall to wall with another home');
         }
-        for (const S of g.sides) for (const m of [S.mine, S.gemMine, S.stoneMine]) assert.ok(cheb(b.x, b.y, m) >= 3, at + ' at a mine mouth');
-        assert.ok(!streets.has(c) && !g.square[c] && g.streetParent[c] < 0, at + ' on a street');
-        for (const k of court) assert.ok(Math.max(Math.abs(k % W - b.x), Math.abs(((k / W) | 0) - b.y)) >= 2, at + ' on or against the forecourt');
-        assert.ok(distToLane(b.x + 0.5, b.y + 0.5) >= 2.6 && g.map.cells[c] === OPEN && !g.map.bridge[c] && !g.map.isle[c], at + ' on a road, the river or rough ground');
-        assert.ok(g.open(b.x, b.y + 1), at + ' its own door is blocked');
-        for (const o of made[s]) if (o !== b) assert.ok(Math.max(Math.abs(o.x - b.x), Math.abs(o.y - b.y)) >= 2, at + ' wall to wall with another home');
       }
       // Then every remaining plot of both towns goes up too: every door, rear, home door and mine mouth is still on the main ground.
       for (const s of [0, 1]) for (const t in PLOTS) PLOTS[t].forEach((_, i) => { if (!g.buildings.some(b => b.s === s && b.type === t && b.slot === i)) assert.ok(g.place(s, t, i, true), `${t} ${i} could still be raised, seed ${seed}`); });
@@ -3253,9 +3257,9 @@ const tests = {
       const caps = JSON.stringify([RULES.armyCap, ARMY_CAPS, WORKFORCE]), head0 = g.census(s), room0 = g.armyRoom(s), wcap0 = g.workerCap(s);
       Object.assign(S, { gold: 500, wood: 400, grain: 50, gems: 3, stone: 20 });
       const r0 = RESOURCES.map(k => S[k]), b = g.buildHome(s);
-      assert.ok(b && b.type === 'home' && b.s === s && !b.done && b.progress === 0 && b.w === 1 && b.h === 1, 'a home site opens');
+      assert.ok(b && b.type === 'home' && b.s === s && !b.done && b.progress === 0 && b.w*b.h===2, 'a two-cell home site opens');
       RESOURCES.forEach((k, i) => assert.equal(r0[i] - S[k], HOMES[k] || 0, 'the home\'s price in ' + k));
-      assert.equal(g.block[idx(b.x, b.y)], b.id);
+      for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++)assert.equal(g.block[idx(b.x+i,b.y+j)],b.id);
       // Short of the price: refused, nothing paid, no site.
       S.gold = HOMES.gold - 1; const n0 = g.buildings.length, r1 = RESOURCES.map(k => S[k]);
       assert.equal(g.buildHome(s), null); assert.equal(g.buildings.length, n0); assert.deepEqual(RESOURCES.map(k => S[k]), r1, 'a refused home costs nothing');
@@ -3270,7 +3274,7 @@ const tests = {
       assert.equal(head.cap, head0.cap, 'a home gives no beds'); assert.equal(g.armyRoom(s), room0, 'a home gives no army place'); assert.equal(g.workerCap(s), wcap0, 'a home hires no hand');
       assert.equal(JSON.stringify([RULES.armyCap, ARMY_CAPS, WORKFORCE]), caps, 'caps untouched');
       assert.equal(g.offers('home').length, 0, 'no menu to maintain');
-      b.hp = 0; g.reap(); assert.ok(!g.buildings.includes(b) && g.open(b.x, b.y), 'a razed home leaves its ground');
+      b.hp=0;g.reap();assert.ok(!g.buildings.includes(b));for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++)assert.ok(g.open(b.x+i,b.y+j),'a razed home leaves both cells open');
     }
   },
   'small homes: both prosperous towns raise full neighborhoods, one at a time, through their own workers'() {
@@ -3315,9 +3319,9 @@ const tests = {
       }
       for(const s of [0,1]){
         const homes=live.buildings.filter(b=>b.s===s&&b.type==='home'&&b.done);
-        assert.ok(homes.length>=3,`unboosted seed ${seed}, side ${s}: only ${homes.length} homes`);
+        assert.ok(homes.length>=2&&homes.reduce((n,b)=>n+b.w*b.h,0)>=4,`unboosted seed ${seed}, side ${s}: only ${homes.length} homes`);
         assert.ok(homes.length<=HOMES.most);
-        assert.ok(homes.every(b=>live.block[idx(b.x,b.y)]===b.id&&live.open(b.x,b.y+1)));
+        for(const b of homes){const d=live.door(b);assert.ok(live.open(d.x|0,d.y|0));for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++)assert.equal(live.block[idx(b.x+i,b.y+j)],b.id);}
       }
     }
   },
@@ -3326,30 +3330,32 @@ const tests = {
     const draw = (s, look) => {
       const calls = [], p = { flash: 0 }; for (const k of ['at', 'span', 'bend', 'flat']) p[k] = () => p;
       p.put = (k, ...a) => { calls.push(k + ':' + a[6]); return p; }; p.box = (...a) => p.put('box', ...a); p.glow = (...a) => p.put('glow', ...a);
-      drawBuilding(p, { id: 1, s, type: 'home', x: 10, y: 10, w: 1, h: 1, hp: 1, max: 1, done: true, progress: 1, flash: 0, look }, 0, 0); return calls;
+      drawBuilding(p, { id: 1, s, type: 'home', x: 10, y: 10, w: 2, h: 1, hp: 1, max: 1, done: true, progress: 1, flash: 0, look }, 0, 0); return calls;
     };
     const good = [], evil = []; for (let look = 0; look < 64; look++) { good.push(draw(0, look)); evil.push(draw(1, look)); }
     assert.ok(good.every(c => c.includes('box:#857c70') && c.includes('box:#7d818f') && !c.includes('drum:#3f3329')), 'a cottage: a chimney and square plinth, not a circular hut base (small flower pots may be round)');
     assert.ok(evil.every(c => c.some(k => k.startsWith('drum:')) && c.includes('cone:#e3d9b8') && !c.includes('box:#857c70')), 'a hut: round hide walls, bone stakes, no chimney');
     assert.ok(new Set(good.map(c => c.join())).size >= 6 && new Set(evil.map(c => c.join())).size >= 6, 'seeded variants');
-    const town = seed => { const g = quiet(seed); for (const s of [0, 1]) { for (const t of TOWN_LOTS) g.place(s, t, 0, true); g.sides[s].gold = g.sides[s].wood = 1e4; g.buildHome(s); g.buildHome(s); } return g.buildings.filter(b => b.type === 'home').map(b => [b.s, b.x, b.y, b.look]); };
+    const town = seed => { const g = quiet(seed); for (const s of [0, 1]) { for (const t of TOWN_LOTS) g.place(s, t, 0, true); g.sides[s].gold = g.sides[s].wood = 1e4; g.buildHome(s); g.buildHome(s); } return g.buildings.filter(b => b.type === 'home').map(b => [b.s,b.x,b.y,b.w,b.h,b.look]); };
     const a = town(5); assert.ok(a.filter(h => h[0] === 0).length === 2 && a.filter(h => h[0] === 1).length === 2, 'two homes a side: ' + JSON.stringify(a));
     assert.deepEqual(town(5), a, 'the same seed, the same homes'); assert.notDeepEqual(town(6), a, 'another seed, other homes');
   },
-  async 'small homes: compact household geometry stays inside its own 1x1 occupancy cell'() {
-    const {Pen,drawBuilding,homeScale,homeVent}=await import('../src/models.js'),THREE=await import('../vendor/three.module.js');
-    for(const s of [0,1])for(let look=0;look<4096;look+=19){
-      const b={id:1,s,type:'home',x:10,y:10,w:1,h:1,hp:1,max:1,done:true,progress:1,flash:0,look};
+  async 'small homes: adult-scale geometry fits either real two-cell occupancy orientation'() {
+    const {Pen,drawBuilding,homeDimensions,homeRoofHeight,homeVent}=await import('../src/models.js'),THREE=await import('../vendor/three.module.js');
+    for(const s of [0,1])for(const [w,h] of [[2,1],[1,2]])for(let look=0;look<4096;look+=19){
+      const b={id:1,s,type:'home',x:10,y:10,w,h,hp:1,max:1,done:true,progress:1,flash:0,look};
+      let top=0;
       const batch={add(m){
         for(const x of [-.5,.5])for(const y of [-.5,.5])for(const z of [-.5,.5]){
-          const p=new THREE.Vector3(x,y,z).applyMatrix4(m);
-          assert.ok(p.x>=10-.001&&p.x<=11+.001&&p.z>=10-.001&&p.z<=11+.001,`home overhang s=${s}, look=${look}: ${p.toArray()}`);
+          const p=new THREE.Vector3(x,y,z).applyMatrix4(m);top=Math.max(top,p.y);
+          assert.ok(p.x>=10-.001&&p.x<=10+w+.001&&p.z>=10-.001&&p.z<=10+h+.001,`home overhang s=${s}, look=${look}: ${p.toArray()}`);
         }
       }};
       const batches=Object.fromEntries(['box','cone','pyr','blob','drum','glow'].map(k=>[k,batch]));
-      assert.ok(homeScale(b)>=.78&&homeScale(b)<.9);
-      const [x,y,z]=homeVent(b);assert.ok(Math.abs(x)<.5&&Math.abs(z)<.5&&y>0&&y<1.5);
-      drawBuilding(new Pen(batches),b,0,0);
+      const d=homeDimensions(b),[x,y,z]=homeVent(b);
+      assert.ok(d.doorHeight>=.95&&d.doorWidth>=.45&&homeRoofHeight(b)>1.7&&homeRoofHeight(b)<2.4,'adult-size entry but roof below civic hall');
+      assert.ok(Math.abs(x)<w/2&&Math.abs(z)<h/2&&y>1.5&&y<homeRoofHeight(b)+.05);
+      drawBuilding(new Pen(batches),b,0,0);assert.ok(top<=homeRoofHeight(b)+.06,'roof pick height clips geometry');
     }
   },
   'town defense: each side rallies its nearest free fighters to a raided training hall, keeps them on the raider without flip-flopping, and stands them down once safe'() {

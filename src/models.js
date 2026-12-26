@@ -444,29 +444,44 @@ const hornPair = (p, y, z, spread, w, h, c = '#e3d9b8') => { horn(p, -spread, y,
 const boneArch = (p, y, z, w, h, c = '#cfc4a0') => p.box(-w / 2, y + h / 2, z, 0.07, h, 0.07, c).box(w / 2, y + h / 2, z, 0.07, h, 0.07, c).box(0, y + h, z, w + 0.07, 0.07, 0.07, c);
 const boneCrest = (p, y, z, w, n, c = '#d8cfae') => { for (let i = 0; i < n; i++) horn(p, -w / 2 + i * (w / (n - 1)), y, z, 0.06, 0.28 + (i % 2) * 0.08, 0, c); };
 
-// Compact residential models leave visible breathing room inside their unchanged walkability cell.
-export const homeScale=b=>.78+((b.look>>>8)&3)*.025;
-export function homeVent(b) {
-  const scale=homeScale(b),v=b.look>>>0,k=v&3;
-  return b.s ? [0,([1.16,.66,.94,1][k]+.065)*scale,-.02*scale]
-             : [(((v>>>4)&1)?.24:-.24)*scale,(1.37+(k===1?.06:0))*scale,-.2*scale];
+// World scale reference: the standing worker is ~1.0 units tall; cottages should have
+// a genuine adult doorway and a roof near twice that height. Each dwelling has two
+// occupied cells, but seeded eaves and wall trim stay within that rectangle.
+export const homeScale=b=>.88+((b.look>>>8)&3)*.018;
+export function homeDimensions(b) {
+  const v=b.look>>>0,k=v&3,fill=homeScale(b),width=b.w*fill,depth=b.h*fill;
+  const eave=b.s?1.04:1.18+(k===1?.04:0);
+  const rise=b.s?[.62,.53,.72,.65][k]:.72+(k===1?.07:0);
+  return{width,depth,eave,rise,ridge:eave+rise,longX:b.w>=b.h,doorWidth:b.s?.47:.49,doorHeight:b.s?.96:1.03};
 }
+export function homeVent(b) {
+  const {width,depth,ridge,longX}=homeDimensions(b),side=(b.look>>>4)&1?1:-1;
+  if(b.s)return[0,ridge+.045,0];
+  return[side*width*(longX?.27:.23),ridge+.20,-depth*(longX?.25:.29)];
+}
+export const homeRoofHeight=b=>homeDimensions(b).ridge+.23;
 
 export function drawBuilding(p, b, t, night) {
   const s = b.s, x = b.x + b.w / 2, z = b.y + b.h / 2, lit = night > 0.35 || s, win = s ? '#ff7a2a' : '#ffd873';
   p.flash = b.flash > 0 ? 0.14 : 0;
   if (!b.done) { // foundations rise inside scaffolding
     const g = Math.max(0.12, b.progress), w = b.w * 0.8, d = b.h * 0.8;
-    p.at(x, 0, z,0,b.type==='home'?homeScale(b):1).box(0, 0.05, 0, b.w * 0.95, 0.12, b.h * 0.95, '#6a5240').box(0, g * 0.6, 0, w, g * 1.2, d, b.type === 'farm' ? WALL[s] : STONE[s]);
+    p.at(x,0,z).box(0, 0.05, 0, b.w * 0.95, 0.12, b.h * 0.95, '#6a5240').box(0, g * 0.6, 0, w, g * 1.2, d, b.type === 'farm' ? WALL[s] : STONE[s]);
     for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) p.box(i * b.w * 0.45, 0.8, j * b.h * 0.45, 0.1, 1.6, 0.1, '#a5794a');
     p.box(0, 1.1, b.h * 0.45, b.w * 0.95, 0.08, 0.1, '#a5794a').box(0, 1.1, -b.h * 0.45, b.w * 0.95, 0.08, 0.1, '#a5794a'); p.flash = 0; return;
   }
-  p.at(x,0,z,0,b.type==='home'?homeScale(b):1);
+  p.at(x,0,z);
   // Art is drawn for a nominal footprint (2×2, keeps 3×3, barracks/stable 3×2, towers 1×1); scale safely onto the real w×h.
-  const nom = b.type === 'keep' ? [3, 3] : (['barracks', 'stable', 'dock', 'shipyard'].includes(b.type)) ? [3, 2] : (b.type === 'tower' || b.type === 'home') ? [1, 1] : [2, 2];
+  const nom = b.type==='home'?[b.w,b.h]:b.type === 'keep' ? [3, 3] : (['barracks', 'stable', 'dock', 'shipyard'].includes(b.type)) ? [3, 2] : (b.type === 'tower' || b.type === 'home') ? [1, 1] : [2, 2];
   if (b.w !== nom[0] || b.h !== nom[1]) p.span(b.w / nom[0], b.h / nom[1]);
   const window_ = (wx, wy, wz, w = 0.2, h = 0.28) => lit ? p.glow(wx, wy, wz, w, h, 0.06, win) : p.box(wx, wy, wz, w, h, 0.06, '#26283a');
-  const door = (dx, dz, w = 0.5, h = 0.65) => p.box(dx, h / 2, dz, w + 0.14, h + 0.12, 0.08, BEAM[s]).box(dx, h / 2, dz + 0.03, w, h, 0.08, '#1a141a');
+  const door = (dx,dz,w=.5,h=.65) => {
+    // Workers stand ~1.0 units tall. The larger civic halls have enough wall
+    // above their old undersized apertures for a clearer full-height entrance.
+    const hall=['barracks','range','pikehall','temple','academy','tavern','guild','armory','forge','musichall'].includes(b.type);
+    if(hall){w=Math.max(w,.46);h=Math.max(h,.96);}
+    return p.box(dx,h/2,dz,w+.14,h+.12,.08,BEAM[s]).box(dx,h/2,dz+.03,w,h,.08,'#1a141a');
+  };
   const flag = (fx, fy, fz) => { p.box(fx, fy + 0.45, fz, 0.07, 0.9, 0.07, '#3a2c28'); for (let i = 0; i < 3; i++) p.box(fx + 0.17 + i * 0.2, fy + 0.72 + Math.sin(t * 5 + fx - i * 1.1) * 0.05, fz, 0.21, 0.32 - i * 0.05, 0.06, TEAM[s].main); };
   // Broad hide skirt and raised smoke cap share one pole axis.
   const hideCap = (cx, y, cz, w, h, d, hide, binding) => {
@@ -1208,85 +1223,96 @@ export function drawBuilding(p, b, t, night) {
     }
   }
   if (b.type === 'home') home(p, b, t, lit, win);
-  if (b.w > 1 && !['keep', 'farm', 'dock', 'shipyard', 'navy', 'forestry'].includes(b.type)) streetProps(p.at(x, 0, z), b, t);
+  if (b.w > 1 && !['keep', 'farm', 'dock', 'shipyard', 'navy', 'forestry','home'].includes(b.type)) streetProps(p.at(x, 0, z), b, t);
   p.flash = 0;
 }
 
-// A small home on a 1x1 footprint, door to the south (+z) like every building; b.look picks the seeded variant.
-// Good: a weathered stone-and-timber cottage with a pitched roof, lit windows, a chimney and a scrap of garden.
-// Evil: a round hide hut on bone-staked earth, its silhouette varied (cone, dome, tiered or leaning), a dark flap door.
-function home(p, b, t, lit, win) {
-  const v = b.look >>> 0, k1 = v & 3, k2 = (v >>> 2) & 3, k3 = (v >>> 4) & 1, k4 = (v >>> 5) & 3, side = k3 ? 1 : -1;
-  const pane = (x, y, z, w, h) => lit ? p.glow(x, y, z, w, h, 0.04, win) : p.box(x, y, z, w, h, 0.04, '#26283a');
-  if (!b.s) {
-    const stone = ['#a9a69a', '#9b9789', '#b3ab97', '#a1998a'][k2], daub = ['#e0d2ac', '#d6c49a', '#e6dcc0', '#d9caa6'][k4];
-    const roof = [['#b99a5a', '#9c7f44'], ['#5f6b7a', '#4d5866'], ['#9a5a3c', '#7c452d'], ['#a8925c', '#87733f']][k1], beam = '#5e3d27';
-    const tall = k1 === 1 ? 0.06 : 0; // slate roofs sit on a taller timber storey
-    p.box(0, .05, 0, .9, .1, .86, '#7d818f').box(0, .27, -.05, .7, .34, .6, stone); // plinth and weathered stone course
-    for (const [sx, sy] of [[-.26, .17], [.24, .33], [-.02, .3], [.3, .14]]) p.box(sx + (k2 - 1.5) * .02, sy, .255, .1, .07, .02, '#8d897d'); // a few proud stones
-    p.box(0, .6 + tall / 2, -.05, .68, .32 + tall, .58, daub); // timber storey
-    for (const px of [-.33, .33]) p.box(px, .6 + tall / 2, .25, .05, .34 + tall, .04, beam);
-    p.box(0, .45, .25, .7, .05, .04, beam).box(0, .76 + tall, .25, .7, .05, .04, beam).box(-.18, .6 + tall / 2, .25, .04, .3 + tall, .04, beam);
-    const ry = .78 + tall; // pitched roof, ridge along x, stepped courses like the halls
-    for (let i = 0; i < 4; i++) p.box(0, ry + .1 * (i + .5), -.05, .84 - i * .03, .11, .76 * (1 - i / 4.4), i % 2 ? roof[0] : roof[1]);
-    p.box(0, ry + .41, -.05, .74, .05, .08, roof[1]);
-    p.box(side * .24, ry + .34, -.2, .12, .4, .12, '#857c70').box(side * .24, ry + .55, -.2, .15, .05, .15, '#6e665c'); // chimney
-    p.box(k3 ? -.12 : .1, .2, .27, .18, .3, .04, beam).box(k3 ? -.12 : .1, .2, .285, .13, .25, .02, '#3a2a1e'); // door
-    pane(k3 ? .17 : -.18, .6 + tall / 2, .275, .13, .13);
-    if (k4 & 1) pane(k3 ? -.12 : .1, .62 + tall, .275, .09, .08); // a small window over the door
-    p.box(k3 ? .17 : -.18, .5, .3, .17, .05, .06, '#5a3d28'); // window box
-    for (const [dx, c] of [[-.05, '#e86a8a'], [0, '#f2c84b'], [.05, '#f6f1e2']]) p.put('blob', (k3 ? .17 : -.18) + dx, .55, .31, .06, .05, .06, c);
-    // Three restrained domestic trims, from Grok's original visual critique: sage shutters and herb pot,
-    // straw ridge and twig nest, or cornflower-blue painted door and a warm hanging lamp.
-    const porch=v>>>10&3, wx=k3?.17:-.18,dx=k3?-.12:.1;
-    if(porch===0){
-      for(const j of [-1,1])p.box(wx+j*.087,.6+tall/2,.289,.045,.16,.028,'#769072',0,j*.14,0);
-      p.put('drum',side*.28,.07,.34,.12,.12,.12,'#966045').put('blob',side*.28,.16,.34,.12,.11,.12,'#91a74b');
-    }else if(porch===1&&k1!==1){
-      p.box(0,ry+.42,-.05,.74,.035,.07,'#ceb172');
-      p.put('drum',.17,ry+.44,-.05,.16,.05,.14,'#78603b').put('blob',.17,ry+.48,-.05,.12,.04,.11,'#a88a53');
-    }else{
-      p.box(dx,.2,.3,.11,.23,.018,'#456b9b').box(dx+.035,.21,.312,.017,.018,.017,'#d2ac5e');
-      p.box(dx-.14,.44,.3,.05,.04,.055,'#564736');
-      p.box(dx-.14,.39,.32,.055,.07,.05,'#6f542a');
-      if(lit)p.glow(dx-.14,.395,.348,.033,.04,.02,'#f2c967');
+// Two-cell homes, door to the south (+z). A 2x1 cottage has a long frontage;
+// a narrow 1x2 cottage keeps its roof ridge along depth. Both have adult-sized entrances.
+function home(p,b,t,lit,win) {
+  const v=b.look>>>0,k1=v&3,k2=v>>>2&3,k3=v>>>4&1,k4=v>>>5&3,side=k3?1:-1;
+  const {width,depth,eave,rise,ridge,longX,doorWidth,doorHeight}=homeDimensions(b);
+  const dw=doorWidth,dh=doorHeight,wallW=width*.85,wallD=depth*.83,front=wallD*.5-.025;
+  const pane=(x,y,z,w,h)=>lit?p.glow(x,y,z,w,h,.035,win):p.box(x,y,z,w,h,.035,'#26283a');
+  if(!b.s){
+    const stone=['#a9a69a','#9b9789','#b3ab97','#a1998a'][k2],daub=['#e0d2ac','#d6c49a','#e6dcc0','#d9caa6'][k4],beam='#5e3d27';
+    const roof=[['#b99a5a','#9c7f44'],['#5f6b7a','#4d5866'],['#9a5a3c','#7c452d'],['#a8925c','#87733f']][k1];
+    // Stone sill and a full-height timber/plaster wall, not a toy facade with a hand-sized doorway.
+    p.box(0,.06,0,width,.12,depth,'#7d818f')
+      .box(0,.22,0,wallW,.20,wallD,stone)
+      .box(0,(.32+eave)/2,0,wallW,eave-.32,wallD,daub);
+    for(const j of [-1,1]){
+      p.box(j*(wallW*.5-.025),(eave-.22)*.5+.16,front,.055,eave-.16,.055,beam);
+      p.box(j*(wallW*.5-.025),.23,front+.025,.12,.07,.035,'#8d897d');
     }
-    const gx = -side * .38; // a garden strip along one side wall: a bush, a row of greens and a short paling
-    p.put('blob', gx, .14, -.2, .2, .2, .2, '#4f8a3a').put('blob', gx, .1, .05, .13, .1, .13, '#6aa24a');
-    if (k2 & 1) for (const dz of [-.3, -.1, .1]) p.box(gx - side * .07, .12, dz, .04, .2, .04, '#c9a36a');
-    else p.put('blob', gx, .09, .22, .1, .08, .1, k4 & 2 ? '#e86a8a' : '#f2c84b');
+    p.box(0,.32,front,wallW,.065,.05,beam).box(0,eave-.03,front,wallW,.07,.05,beam);
+    // Adult-height entry and latch, aligned to the actual doorstep.
+    p.box(0,.10+dh*.5,front+.035,dw+.085,dh+.07,.06,beam)
+      .box(0,.10+dh*.5,front+.075,dw,dh,.032,k4&1?'#456b9b':'#69432e')
+      .box(dw*.34,.50,front+.097,.035,.035,.025,'#d2ac5e');
+    p.box(0,.07,Math.min(depth*.5-.04,front+.095),dw+.14,.06,.085,stone);
+    // Windows alongside the long face or on the deep return wall when frontage is narrow.
+    if(longX){
+      for(const j of [-1,1]){
+        const wx=j*(dw*.5+.20);pane(wx,.73,front+.037,.20,.25);
+        p.box(wx,.57,front+.05,.25,.055,.06,beam);
+        if((v>>>10&3)===0)for(const d of [-1,1])p.box(wx+d*.125,.73,front+.063,.047,.28,.025,'#769072');
+      }
+    }else{
+      for(const j of [-1,1]){
+        const sx=j*(wallW*.5+.015);
+        const z=-depth*.16;
+        if(lit)p.glow(sx,.73,z,.035,.25,.24,win);else p.box(sx,.73,z,.035,.25,.24,'#26283a');
+        p.box(sx,.57,z,.055,.055,.29,beam);
+      }
+    }
+    // The long ridge follows whichever orientation actually fitted the two open cells.
+    for(let i=0;i<5;i++){
+      const f=1-i/5.35,h=rise/5;
+      p.box(0,eave+h*(i+.5),0,longX?width-.03*i:width*f,h+.018,longX?depth*f:depth-.03*i,i%2?roof[0]:roof[1]);
+    }
+    p.box(0,ridge,0,longX?width-.10:.08,.05,longX?.08:depth-.10,roof[1]);
+    const [vx,vy,vz]=homeVent(b);
+    p.box(vx,ridge-.015,vz,.14,.40,.14,'#857c70').box(vx,vy-.025,vz,.17,.055,.17,'#6e665c');
+    const porch=v>>>10&3;
+    if(porch===1&&longX){p.put('drum',-side*width*.19,ridge+.035,0,.17,.06,.15,'#78603b').put('blob',-side*width*.19,ridge+.065,0,.12,.05,.10,'#a88a53');}
+    else if(porch!==0){
+      const lx=side*(dw*.5+.08);
+      p.box(lx,.85,front+.047,.06,.05,.06,'#564736').box(lx,.77,front+.073,.085,.105,.067,'#6f542a');
+      if(lit)p.glow(lx,.78,front+.11,.05,.07,.026,'#f2c967');
+    }
+    // A single narrow pot/flower box is anchored inside the occupied sill, never out in the lane.
+    const gx=side*(width*.5-.10),gz=Math.min(depth*.5-.08,front+.035);
+    p.put('drum',gx,.09,gz,.12,.13,.12,'#966045').put('blob',gx,.18,gz,.15,.13,.14,porch===0?'#91a74b':'#e6b35d');
     return;
   }
-  const hide = ['#7a5e44', '#6b5240', '#8a6a4c', '#5f4a3a'][k2], dark = ['#4e3b2c', '#45352a', '#5a4430', '#3d3027'][k2], bone = '#e3d9b8', cord = '#2f2420';
-  p.put('drum', 0, .04, 0, .92, .08, .88, '#3f3329'); // trampled earth
-  const lean = k1 === 3 ? .12 * side : 0;
-  if (k1 === 1) p.put('blob', 0, .34, -.02, .8, .62, .76, hide).put('drum', 0, .1, -.02, .8, .14, .76, dark); // a low dome
+  const hide=['#7a5e44','#6b5240','#8a6a4c','#5f4a3a'][k2],dark=['#4e3b2c','#45352a','#5a4430','#3d3027'][k2],bone='#e3d9b8',cord='#2f2420';
+  p.put('drum',0,.055,0,width,.11,depth,'#3f3329');
+  // Adult-sized shelter wall and roof. Elliptical hides follow the actual parcel orientation.
+  p.put('drum',0,.53,0,wallW,1.00,wallD,hide).put('drum',0,1.00,0,wallW*1.04,.065,wallD*1.04,'#74312d');
+  const lean=k1===3?side*.10:0;
+  if(k1===1)p.put('blob',0,eave+rise*.30,0,width*.94,rise*1.35,depth*.94,dark);
   else {
-    p.put('drum', 0, .2, -.02, .72, .32, .68, hide).put('drum', 0, .36, -.02, .76, .05, .72, cord);
-    const h = k1 === 0 ? .78 : k1 === 2 ? .46 : .62;
-    p.put('cone', 0, .38 + h / 2, -.02, .84, h, .8, dark, 0, 0, lean);
-    if (k1 === 2) p.put('cone', 0, .72, -.02, .5, .42, .48, hide).put('drum', 0, .62, -.02, .54, .04, .52, cord); // a tiered cap
+    p.put('cone',0,eave+rise*.5,0,width*.96,rise,depth*.96,dark,0,0,lean);
+    if(k1===2)p.put('cone',0,ridge-.13,0,width*.47,.31,depth*.47,hide);
   }
-  const top = k1 === 1 ? .66 : k1 === 0 ? 1.16 : k1 === 2 ? .94 : 1;
-  for (const r of [-.5, .5]) p.box(lean * .9, top + .06, -.02, .03, .34, .03, '#3a2c28', r * (k4 & 1 ? 1 : .7), 0, r); // poles through the smoke hole
-  p.glow(0, top - .02, -.02, .08, .03, .08, '#ff6a1c'); // embers in the smoke hole
-  p.box(0, .2, .33, .22, .32, .04, '#1a141a').box(.13, .22, .35, .09, .32, .03, hide, 0, 0, -.18); // doorway and its pinned-back flap
-  p.put('blob', 0, .42, .36, .1, .09, .08, bone).box(-.025, .4, .4, .02, .02, .01, '#1a141a').box(.025, .4, .4, .02, .02, .01, '#1a141a'); // a skull over the door
-  const stakes = 3 + (k4 & 1) + (k2 >>> 1); // bone stakes round the back and sides, never before the door
-  for (let i = 0; i < stakes; i++) {
-    const a = Math.PI * (.35 + 1.3 * i / Math.max(1, stakes - 1)) + (k4 >>> 1) * .15, sx = Math.cos(a) * .44, sz = -Math.sin(a) * .42;
-    horn(p, sx, .18, sz, .06, .36, sx * .6, i % 2 ? bone : '#cfc4a0');
-  }
-  // Irregular scraps and talisman trims, each bound to its own roof/door rather than poles outside the tile.
-  const charm=(v>>>10)&3;
-  if(charm===0){
-    p.box(-.13,.3,.354,.075,.19,.023,'#7b2928',0,0,-.16).box(-.15,.2,.358,.036,.045,.021,'#a13b31',0,0,.12);
-  }else if(charm===1){
-    p.put('blob',side*.18,.36,.35,.11,.10,.09,'#b9ab89').box(side*.18,.35,.395,.047,.022,.017,'#3b3028');
-  }else{
-    p.box(0,top-.06,.08,.145,.04,.04,'#d8c5a0',0,0,side*.16).box(0,top-.02,.08,.035,.095,.033,'#52433b');
-  }
-  p.put('blob', side * .36, .1, .3, .16, .12, .14, '#5d5866').glow(side * .36, .2 + Math.sin(t * 7 + b.id) * .02, .3, .06, .05, .06, '#ff6a1c'); // a fire pit by the door
+  // One lashed entrance at the front wall, with a substantial upright dark flap and warm interior.
+  p.box(0,.10+dh*.5,front+.04,dw+.085,dh+.06,.075,'#422a28')
+    .box(0,.10+dh*.5,front+.088,dw,dh,.03,'#1b1518')
+    .box(side*(dw*.5+.022),.57,front+.09,.07,.98,.032,'#842c29');
+  for(const j of [-1,1])p.box(j*(dw*.5+.045),.57,front+.06,.045,1.02,.055,cord);
+  p.box(0,1.10,front+.07,dw+.10,.065,.07,'#9b653d');
+  p.put('blob',0,1.14,front+.095,.12,.10,.07,bone);
+  for(const r of [-.5,.5])p.box(lean*.85,ridge+.06,0,.035,.29,.035,cord,r*.7,0,r);
+  p.glow(0,ridge-.015,0,.10,.04,.09,'#ff6a1c');
+  // Irregular binding, hides and bone stakes hug the sides of the shelter, not the road.
+  for(const j of [-1,1]){const sx=j*(width*.5-.09),sz=-depth*.22;horn(p,sx,.27,sz,.06,.47,-j*.26,bone);}
+  const charm=v>>>10&3;
+  if(charm===0)p.box(-side*(dw*.5+.11),.77,front+.033,.10,.23,.025,'#943b30',0,0,-side*.12);
+  else if(charm===1)p.put('blob',side*(width*.5-.12),.49,front*.65,.105,.095,.065,'#b9ab89');
+  else p.box(0,ridge-.08,.06,.16,.04,.038,'#d8c5a0',0,0,side*.16);
+  const fx=side*(width*.5-.12),fz=Math.min(depth*.5-.09,front+.02);
+  p.put('blob',fx,.09,fz,.14,.12,.13,'#5d5866').glow(fx,.18+Math.sin(t*7+b.id)*.018,fz,.06,.05,.05,'#ff6a1c');
 }
 
 // Low street dressing beside a finished building's side walls, never before its door and never taller than a
@@ -1435,7 +1461,7 @@ export function drawMine(p, m, s, t) {
   if (m.kind === 'gem') return drawGemMine(p.at(m.x + 1, 0, m.y + 1));
   if (m.kind === 'stone') return drawStoneQuarry(p.at(m.x + 1, 0, m.y + 1));
   p.at(m.x + 1, 0, m.y + 1).put('blob', -0.2, 0.5, -0.2, 2.1, 1.9, 1.8, '#7c7468').put('blob', 0.55, 0.35, 0.2, 1.3, 1.2, 1.3, '#655d55').put('blob', -0.6, 0.3, 0.4, 1.1, 1.0, 1.0, '#8a8174');
-  p.box(0, 0.4, 0.82, 0.8, 0.8, 0.2, '#6b432a').box(0, 0.36, 0.9, 0.56, 0.66, 0.16, '#100c12');
+  p.box(0,.50,.82,.85,1.00,.20,'#6b432a').box(0,.45,.90,.60,.86,.16,'#100c12');
   const g = Math.sin(t * 3 + s) > 0.6; p.box(-0.7, 0.75, 0.75, 0.26, 0.22, 0.2, '#e8a92c').box(0.75, 0.6, 0.72, 0.3, 0.24, 0.24, '#fcc84a').box(0.2, 1.3, 0.4, 0.24, 0.2, 0.24, '#e8a92c'); if (g) p.glow(0.75, 0.74, 0.8, 0.1, 0.1, 0.1, '#fff0a0');
 }
 
