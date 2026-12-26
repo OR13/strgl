@@ -2469,7 +2469,24 @@ const tests = {
     g.place(0,'tavern',0,true);g.step();assert.equal(kinds(0),'cat,cat,dog,dog');assert.equal(g.pets.list.length,6);
     const ids=g.pets.list.map(p=>p.id).join(),rand=g.rand;let rolled=0;g.rand=()=>{rolled++;return rand();};g.pets.step(.05);g.rand=rand;assert.equal(rolled,0,'pets rolled the sim\'s dice');
     for(let i=0;i<60*20;i++){g.step();g.events.length=0;for(const p of g.pets.list)assert.ok(Math.hypot(p.x-p.hx,p.y-p.hy)<PETS.near*2+PETS.home+1,p.kind+' strayed from home');}
-    for(const p of g.pets.list)p.next=1e9;for(let i=0;i<30*20;i++){g.step();g.events.length=0;} // no more visits: everyone drifts back home
+    // An in-flight visit may settle and legitimately reschedule next: defer new visits on every tick,
+    // but allow the real visit to end and the animal to walk home under normal movement.
+    const away=g.pets.list.filter(p=>Math.hypot(p.x-p.hx,p.y-p.hy)>=PETS.home+1);
+    assert.ok(away.length,'at least one pet must really walk home');
+    const active=g.pets.list.filter(p=>p.state==='visit'||p.state==='nuzzle'),returned=new Set();
+    assert.ok(active.some(p=>away.includes(p)),'exercise a real away pet with an in-flight visit');
+    for(let i=0;i<30*20;i++){
+      for(const p of g.pets.list)p.next=1e9;
+      const before=g.pets.list.map(p=>[p.state,p.x,p.y]);g.step();g.events.length=0;
+      for(const [j,p] of g.pets.list.entries()){
+        const [state,x,y]=before[j];
+        assert.ok(state==='visit'||state==='nuzzle'||p.state!=='visit','no new visits during the return window');
+        assert.ok(Math.hypot(p.x-x,p.y-y)<=PETS.speed[p.kind]*1.3*.05+1e-9,p.kind+' jumped home');
+        if(away.includes(p)&&p.state==='roam'&&Math.hypot(p.x-p.hx,p.y-p.hy)<PETS.home+1)returned.add(p);
+      }
+    }
+    assert.equal(returned.size,away.length,'each away pet walked back within its home radius');
+    assert.ok(active.every(p=>p.state!=='visit'&&p.state!=='nuzzle'),'in-flight visits ended normally');
     for(const p of g.pets.list)assert.ok(Math.hypot(p.x-p.hx,p.y-p.hy)<PETS.home+1,p.kind+' never came home');
     assert.equal(g.pets.list.map(p=>p.id).join(),ids,'pets persist with stable ids');assert.ok(g.units.every(u=>!['dog','cat','wolf','bat'].includes(u.type)));
     for(const p of g.pets.list)assert.ok(g.open(p.x|0,p.y|0),p.kind+' inside a wall');
