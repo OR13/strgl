@@ -13,7 +13,7 @@ const head=()=>git('rev-parse','HEAD');
 const full=/^[a-f0-9]{40}$/;
 const exact=x=>{if(!full.test(x))throw new Error('full 40-character commit required');return x;};
 const clean=()=>{if(git('status','--porcelain'))throw new Error('candidate must be clean and committed');};
-const suites=['browser-test','browser-townlife','drill-fixture','fixture-test','orb-hud-test','music-test','radial-test','economy-fixture','browser-wildlife'];
+const suites=['browser-test','browser-townlife','drill-fixture','fixture-test','orb-hud-test','music-test','radial-test','economy-fixture','social-fixture','browser-wildlife'];
 const changed=(base,candidate)=>git('diff','--name-only',base,candidate).split('\n').filter(Boolean);
 function matrix() {
   return suites.flatMap(suite => (suite === 'music-test' ? ['desktop','android','previews'] : ['desktop','android'])
@@ -70,7 +70,7 @@ async function preflight(base,out){
     const unit=await cachedRun(snapshot,sha256(JSON.stringify({...config,job:'unit'})),['tools/test.mjs'],path.join(dir,'unit'),'unit',build);
     const jobs=matrix(),browser=[];
     if(unit.passed){let cursor=0,problem=null;
-      async function worker(){while(!problem&&!stopped&&cursor<jobs.length){const j=jobs[cursor++],jobDir=path.join(dir,j.suite,j.device);try{const key=sha256(JSON.stringify({...config,...j}));const result=await cachedRun(snapshot,key,[`tools/${j.suite}.mjs`,'0'],jobDir,j.device,build,{STRGL_ONLY:j.device,STRGL_PREVIEWS:path.join(jobDir,'previews'),STRGL_SHOTS:path.join(jobDir,'shots')});browser.push({...j,...result});}catch(e){problem=e;stopAll();}}}
+      async function worker(){while(!problem&&!stopped&&cursor<jobs.length){const j=jobs[cursor++],jobDir=path.join(dir,j.suite,j.device);try{const key=sha256(JSON.stringify({...config,...j}));const result=await cachedRun(snapshot,key,[`tools/${j.suite}.mjs`,'0'],jobDir,j.device,build,{STRGL_ONLY:j.device,STRGL_PART:'',STRGL_PREVIEWS:path.join(jobDir,'previews'),STRGL_SHOTS:path.join(jobDir,'shots')});browser.push({...j,...result});}catch(e){problem=e;stopAll();}}}
       // Distinct frozen-snapshot device jobs use isolated ephemeral ports and receipts.
       // Keep the GPU load bounded to at most two browser workers.
       await Promise.all([worker(),worker()]); if(problem)throw problem;

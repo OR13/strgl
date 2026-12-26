@@ -36,7 +36,7 @@ export function manifest(candidate) {
   if (!/^[a-f0-9]{40}$/.test(candidate)) throw new Error('expected full commit');
   const git = args => execFileSync('git', args, {cwd: fileURLToPath(new URL('../../',import.meta.url)), maxBuffer: 16 * 1024 * 1024});
   const version = JSON.parse(git(['show',candidate+':package.json'])).version;
-  const required = version === '0.2.12' ? [...assets, 'src/radial.js'] : assets;
+  const required = version === '0.2.12' ? [...assets, 'src/radial.js', 'src/social.js', 'src/pets.js', 'src/civilians.js', 'src/weather.js'] : assets;
   const entries = git(['ls-tree','-rz',candidate,'--','index.html','style.css','favicon.svg','src','fonts','vendor'])
     .toString().split('\0').filter(Boolean);
   const files = {};

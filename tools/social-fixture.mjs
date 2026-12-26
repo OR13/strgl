@@ -3,17 +3,15 @@
 // then steps the real simulation while the real loop renders it. Screenshots are taken while the thing is on screen.
 // Needs Playwright on NODE_PATH. node tools/social-fixture.mjs [port]   STRGL_SHOTS=dir saves screenshots.
 // STRGL_SIZE=desktop|android and STRGL_PART=social|hero narrow a run.
-import { spawn } from 'node:child_process';
+import { launchFixtureBrowser, startServer, devices, selectDevices } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const port = process.argv[2] || '8193', url = `http://127.0.0.1:${port}/?seed=5`;
-const server = spawn(process.execPath, [new URL('./serve.mjs', import.meta.url).pathname, port], { stdio: ['ignore', 'pipe', 'inherit'] });
-await new Promise(r => server.stdout.once('data', r));
+const server = await startServer(process.argv[2] ?? '0');
+const url = `http://127.0.0.1:${server.address().port}/?seed=5`;
 const shots = process.env.STRGL_SHOTS; if (shots) mkdirSync(shots, { recursive: true });
-const SIZES = { desktop: { viewport: { width: 1440, height: 900 } }, android: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' } };
 let bad = 0, browser;
 
 const HELPERS = () => {
@@ -260,8 +258,9 @@ async function suite(name, opts) {
 }
 
 try {
-  browser = await chromium.launch({ channel: process.env.STRGL_CHROME_CHANNEL || 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const only = process.env.STRGL_SIZE;
-  for (const [name, opts] of Object.entries(SIZES)) if (!only || only === name) await suite(name, opts);
-} finally { await browser?.close(); server?.kill(); }
+  browser = await launchFixtureBrowser(chromium);
+  console.log('browser-build ' + browser.version());
+  const selected = process.env.STRGL_ONLY || !process.env.STRGL_SIZE ? selectDevices() : [process.env.STRGL_SIZE];
+  for (const name of selected) await suite(name, devices[name]);
+} finally { await browser?.close(); server.close(); }
 process.exit(bad ? 1 : 0);
