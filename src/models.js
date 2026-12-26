@@ -466,7 +466,18 @@ export function drawBuilding(p, b, t, night) {
       break;
     }
     case 'farm': {
-      p.box(0,.05,0,1.9,.08,1.9,s?'#3f2c26':'#8a6a3a');
+      // The muddy Evil pig pen is a few overlapping low, irregular patches rather than a square platform.
+      if (s) {
+        p.put('drum', -.05, .025, .15, 1.82, .048, 1.65, '#4a3931', 0, .32)
+         .put('blob', -.5, .032, .38, .72, .056, .57, '#55453a')
+         .put('blob', .52, .018, .27, .63, .035, .73, '#443631')
+         .put('blob', .25, .032, .67, .58, .043, .38, '#574237');
+        // Broken low rails flank the muddy entrance: no closed fence blocks the roaming pigs.
+        for (const [px,pz,angle] of [[-.84,.15,.2],[-.71,.59,.62],[.82,.06,-.25]]) {
+          p.put('drum',px,.18,pz,.09,.34,.09,'#66503d',0,angle,.12)
+           .box(px,.22,pz,.08,.07,.40,'#56392c',0,angle,.08);
+        }
+      } else p.box(0,.05,0,1.9,.08,1.9,'#8a6a3a');
       p.box(.45,.14,.72,.7,.12,.24,BEAM[s]).box(.45,.2,.72,.6,.04,.16,'#c9a85a'); // feed trough; the animals themselves roam (drawAnimal)
       if (s) {
         p.put('drum', 0, .48, -.3, 1.45, .86, 1.06, WALL[1]);

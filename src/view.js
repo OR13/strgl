@@ -273,11 +273,19 @@ export class View {
             float n = fract(sin(dot(floor(vWear.xz * 8.), vec2(12.9898, 78.233))) * 43758.5453);
             float e = step(.5, smoothstep(-2.5, 3.5, vWear.x - (${MID.toFixed(1)} + 3. * sin((vWear.z - ${(H / 2).toFixed(1)}) * .27))) + (n - .5) * .5);
             if (texture2D(streetMap, wuv).r > .5) {
-              vec2 q = vWear.xz * vec2(1.6, 2.);
-              q.x += mod(floor(q.y), 2.) * .5;
-              vec2 joint = fract(q);
-              diffuseColor.rgb = joint.x < .13 || joint.y < .16 ? mix(cobM[0], cobM[1], e)
-                : mix(mix(cobA[0], cobA[1], e), mix(cobB[0], cobB[1], e), mod(floor(q.x) + floor(q.y), 2.));
+              // Hand-set slabs: stagger, irregular width, chipped corners, mottled wear and darker mortar.
+              vec2 q = vWear.xz * vec2(1.85, 2.35);
+              float row = floor(q.y);
+              q.x += mod(row, 2.) * .5 + .21 * fract(sin(row * 47.27) * 43758.54);
+              q += vec2(sin(vWear.z * 12.3 + vWear.x * 3.1), sin(vWear.x * 14.7 + vWear.z * 2.8)) * .045;
+              vec2 cell = floor(q), j = fract(q);
+              float slab = fract(sin(dot(cell, vec2(37.421, 57.723))) * 43758.54);
+              float edge = min(min(j.x, 1. - j.x), min(j.y, 1. - j.y));
+              float corner = min(j.x, 1. - j.x) + min(j.y, 1. - j.y);
+              vec3 stone = mix(mix(cobA[0], cobA[1], e), mix(cobB[0], cobB[1], e), .17 + .66 * slab);
+              vec3 mortar = mix(cobM[0], cobM[1], e) * .86;
+              diffuseColor.rgb = edge < .065 + n * .045 || corner < .15 + slab * .08
+                ? mortar : stone * (.81 + .19 * n + .11 * smoothstep(.08, .2, j.y));
             } else {
               float w = texture2D(wearMap, wuv).r;
               if (diffuseColor.a > .9 && w > .05 + n * .18) diffuseColor.rgb = mix(wearA[0], wearA[1], e);
