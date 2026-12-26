@@ -9,7 +9,7 @@ function scene(seed,s){
  for(const Z of g.sides){Z.think=1e9;Z.gold=Z.wood=Z.grain=1000;Z.gems=30;}
  assert.equal(g.canBuild(s,'forestry'),false);
  S.tech.add('t1');const mill=g.place(s,'mill',0,true);
- assert.ok(g.buyAt(s,mill,'t8'));const b=g.build(s,'forestry');
+ if(s===0)assert.ok(g.buyAt(s,mill,'t5'));assert.ok(g.buyAt(s,mill,'t8'));const b=g.build(s,'forestry');
  assert.ok(b&&!b.done);assert.equal(g.build(s,'forestry'),null);
  const worker=g.units.find(u=>u.type==='worker'&&u.s===s);Object.assign(worker,{state:'build',site:b,kind:'wood'});
  for(let i=0;i<2000&&!b.done;i++){g.time+=.05;g.stepWorker(worker,.05);}

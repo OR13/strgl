@@ -1,6 +1,6 @@
 // Building radial menu: a small ring of one building's own upgrades, opened by tapping that building on the battlefield.
 // A tap previews. A second tap or Confirm buys an eligible offer while the battle runs.
-import { TECH, FACTIONS, UNITS, GROUPS, HEROES, JOBS } from './data.js';
+import { TECH, researchFor, FACTIONS, UNITS, GROUPS, HEROES, JOBS } from './data.js';
 import { icon, displayResources, resourceLabels, costResources } from './icons.js';
 
 const MARGIN = 8, SLOP = 12, SETTLE = 250, DOUBLE_TAP = 550;
@@ -157,7 +157,7 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
       confirm.setAttribute('aria-label', o.cancel ? `Cancel ${o.name} and refund it` : `Confirm ${o.name} for ${price(o.cost)}`);
       return;
     }
-    const t = TECH[sel], st = g.techState(s, sel), lost = g.forfeit(s, sel);
+    const t = researchFor(s,sel), st = g.techState(s, sel), lost = g.forfeit(s, sel);
     setText(text, `${t.name[s]}: ${t.text[s]}`);
     costList(t.cost, S, mine() && st !== 'owned');
     const reqs = t.req.map(r => Array.isArray(r) ? '(' + r.map(k => TECH[k].name[s]).join(' or ') + ')' : TECH[r].name[s]);

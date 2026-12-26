@@ -4,7 +4,7 @@ import * as data from './data.js';
 // here is derived from data.js, and during a match the live figures come from the same read-only Sim calls the radial
 // menus use (techState, unitCost, census, armyBlock ...). The Guide never buys, recruits, selects or spawns anything:
 // every purchase stays on a building's own radial menu on the battlefield.
-import { TECH, TECH_IDS, TIER, GROUPS, HOTKEYS, FACTIONS, RULES, BUILDINGS, UNITS, HEROES, HERO_LEVELS, XP, TAVERN, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, UPGRADES, UPGRADE_IDS, SPELLS, JOBS, reqOk } from './data.js';
+import { TECH, TECH_IDS, researchFor, researchTier, GROUPS, HOTKEYS, FACTIONS, RULES, BUILDINGS, UNITS, HEROES, HERO_LEVELS, XP, TAVERN, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, UPGRADES, UPGRADE_IDS, SPELLS, JOBS, reqOk } from './data.js';
 import { icon, displayResources, resourceLabels, costResources } from './icons.js';
 
 export const TABS = [['research', 'Research'], ['recruiting', 'Recruiting'], ['heroes', 'Heroes']];
@@ -89,7 +89,7 @@ export function makeGuide({ root, sim, me, live, onBack }) {
   function research() {
     const s = side, f = F(), out = [intro('Research', [
       `Research is bought only on the battlefield, at the building that sells it: tap the building, pick the upgrade on its ring, then Confirm. This scroll only explains; nothing here can be bought or chosen.`,
-      `Lines are prerequisites; a dotted line marks an either-or prerequisite, where one of the pair will do. Research that raises a building needs that building standing to take effect.`])];
+      `Lines are prerequisites; a dotted line marks an either-or prerequisite, where one of the pair will do. Good and Evil have different paths to forestry, baking and war mastery. Research that raises a building needs that building standing to take effect.`])];
     // The graph: TECH coordinates on a large sheet that scrolls and pans inside its frame; zoom spreads the nodes, never shrinks text.
     const wrap = el('section', 'gd-sec gd-graph-sec'), bar = el('div', 'gd-zoom'), vp = el('div', 'gd-graph'), sheet = el('div', 'gd-sheet');
     wrap.append(el('h3', null, 'The research tree'), bar, vp);
@@ -100,7 +100,7 @@ export function makeGuide({ root, sim, me, live, onBack }) {
     if (on()) { const leg = el('ul', 'gd-legend'); for (const [k, t] of [['owned', 'Researched'], ['ready', 'Affordable now'], ['saving', 'Saving up'], ['locked', 'Locked'], ['excluded', 'Forfeited']]) { const li = el('li', 'tech-chip ' + k, t); leg.append(li); } bar.append(leg); }
     const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), rootAt = { x: 50, y: 30 };
     svg.classList.add('gd-edges'); svg.setAttribute('aria-hidden', 'true'); svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('preserveAspectRatio', 'none');
-    for (const id of TECH_IDS) { const t = TECH[id]; for (const r of (t.req.length ? t.req : ['root'])) for (const req of [r].flat()) {
+    for (const id of TECH_IDS) { const t = researchFor(s,id); for (const r of (t.req.length ? t.req : ['root'])) for (const req of [r].flat()) {
       const from = req === 'root' ? rootAt : TECH[req], line = document.createElementNS(ns, 'line');
       for (const [k, v] of Object.entries({ x1: from.x, y1: from.y, x2: t.x, y2: t.y })) line.setAttribute(k, v);
       line.setAttribute('vector-effect', 'non-scaling-stroke'); line.dataset.from = req; line.dataset.to = id; if (Array.isArray(r)) line.classList.add('or'); svg.append(line);
@@ -108,8 +108,8 @@ export function makeGuide({ root, sim, me, live, onBack }) {
     const hub = el('span', 'gd-root', f.buildings.keep); hub.style.setProperty('--x', rootAt.x); hub.style.setProperty('--y', rootAt.y);
     sheet.append(svg, hub);
     for (const id of TECH_IDS) {
-      const t = TECH[id], b = el('button', 'tech'); b.type = 'button'; b.dataset.id = id; b.style.setProperty('--x', t.x); b.style.setProperty('--y', t.y);
-      b.setAttribute('aria-label', `${t.name[s]}, tier ${TIER[id]}, ${price(t.cost)}`); b.setAttribute('aria-pressed', 'false');
+      const t = researchFor(s,id), b = el('button', 'tech'); b.type = 'button'; b.dataset.id = id; b.style.setProperty('--x', t.x); b.style.setProperty('--y', t.y);
+      b.setAttribute('aria-label', `${t.name[s]}, tier ${researchTier(s,id)}, ${price(t.cost)}`); b.setAttribute('aria-pressed', 'false');
       b.append(icon(id, s), el('span', 'node-name', t.name[s]));
       b.onclick = () => inspect(id, true); sheet.append(b);
     }
@@ -117,9 +117,9 @@ export function makeGuide({ root, sim, me, live, onBack }) {
     const note = el('div', 'gd-note'); note.id = 'gd-note'; note.setAttribute('aria-live', 'polite'); wrap.append(note);
     out.push(wrap);
     // Every research, tier by tier, as plain reading.
-    const tiers = [...new Set(TECH_IDS.map(id => TIER[id]))].sort((a, b) => a - b), list = section('Every research, by tier',
+    const tiers = [...new Set(TECH_IDS.map(id => researchTier(s,id)))].sort((a, b) => a - b), list = section('Every research, by tier',
       para('A tier is one more than the highest tier among its prerequisites (an either-or pair counts its lower member). Tier-1 research needs nothing but the gold, wood, food, gems and stone.'));
-    for (const n of tiers) { const h = el('h4', null, `Tier ${n}`), grid = el('div', 'gd-cards'); for (const id of TECH_IDS.filter(i => TIER[i] === n)) grid.append(techCard(id)); list.append(h, grid); }
+    for (const n of tiers) { const h = el('h4', null, `Tier ${n}`), grid = el('div', 'gd-cards'); for (const id of TECH_IDS.filter(i => researchTier(s,i) === n)) grid.append(techCard(id)); list.append(h, grid); }
     out.push(list);
     const ex = section('Exclusive choices');
     for (const G of Object.values(GROUPS)) {
@@ -132,7 +132,7 @@ export function makeGuide({ root, sim, me, live, onBack }) {
     return out;
   }
   function techCard(id) {
-    const s = side, f = F(), t = TECH[id], c = el('article', 'gd-card'), h = el('h5'); c.dataset.id = id;
+    const s = side, f = F(), t = researchFor(s,id), c = el('article', 'gd-card'), h = el('h5'); c.dataset.id = id;
     h.append(icon(id, s), el('span', null, t.name[s])); c.append(h, para(t.text[s]), costCells(t.cost));
     const req = t.req.length ? t.req.map(r => [r].flat().map(k => TECH[k].name[s]).join(' or ')).join(' + ') : 'none';
     const b = t.building && BUILDINGS[t.building];
@@ -171,7 +171,7 @@ export function makeGuide({ root, sim, me, live, onBack }) {
   }
   // Selecting a node only explains it. A repeated tap, a double tap or Enter on a selected node does exactly the same.
   function inspect(id, scroll) {
-    sel = id; const s = side, f = F(), t = TECH[id], box = page.querySelector('#gd-note'); if (!box) return;
+    sel = id; const s = side, f = F(), t = researchFor(s,id), box = page.querySelector('#gd-note'); if (!box) return;
     box.replaceChildren(); box.dataset.id = id;
     const head = el('b', null, t.name[s]), reqs = el('p', 'reqs');
     reqs.append(t.req.length ? 'Requires ' : 'No prerequisites');
@@ -184,7 +184,7 @@ export function makeGuide({ root, sim, me, live, onBack }) {
     update(); if (scroll && matchMedia('(max-width:760px)').matches) box.scrollIntoView({ block: 'nearest' });
   }
   function techLine(id) {
-    const G = g(), s = side, f = F(), t = TECH[id], st = G.techState(s, id), S = G.sides[s];
+    const G = g(), s = side, f = F(), t = researchFor(s,id), st = G.techState(s, id), S = G.sides[s];
     if (st === 'owned') { const b = t.building && G.buildings.find(x => x.s === s && x.type === t.building && x.hp > 0); return [st, `Researched${t.building ? ` · ${f.buildings[t.building]} ${b ? (b.done ? 'standing' : Math.floor(b.progress * 100) + '% built') : 'not standing'}` : ''}`]; }
     if (st === 'excluded') return [st, `Forfeited: ${TECH[G.forfeit(s, id)].name[s]} was chosen`];
     if (st === 'locked') return [st, 'Locked: needs ' + [...t.req.filter(r => !reqOk(k => G.has(s, k), r)).map(r => [r].flat().map(k => TECH[k].name[s]).join(' or ')), ...(t.after && !S.built.has(t.after) ? [`a finished ${f.buildings[t.after].toLowerCase()}`] : [])].join(' + ')];

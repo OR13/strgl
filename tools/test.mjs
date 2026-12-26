@@ -16,7 +16,7 @@ function awaitRitual(g){
     for(let i=0;i<2;i++){const u=g.spawn(S.s,'melee',g.standing(S.s,'barracks')||g.place(S.s,'barracks',0,true)),p=slots[i];Object.assign(u,{x:p.x,y:p.y,watch:p,state:'march'});guests.push(u);}}
   for(let i=0;i<(DUEL_RITUAL.max+160)*20&&g.duel.phase==='prepare';i++){g.time+=.05;g.stepChallenge();for(const h of g.duel.seat)if(h)g.stepUnit(h,.05);for(const u of guests)g.watchStep(u,.05);g.wild?.step(.05);g.stepDuel();}
 }
-import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, WALL, RESOURCES, LABELS, FARM_YIELD, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
+import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, WALL, RESOURCES, LABELS, FARM_YIELD, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, researchFor, researchTier, ATTACK, attackK } from '../src/data.js';
 import { W, H, MID, REAR, TY, idx, inside, COURT, courtCells, LANES, BRIDGES, bridgeOpen, OPEN_LANES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge, shoreDist } from '../src/map.js';
 import { WILD, HUNT, SPIT, KINDS, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore, shoreProfile } from '../src/shore.js';
@@ -316,8 +316,37 @@ const tests = {
     b.hp=0;assert.equal(g.dmg(u),base);
   },
   'graph is acyclic and every node reachable'() {
-    const seen=new Set(); for(let pass=0;pass<TECH_IDS.length;pass++) for(const id of TECH_IDS) if(TECH[id].req.every(r=>reqOk(k=>seen.has(k),r)))seen.add(id);
-    assert.equal(seen.size,TECH_IDS.length);
+    for(const s of [0,1]){const seen=new Set();for(let pass=0;pass<TECH_IDS.length;pass++)for(const id of TECH_IDS)if(researchFor(s,id).req.every(r=>reqOk(k=>seen.has(k),r)))seen.add(id);
+      assert.equal(seen.size,TECH_IDS.length);}
+
+  },
+  'faction research has distinct paid paths, equal total opportunity and real host gates'(){
+    assert.deepEqual(researchFor(0,'t8').req,['t5']);assert.deepEqual(researchFor(1,'t8').req,['t1']);
+    assert.deepEqual(researchFor(0,'t4').req,['t1']);assert.deepEqual(researchFor(1,'t4').req,['t5']);
+    assert.deepEqual(researchFor(0,'c1').req,['h3','a2']);assert.deepEqual(researchFor(1,'c1').req,['h3','m4']);
+    assert.deepEqual([researchTier(0,'t8'),researchTier(1,'t8'),researchTier(0,'t4'),researchTier(1,'t4')],[3,2,2,3]);assert.equal(researchTier(0,'c1'),researchTier(1,'c1'));
+    for(const id of TECH_IDS){const a=researchFor(0,id),b=researchFor(1,id);assert.deepEqual([a.cost,a.at,a.building,a.after,a.group],[b.cost,b.at,b.building,b.after,b.group]);}
+    for(const s of [0,1])for(const choice of ['h2','a3']){
+      const g=quiet(5,s),S=g.sides[s];for(const k of RESOURCES)S[k]=1e5;
+      const complete=type=>{let b=g.standing(s,type);if(!b)b=g.place(s,type,0,true);assert.ok(b);b.done=true;b.hp=b.max;b.progress=1;S.built.add(type);return b;},bar=complete('barracks'),keep=S.keep;
+      const payAt=id=>{const R=researchFor(s,id),host=g.finished(s,R.at),before=RESOURCES.map(k=>S[k]);assert.ok(host&&g.buyAt(s,host,id),id);assert.deepEqual(RESOURCES.map((k,i)=>before[i]-S[k]),RESOURCES.map(k=>R.cost[k]||0));};
+      const blocked=id=>{const R=researchFor(s,id),before=RESOURCES.map(k=>S[k]);assert.equal(g.techState(s,id),'locked');assert.equal(g.buyAt(s,g.finished(s,R.at),id),false);assert.deepEqual(RESOURCES.map(k=>S[k]),before);};
+      payAt('t1');complete('mill');
+      const early=s?'t8':'t4',later=s?'t4':'t8';blocked(later);payAt(early);payAt('t5');payAt(later);
+      payAt('a1');complete('forge');payAt(choice);payAt('h1');payAt('h3');blocked('c1');
+      if(s){payAt('m1');complete('temple');payAt('m4');assert.ok(!S.tech.has('a2'));}
+      else{payAt('a2');assert.ok(!S.tech.has('m4'));}
+      // Refuse the opposite faction's host and actual uncompleted host.
+      assert.equal(g.buyAt(s,g.sides[1-s].keep,'c1'),false);const forge=g.finished(s,'forge');forge.done=false;assert.equal(g.buyAt(s,forge,'c1'),false);forge.done=true;
+      payAt('c1');assert.ok(S.tech.has('c1'));assert.equal(g.techState(s,choice==='h2'?'a3':'h2'),'excluded');
+      // Finish every purchased hall and exercise every remaining real paid research
+      // through its own finished host, including the academy and naval after-gates.
+      for(let pass=0;pass<TECH_IDS.length;pass++){
+        for(const id of S.tech){const R=researchFor(s,id);if(R.building&&!g.finished(s,R.building))complete(R.building);}
+        for(const id of TECH_IDS)if(g.techState(s,id)==='ready'&&g.finished(s,researchFor(s,id).at))payAt(id);
+      }
+      assert.equal(S.tech.size,TECH_IDS.length-1);assert.ok(TECH_IDS.every(id=>S.tech.has(id)||g.forfeit(s,id)));
+    }
   },
   'pikes counter cavalry and clerics heal allies on either team'() {
     for(const s of [0,1]){
@@ -1289,7 +1318,7 @@ const tests = {
     for(const s of [0,1]){
       const g=new Sim({seed:5,human:s}),S=g.sides[s];for(const k of RESOURCES)S[k]=1e5;
       // Forestry requires its research before purchase, in either town. Exercise that gate before the uniqueness loop.
-      for(const side of [0,1]){const town=g.sides[side];for(const k of RESOURCES)town[k]=1e5;const saved=RESOURCES.map(k=>town[k]);assert.equal(g.canBuild(side,'forestry'),false);assert.equal(g.build(side,'forestry'),null);assert.deepEqual(RESOURCES.map(k=>town[k]),saved);assert.ok(g.buyTech(side,'t1')&&g.buyTech(side,'t8'));}
+      for(const side of [0,1]){const town=g.sides[side];for(const k of RESOURCES)town[k]=1e5;const saved=RESOURCES.map(k=>town[k]);assert.equal(g.canBuild(side,'forestry'),false);assert.equal(g.build(side,'forestry'),null);assert.deepEqual(RESOURCES.map(k=>town[k]),saved);assert.ok(g.buyTech(side,'t1'));if(side===0){assert.equal(g.techState(side,'t8'),'locked');assert.ok(g.buyTech(side,'t5'));}assert.ok(g.buyTech(side,'t8'));}
       const res=()=>RESOURCES.map(k=>S[k]);
       assert.equal(g.canBuild(s,'keep'),false);assert.equal(g.build(s,'keep'),null);assert.equal(g.build(s,'nonsense'),null);
       for(const type of uniques){
@@ -2738,7 +2767,7 @@ const tests = {
     assert.deepEqual(FACTIONS.map(f=>f.buildings.bakery),['Bakery','Black oven']);
     for(const s of [0,1]){
       const g=new Sim({seed:4,human:s}),S=g.sides[s],J=JOBS.bakery,dt=.05;for(const k of RESOURCES)S[k]=1e4;
-      assert.equal(g.techState(s,'t4'),'locked');assert.ok(g.buyTech(s,'t1'));assert.ok(g.buyTech(s,'t4'));
+      assert.equal(g.techState(s,'t4'),'locked');assert.ok(g.buyTech(s,'t1'));if(s===1){assert.equal(g.techState(s,'t4'),'locked');assert.ok(g.buyTech(s,'t5'));}assert.ok(g.buyTech(s,'t4'));
       const mill=g.place(s,'mill',0,true),site=g.build(s,'bakery');assert.ok(site&&!site.done);assert.equal(g.jobs(s).length,0,'a building site employs nobody');
       site.done=true;site.progress=1;site.hp=site.max;const b=site;
       for(let i=0;i<4;i++)g.spawn(s,'worker',S.keep);

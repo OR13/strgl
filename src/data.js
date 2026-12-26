@@ -249,11 +249,37 @@ TECH.t6.name[1] = 'Black market'; TECH.t6.text[1] = 'Build a black market. A thr
 TECH.h4.name[1] = 'Crossbow wright'; TECH.h4.text[1] = 'A wright works at the range: 2 wood and 10 seconds make a heavy bolt, two on the rack, carried to a crossbowman. Its next shot at an enemy soldier deals 60% more damage.';
 TECH.t4.name[1] = 'Black oven'; TECH.t4.text[1] = 'Build a black oven. A thrall carries 3 food from the mill, bakes black bread and hands it to a soldier in the ranks, who eats it when wounded: 20 health.';
 TECH.m2.name[1] = 'Warlocks'; TECH.m2.text[1] = 'Build a warlock tower. Warlocks hurl area-damage hexes. Needs a finished war drum lodge.';
+// Shared ids, prices, hosts and unlocks; the two cultures take different paths to
+// three halls/skills. Good learns forestry through orchard stewardship, Evil learns
+// baking through fungus farming and military mastery through its war drummers.
+TECH.t8.req=['t5'];
+TECH.t8.text[0]='Build a forestry hut after researching Orchard. A worker carries paid seeds to felled trees; young trees mature slowly into harvestable woodland, away from streets.';
+TECH.t4.text[1]='After researching the fungus cellar, build a black oven. A thrall carries 3 food from the mill, bakes black bread and hands it to a soldier in the ranks, who eats it when wounded: 20 health.';
+TECH.c1.name[1]='War cadence';
+TECH.c1.text[1]='War drums and military drill inspire all soldiers to attack 20% faster while the forge stands.';
+const EVIL_RESEARCH=Object.freeze({
+  t8:Object.freeze({...TECH.t8,req:Object.freeze(['t1'])}),
+  t4:Object.freeze({...TECH.t4,req:Object.freeze(['t5'])}),
+  c1:Object.freeze({...TECH.c1,req:Object.freeze(['h3','m4'])})
+});
+export const researchFor=(side,id)=>(side===EVIL?EVIL_RESEARCH[id]:null)||TECH[id];
 export const GROUPS = { field: { name: 'Field arm', options: { h2: 'pike', a3: 'heavy' } } };
-// Research tier: 1 for a root, otherwise one more than the highest tier among its prerequisites (a list counts its lowest
-// member, the cheapest way to meet it). Military drill and Wizards are tier 3.
-export const TIER = {};
-{ const tier = id => TIER[id] ||= 1 + Math.max(0, ...TECH[id].req.map(r => Array.isArray(r) ? Math.min(...r.map(tier)) : tier(r))); for (const id in TECH) tier(id); }
+// One source for the actual faction graph and its derived tiers. An either-or
+// prerequisite contributes its lowest tier. TIER remains the default Good graph.
+const FACTION_TIERS=[GOOD,EVIL].map(side=>{
+  const tiers={},visiting=new Set();
+  const tier=id=>{
+    if(tiers[id])return tiers[id];
+    if(visiting.has(id)||!researchFor(side,id))throw Error('Invalid research dependency: '+id);
+    visiting.add(id);
+    const n=1+Math.max(0,...researchFor(side,id).req.map(r=>Array.isArray(r)?Math.min(...r.map(tier)):tier(r)));
+    visiting.delete(id);return tiers[id]=n;
+  };
+  for(const id in TECH)tier(id);
+  return Object.freeze(tiers);
+});
+export const TIER=FACTION_TIERS[GOOD];
+export const researchTier=(side,id)=>FACTION_TIERS[side][id];
 // Local upgrades: bought one level at a time, in the radial menu of the side's own finished building `at` (id 'up:'+key).
 // Each level's price: `cost` plus `stepPct` percent of it per level already owned, up to `maxPct` percent; whole numbers,
 // rounded up. `max`: levels on offer; null for the endless attack upgrades, whose effect saturates (ATTACK) so it stays

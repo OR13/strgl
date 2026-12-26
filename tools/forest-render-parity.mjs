@@ -58,7 +58,7 @@ for(const seed of seeds){
  // Use existing paid forestry placement and worker planting rule on two real valleys.
  if(seed===7||seed===19){
    const s=seed===7?1:0,S=g.sides[s];S.tech.add('t1');const mill=s?g.place(s,'mill',0,true):m;assert.ok(mill);
-   assert.ok(g.buyAt(s,mill,'t8'));const b=g.build(s,'forestry');assert.ok(b);
+   if(s===0)assert.ok(g.buyAt(s,mill,'t5'));assert.ok(g.buyAt(s,mill,'t8'));const b=g.build(s,'forestry');assert.ok(b);
    const worker=g.units.find(a=>a.type==='worker'&&a.s===s);Object.assign(worker,{state:'build',site:b,kind:'wood'});
    for(let n=0;n<2000&&!b.done;n++){g.time+=.05;g.stepWorker(worker,.05);}assert.ok(b.done);
    let cell=null;const candidates=[...g.wood.keys()].filter(c=>(c%W<MID)===(s===0)&&around(g,c)).sort((a,k)=>Math.hypot(a%W-b.x,(a/W|0)-b.y)-Math.hypot(k%W-b.x,(k/W|0)-b.y));

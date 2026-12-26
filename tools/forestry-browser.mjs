@@ -9,7 +9,7 @@ try{for(const name of ['desktop','android']){
   const g=__strgl.sim,v=__strgl.view,{W,OPEN,TREE,idx}=await import('/src/map.js?v=0.2.21');
   g.waveAt=1e9;g.social.quiet=true;g.civ.adults=false;v.auto=false;
   for(const S of g.sides){S.think=1e9;for(const k of ['gold','wood','grain','gems','stone'])S[k]=1000;
-   S.tech.add('t1');const mill=g.place(S.s,'mill',0,true);if(!g.buyAt(S.s,mill,'t8'))throw Error('research locked');
+   S.tech.add('t1');const mill=g.place(S.s,'mill',0,true);if(S.s===0&&!g.buyAt(S.s,mill,'t5'))throw Error('orchard research locked');if(!g.buyAt(S.s,mill,'t8'))throw Error('research locked');
    const b=g.build(S.s,'forestry'),w=g.units.find(u=>u.s===S.s&&u.type==='worker');Object.assign(w,{state:'build',site:b,kind:'wood'});
    for(let i=0;i<2400&&!b.done;i++){g.time+=.05;g.stepWorker(w,.05);}if(!b.done)throw Error('forestry not built');
    const trees=[...g.wood.keys()].filter(c=>(c%W<W/2)===(S.s===0)).sort((a,k)=>Math.hypot(a%W-b.x,(a/W|0)-b.y)-Math.hypot(k%W-b.x,(k/W|0)-b.y));

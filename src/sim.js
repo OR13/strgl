@@ -1,5 +1,5 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES, GOD_POWERS, GOD_POWER_IDS, GOD, HOMES, WALL, FARM_YIELD } from './data.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, researchFor, researchTier, RESOURCES, GOD_POWERS, GOD_POWER_IDS, GOD, HOMES, WALL, FARM_YIELD } from './data.js';
 import { W, H, MID, OPEN, TREE, WATER, ROCK, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, bankHalf, ISLE, DUEL_STANDS, courtCells, TOWN, GARDEN, FARM_PASTURE } from './map.js';
 import { ISLAND_ROUNDS, Wildlife, SPIT } from './wildlife.js';
 import { Social, PIG_RITUAL } from './social.js';
@@ -155,7 +155,7 @@ export class Sim {
       mine: { id: -1 - s, kind: 'gold', x: this.layout.mine[s][0], y: this.layout.mine[s][1], w: 2, h: 2 },
       gemMine: { id: -3 - s, kind: 'gem', x: this.layout.gemMine[s][0], y: this.layout.gemMine[s][1], w: 2, h: 2 },
       stoneMine: { id: -5 - s, kind: 'stone', x: this.layout.stoneMine[s][0], y: this.layout.stoneMine[s][1], w: 2, h: 2 }, court: this.layout.court[s],
-      plan: this.makePlan(),
+      plan: this.makePlan(s),
     }));
     for (const S of this.sides) for (const M of [S.mine, S.gemMine, S.stoneMine]) for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) this.block[idx(M.x + x, M.y + y)] = M.id;
     for (const S of this.sides) {
@@ -218,7 +218,7 @@ export class Sim {
 
   // 'owned', 'excluded' (its group's other option is owned: never buyable this battle), 'locked', 'ready' or 'saving'.
   techState(s,id) {
-    const S=this.sides[s], t=TECH[id];
+    const S=this.sides[s], t=researchFor(s,id);
     if (S.tech.has(id)) return 'owned';
     if (rival(S.tech,id)) return 'excluded';
     return !t.req.every(r=>reqOk(k=>S.tech.has(k),r)) || (t.after && !S.built.has(t.after)) ? 'locked' : canPay(S,t.cost) ? 'ready' : 'saving';
@@ -230,7 +230,7 @@ export class Sim {
   buyTech(s,id) {
     if (this.winner>=0 || !TECH[id] || this.techState(s,id)!=='ready') return false;
     const S=this.sides[s];
-    if (!pay(S,TECH[id].cost)) return false;
+    if (!pay(S,researchFor(s,id).cost)) return false;
     S.tech.add(id); S.picks++;
     if (id==='c2') S.spellAt=this.time+5;
     this.emit('tech',{s,id});
@@ -292,11 +292,11 @@ export class Sim {
       .filter(([, c]) => ['gold', 'wood', 'gems'].every(r => S[r] - (c[r] || 0) >= keep[r])).sort((a, b) => worth(a[1]) - worth(b[1]))[0];
     return !!pick && this.buyUpgrade(s, this.finished(s, UPGRADES[pick[0]].at), pick[0]);
   }
-  makePlan() {
+  makePlan(s=GOOD) {
     // The lodge is worth most while a young town is short of food, so it is every plan's first step (no dice rolled for it).
     // Six dice, as many as there were root upgrades before the field-arm choice, so a seed still plays out its battlefield.
     const dice=[0,1,2,3,4,5].map(()=>this.rand());
-    const roots=TECH_IDS.filter(k=>!TECH[k].req.length&&k!=='l1').map((k,i)=>[k,dice[i]+(['h1','m1','t1'].includes(k)?.4:0)]).sort((a,b)=>a[1]-b[1]).map(a=>a[0]);
+    const roots=TECH_IDS.filter(k=>!researchFor(s,k).req.length&&k!=='l1').map((k,i)=>[k,dice[i]+(['h1','m1','t1'].includes(k)?.4:0)]).sort((a,b)=>a[1]-b[1]).map(a=>a[0]);
     roots.unshift('l1');
     const rest=TECH_IDS.filter(k=>!roots.includes(k));
     // The viable coastal branch must not wait behind every mutually exclusive late-game upgrade.
@@ -1217,7 +1217,7 @@ export class Sim {
     if(s!==this.human)this.aiFleet(S);
     const planned = S.s===this.human ? null : this.watchingTown()?this.watchResearch(S):S.plan.find(id=>['ready','saving'].includes(this.techState(s,id))&&(!TECH[id].group||this.aiPick(s,TECH[id].group)===id));
     const galleySave=this.watchGalleySaving(S);
-    const reserve = guard ? {} : S.wants || (galleySave?SHIPS.galley:null) || (this.watchHomeWanted(S)?HOMES:null) || (planned ? TECH[planned].cost : S.tech.size<TECH_IDS.length ? {gold:70,wood:35} : {}); // mustering: soldiers before savings
+    const reserve = guard ? {} : S.wants || (galleySave?SHIPS.galley:null) || (this.watchHomeWanted(S)?HOMES:null) || (planned ? researchFor(S.s,planned).cost : S.tech.size<TECH_IDS.length ? {gold:70,wood:35} : {}); // mustering: soldiers before savings
     const spare = (c,type) => canPay(S,c) && (type==='worker' || HEROES[type] || !this.watchingDevelopment()&&this.time<40 || (S.gold-(reserve.gold||0)>=c.gold && S.wood-(reserve.wood||0)>=c.wood));
     const patrolCap=this.watchingDevelopment()?Math.min(R.armyCap,6+Math.floor(S.tech.size/5)):R.armyCap;
     const start = (b, type) => spare(this.unitCost(s, type), type) && this.recruit(s, b, type); // the AI only decides when; recruit() holds the rules and takes the money
@@ -2801,7 +2801,7 @@ export class Sim {
     }
     if (id.startsWith('up:')) {
       const key = id.slice(3), U = UPGRADES[key]; if (!U) return null;
-      const n = this.upBought(s, key), st = this.upState(s, key), nm = r => TECH[r].name[s] + ` (tier ${TIER[r]})`, label = r => Array.isArray(r) ? r.map(nm).join(' or ') : nm(r);
+      const n = this.upBought(s, key), st = this.upState(s, key), nm = r => TECH[r].name[s] + ` (tier ${researchTier(s,r)})`, label = r => Array.isArray(r) ? r.map(nm).join(' or ') : nm(r);
       const missing = U.req.filter(r => !reqOk(k => S.tech.has(k), r)).map(label), have = n ? `Level ${n} owned` : 'No levels yet', of = U.max == null ? '' : ` of ${U.max}`;
       const why = { owned: `All ${U.max} levels owned`, excluded: 'Forfeited with the field arm', locked: `Locked: needs ${missing.join(' + ')}`, saving: `${have} · not enough resources yet`, ready: `${have} · buys level ${n + 1}${of}` }[st];
       const more = U.units ? ` Now ${Math.round((attackK(n) - 1) * 100)}% stronger; level ${n + 1} makes it ${Math.round((attackK(n + 1) - 1) * 100)}%.` : '';
@@ -3010,8 +3010,8 @@ export class Sim {
   // at a finished hall (both towns), and for the player the cheapest research still out of reach for want of gems.
   gemNeed(S) {
     const s = S.s; let n = (S.wants && S.wants.gems) || 0;
-    if (s !== this.human) { const id = this.watchingTown()?this.watchResearch(S):S.plan.find(id => ['ready', 'saving'].includes(this.techState(s, id))); if (id) n = Math.max(n, TECH[id].cost.gems || 0); }
-    else { const short = TECH_IDS.filter(id => this.techState(s, id) === 'saving' && (TECH[id].cost.gems || 0) > S.gems).map(id => TECH[id].cost.gems); if (short.length) n = Math.max(n, Math.min(...short)); }
+    if (s !== this.human) { const id = this.watchingTown()?this.watchResearch(S):S.plan.find(id => ['ready', 'saving'].includes(this.techState(s, id))); if (id) n = Math.max(n, researchFor(s,id).cost.gems || 0); }
+    else { const short = TECH_IDS.filter(id => this.techState(s, id) === 'saving' && (researchFor(s,id).cost.gems || 0) > S.gems).map(id => researchFor(s,id).cost.gems); if (short.length) n = Math.max(n, Math.min(...short)); }
     for (const t of Object.keys(HEROES)) if (this.heroAvailable(s, t) && this.finished(s, UNITS[t].building)) n = Math.max(n, this.unitCost(s, t).gems || 0);
     return n;
   }
@@ -3025,7 +3025,7 @@ export class Sim {
     const wantResearch=this.watchingTown()?this.watchResearch(S):S.s!==this.human?S.plan.find(id=>['ready','saving'].includes(this.techState(S.s,id))):null;
     const navalStone=this.watchingTown()&&this.finished(S.s,'shipyard')&&S.tech.has('n4')&&!this.naval.ships.some(a=>a.s===S.s&&a.type==='galley'&&a.hp>0)?SHIPS.galley.stone+4:0;
     const upgradeStone=this.watchingTown()&&this.finished(S.s,'shipyard')&&!this.upBought(S.s,'shipyard')?UPGRADES.shipyard.cost.stone||0:0;
-    const mineralNeed=Math.max(S.wants?.stone||0,wantResearch?TECH[wantResearch].cost.stone||0:0,navalStone,upgradeStone,S.accessStone||0);
+    const mineralNeed=Math.max(S.wants?.stone||0,wantResearch?researchFor(S.s,wantResearch).cost.stone||0:0,navalStone,upgradeStone,S.accessStone||0);
     const grain=take(N>=4&&this.buildings.some(b=>b.s===S.s&&b.type==='farm'&&b.done&&b.hp>0)?1:0);
     const accessUrgent=S.accessPending&&S.stone<(S.accessStone||PAVE.stone);
     let stone=accessUrgent?take(N>=3?(N>=7&&S.accessStone>6?2:1):0):0;
