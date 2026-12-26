@@ -470,6 +470,9 @@ function weatherMesh(geo, uniforms, vertexShader, fragmentShader) {
 const FX = [{ core: '#fff8dc', main: '#ffd75a', alt: '#7cc4ff', deep: '#3f8cff', smoke: '#cfd8e8' },
   { core: '#ffb06f', main: '#dd372d', alt: '#a7c45b', deep: '#641d29', smoke: '#32262c' }];
 const MAX_FX = 40; // rings, beams and pillars alive at once
+// Only effects whose event coordinates denote land actors/contact, not boats,
+// roofs, airborne wildlife, or render-generated particles with absolute Y.
+const LAND_FX_EVENTS = new Set(['hit','slam','boom','heal','drain','sig','power','shard','raise','unrisen','rise','grace','death','level']);
 
 // Every tree on the battlefield and in its forest border, from the match's own dice. Returns, for each tree on the map,
 // where its top really is.
@@ -2128,9 +2131,15 @@ export class View {
   }
 
   // ---------- effects ----------
-  bit(o) { if (this.bits.length < 900) this.bits.push({ vx: 0, vy: 0, vz: 0, g: 0, age: 0, life: 0.6, size: 0.12, c: '#fff', k: 'flat', ...o }); }
+  fxLift(x,z) { return this.unitGroundSampler ? landActorSupportY(this.sim,x,z,this.unitGroundSampler) : 0; }
+  bit(o,landRelative=false) {
+    if(this.bits.length>=900)return;
+    const b={ vx: 0, vy: 0, vz: 0, g: 0, age: 0, life: 0.6, size: 0.12, c: '#fff', k: 'flat', ...o };
+    if(this.unitGroundSampler&&(this.landFxEvent||landRelative)){b.y+=this.fxLift(b.x,b.z);b.landFx=true;} // lift once, then world-space motion
+    this.bits.push(b);
+  }
   burst(n, x, y, z, sp, o) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = sp * (0.4 + Math.random() * 0.6); this.bit({ x, y, z, vx: Math.cos(a) * v, vz: Math.sin(a) * v, vy: (0.4 + Math.random()) * sp, g: 9, ...o, life: (o.life || 0.6) * (0.6 + Math.random() * 0.7) }); } }
-  light(x, y, z, c, power, life) { if(this.flashes.length<48)this.flashes.push({ x, y, z, c, power:power*(this.weatherOpts?.reducedFlashes ? .24 : 1), life, age: 0 }); }
+  light(x, y, z, c, power, life) { if(this.flashes.length<48)this.flashes.push({ x, y:this.unitGroundSampler&&this.landFxEvent?y+this.fxLift(x,z):y, z, c, power:power*(this.weatherOpts?.reducedFlashes ? .24 : 1), life, age: 0 }); }
   // Shaped spell effects, drawn from the shared glow batch and capped: a ground ring growing from r0 to r1, a beam between
   // two points, a column of light. `at` delays the start. Nothing flickers: each shape only grows, thins and fades.
   shape(o) { if (this.fx.length < MAX_FX) this.fx.push({ age: -(o.at || 0), life: 0.5, y: 0.08, ...o, spin:this.weatherOpts?.reducedMotion?0:o.spin }); }
@@ -2175,8 +2184,10 @@ export class View {
       if (f.k === 'ring') {
         const r = calm?f.r1:lerp(f.r0, f.r1, 1 - (1 - k) * (1 - k)), n = Math.max(10, Math.min(28, Math.round(r * 9)));
         p.at(f.x, f.y, f.z);
-        for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + (f.spin || 0) * f.age; p.put('glow', Math.cos(a) * r, 0, Math.sin(a) * r, 6.2832 * r / n * 0.62, 0.05 + 0.06 * fade, 0.09 * fade + 0.02, f.c, 0, -a - 1.5708, 0); }
+        for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + (f.spin || 0) * f.age, dx=Math.cos(a)*r,dz=Math.sin(a)*r; p.put('glow',dx,this.unitGroundSampler?this.fxLift(f.x+dx,f.z+dz):0,dz, 6.2832 * r / n * 0.62, 0.05 + 0.06 * fade, 0.09 * fade + 0.02, f.c, 0, -a - 1.5708, 0); }
       } else if(f.k==='sigil'){
+        // Already sampled on the actual analytic ground (or an absolute roof lift).
+        // Future meadow relief belongs in groundY itself; do not add fxLift again.
         const r=f.r*(calm?1:.75+.25*Math.min(1,k*4)),n=Math.min(6,Math.max(3,f.sides||4)),angle=(f.spin||0)*f.age+Math.PI/n;
         // Draw a few beveled straight edges rather than another circle; faction symbols still read at pixel scale.
         for(let i=0;i<n;i++){
@@ -2220,10 +2231,13 @@ export class View {
         }
       } else if (f.k === 'beam') {
         const dx = f.x1 - f.x0, dz = f.z1 - f.z0, len = Math.hypot(dx, dz) || 0.01, ry = Math.atan2(dx, dz), w = f.w * (0.3 + 0.7 * fade);
-        p.at((f.x0 + f.x1) / 2, f.y, (f.z0 + f.z1) / 2, ry).put('glow', 0, 0, 0, w, w, len, f.c).put('glow', 0, 0, 0, w * 0.4, w * 0.4, len, f.core);
+        if(this.unitGroundSampler){
+          const y0=this.fxLift(f.x0,f.z0),y1=this.fxLift(f.x1,f.z1),dy=y1-y0,L=Math.hypot(len,dy);
+          p.at((f.x0+f.x1)/2,f.y+(y0+y1)/2,(f.z0+f.z1)/2,ry,1,-Math.atan2(dy,len)).put('glow',0,0,0,w,w,L,f.c).put('glow',0,0,0,w*.4,w*.4,L,f.core);
+        }else p.at((f.x0 + f.x1) / 2, f.y, (f.z0 + f.z1) / 2, ry).put('glow', 0, 0, 0, w, w, len, f.c).put('glow', 0, 0, 0, w * 0.4, w * 0.4, len, f.core);
       } else { // pillar
         const w = f.w * fade, h = f.h * (0.4 + 0.6 * fade);
-        p.at(f.x, 0, f.z).put('glow', 0, h / 2, 0, w, h, w, f.c).put('glow', 0, h / 2, 0, w * 0.4, h, w * 0.4, f.core);
+        p.at(f.x, this.unitGroundSampler?this.fxLift(f.x,f.z):0, f.z).put('glow', 0, h / 2, 0, w, h, w, f.c).put('glow', 0, h / 2, 0, w * 0.4, h, w * 0.4, f.core);
       }
     }
     this.fx = this.fx.filter(f => f.age < f.life);
@@ -2286,6 +2300,11 @@ export class View {
   }
   impact(e, strength) { if(this.weatherOpts?.reducedMotion)return;const weight=impactWeight(this.look,this.zoom,this.lw/this.lh,e.x,e.y); if(weight>0) this.shake=Math.max(this.shake,strength*weight); }
   onEvent(e) {
+    if(!this.unitGroundSampler)return this.dispatchEvent(e);
+    const previous=this.landFxEvent;this.landFxEvent=LAND_FX_EVENTS.has(e.type);
+    try{return this.dispatchEvent(e);}finally{this.landFxEvent=previous;}
+  }
+  dispatchEvent(e) {
     recordPitStain(this,e);
     const hot = k => e.x != null && this.heat.push({ x: e.x, y: e.y, k, t: this.t });
     switch (e.type) {
@@ -2388,6 +2407,55 @@ export class View {
       case 'plant': if(Number.isFinite(e.x)&&Number.isFinite(e.y))this.burst(4,e.x,.12,e.y,.38,{c:e.s?'#a48963':'#81a954',life:.5,size:.075}); break;
       default: wildEvent(this, e);
     }
+  }
+
+  // Source height is a local muzzle offset; use the actual tower/keep body
+  // datum if the source is a building. The normal soldier case samples land.
+  shotStartLift(s){
+    if(s.h0>=2.6)for(const b of this.sim.buildings||[]){
+      if(b.s===s.s&&(b.type==='keep'||b.type==='tower')&&b.x+b.w/2===s.x0&&b.y+b.h/2===s.y0)return this.buildingBaseY(b);
+    }
+    return this.fxLift(s.x0,s.y0);
+  }
+  drawLandShots(p,alpha,dt,lamps){
+    for (const s of this.sim.shots) {
+      const age = s.age + alpha * RULES.tick; if (age < 0) continue;
+      const k = Math.min(1, age / s.life), x = lerp(s.x0, s.tx, k), z = lerp(s.y0, s.ty, k), fall = s.kind === 'meteor' || s.kind === 'shard', arc = fall ? 0 : s.kind === 'fireball' ? (s.s === GOOD ? 0.45 : 1.5) : 0.7;
+      let y = lerp(s.h0, fall ? 0 : 0.7, k) + Math.sin(k * Math.PI) * arc;
+      const ry = Math.atan2(s.tx - s.x0, s.ty - s.y0), len = Math.hypot(s.tx - s.x0, s.ty - s.y0) || 1;
+      let rx = -Math.atan2(0.7 - s.h0 + Math.cos(k * Math.PI) * Math.PI * arc, len);
+      if(this.unitGroundSampler){
+        // A land shot interpolates its endpoint supports; falling meteors/shards
+        // start at their original world-space sky height, not at a ground offset.
+        const start=fall?0:this.shotStartLift(s),end=s.t?.w?this.buildingBaseY(s.t):this.fxLift(s.tx,s.ty);
+        y+=lerp(start,end,k);
+        rx=-Math.atan2(0.7-s.h0+end-start+Math.cos(k*Math.PI)*Math.PI*arc,len);
+      }
+      p.at(x, y, z, ry, 1, rx);
+      if (s.kind === 'arrow') p.put('flat', 0, 0, 0, 0.06, 0.06, 0.55, '#e6cb95').put('flat', 0, 0, 0.28, 0.1, 0.1, 0.12, '#f6f4ea');
+      else if (s.kind === 'bolt') p.put('flat', 0, 0, 0, 0.1, 0.1, 0.5, '#3a2c28').glow(0, 0, 0.26, 0.12, 0.12, 0.14, '#ff5a2a').glow(0, 0, -0.35, 0.06, 0.06, 0.5, '#a0321e'); // a wright's heavy bolt, with its short dark-red trail
+      else if (s.kind === 'spear') p.put('flat', 0, 0, 0, 0.08, 0.08, 0.85, '#ab7e4c').put('flat', 0, 0, 0.45, 0.12, 0.12, 0.18, '#d2d3d8');
+      else if (s.kind === 'shard') { p.put('cone', 0, 0, 0, 0.16, 0.7, 0.16, '#dff6ff', Math.PI / 2).glow(0, 0, -0.2, 0.1, 0.1, 0.5, '#8fd0ff'); lamps.push({ x, y, z, c: '#bfe9ff', power: 6 }); } // a falling ice shard
+      else if (s.kind === 'smite') { if (s.s === GOOD) p.glow(0, 0, 0, 0.12, 0.12, 0.42, '#fff8dc').glow(0, 0, -0.1, 0.2, 0.2, 0.14, '#ffd75a'); else p.glow(0, 0, 0, 0.18, 0.18, 0.18, FX[1].main).glow(0, 0, 0, 0.09, 0.09, 0.09, FX[1].core); }
+      else {
+        const P = FX[s.s] || FX[1], good = s.s === GOOD, b = s.kind === 'meteor' ? 0.7 : 0.3;
+        if (good && s.kind === 'meteor') p.glow(0, 0, 0, b * 0.5, b * 0.5, b * 2.6, P.main).glow(0, 0, 0, b * 0.28, b * 0.28, b * 2.8, P.core); // a falling star
+        else if (good) p.glow(0, 0, 0, b * 0.55, b * 0.55, b * 1.6, P.alt).glow(0, 0, 0, b * 0.3, b * 0.3, b * 1.8, P.core); // a radiant bolt: a straight lance of light
+        else if(s.kind==='meteor')p.put('blob',0,0,.05,b*1.35,b*.92,b*1.1,'#332526',.2,.6).glow(0,0,-.12,b*.9,b*.5,b*1.65,'#f36b37').glow(-.12,.03,.22,b*.25,b*.25,b*.55,'#ffaf56');
+        else p.glow(0,0,0,b*.78,b*.78,b*1.12,P.main).glow(0,0,-.1,b*.32,b*.32,b*.7,P.alt).put('blob',0,0,-.24,b*.64,b*.64,b*.8,P.smoke);
+        if (Math.random() < dt * 40) this.bit({ x, y, z, vy: good ? 0.2 : 0.5, life: 0.4, c: good ? P.main : (Math.random() < 0.5 ? P.alt : P.smoke), k: good || Math.random() < 0.5 ? 'glow' : 'flat', size: b * 0.45 }); lamps.push({ x, y, z, c: good ? '#ffe08a' : FX[1].main, power: b * 30 * (this.weatherOpts.reducedFlashes ? .25 : 1) });
+      }
+    }
+  }
+  drawBits(p,dt,fx){
+    for (const b of this.bits) {
+      b.age += dt; b.vy -= b.g * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; if (b.wind) { b.x += fx.windX * 0.9 * dt; b.z += fx.windZ * 0.9 * dt; } const floor=b.landFx&&this.unitGroundSampler?this.fxLift(b.x,b.z)+.05:.05; if (b.y < floor) { b.y = floor; b.vy = 0; b.vx *= 0.8; b.vz *= 0.8; } // only smoke drifts
+      const s = b.size * (1 - 0.7 * b.age / b.life); p.at(b.x, b.y, b.z);
+      if (b.heart) p.at(b.x, b.y, b.z, 0, 1, -PITCH).put(b.k, -s * 0.55, s * 0.5, 0, s * 1.1, s * 1.1, s, b.c).put(b.k, s * 0.55, s * 0.5, 0, s * 1.1, s * 1.1, s, b.c).put(b.k, 0, 0, 0, s * 2.2, s, s, b.c).put(b.k, 0, -s * 0.8, 0, s * 1.1, s * 0.8, s, b.c);
+      else if (b.bang) p.at(b.x, b.y, b.z, 0, 1, -PITCH).put(b.k, 0, s * 1.3, 0, s, s * 2.6, s, b.c).put(b.k, 0, -s * 0.9, 0, s, s, s, b.c);
+      else if (b.plus) p.put(b.k, 0, 0, 0, s * 3, s, s, b.c).put(b.k, 0, 0, 0, s, s * 3, s, b.c); else p.put(b.k, 0, 0, 0, s, s, s, b.c);
+    }
+    this.bits = this.bits.filter(b => b.age < b.life);
   }
 
   // ---------- frame ----------
@@ -2506,26 +2574,7 @@ export class View {
     }
     // Units: poses, model shadow matrices and attached markers share one support sample.
     for (const u of sim.units) this.renderUnit(u,p,alpha,dt,t,night,lamps);
-    // Projectiles
-    for (const s of sim.shots) {
-      const age = s.age + alpha * RULES.tick; if (age < 0) continue;
-      const k = Math.min(1, age / s.life), x = lerp(s.x0, s.tx, k), z = lerp(s.y0, s.ty, k), fall = s.kind === 'meteor' || s.kind === 'shard', arc = fall ? 0 : s.kind === 'fireball' ? (s.s === GOOD ? 0.45 : 1.5) : 0.7, y = lerp(s.h0, fall ? 0 : 0.7, k) + Math.sin(k * Math.PI) * arc;
-      const ry = Math.atan2(s.tx - s.x0, s.ty - s.y0), len = Math.hypot(s.tx - s.x0, s.ty - s.y0) || 1, rx = -Math.atan2(0.7 - s.h0 + Math.cos(k * Math.PI) * Math.PI * arc, len);
-      p.at(x, y, z, ry, 1, rx);
-      if (s.kind === 'arrow') p.put('flat', 0, 0, 0, 0.06, 0.06, 0.55, '#e6cb95').put('flat', 0, 0, 0.28, 0.1, 0.1, 0.12, '#f6f4ea');
-      else if (s.kind === 'bolt') p.put('flat', 0, 0, 0, 0.1, 0.1, 0.5, '#3a2c28').glow(0, 0, 0.26, 0.12, 0.12, 0.14, '#ff5a2a').glow(0, 0, -0.35, 0.06, 0.06, 0.5, '#a0321e'); // a wright's heavy bolt, with its short dark-red trail
-      else if (s.kind === 'spear') p.put('flat', 0, 0, 0, 0.08, 0.08, 0.85, '#ab7e4c').put('flat', 0, 0, 0.45, 0.12, 0.12, 0.18, '#d2d3d8');
-      else if (s.kind === 'shard') { p.put('cone', 0, 0, 0, 0.16, 0.7, 0.16, '#dff6ff', Math.PI / 2).glow(0, 0, -0.2, 0.1, 0.1, 0.5, '#8fd0ff'); lamps.push({ x, y, z, c: '#bfe9ff', power: 6 }); } // a falling ice shard
-      else if (s.kind === 'smite') { if (s.s === GOOD) p.glow(0, 0, 0, 0.12, 0.12, 0.42, '#fff8dc').glow(0, 0, -0.1, 0.2, 0.2, 0.14, '#ffd75a'); else p.glow(0, 0, 0, 0.18, 0.18, 0.18, FX[1].main).glow(0, 0, 0, 0.09, 0.09, 0.09, FX[1].core); }
-      else {
-        const P = FX[s.s] || FX[1], good = s.s === GOOD, b = s.kind === 'meteor' ? 0.7 : 0.3;
-        if (good && s.kind === 'meteor') p.glow(0, 0, 0, b * 0.5, b * 0.5, b * 2.6, P.main).glow(0, 0, 0, b * 0.28, b * 0.28, b * 2.8, P.core); // a falling star
-        else if (good) p.glow(0, 0, 0, b * 0.55, b * 0.55, b * 1.6, P.alt).glow(0, 0, 0, b * 0.3, b * 0.3, b * 1.8, P.core); // a radiant bolt: a straight lance of light
-        else if(s.kind==='meteor')p.put('blob',0,0,.05,b*1.35,b*.92,b*1.1,'#332526',.2,.6).glow(0,0,-.12,b*.9,b*.5,b*1.65,'#f36b37').glow(-.12,.03,.22,b*.25,b*.25,b*.55,'#ffaf56');
-        else p.glow(0,0,0,b*.78,b*.78,b*1.12,P.main).glow(0,0,-.1,b*.32,b*.32,b*.7,P.alt).put('blob',0,0,-.24,b*.64,b*.64,b*.8,P.smoke);
-        if (Math.random() < dt * 40) this.bit({ x, y, z, vy: good ? 0.2 : 0.5, life: 0.4, c: good ? P.main : (Math.random() < 0.5 ? P.alt : P.smoke), k: good || Math.random() < 0.5 ? 'glow' : 'flat', size: b * 0.45 }); lamps.push({ x, y, z, c: good ? '#ffe08a' : FX[1].main, power: b * 30 * (this.weatherOpts.reducedFlashes ? .25 : 1) });
-      }
-    }
+    this.drawLandShots(p,alpha,dt,lamps);
     for(const [i,[x,z,y,size,rate]] of (this.ruinSmoke||[]).entries()) {
       if(Math.random()<dt*rate)this.bit({x:x+(Math.random()-.5)*.08,y,z:z+(Math.random()-.5)*.09,vy:.39+Math.random()*.20,vx:.06,life:4.5+i*.14,c:i%2?'#554d50':'#6a605c',size,wind:1});
     }
@@ -2537,17 +2586,9 @@ export class View {
       if(Math.random()<dt*(2+scale))this.bit({x,y:.15+h,z,vy:.27,life:2.4,c:'#595252',size:.07+scale*.1,wind:1});
       if(Math.random()<dt*1.1)this.bit({x,y:.14+h,z,vy:.39,life:.65,c:'#f98433',k:'glow',size:.035});
     }
-    for (const f of sim.fires) { const P = FX[f.s] || FX[1], good = f.s === GOOD; if (Math.random() < dt * 26) { const a = Math.random() * 6.28, q = Math.random() * f.r; this.bit({ x: f.x + Math.cos(a) * q, y: 0.1, z: f.y + Math.sin(a) * q, vy: good ? 1.6 : 1.1, life: 0.5, c: Math.random() < 0.4 ? P.alt : P.main, k: 'glow', size: good ? 0.12 : 0.17 }); } lamps.push({ x: f.x, y: 0.6, z: f.y, c: good ? '#ffd870' : FX[1].main, power: 5 }); } // consecrated ground (Good) or hellfire (Evil)
+    for (const f of sim.fires) { const P = FX[f.s] || FX[1], good = f.s === GOOD; if (Math.random() < dt * 26) { const a = Math.random() * 6.28, q = Math.random() * f.r; this.bit({ x: f.x + Math.cos(a) * q, y: 0.1, z: f.y + Math.sin(a) * q, vy: good ? 1.6 : 1.1, life: 0.5, c: Math.random() < 0.4 ? P.alt : P.main, k: 'glow', size: good ? 0.12 : 0.17 },true); } lamps.push({ x: f.x, y: this.unitGroundSampler?0.6+this.fxLift(f.x,f.y):0.6, z: f.y, c: good ? '#ffd870' : FX[1].main, power: 5 }); } // consecrated ground (Good) or hellfire (Evil)
     this.drawShapes(p, dt);
-    // Particles
-    for (const b of this.bits) {
-      b.age += dt; b.vy -= b.g * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; if (b.wind) { b.x += fx.windX * 0.9 * dt; b.z += fx.windZ * 0.9 * dt; } if (b.y < 0.05) { b.y = 0.05; b.vy = 0; b.vx *= 0.8; b.vz *= 0.8; } // only smoke drifts
-      const s = b.size * (1 - 0.7 * b.age / b.life); p.at(b.x, b.y, b.z);
-      if (b.heart) p.at(b.x, b.y, b.z, 0, 1, -PITCH).put(b.k, -s * 0.55, s * 0.5, 0, s * 1.1, s * 1.1, s, b.c).put(b.k, s * 0.55, s * 0.5, 0, s * 1.1, s * 1.1, s, b.c).put(b.k, 0, 0, 0, s * 2.2, s, s, b.c).put(b.k, 0, -s * 0.8, 0, s * 1.1, s * 0.8, s, b.c);
-      else if (b.bang) p.at(b.x, b.y, b.z, 0, 1, -PITCH).put(b.k, 0, s * 1.3, 0, s, s * 2.6, s, b.c).put(b.k, 0, -s * 0.9, 0, s, s, s, b.c);
-      else if (b.plus) p.put(b.k, 0, 0, 0, s * 3, s, s, b.c).put(b.k, 0, 0, 0, s, s * 3, s, b.c); else p.put(b.k, 0, 0, 0, s, s, s, b.c);
-    }
-    this.bits = this.bits.filter(b => b.age < b.life);
+    this.drawBits(p,dt,fx);
     for (const f of this.flashes) f.age += dt; this.flashes = this.flashes.filter(f => f.age < f.life);
     for (const b of Object.values(D)) b.flush();
     lamps.sort((a, b) => b.power - a.power);
