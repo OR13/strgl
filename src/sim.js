@@ -605,7 +605,7 @@ export class Sim {
     }
     for (const S of this.sides) for (const m of [S.mine, S.gemMine, S.stoneMine]) mark(m.x, m.y, m.w, m.h, 2);
     for (const C of this.layout.court) for (const c of courtCells(C)) mark(c % W, (c / W) | 0, 1, 1, 1);
-    for (const c of [...this.layout.streets,...(this.layout.evilGraph?.floorCells||[])]) ban[c] = 1;
+    for (const c of [...this.layout.streets,...(this.layout.evilGraph?.floorCells||[]),...(this.layout.mineTracks||[]).flat(),...(this.layout.forestryTracks||[]).flat()]) ban[c] = 1;
     for (let c = 0; c < W * H; c++) if (this.square[c] || this.streetParent[c] >= 0) ban[c] = 1;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const c = idx(x, y);
