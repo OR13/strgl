@@ -1,6 +1,6 @@
 import { Sim, SOLDIERS } from './sim.js';
 import { View } from './view.js';
-import { TECH, TECH_IDS, HOTKEYS, FACTIONS, RULES, BUILDINGS, RESOURCES, LABELS, UNITS, HEROES, HERO_LEVELS, TAVERN, RECRUIT, WORKFORCE, ARMY_CAPS, reqOk } from './data.js';
+import { TECH, TECH_IDS, HOTKEYS, FACTIONS, RULES, BUILDINGS, RESOURCES, LABELS, UNITS, HEROES, HERO_LEVELS, TAVERN, RECRUIT, WORKFORCE, ARMY_CAPS, UPGRADES, reqOk } from './data.js';
 import { makeRadial } from './radial.js';
 import { W, H } from './map.js';
 import { icon } from './icons.js';
@@ -199,6 +199,7 @@ function drain() {
       const f = e.s != null && FACTIONS[e.s] || null, n = f ? f.name : 'Neutral', cls = e.s === 1 ? 'e' : e.s === 0 ? 'g' : 'u';
       if (e.type === 'wave' && f) log(`${n} sends ${e.n}${e.workers ? ` and ${e.workers} ${f.units.worker.toLowerCase()}${e.workers > 1 ? 's' : ''}` : ''} down the ${LANE[e.lane]}`, cls);
       if (e.type === 'tech' && f) { log(`${n} learned ${TECH[e.id].name[e.s]}`, e.s === me ? 'u' : cls); if (e.s === me) play('tech'); }
+      if (e.type === 'upgrade' && f) { const u = UPGRADES[e.id.slice(3)]; if (u) { log(`${n} improves ${u.name[e.s]} · level ${e.level}`, e.s === me ? 'u' : cls); if (e.s === me) play('tech'); } }
       if (e.type === 'razed' && f && e.building !== 'keep') log(`${n} lost a ${f.buildings[e.building]}`, cls);
       if (e.type === 'alarm' && e.s === me && sim.time - alarmed > 20 && (alarmed = sim.time)) log('Your town is under attack', 'u');
       if (e.type === 'spawn' && f && HEROES[e.unit]) log(f.units[e.unit] + ' joins the battle', cls);

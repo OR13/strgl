@@ -6,7 +6,7 @@
 // drawn mirrored so both face inward) rasterized onto a 68x72 grid with outlines, top-left light, a globe-lit rim and
 // chisel pitting, then emitted as one crisp-edged path per colour.
 // Read-only: it only ever looks at sim.sides[].keep / .tech and sim.active(); it never changes the simulation.
-import { FACTIONS, TECH } from './data.js';
+import { FACTIONS, TECH, UPGRADE_IDS, UPGRADES } from './data.js';
 import { icon } from './icons.js';
 
 const W = 68, H = 72, GX = 44, CY = 44, R = 11, TOP = CY - R, SPAN = R * 2; // globe: glass radius 11, liquid rows 33..55
@@ -210,15 +210,27 @@ export function updateHud(sim) {
       h.orb.setAttribute('aria-label', `${F.name} ${F.buildings.keep.toLowerCase()} health ${Math.ceil(f * 100)}%. Inspect ${F.name} town`);
     }
     // Learned upgrades in the order they were researched; one whose building has fallen is shown dormant.
-    const key = [...S.tech].map(id => id + (sim.active(S.s, id) ? '' : '-')).join();
+    const techKey = [...S.tech].map(id => id + (sim.active(S.s, id) ? '' : '-')).join();
+    const local = UPGRADE_IDS.map(id => [id, sim.upBought(S.s, id), sim.upLevel(S.s, id)]).filter(([, n]) => n > 0);
+    const key = techKey + '|' + local.map(([id, n, active]) => id + ':' + n + ':' + active).join();
     if (key === h.key) continue;
-    const had = h.key === null ? null : new Set(h.key.split(',').map(k => k.replace('-', '')));
+    const had = h.key === null ? null : new Set(h.key.split('|')[0].split(',').map(k => k.replace('-', '')));
     h.key = key; h.ups.replaceChildren();
     for (const id of S.tech) {
       const li = document.createElement('li'), name = document.createElement('span'), on = sim.active(S.s, id);
       li.dataset.id = id; li.title = TECH[id].name[S.s]; li.className = (on ? '' : 'dormant') + (had && !had.has(id) ? ' new' : '');
       name.className = 'sr'; name.textContent = TECH[id].name[S.s] + (on ? '' : ' (building lost)');
       li.append(icon(id, S.s), name); h.ups.append(li);
+    }
+    // One compact total for local improvements, rather than one HUD icon per repeatable level.
+    if (local.length) {
+      const li = document.createElement('li'), name = document.createElement('span'), count = document.createElement('span');
+      const total = local.reduce((n, [, levels]) => n + levels, 0);
+      li.dataset.id = 'up:local'; li.className = 'local-levels';
+      li.title = local.map(([id, n, active]) => UPGRADES[id].name[S.s] + ' · ' + n + (active ? '' : ' (building lost)')).join('; ');
+      name.className = 'sr'; name.textContent = li.title;
+      count.className = 'local-count'; count.textContent = total > 99 ? '99+' : String(total); count.setAttribute('aria-hidden', 'true');
+      li.append(icon('up:melee', S.s), name, count); h.ups.append(li);
     }
   }
 }

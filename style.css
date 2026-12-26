@@ -61,6 +61,7 @@ canvas { image-rendering: pixelated; display: block; }
 .ups li { width: var(--tile); height: var(--tile); display: grid; place-items: center; background: radial-gradient(circle at 50% 40%, rgba(var(--glow), .24), #141217 72%);
   box-shadow: inset 1px 1px 0 #0b0a0e, inset -1px -1px 0 #5d5862, inset 0 0 0 2px rgba(var(--glow), .5); }
 .ups canvas { width: 24px; height: 24px; } .ups .dormant canvas { filter: grayscale(.85) brightness(.8); opacity: .75; } .ups .dormant { background: #141217; box-shadow: inset 1px 1px 0 #0b0a0e, inset -1px -1px 0 #5d5862, inset 0 0 0 2px var(--st-2); }
+.ups .local-levels { position: relative; } .ups .local-levels canvas { opacity: .72; } .ups .local-count { position: absolute; right: 1px; bottom: 0; color: #f5df95; background: #1b1720e8; font-size: 9px; line-height: 11px; padding: 0 1px; text-shadow: none; direction: ltr; }
 .ups .new { animation: learned 1.6s ease-out; } @keyframes learned { from { box-shadow: inset 0 0 0 2px var(--gold), 0 0 10px var(--gold); transform: scale(1.35); } }
 @media (prefers-reduced-motion: reduce) { .orb.low::before, .ups .new, .tech.selected.ready { animation: none; } }
 .resources { list-style: none; padding: 0; display: flex; gap: 2px 14px; }

@@ -88,6 +88,8 @@ async function suite(name, opts) {
       await press(wedge); await sleep(120); assert.equal(await levels(), n + 1);
       await press(wedge); await sleep(120); assert.equal(await levels(), n + 2);
       assert.match(await page.locator(wedge).getAttribute('title'), /level 3/);
+      assert.equal(await page.locator('#ups0 .local-count').textContent(), String(n + 2));
+      assert.match(await page.locator('#ups0 li.local-levels').getAttribute('title'), /Keep archers · 2/);
       await shot('2-local-levels');
     });
     await step('an outside tap closes the ring without panning or opening anything', async () => {
