@@ -199,7 +199,7 @@ const tests = {
     for(let i=0;i<20;i++){g.time+=.05;g.walk(u,g.fieldTo({x:46,y:8}),.05);}assert.equal(u.round,undefined);assert.ok(u.x>40.5);
   },
   'seeded battles keep moving: no stalled piles in three full matches'(){
-    for(const seed of [3,7,11]){
+    for(const seed of [13,7,11]){ // seed 3 ended in under four minutes once the new plots changed its forest: too short to judge
       const g=new Sim({seed}),last=new Map();let stalled=0,total=0,worst=0,streak=new Map();
       for(let i=0;i<420*20&&g.winner<0;i++){g.step();g.events.length=0;if(i%40)continue;
         for(const u of g.units)if(u.s<2&&u.type!=='worker'&&u.hp>0){const p=last.get(u.id);last.set(u.id,[u.x,u.y]);if(!p)continue;total++;
@@ -1341,7 +1341,7 @@ const tests = {
       b.x=40;b.y=12;esc[0].x=14;esc[0].y=18.5;assert.equal(g.huntRival(a),null,'the town comes first');
       a.rest=true;a.hp=a.max*.5;esc[0].x=55;for(let i=0;i<20;i++)g.step();assert.ok(!a.hunt,'a resting hero does not hunt');}
   },
-  'bakery: researched at the mill, built once, staffed by one real worker, turns stored food into loaves for resting wounded soldiers'() {
+  'bakery: researched at the mill, built once, staffed by one real worker, turns stored food into rations a soldier eats once when wounded'() {
     assert.equal(TECH.t4.at,'mill');assert.equal(TECH.t4.building,'bakery');assert.deepEqual(TECH.t4.req,['t1']);assert.ok(unique('bakery'));assert.equal(PLOTS.bakery.length,1);
     assert.deepEqual(FACTIONS.map(f=>f.buildings.bakery),['Bakery','Black oven']);
     for(const s of [0,1]){
@@ -1359,12 +1359,14 @@ const tests = {
       // Only resting, wounded, nonhero soldiers of the town are fed.
       const bar=g.standing(s,'barracks')||g.place(s,'barracks',0);bar.done=true;bar.hp=bar.max;const sol=g.spawn(s,"melee",bar);sol.hp=sol.max-25;sol.calm=g.time-10;
       assert.ok(g.hungry(sol,s));assert.equal(g.hungry(sol,1-s),false,'the enemy');
-      for(const [k,v] of [['calm',g.time-1],['state','march'],['hp',sol.max-J.heal/2+1],['type','champion'],['type','worker']]){const o={...sol,[k]:v};assert.equal(g.hungry(o,s),false,k+' '+v);}
-      const hp=sol.hp;tick(60,()=>sol.hp>hp);assert.equal(sol.hp,hp+J.heal,'one loaf heals exactly');assert.equal(S.econ.served,1);
-      tick(30);assert.equal(sol.hp,hp+J.heal,'no second loaf for a soldier no longer badly wounded');
+      for(const [k,v] of [['calm',g.time-1],['state','march'],['loaf',1],['type','champion'],['type','worker']]){const o={...sol,[k]:v};assert.equal(g.hungry(o,s),false,k+' '+v);}
+      sol.hp=sol.max-J.heal+1;const hp=sol.hp;tick(60,()=>sol.loaf);assert.equal(sol.loaf,1,'handed a ration');assert.equal(S.econ.served,1);assert.equal(sol.hp,hp,'not eaten yet');
+      tick(30);assert.equal(S.econ.served,1,'one loaf per soldier');g.stepUnit(sol,dt);assert.equal(sol.loaf,1,'kept while barely wounded');
+      sol.hp=sol.max-J.heal;const h2=sol.hp;g.stepUnit(sol,dt);assert.equal(sol.loaf,0);assert.ok(Math.abs(sol.hp-(h2+J.heal))<.2,'one loaf heals exactly');assert.equal(S.econ.eaten,1);
+      g.stepUnit(sol,dt);assert.ok(sol.hp<=sol.max);
       // Withdrawn with flour: the sack goes back into store. Killed with a loaf: it is lost, once.
       b.stock=0;S.grain=50;g0=50+J.flour*S.econ.served;tick(60,()=>u.cargo&&u.cargo.kind==='flour');assert.equal(S.grain,50-J.flour);g.release(u);assert.equal(S.grain,50);assert.equal(u.state==='job'||!!u.cargo,false);
-      u.state='job';u.job=b;b.stock=1;g0+=J.flour;sol.hp=sol.max-30;tick(20,()=>u.cargo&&u.cargo.kind==='loaf');assert.equal(b.stock,0);const lost=S.econ.lost;u.hp=0;g.reap();assert.equal(S.econ.lost,lost+1);assert.equal(b.stock,0);
+      u.state='job';u.job=b;b.stock=1;g0+=J.flour;sol.calm=g.time-10;tick(20,()=>u.cargo&&u.cargo.kind==='loaf');assert.equal(b.stock,0);const lost=S.econ.lost;u.hp=0;g.reap();assert.equal(S.econ.lost,lost+1);assert.equal(b.stock,0);
       // No mill, no flour; the bakery falls, the baker goes back to work.
       const v=g.spawn(s,'worker',S.keep);v.state='job';v.job=b;mill.hp=0;g.reap();S.grain=50;for(let i=0;i<400;i++){g.time+=dt;g.stepUnit(v,dt);}assert.equal(S.grain,50,'flour without a mill');assert.ok(!v.cargo);
       b.hp=0;g.reap();g.stepUnit(v,dt);assert.notEqual(v.state,'job');assert.equal(v.job,null);

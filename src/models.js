@@ -269,6 +269,7 @@ export function drawUnit(p, u, x, y, z, dir, t) {
       break;
     }
   }
+  if(u.loaf)p.flat().put('blob',-.2,.42,.14,.18,.1,.12,s?'#4a2f22':'#c98a42'); // a baker's loaf at the belt, a ration for later
   if(hero){
     const cape=u.type==='champion'?(s?'#4b202b':'#244c9a'):u.type==='ranger'?(s?'#30232e':'#1d4f42'):(s?'#351a42':'#242e70');
     const hem=s?'#b9b0a0':(u.type==='ranger'?'#d8b86a':T.trim), width=u.type==='ranger'?.46:.56;

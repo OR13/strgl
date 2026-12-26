@@ -31,7 +31,7 @@ export class Sim {
     this.sides = [0, 1].map(s => ({
       s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
       food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, recruited: 0, built: new Set(), razed: 0, spellAt: 0, think: 0.3 * s, picks: 0,
-      econ: { baked: 0, served: 0, picked: 0, fruit: 0, trades: 0, made: 0, used: 0, lost: 0 }, trade: null, tradeAt: 0, // trade: the one open barter order // the staffed buildings' ledger: what was made, delivered and lost on the way
+      econ: { baked: 0, served: 0, eaten: 0, picked: 0, fruit: 0, trades: 0, made: 0, used: 0, lost: 0 }, trade: null, tradeAt: 0, // trade: the one open barter order // the staffed buildings' ledger: what was made, delivered and lost on the way
       mine: s ? { id: -2, x: W - MINE[0] - 2, y: H - MINE[1] - 2, w: 2, h: 2 } : { id: -1, x: MINE[0], y: MINE[1], w: 2, h: 2 },
       plan: this.makePlan(),
     }));
@@ -598,6 +598,7 @@ export class Sim {
     const max=this.maxHp(u.s,u.type)*this.heroK(u,'hp'); if(max!==u.max){u.hp*=max/u.max;u.max=max;}
 
     const S = this.sides[u.s], foe = this.sides[1 - u.s];
+    if (u.loaf && u.hp <= u.max - JOBS.bakery.heal) { u.loaf = 0; u.hp += JOBS.bakery.heal; S.econ.eaten++; this.emit('loaf', { s: u.s, x: u.x, y: u.y }); } // the ration, eaten once it is worth a whole loaf
     if(u.type==='champion') for(const a of this.units) if(a.s===u.s&&a!==u&&a.hp>0&&Math.hypot(a.x-u.x,a.y-u.y)<3.4) a.hp=Math.min(a.max,a.hp+2*dt);
     if(HEROES[u.type]) this.heroSignature(u);
     u.anchor = false; u.drill = null; if (u.meal && (u.state !== 'guard' || u.meal.at.hp <= 0)) u.meal = null;
@@ -1090,8 +1091,9 @@ export class Sim {
     if (b.type === 'range') return this.rangeJob(u, b, dt);
   }
   at(u, t, dt, reach = 0.35) { if (this.dist(u, t) > reach) { this.approach(u, t, dt); return false; } return true; } // walks there; true once arrived
-  // A loaf goes to a wounded nonhero soldier of the town resting between waves, out of combat for a while; most wounded first.
-  hungry(a, s) { const J = JOBS.bakery; return a.s === s && a.hp > 0 && a.type !== 'worker' && !HEROES[a.type] && !!UNITS[a.type].building && a.state === 'guard' && !a.target && this.time - (a.calm ?? -99) >= J.calm && a.hp <= a.max - J.heal / 2; }
+  // A loaf goes to a nonhero soldier of the town resting in the ranks, out of combat for a while, who carries none yet;
+  // most wounded first, then the lowest id.
+  hungry(a, s) { const J = JOBS.bakery; return a.s === s && a.hp > 0 && a.type !== 'worker' && !HEROES[a.type] && !!UNITS[a.type].building && a.state === 'guard' && !a.target && !a.loaf && this.time - (a.calm ?? -99) >= J.calm; }
   loafFor(s) { let best = null; for (const a of this.units) if (this.hungry(a, s) && (!best || a.hp / a.max < best.hp / best.max - 1e-9)) best = a; return best; }
   bakeryJob(u, b, dt) {
     const S = this.sides[u.s], J = JOBS.bakery, c = u.cargo;
@@ -1101,8 +1103,8 @@ export class Sim {
       if (!t) { if (this.at(u, b, dt)) { b.stock++; u.cargo = null; } return; }
       c.to = t;
       if (Math.hypot(t.x - u.x, t.y - u.y) > t.r + u.r + 0.3) return this.approach(u, t, dt);
-      t.hp = Math.min(t.max, t.hp + J.heal); u.cargo = null; S.econ.served++; u.swing = 0.35;
-      this.emit('loaf', { s: u.s, x: t.x, y: t.y, fx: u.x, fy: u.y });
+      t.loaf = 1; u.cargo = null; S.econ.served++; u.swing = 0.35; // handed over: the soldier carries it as a ration
+      this.emit('ration', { s: u.s, x: t.x, y: t.y });
       return;
     }
     if (c && c.kind === 'flour') { if (this.at(u, b, dt)) { b.dough = c.n; b.bake = 0; u.cargo = null; } return; }
@@ -1369,6 +1371,7 @@ export class Sim {
       for (const u of dead) {
         u.gone = true; this.social.died(u); this.pets.died(u);
         if (u.cargo) this.dropCargo(u); // a staffed worker cut down on the way: what they carried is lost, and counted
+        if (u.loaf) { u.loaf = 0; this.sides[u.s].econ.lost++; } // a ration that fell with its soldier
         if (u.meat > 0 && this.wild) { this.wild.ledger[u.s].lost += u.meat; u.meat = 0; } // a hunter cut down on the way home: the meat is lost, and counted
         if(u.s===2){
           if(u.by===0||u.by===1){this.sides[u.by].gold+=u.type==='troll'?35:18;this.sides[u.by].gems+=u.type==='troll'?1:.35;}

@@ -325,6 +325,7 @@ export class View {
       case 'tag': this.burst(5, e.x, 0.6, e.y, 1, { c: e.s ? '#d8cfae' : '#fff0a0', k: 'glow', g: -1, life: 0.45, size: 0.06 }); break;
       case 'hide': case 'emerge': this.burst(4, e.x, 0.2, e.y, 0.7, { c: '#b89b71', life: 0.4, size: 0.08 }); break;
       case 'bake': if (Math.random() < 0.6) this.bit({ x: e.x + 0.6, y: 1.6 + (e.s ? 0.4 : 0), z: e.y - 0.2, vy: 0.8, vx: 0.15, life: 1.6, c: e.s ? '#3a3646' : '#b3aeb8', size: 0.15 }); break; // oven smoke while bread bakes
+      case 'ration': this.burst(3, e.x, 0.6, e.y, 0.6, { c: e.s ? '#7a5030' : '#e0b070', life: 0.35, size: 0.06 }); break; // a loaf handed to a soldier
       case 'loaf': this.burst(5, e.x, 0.8, e.y, 0.8, { c: e.s ? '#7a5030' : '#e0b070', life: 0.4, size: 0.07 }); for (let i = 0; i < 3; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.4, y: 0.7, z: e.y + 0.3, vy: 1.2, life: 0.7, c: '#c6ffb0', k: 'glow', plus: true, size: 0.09 }); break; // a soldier eats
       case 'tend': this.burst(2, e.x, 0.7, e.y, 1, { c: e.s ? '#c070ff' : '#8fd06a', life: 0.4, size: 0.07 }); break; // pruning, watering
       case 'basket': this.burst(6, e.x, 0.7, e.y, 1.2, { c: e.s ? '#7c3f8a' : '#d23a2a', life: 0.45, size: 0.08 }); break; // the basket is emptied into the store

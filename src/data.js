@@ -77,8 +77,9 @@ export const TAVERN = { food: 20, time: 6, heal: 0.08, cooldown: 30 };
 // worker for each), and nothing is produced without that worker on the spot and the inputs they carry. `tech`: the
 // research the building also needs before anyone works there.
 // bakery: the baker fetches `flour` food from the store at a standing mill, bakes it for `bake` seconds into one loaf,
-// keeps at most `stock` on the counter, and carries each loaf to one wounded nonhero soldier who has been out of combat
-// for `calm` seconds: `heal` HP, capped at full health. One loaf, one soldier.
+// keeps at most `stock` on the counter, and hands each loaf to one nonhero soldier resting in the ranks (out of combat
+// for `calm` seconds, most wounded first) who has none. The soldier carries it as a ration and eats it, in town or in
+// the field, once wounded by at least `heal`: `heal` HP. One loaf, one soldier, eaten once.
 export const JOBS = {
   bakery: { flour: 3, bake: 6, stock: 3, heal: 20, calm: 5 },
   // orchard: the crop ripens only while the orchardist tends it, `grow` seconds; they pick one basket and carry it to a
@@ -161,14 +162,14 @@ const insertAfter = (after, id, t) => { const e = Object.entries(TECH), i = e.fi
 insertAfter('h3', 'h4', tech(86,44,{gold:55,wood:35,gems:1},['h1'],"Fletcher's yard","A fletcher works at the archery range: 2 wood and 10 seconds make a bow, two on the rack. Each racked bow saves 5 wood on the next archer.",'range','range'));
 insertAfter('h4', 't5', tech(37,44,{gold:50,wood:30,gems:1},['t1'],'Orchard','Plant an orchard. An orchardist tends the trees, picks a basket of fruit and carries it to the mill: 9 food a crop.','orchard','mill'));
 insertAfter('m2', 't6', tech(63,40,{gold:60,wood:30,gems:2},['t1'],'Market','Build a market. A trader barters one order at a time, gold for wood, wood for gold, gold for food or a gem, and carts it to the keep.','market'));
-insertAfter('t2', 't4', tech(61,56,{gold:55,wood:35,gems:1},['t1'],'Bakery','Build a bakery. A baker carries 3 food from the mill, bakes a loaf and takes it to a wounded soldier resting in town.','bakery','mill'));
+insertAfter('t2', 't4', tech(61,56,{gold:55,wood:35,gems:1},['t1'],'Bakery','Build a bakery. A baker carries 3 food from the mill, bakes a loaf and hands it to a soldier in the ranks, who eats it when wounded: 20 health.','bakery','mill'));
 // Exclusive choices, one per group and per town, for the whole battle. `unit` is what each option lets the town train.
 TECH.m1.name[1] = 'Necromancers'; TECH.m1.text[1] = 'Build a dark chapel. Necromancers mend wounded allies with stolen life.';
 TECH.m4.name[1] = 'War drums'; TECH.m4.text[1] = 'Build a war drum lodge to train drummers. A drummer\'s beat quickens nearby marching soldiers. Warlocks need the lodge finished.';
 TECH.t5.name[1] = 'Fungus cellar'; TECH.t5.text[1] = 'Dig a fungus cellar. A thrall tends the beds, cuts a basket of mushrooms and carries it to the mill: 9 food a crop.';
 TECH.t6.name[1] = 'Black market'; TECH.t6.text[1] = 'Build a black market. A thrall barters one order at a time, gold for wood, wood for gold, gold for food or a gem, and carts it to the fortress.';
 TECH.h4.name[1] = 'Crossbow wright'; TECH.h4.text[1] = 'A wright works at the range: 2 wood and 10 seconds make a heavy bolt, two on the rack, carried to a crossbowman. Its next shot at an enemy soldier deals 60% more damage.';
-TECH.t4.name[1] = 'Black oven'; TECH.t4.text[1] = 'Build a black oven. A thrall carries 3 food from the mill, bakes black bread and takes it to a wounded soldier resting in town.';
+TECH.t4.name[1] = 'Black oven'; TECH.t4.text[1] = 'Build a black oven. A thrall carries 3 food from the mill, bakes black bread and hands it to a soldier in the ranks, who eats it when wounded: 20 health.';
 TECH.m2.name[1] = 'Warlocks'; TECH.m2.text[1] = 'Build a warlock tower. Warlocks hurl area-damage hexes. Needs a finished war drum lodge.';
 export const GROUPS = { field: { name: 'Field arm', options: { h2: 'pike', a3: 'heavy' } } };
 export const reqOk = (has, r) => Array.isArray(r) ? r.some(has) : has(r); // has: id => boolean
