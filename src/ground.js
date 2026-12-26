@@ -41,3 +41,15 @@ export function unitSupportY(sim,x,z,landSampler){
   if(sim.boardwalkBuilt?.[i]&&map.cells[i]!==WATER)return boardwalkBaseY(map.terrain,i%W+.5,(i/W|0)+.5)+BOARDWALK_WALK_OFFSET;
   return landSampler(map.terrain,x,z);
 }
+
+
+// Noncombat terrestrial families historically render at zero even on the old
+// island. Keep that exact legacy origin; opt-in land elevation reuses the
+// same absolute physical support as units. Do not turn a water cell into
+// a riverbed anchor for a terrestrial model passing outside its legal ground.
+export function landActorSupportY(sim,x,z,landSampler){
+  if(!landSampler)return 0;
+  const i=supportCell(x,z),map=sim.map;
+  if(map.cells[i]===WATER&&!map.bridge[i]&&!sim.pierBuilt?.[i])return 0;
+  return unitSupportY(sim,x,z,landSampler);
+}

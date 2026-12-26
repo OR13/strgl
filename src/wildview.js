@@ -2,6 +2,7 @@
 // Origins are at the feet, facing +z. State kept here (face, nod) is cosmetic smoothing only.
 import { WILD, SPIT } from './wildlife.js';
 import { alpineWaterLevel } from './map.js';
+import { landActorSupportY } from './ground.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const turnTo = (o, dir, k) => { const d = dir - (o.face ??= dir); o.face += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, k); return o.face; };
@@ -171,11 +172,11 @@ export function drawFish(p,f,x,alt,z,t,surface,night,intensity=f.surface||0) {
 }
 
 // What the hunter left: the animal on its side with the arrow in it, less of it as it is butchered.
-export function drawCarcass(p, c, life) {
+export function drawCarcass(p, c, life, y=0) {
   const C = c.kind === 'deer' ? DEER[c.homeSide ?? c.bank] : c.kind === 'beetle' ? BEETLE : RABBIT[c.homeSide ?? c.bank], k = 0.45 + 0.55 * c.meat / c.full, fade = Math.min(1, Math.max(0.2, (life - c.age) / 12));
   if (c.kind === 'beetle') { // on its back, domed shell to the ground, legs curled up; butchering prises the wing cases apart
     const open = (1 - c.meat / c.full) * 0.07;
-    p.at(c.x, 0, c.y, c.dir, 1.4 * fade);
+    p.at(c.x, y, c.y, c.dir, 1.4 * fade);
     for (const j of [-1, 1]) p.box(j * (0.066 + open), 0.07, -0.11, 0.13, 0.12, 0.42, C.elytra).box(j * (0.128 + open), 0.1, -0.11, 0.014, 0.06, 0.4, C.edge).box(j * (0.07 + open), 0.025, -0.11, 0.1, 0.03, 0.36, C.ridge);
     [[-0.05, 0.24, C.belly], [-0.15, 0.22, C.band], [-0.25, 0.17, C.belly]].forEach(([bz, bw, col]) => p.box(0, 0.16, bz, bw * k, 0.05, 0.095, col));
     p.box(0, 0.1, 0.14, 0.25, 0.14, 0.16, C.shell).box(0, 0.08, 0.27, 0.15, 0.1, 0.1, C.shell);
@@ -184,17 +185,17 @@ export function drawCarcass(p, c, life) {
     p.flat();
     if (k < 0.99) p.box(0, 0.14, -0.12, 0.04 + open * 2, 0.06, 0.28, C.flesh).box(0, 0.175, -0.05, 0.03 + open, 0.02, 0.1, C.fat);
   } else if (c.kind === 'deer') {
-    p.at(c.x, 0, c.y, c.dir, 1.4 * fade).box(0, .11, 0, .24 * k + .06, .2, .56, C.body).box(.02, .2, 0, .16 * k, .04, .44, C.belly).box(0, .1, -.29, .15, .15, .05, C.rump).box(0, .09, .4, .12, .12, .3, C.body, 0, .5).box(.1, .08, .56, .12, .11, .2, C.body);
+    p.at(c.x, y, c.y, c.dir, 1.4 * fade).box(0, .11, 0, .24 * k + .06, .2, .56, C.body).box(.02, .2, 0, .16 * k, .04, .44, C.belly).box(0, .1, -.29, .15, .15, .05, C.rump).box(0, .09, .4, .12, .12, .3, C.body, 0, .5).box(.1, .08, .56, .12, .11, .2, C.body);
     for (const lz of [.2, -.2]) p.box(.24, .05, lz, .36, .06, .06, C.dark, 0, lz > 0 ? .3 : -.3);
     if (c.male) p.box(.16, .12, .68, .03, .03, .2, C.antler, 0, .6).box(.04, .12, .7, .03, .03, .2, C.antler, 0, -.4);
     if (k < 0.99) p.box(-.02, .17, -.06, .2, .1, .2, '#8f3422').box(0, .2, .05, .03, .1, .03, '#efe6cf');
-  } else p.at(c.x, 0, c.y, c.dir, 1.6 * fade).put('blob', 0, .07, 0, .2, .13, .3, C.body).put('blob', .03, .06, .18, .13, .11, .15, C.body).box(.06, .04, .3, .04, .03, .16, C.ear).put('blob', 0, .07, -.17, .08, .08, .08, '#f6f1e4');
+  } else p.at(c.x, y, c.y, c.dir, 1.6 * fade).put('blob', 0, .07, 0, .2, .13, .3, C.body).put('blob', .03, .06, .18, .13, .11, .15, C.body).box(.06, .04, .3, .04, .03, .16, C.ear).put('blob', 0, .07, -.17, .08, .08, .08, '#f6f1e4');
   p.box(0, .34, 0, .03, .5, .03, '#e6cb95', .3, 0, .25).box(-.06, .56, .07, .1, .1, .03, '#f6f4ea', .3, 0, .25); // the arrow
 }
 // A cooking fire with the meat turning over it. sp.turn only advances while the fire is fed, so a spit that is out stands still.
-export function drawSpit(view, p, sp, dt, t, lamps) {
+export function drawSpit(view, p, sp, dt, t, lamps, y=0) {
   const m = Math.min(1, sp.raw / SPIT.cap), h = sp.heat, night = view.night || 0, lick = 0.75 + 0.25 * Math.sin(t * 13 + sp.id) * Math.sin(t * 7.3 + sp.id * 2);
-  p.at(sp.x, 0, sp.y);
+  p.at(sp.x, y, sp.y);
   for (let i = 0; i < 7; i++) { const a = i * 0.898 + sp.id; p.box(Math.cos(a) * .34, .05, Math.sin(a) * .3, .15, .1 + (i % 2) * .04, .14, i % 3 ? '#77716a' : '#5d5852', 0, a); }
   p.box(0, .06, 0, .44, .08, .09, '#3b2a20', 0, .5).box(0, .08, 0, .42, .08, .09, h > 0.3 ? '#2a1c16' : '#5a3a26', 0, -.7);
   for (const j of [-1, 1]) p.box(j * .5, .3, 0, .06, .6, .06, '#5a3a22').box(j * .5, .62, .05, .05, .12, .05, '#5a3a22', .5).box(j * .5, .62, -.05, .05, .12, .05, '#5a3a22', -.5);
@@ -202,9 +203,9 @@ export function drawSpit(view, p, sp, dt, t, lamps) {
   if (m > 0) { const w = .22 + .4 * m; p.bend(0, .58, 0, sp.turn).put('blob', 0, 0, 0, w, .24, .24, '#8f3422').box(0, .09, 0, w * .7, .07, .13, '#c8694a').box(0, -.09, .02, w * .6, .06, .12, '#5d2416').box(w * .5, 0, .05, .12, .06, .06, '#efe6cf').box(-w * .5, 0, -.05, .1, .06, .06, '#b8552f'); p.flat(); }
   if (h > 0.04) {
     p.glow(0, .14 + .1 * h * lick, 0, .3 * h, .2 * h * lick + .06, .3 * h, '#ff7a22').glow(.03, .18 + .12 * h * lick, .02, .15 * h, .26 * h * lick, .15 * h, '#ffd05a');
-    if (Math.random() < dt * 5 * h) view.bit({ x: sp.x + (Math.random() - .5) * .25, y: .25, z: sp.y + (Math.random() - .5) * .2, vy: 1.1, life: 0.45, c: Math.random() < .5 ? '#ffc23a' : '#ff6a1c', k: 'glow', size: 0.09 });
-    if (Math.random() < dt * 3.2 * h) view.bit({ x: sp.x + (Math.random() - .5) * .2, y: .8, z: sp.y - .1, vy: .75, vx: .22, life: 2, c: m > 0 ? '#b8b2b6' : '#8d8890', size: 0.15 });
-    lamps.push({ x: sp.x, y: .7, z: sp.y + .5, c: '#ff8a3a', power: h * (1.5 + night * 8) * lick });
+    if (Math.random() < dt * 5 * h) view.bit({ x: sp.x + (Math.random() - .5) * .25, y: y+.25, z: sp.y + (Math.random() - .5) * .2, vy: 1.1, life: 0.45, c: Math.random() < .5 ? '#ffc23a' : '#ff6a1c', k: 'glow', size: 0.09 });
+    if (Math.random() < dt * 3.2 * h) view.bit({ x: sp.x + (Math.random() - .5) * .2, y: y+.8, z: sp.y - .1, vy: .75, vx: .22, life: 2, c: m > 0 ? '#b8b2b6' : '#8d8890', size: 0.15 });
+    lamps.push({ x: sp.x, y: y+.7, z: sp.y + .5, c: '#ff8a3a', power: h * (1.5 + night * 8) * lick });
   }
 }
 
@@ -212,7 +213,8 @@ export function drawWildlife(view, wild, p, alpha, dt, t, lamps) {
   const surface=z=>-.3+alpineWaterLevel(z)+(view.water?.position.y||0), night = view.night || 0;
   for (const a of wild.prey) {
     const x = lerp(a.px, a.x, alpha), z = lerp(a.py, a.y, alpha), dir = turnTo(a, a.dir, dt * 10);
-    if (a.kind === 'deer') drawDeer(p, a, x, 0, z, dir, t, dt); else if (a.kind === 'beetle') drawBeetle(p, a, x, 0, z, dir, t, dt); else drawRabbit(p, a, x, 0, z, dir, t);
+    const y=landActorSupportY(view.sim,x,z,view.unitGroundSampler);
+    if (a.kind === 'deer') drawDeer(p, a, x, y, z, dir, t, dt); else if (a.kind === 'beetle') drawBeetle(p, a, x, y, z, dir, t, dt); else drawRabbit(p, a, x, y, z, dir, t);
   }
   for (const b of wild.birds) {
     let x = lerp(b.px, b.x, alpha), z = lerp(b.py, b.y, alpha), y = lerp(b.palt, b.alt, alpha);
@@ -224,12 +226,12 @@ export function drawWildlife(view, wild, p, alpha, dt, t, lamps) {
     const z=lerp(f.py,f.y,alpha),rise=lerp(f.psurface??f.surface??0,f.surface??0,alpha);
     drawFish(p,f,lerp(f.px,f.x,alpha),Math.min(0,lerp(f.palt??f.alt,f.alt,alpha)),z,t,surface(z),night,rise);
   }
-  for (const c of wild.carcasses) drawCarcass(p, c, 150);
+  for (const c of wild.carcasses) drawCarcass(p,c,150,landActorSupportY(view.sim,c.x,c.y,view.unitGroundSampler));
   for (const f of wild.feasts || []) if (f?.meat>0) {
-    const u=f.u;
-    p.at(lerp(u.px ?? u.x,u.x,alpha),0,lerp(u.py ?? u.y,u.y,alpha),u.dir).box(0,.75,-.27,.38,.28,.20,'#8f3422').box(0,.81,-.3,.22,.1,.12,'#c8694a').box(.22,.76,-.27,.13,.07,.07,'#efe6cf');
+    const u=f.u,x=lerp(u.px??u.x,u.x,alpha),z=lerp(u.py??u.y,u.y,alpha);
+    p.at(x,landActorSupportY(view.sim,x,z,view.unitGroundSampler),z,u.dir).box(0,.75,-.27,.38,.28,.20,'#8f3422').box(0,.81,-.3,.22,.1,.12,'#c8694a').box(.22,.76,-.27,.13,.07,.07,'#efe6cf');
   }
-  for (const sp of wild.spits) drawSpit(view, p, sp, dt, t, lamps);
+  for (const sp of wild.spits) drawSpit(view,p,sp,dt,t,lamps,landActorSupportY(view.sim,sp.x,sp.y,view.unitGroundSampler));
   for (const a of wild.arrows) { // the same arrow the archers loose
     const k = Math.min(1, (a.age + alpha * 0.05) / a.life), len = Math.hypot(a.tx - a.x0, a.ty - a.y0) || 1;
     p.at(lerp(a.x0, a.tx, k), lerp(0.9, 0.35, k) + Math.sin(k * Math.PI) * 0.5, lerp(a.y0, a.ty, k), Math.atan2(a.tx - a.x0, a.ty - a.y0), 1, -Math.atan2(-0.55 + Math.cos(k * Math.PI) * Math.PI * 0.5, len));

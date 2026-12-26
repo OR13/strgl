@@ -10,7 +10,7 @@ import { drawMountainGoats } from './mountain-goats.js';
 import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, ALPINE_LEVELS, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
 import { GOOD, EVIL, RULES, TECH } from './data.js';
 import { dress } from './dress.js';
-import { groundY, boardwalkBaseY, pierBaseY, legacyUnitSupportY, unitSupportY } from './ground.js';
+import { groundY, boardwalkBaseY, pierBaseY, legacyUnitSupportY, unitSupportY, landActorSupportY } from './ground.js';
 export { groundY } from './ground.js'; // backwards-compatible view/test export
 import { shore, shoreProfile, marshProfile, marshBank, swampCoast } from './shore.js';
 import * as WX from './weather.js';
@@ -2490,10 +2490,7 @@ export class View {
       }
       if (b.type === 'keep') lamps.push({ x: bx, y: 2.2, z: bz + 2.4, c: b.s ? '#ff5a24' : '#ffc060', power: 5 + night * 22 });
     }
-    // Straw archery butts at the end of each parade ground, facing the town.
-    for (const S of sim.sides) for (const b of sim.butts(S.s)) p.at(b.x, 0, b.y, S.s ? 0.9 : -0.9).box(0, 0.4, -0.12, 0.09, 0.8, 0.09, '#6b432a', 0.25).put('drum', 0, 0.72, 0, 0.72, 0.14, 0.72, '#d8c08a', Math.PI / 2).put('drum', 0, 0.72, 0.05, 0.46, 0.08, 0.46, S.s ? '#a33326' : '#2f5fa8', Math.PI / 2).put('drum', 0, 0.72, 0.08, 0.18, 0.06, 0.18, '#f6f1e2', Math.PI / 2);
-    // Neutral camp remnants persist after the defenders are defeated.
-    for(const c of sim.camps){p.at(c.x,0,c.y).box(0,.10,0,.72,.18,.72,'#514138').box(.65,.33,-.5,.76,.64,.65,'#69503a').put('pyr',.65,.86,-.5,.94,.48,.82,'#815740');if(!c.cleared)p.glow(0,.28,0,.23,.36,.23,'#ffad46');}
+    this.renderCampProps(p);
     // Tiny actual animal deposits settle into the soil, shrinking as they weather.
     // No static manure scatter or broad circular pads.
     for(const d of sim.pasture.drops){
@@ -2504,32 +2501,7 @@ export class View {
       else p.put('flat',0,.01,0,.078,.012,.061,'#695b42').put('flat',-.018,.017,.012,.037,.009,.031,'#c0b59a');
     }
     drawPitStains(p,this);
-    // Farm animals
-    for (const a of sim.animals) {
-      const x = lerp(a.px, a.x, alpha), z = lerp(a.py, a.y, alpha); let turn = a.dir - (a.face ??= a.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); a.face += turn * Math.min(1, dt * 8);
-      drawAnimal(p, a, x, 0, z, a.face, t);
-      if(a.peck&&!a.moving&&a.wait>0){
-        const pig=a.kind==='pig',pulse=Math.max(0,Math.sin(t*(pig?3:9)+a.id));
-        // Two small flecks lift only while the snout/beak is actually at work.
-        if(pulse>.42){const h=(1-pulse)*.11;
-          p.at(x,groundY(sim.map.terrain,x,z)+.025,z,a.face);
-          p.box(-.06,h,pig?.22:.10,pig?.055:.026,.022,pig?.046:.027,pig?'#6d5446':'#ad9869',.12)
-            .box(.055,h*.75,pig?.25:.12,.031,.019,.034,pig?'#43392f':'#c2a572',.24);
-        }
-      }
-    }
-    // Town pets
-    for (const a of sim.pets.list) {
-      const x = lerp(a.px, a.x, alpha), z = lerp(a.py, a.y, alpha); let turn = a.dir - (a.face ??= a.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); a.face += turn * Math.min(1, dt * 10);
-      drawPet(p, a, x, 0, z, a.face, t);
-      if (a.owner && a.state === 'nuzzle' && Math.random() < dt * 1.2) this.heart(x, a.kind === 'bat' ? 1.7 : 0.8, z, 0.045);
-    }
-    // Children at play (hidden ones are indoors and not drawn)
-    for (const k of sim.civ.kids) if (k.state !== 'hide') {
-      const x = lerp(k.px, k.x, alpha), z = lerp(k.py, k.y, alpha); let turn = k.dir - (k.face ??= k.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); k.face += turn * Math.min(1, dt * 12);
-      drawKid(p, k, x, 0, z, k.face, t);
-      if (k.it && k.state === 'play') p.at(x, 0.95 + Math.sin(t * 6 + k.id) * 0.05, z, t * 3).glow(0, 0, 0, 0.09, 0.09, 0.09, k.s ? '#ff6a32' : '#fcc84a'); // "it"
-    }
+    this.renderTownAnimals(p,alpha,dt,t);
     if (sim.wild) {
       drawWildlife(this, sim.wild, p, alpha, dt, t, lamps);
       drawMountainGoats(p, sim.wild.mountainGoats, alpha, (x,z) => groundY(sim.map.terrain,x,z));
@@ -2632,6 +2604,45 @@ export class View {
       if (Math.random() < dt * 2.5 * u.blood) this.bit({ x: x + (Math.random() - 0.5) * 0.4, y: 0.5, z, vy: 1.2, life: 0.7, c: '#ff3a20', k: 'glow', size: 0.07 });
       const n = Math.ceil(u.blood - 1e-9); // the win tally over the head: a red mark per whole level, a smaller amber one for a half (a yield)
       for (let i = 0; i < n; i++) { const full = u.blood >= i + 1 - 1e-9, r = full ? 0.1 : 0.065; p.at(x + (i - (n - 1) / 2) * 0.26, y + tall - 0.12, z, this.t * 2 + i).glow(0, 0, 0, r, r, r, full ? '#ff3a20' : '#ffb02a'); }
+    }
+  }
+  renderCampProps(p){
+    const sim=this.sim;
+    // Straw archery butts at the end of each parade ground, facing the town.
+    for (const S of sim.sides) for (const b of sim.butts(S.s)) p.at(b.x, landActorSupportY(sim,b.x,b.y,this.unitGroundSampler), b.y, S.s ? 0.9 : -0.9).box(0, 0.4, -0.12, 0.09, 0.8, 0.09, '#6b432a', 0.25).put('drum', 0, 0.72, 0, 0.72, 0.14, 0.72, '#d8c08a', Math.PI / 2).put('drum', 0, 0.72, 0.05, 0.46, 0.08, 0.46, S.s ? '#a33326' : '#2f5fa8', Math.PI / 2).put('drum', 0, 0.72, 0.08, 0.18, 0.06, 0.18, '#f6f1e2', Math.PI / 2);
+    // Neutral camp remnants persist after the defenders are defeated.
+    for(const c of sim.camps){p.at(c.x,landActorSupportY(sim,c.x,c.y,this.unitGroundSampler),c.y).box(0,.10,0,.72,.18,.72,'#514138').box(.65,.33,-.5,.76,.64,.65,'#69503a').put('pyr',.65,.86,-.5,.94,.48,.82,'#815740');if(!c.cleared)p.glow(0,.28,0,.23,.36,.23,'#ffad46');}
+  }
+  renderTownAnimals(p,alpha,dt,t){
+    const sim=this.sim;
+    // Farm animals
+    for (const a of sim.animals) {
+      const x = lerp(a.px, a.x, alpha), z = lerp(a.py, a.y, alpha); let turn = a.dir - (a.face ??= a.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); a.face += turn * Math.min(1, dt * 8);
+      const y=landActorSupportY(sim,x,z,this.unitGroundSampler);
+      drawAnimal(p, a, x, y, z, a.face, t);
+      if(a.peck&&!a.moving&&a.wait>0){
+        const pig=a.kind==='pig',pulse=Math.max(0,Math.sin(t*(pig?3:9)+a.id));
+        // Two small flecks lift only while the snout/beak is actually at work.
+        if(pulse>.42){const h=(1-pulse)*.11;
+          p.at(x,(this.unitGroundSampler?y:groundY(sim.map.terrain,x,z))+.025,z,a.face);
+          p.box(-.06,h,pig?.22:.10,pig?.055:.026,.022,pig?.046:.027,pig?'#6d5446':'#ad9869',.12)
+            .box(.055,h*.75,pig?.25:.12,.031,.019,.034,pig?'#43392f':'#c2a572',.24);
+        }
+      }
+    }
+    // Town pets
+    for (const a of sim.pets.list) {
+      const x = lerp(a.px, a.x, alpha), z = lerp(a.py, a.y, alpha); let turn = a.dir - (a.face ??= a.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); a.face += turn * Math.min(1, dt * 10);
+      const y=a.kind==='bat'?0:landActorSupportY(sim,x,z,this.unitGroundSampler);
+      drawPet(p, a, x, y, z, a.face, t);
+      if (a.owner && a.state === 'nuzzle' && Math.random() < dt * 1.2) this.heart(x, y+(a.kind === 'bat' ? 1.7 : 0.8), z, 0.045);
+    }
+    // Children at play (hidden ones are indoors and not drawn)
+    for (const k of sim.civ.kids) if (k.state !== 'hide') {
+      const x = lerp(k.px, k.x, alpha), z = lerp(k.py, k.y, alpha); let turn = k.dir - (k.face ??= k.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); k.face += turn * Math.min(1, dt * 12);
+      const y=landActorSupportY(sim,x,z,this.unitGroundSampler);
+      drawKid(p, k, x, y, z, k.face, t);
+      if (k.it && k.state === 'play') p.at(x, y + 0.95 + Math.sin(t * 6 + k.id) * 0.05, z, t * 3).glow(0, 0, 0, 0.09, 0.09, 0.09, k.s ? '#ff6a32' : '#fcc84a'); // "it"
     }
   }
   renderUnit(u,p,alpha,dt,t,night,lamps){
