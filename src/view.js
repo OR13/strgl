@@ -304,8 +304,19 @@ export class View {
               float corner = min(j.x, 1. - j.x) + min(j.y, 1. - j.y);
               vec3 stone = mix(mix(cobA[0], cobA[1], e), mix(cobB[0], cobB[1], e), .17 + .66 * slab);
               vec3 mortar = mix(cobM[0], cobM[1], e) * .86;
-              diffuseColor.rgb = edge < .065 + n * .045 || corner < .15 + slab * .08
+              vec3 laid = edge < .065 + n * .045 || corner < .15 + slab * .08
                 ? mortar : stone * (.81 + .19 * n + .11 * smoothstep(.08, .2, j.y));
+              // Worn shoulders feather where the next tile is still meadow or dirt; internal joints stay crisp.
+              vec2 t = fract(vWear.xz), dir = vec2(t.x<.5?-1.:1.,t.y<.5?-1.:1.);
+              float dx = min(t.x,1.-t.x), dy = min(t.y,1.-t.y);
+              float nx = texture2D(streetMap,wuv+vec2(dir.x/${W}.,0.)).r;
+              float ny = texture2D(streetMap,wuv+vec2(0.,dir.y/${H}.)).r;
+              float width = .15 + .10 * slab;
+              float fx = nx>.5 ? 1. : smoothstep(.005,width,dx+(n-.5)*.10);
+              float fy = ny>.5 ? 1. : smoothstep(.005,width,dy+(n-.5)*.10);
+              vec3 shoulder = mix(wearA[0],wearB[0],.47+.35*slab);
+              if (n < .17) shoulder *= .77;
+              diffuseColor.rgb = mix(shoulder, laid, fx*fy);
             } else {
               float w = texture2D(wearMap, wuv).r;
               if (diffuseColor.a > .9 && w > .05 + n * .18) diffuseColor.rgb = mix(wearA[0], wearA[1], e);
@@ -314,6 +325,15 @@ export class View {
               if (diffuseColor.a > .6 && w > .985) { // cobbles: staggered rows of stones, each its own shade, in mortar; pale grey for Good, slate for Evil
                 vec2 q = vWear.xz * vec2(4., 5.); q.x += step(1., mod(floor(q.y), 2.)) * .5; vec2 f = fract(q); float h = fract(sin(dot(floor(q), vec2(7.13, 31.7))) * 917.3);
                 diffuseColor.rgb = f.x < .13 || f.y < .16 ? mix(cobM[0], cobM[1], e) : mix(mix(cobA[0], cobA[1], e), mix(cobB[0], cobB[1], e), h); }
+              if (e < .5) {
+                vec2 t = fract(vWear.xz), dir = vec2(t.x<.5?-1.:1.,t.y<.5?-1.:1.);
+                float dx = min(t.x,1.-t.x), dy = min(t.y,1.-t.y);
+                float nx = texture2D(streetMap,wuv+vec2(dir.x/${W}.,0.)).r;
+                float ny = texture2D(streetMap,wuv+vec2(0.,dir.y/${H}.)).r;
+                float fringe = max(nx*(1.-smoothstep(.02,.25,dx)),ny*(1.-smoothstep(.02,.25,dy)));
+                diffuseColor.rgb = mix(diffuseColor.rgb,wearB[0],fringe*.30);
+                if (fringe>.20 && n>.84) diffuseColor.rgb = mix(diffuseColor.rgb,cobA[0],fringe*.65);
+              }
             }
           } diffuseColor.a = 1.; }`);
       Object.assign(sh.uniforms, { uWet: this.wU.uWet, uRain: this.wU.uRain, uLightning: this.wU.uLightning, uTime: this.wU.uTime });
