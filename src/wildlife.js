@@ -9,6 +9,11 @@ export const WILD = {
   rabbit: { cap: 7, trees: 45, walk: 1.1, run: 3.2, scare: 2.6, roam: 3.2, edge: 2, breed: 30, grow: 30, meat: 8, hp: 1, herds: [3, 2, 2] },
   birds: 6, fish: 8, migrate: 75, perch: 2, ripples: 24,
 };
+// larder: food a town wants in store before it stops hunting, plus perHead for each mouth. first: workers a town needs
+// before it spares one for the hunt; a second goes only from `second` workers with the store below `hungry`. carry: meat one back holds. bow: reach of a shot; close: of one into cover.
+export const HUNT = { larder: 30, perHead: 6, first: 8, second: 10, hungry: 15, carry: 12, bow: 4.2, close: 2.3, hit: 0.55, aim: 0.5, reload: 1.8, arrow: 11, butcher: 2.5, patience: 70, wait: 8, rest: 12, spoil: 150 };
+// wood: to set one up. cap: raw meat it holds. rate: food cooked per second. fuel: wood burnt per second of cooking.
+export const SPIT = { wood: 8, cap: 24, rate: 0.6, fuel: 0.04, max: 2 };
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const wrap = a => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = k => k * k * (3 - 2 * k);
@@ -18,10 +23,11 @@ export class Wildlife {
   constructor(sim, seed) {
     this.sim = sim; this.rand = rng(seed * 131 + 4243);
     this.prey = []; this.birds = []; this.fish = []; this.ripples = []; this.arrows = []; this.carcasses = []; this.spits = [];
-    this.nextId = 1; this.tick = 0; this.version = -1;
+    this.nextId = 1; this.tick = 0; this.version = -1; this.hunting = true;
+    this.ledger = [0, 1].map(() => ({ killed: 0, butchered: 0, delivered: 0, cooked: 0, lost: 0, wood: 0 })); // where every scrap of meat went, per town
     this.cover = new Uint8Array(W * H); this.depth = new Uint8Array(W * H); this.meadow = new Uint8Array(W * H); this.trees = [[], []]; this.sites = [[], []];
     this.survey(); this.populate();
-    this.birthAt = [0, 1].map(() => ({ deer: WILD.deer.breed, rabbit: WILD.rabbit.breed }));
+    this.birthAt = [0, 1].map(() => ({ deer: WILD.deer.breed, rabbit: WILD.rabbit.breed })); this.loneAt = [0, 1].map(() => ({ deer: null, rabbit: null }));
   }
 
   // ---------- habitat ----------
@@ -116,6 +122,7 @@ export class Wildlife {
     for (const f of this.fish) this.stepFish(f, dt);
     for (const r of this.ripples) r.age += dt;
     if (this.ripples.length && this.ripples[0].age >= this.ripples[0].life) this.ripples = this.ripples.filter(r => r.age < r.life);
+    this.stepArrows(dt); this.stepCarcasses(dt); this.stepSpits(dt);
     this.breed();
   }
 
@@ -197,26 +204,28 @@ export class Wildlife {
   }
 
   // The woods refill slowly and only as far as the trees left standing will carry. Two adults of a kind can raise
-  // young, which are born small beside their mother under the trees. A bank hunted down to one or none is restocked
-  // only by a wanderer walking in from the forest beyond the map edge.
+  // young, which are born small beside their mother under the trees. A bank hunted down to one or none (or to stags
+  // alone) is restocked only by a wanderer walking in from the forest beyond the map edge, one every WILD.migrate seconds.
   breed() {
     const now = this.sim.time, r = this.rand;
     for (const bank of [0, 1]) for (const kind of ['deer', 'rabbit']) {
       if (now < this.birthAt[bank][kind]) continue;
       const K = WILD[kind], n = this.count(bank, kind);
       this.birthAt[bank][kind] = now + 10;
+      const adults = this.prey.filter(a => a.bank === bank && a.kind === kind && a.age >= K.grow), lone = n < 2 || !this.prey.some(a => a.bank === bank && a.kind === kind && !a.male);
+      if (!lone) this.loneAt[bank][kind] = null;
       if (n >= this.capacity(bank, kind)) continue;
-      const adults = this.prey.filter(a => a.bank === bank && a.kind === kind && a.age >= K.grow);
-      if (adults.length >= 2) {
+      if (adults.length >= 2 && !lone) {
         const mums = adults.filter(a => !a.male && a.state !== 'flee' && this.cover[idx(a.x | 0, a.y | 0)] <= 1); if (!mums.length) continue;
         const m = mums[(r() * mums.length) | 0], y = this.addPrey(kind, bank, m.x, m.y, m.dir, m.hx, m.hy, 0, kind === 'deer' && r() < 0.4, 1 + r() * 2);
         y.mother = m.id; this.birthAt[bank][kind] = now + K.breed * (0.8 + r() * 0.4);
-      } else {
+      } else if (lone) {
+        if (now - (this.loneAt[bank][kind] ??= now) < WILD.migrate) continue; // word of an empty wood takes a while to travel
         const edge = this.trees[bank].filter(i => { const x = i % W, y = (i / W) | 0; return y === 0 || y === H - 1 || x === 0 || x === W - 1; }); if (!edge.length) continue;
         const c = edge[(r() * edge.length) | 0], cx = c % W, cy = (c / W) | 0, x = cx === 0 ? 0.35 : cx === W - 1 ? W - 0.35 : cx + 0.5, y = cy === 0 ? 0.35 : cy === H - 1 ? H - 0.35 : cy + 0.5;
         if (!this.pass(x, y, bank)) continue;
         const a = this.addPrey(kind, bank, x, y, cy === 0 ? 0 : Math.PI, x, y, K.grow, kind === 'deer' && r() < 0.5, 0.5);
-        this.rehome(a); this.birthAt[bank][kind] = now + WILD.migrate * (0.8 + r() * 0.4);
+        this.rehome(a); this.loneAt[bank][kind] = now;
       }
     }
   }
@@ -292,5 +301,152 @@ export class Wildlife {
     const dur = 0.75, ly = f.y + f.vy * 2.2 * dur;
     if (this.wet(f.x, f.y) && this.wet(riverX(ly) + f.off, ly) && this.wet(riverX((f.y + ly) / 2) + f.off, (f.y + ly) / 2)) { f.jump = { k: 0, dur }; f.alt = 0; this.ripple(f.x, f.y); }
     else f.next = this.sim.time + 1; // under a bridge: wait for open water
+  }
+
+  // ---------- hunting ----------
+  // When the larder is low a town sends a worker out with a bow. The hunter stalks one animal on their own bank,
+  // shoots from outside the distance at which it would bolt, butchers the carcass where it fell, and carries what
+  // one back can hold to a cooking spit in town. Neutral creeps, soldiers and farm animals are never quarry: the
+  // only things an arrow here can touch are the deer and rabbits in this.prey.
+  larder(S) { return HUNT.larder + HUNT.perHead * S.food; }
+  // Game a hunter can get at: on ground joined to the roads, or under a tree right beside such ground. Deeper in, it is safe.
+  exposed(a) {
+    const sim = this.sim, R = sim.region(), main = sim.mainRegion, x = a.x | 0, y = a.y | 0;
+    if (sim.open(x, y)) return R[idx(x, y)] === main;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (sim.open(x + dx, y + dy) && R[idx(x + dx, y + dy)] === main) return true;
+    return false;
+  }
+  raid(s, x, y, reach) { for (const u of this.sim.units) if (u.s === 1 - s && u.hp > 0 && u.type !== 'worker' && Math.hypot(u.x - x, u.y - y) < reach) return true; return false; }
+  // Something worth the walk: meat already lying on the ground first, otherwise the nearest grown animal in reach.
+  game(s, from, taken) {
+    let best = null, bd = 1e9;
+    for (const c of this.carcasses) if (c.bank === s && c.meat > 0 && !taken.has(c) && this.exposed(c) && !this.raid(s, c.x, c.y, 7)) { const d = Math.hypot(c.x - from.x, c.y - from.y) - 20; if (d < bd) { bd = d; best = c; } }
+    if (best) return best;
+    for (const a of this.prey) if (a.bank === s && a.age >= WILD[a.kind].grow && !taken.has(a) && this.exposed(a) && !this.raid(s, a.x, a.y, 7)) { const d = Math.hypot(a.x - from.x, a.y - from.y) - (a.kind === 'deer' ? 4 : 0); if (d < bd) { bd = d; best = a; } }
+    return best;
+  }
+  assignHunters(S, workers) {
+    const sim = this.sim, now = sim.time;
+    if (!this.hunting || S.grain >= this.larder(S) || now < (S.huntAt || 0)) return;
+    const out = workers.filter(w => w.state === 'hunt'), mine = this.spits.filter(p => p.s === S.s);
+    if (out.length >= (workers.length >= HUNT.second && S.grain < HUNT.hungry ? 2 : workers.length >= HUNT.first ? 1 : 0)) return;
+    if (mine.reduce((n, p) => n + p.raw, 0) + out.reduce((n, w) => n + (w.meat || 0) + HUNT.carry, 0) > SPIT.cap * Math.max(1, mine.length)) return; // the spits are loaded: nothing more could be cooked
+    const free = workers.filter(w => (w.state === 'gather' || w.state === 'idle') && !w.carry && !w.meat); if (!free.length) return;
+    const taken = new Set(out.map(w => w.hunt && (w.hunt.quarry || w.hunt.carcass))), t = this.game(S.s, S.keep, taken);
+    if (!t || !this.spitFor(S)) return; // nothing to hunt, or nowhere to cook it and no wood to build a spit
+    const w = free.sort((a, b) => Math.hypot(a.x - t.x, a.y - t.y) - Math.hypot(b.x - t.x, b.y - t.y) || a.id - b.id)[0];
+    w.state = 'hunt'; w.timer = 0; w.hunt = { phase: t.meat != null ? 'fetch' : 'stalk', quarry: t.meat != null ? null : t, carcass: t.meat != null ? t : null, spit: null, until: now + HUNT.patience, aim: 0, lost: 0, work: 0, stuck: 0 };
+  }
+  done(u, rest) { u.hunt = null; u.state = u.kind ? 'gather' : 'idle'; u.timer = 0; if (rest) this.sim.sides[u.s].huntAt = this.sim.time + HUNT.rest; return true; }
+  // One hunter, one tick. True while the worker is busy with the hunt.
+  stepHunter(u, dt) {
+    const sim = this.sim, S = sim.sides[u.s], now = sim.time, face = t => { u.dir = Math.atan2(t.x - u.x, t.y - u.y); };
+    if (u.state !== 'hunt') { // called away to build with meat on their back: finish the delivery afterwards
+      if (!(u.meat > 0) || (u.state !== 'gather' && u.state !== 'idle')) return false;
+      u.state = 'hunt'; u.hunt = { phase: 'haul', quarry: null, carcass: null, spit: null, until: now, aim: 0, lost: 0, work: 0, stuck: 0 };
+    }
+    const h = u.hunt; if (!h) return this.done(u);
+    if (h.phase === 'stalk') {
+      const p = h.quarry, again = () => { const t = now < h.until && !this.raid(u.s, u.x, u.y, 5) && this.game(u.s, u, new Set(sim.units.filter(w => w !== u && w.s === u.s && w.state === 'hunt' && w.hunt).map(w => w.hunt.quarry || w.hunt.carcass))); if (!t) return this.done(u, true); h.lost = 0; h.aim = 0; if (t.meat != null) { h.phase = 'fetch'; h.carcass = t; h.quarry = null; } else h.quarry = t; return true; };
+      if (!p || p.gone || now > h.until || ((this.tick + u.id) % 10 === 0 && this.raid(u.s, u.x, u.y, 5))) return again();
+      if (!this.exposed(p)) { face(p); return (h.lost += dt) > HUNT.wait ? again() : true; } // gone to ground where nobody can follow: wait a little, then give it up
+      h.lost = 0;
+      const d = Math.hypot(p.x - u.x, p.y - u.y);
+      if (p.hidden ? d <= HUNT.close : d <= HUNT.bow && sim.clearLine(u, p.x, p.y)) {
+        face(p); h.aim += dt;
+        if (h.aim >= HUNT.aim && u.cd <= 0) { u.cd = HUNT.reload; u.swing = 0.35; h.aim = 0; this.arrows.push({ id: this.nextId++, s: u.s, by: u.id, prey: p, x0: u.x, y0: u.y, tx: p.x, ty: p.y, age: 0, life: Math.max(0.12, d / HUNT.arrow) }); sim.emit('loose', { x: u.x, y: u.y }); }
+        return true;
+      }
+      h.aim = 0; sim.approach(u, { x: p.x, y: p.y, r: 0 }, dt);
+      return true;
+    }
+    if (h.phase === 'fetch') {
+      const c = h.carcass; if (!c || c.gone || c.meat <= 0) return this.done(u);
+      // Walk up to it. Under a tree the hunter cannot enter, they press in from the open ground beside it as far as they can get.
+      const beside = Math.abs((c.x | 0) - (u.x | 0)) <= 1 && Math.abs((c.y | 0) - (u.y | 0)) <= 1;
+      if (Math.hypot(c.x - u.x, c.y - u.y) > 1.2 && !(beside && h.pressed)) {
+        h.work = 0; if ((h.stuck += dt) > 30) return this.done(u, true);
+        if (beside) { const x = u.x, y = u.y; sim.steer(u, c.x, c.y, dt); h.pressed = Math.hypot(u.x - x, u.y - y) < 0.01; } else { h.pressed = false; sim.approach(u, { x: c.x, y: c.y, r: 0 }, dt); }
+        return true;
+      }
+      face(c); h.stuck = 0; h.work += dt;
+      if (u.cd <= 0) { u.cd = 0.7; u.swing = 0.35; sim.emit('butcher', { x: c.x, y: c.y }); }
+      if (h.work >= HUNT.butcher) { const take = Math.min(HUNT.carry, c.meat); c.meat -= take; u.meat = take; this.ledger[u.s].butchered += take; if (c.meat <= 1e-9) { c.meat = 0; c.gone = true; } h.phase = 'haul'; h.work = 0; h.spit = null; h.pressed = false; }
+      return true;
+    }
+    // Haul: to a spit with room on it; wait beside a full one. With no spit and no wood to build one the meat spoils.
+    let sp = h.spit; if (!sp || sp.gone || sp.raw >= SPIT.cap) sp = h.spit = this.spitFor(S) || (sp && !sp.gone ? sp : null);
+    if (!sp) { if ((h.stuck += dt) > 20) { this.ledger[u.s].lost += u.meat; u.meat = 0; return this.done(u, true); } if (sim.dist(u, S.keep) > 0.6) sim.approach(u, S.keep, dt); return true; }
+    if (Math.hypot(sp.x - u.x, sp.y - u.y) > 0.85) { sim.approach(u, { x: sp.x, y: sp.y, r: 0 }, dt); return true; }
+    face(sp); h.stuck = 0;
+    const give = Math.min(u.meat, SPIT.cap - sp.raw); sp.raw += give; u.meat -= give; this.ledger[u.s].delivered += give;
+    if (give > 0) sim.emit('spitted', { x: sp.x, y: sp.y });
+    if (u.meat > 1e-9) return true;
+    u.meat = 0;
+    if (h.carcass && !h.carcass.gone && h.carcass.meat > 0) { h.phase = 'fetch'; h.work = 0; return true; } // more left on the carcass than one load
+    return this.done(u);
+  }
+  stepArrows(dt) {
+    for (const a of this.arrows) {
+      if ((a.age += dt) < a.life) continue;
+      a.dead = true; const p = a.prey;
+      for (const o of this.prey) if (o !== p && Math.hypot(o.x - a.tx, o.y - a.ty) < 3) o.fright = { x: a.x0, y: a.y0 }; // the rest of the herd scatters
+      if (p.gone || Math.hypot(p.x - a.tx, p.y - a.ty) > HUNT.hit) { if (!p.gone) p.fright = { x: a.x0, y: a.y0 }; this.sim.emit('thud', { x: a.tx, y: a.ty }); continue; } // it had moved: a miss
+      if (--p.hp > 0) { p.fright = { x: a.x0, y: a.y0 }; this.sim.emit('struck', { x: p.x, y: p.y }); continue; }
+      p.gone = true; this.prey = this.prey.filter(o => o !== p);
+      const c = { id: this.nextId++, kind: p.kind, bank: p.bank, male: p.male, x: p.x, y: p.y, dir: p.dir, meat: WILD[p.kind].meat, full: WILD[p.kind].meat, age: 0, s: a.s, gone: false };
+      this.carcasses.push(c); this.ledger[a.s].killed += c.meat; this.sim.emit('struck', { x: p.x, y: p.y, kill: true });
+      const u = this.sim.units.find(u => u.id === a.by && u.hp > 0 && u.state === 'hunt' && u.hunt && u.hunt.quarry === p);
+      if (u) { u.hunt.phase = 'fetch'; u.hunt.carcass = c; u.hunt.quarry = null; u.hunt.work = 0; u.hunt.stuck = 0; }
+    }
+    if (this.arrows.some(a => a.dead)) this.arrows = this.arrows.filter(a => !a.dead);
+  }
+  stepCarcasses(dt) {
+    for (const c of this.carcasses) if (!c.gone && (c.age += dt) > HUNT.spoil && !this.sim.units.some(u => u.state === 'hunt' && u.hunt && u.hunt.carcass === c && u.hp > 0)) { c.gone = true; this.ledger[c.s].lost += c.meat; } // left too long: the crows have it
+    if (this.carcasses.some(c => c.gone)) this.carcasses = this.carcasses.filter(c => !c.gone);
+  }
+
+  // ---------- cooking spits ----------
+  // A spit is a campfire a hunter sets up for a little wood on open ground beside one of the town's standing
+  // buildings, found by looking at the map, not at a list of plots. Raw meat on it turns into food at a fixed rate
+  // while the fire is fed with wood; nothing else here ever adds to a town's food.
+  spitSite(S) {
+    const sim = this.sim, R = sim.region(), f = sim.fieldTo(S.keep), M = sim.plotMask ? sim.plotMask() : null, order = ['tavern', 'keep', 'farm'];
+    const mine = this.spits.filter(p => p.s === S.s), rank = b => (order.indexOf(b.type) + 1 || 9);
+    const anchors = sim.buildings.filter(b => b.s === S.s && b.done && b.hp > 0 && b.type !== 'tower' && !mine.some(p => Math.hypot(p.x - sim.cx(b), p.y - sim.cy(b)) < 6)).sort((a, b) => rank(a) - rank(b) || a.id - b.id);
+    for (const b of anchors) {
+      let best = null, bd = 1e9;
+      for (let y = b.y - 2; y <= b.y + b.h + 1; y++) for (let x = b.x - 2; x <= b.x + b.w + 1; x++) {
+        if (x > b.x - 2 && x < b.x + b.w + 1 && y > b.y - 2 && y < b.y + b.h + 1) continue; // the ring two steps out: room to walk between
+        if (!sim.open(x, y)) continue; const i = idx(x, y);
+        if (R[i] !== sim.mainRegion || f[i] >= 1e9 || sim.map.lane[i] < 1.8 || sim.map.bridge[i] || (M && M[i])) continue;
+        let room = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (sim.open(x + dx, y + dy)) room++;
+        if (room < 7 || this.spits.some(p => Math.hypot(p.x - x - 0.5, p.y - y - 0.5) < 4)) continue;
+        if (f[i] < bd) { bd = f[i]; best = [x + 0.5, y + 0.5]; }
+      }
+      if (best) return best;
+    }
+    return null;
+  }
+  // A spit of this town's with room on it, building one (or a second, once the first is loaded) if wood allows.
+  spitFor(S) {
+    const mine = this.spits.filter(p => p.s === S.s), room = mine.find(p => p.raw < SPIT.cap - 1e-9);
+    if (room) return room;
+    if (mine.length >= SPIT.max || S.wood < SPIT.wood) return null;
+    const at = this.spitSite(S); if (!at) return null;
+    S.wood -= SPIT.wood; this.ledger[S.s].wood += SPIT.wood;
+    const sp = { id: this.nextId++, s: S.s, x: at[0], y: at[1], raw: 0, turn: 0, heat: 0, lit: false, cooked: 0, gone: false };
+    this.spits.push(sp); this.sim.emit('spit', { s: S.s, x: sp.x, y: sp.y });
+    return sp;
+  }
+  stepSpits(dt) {
+    for (const p of this.spits) {
+      const S = this.sim.sides[p.s], L = this.ledger[p.s];
+      if (!this.sim.open(p.x | 0, p.y | 0)) { p.gone = true; L.lost += p.raw; p.raw = 0; continue; } // built over: the fire is gone, and whatever was on it
+      const fuel = SPIT.fuel * dt; p.lit = p.raw > 0 && S.wood >= fuel && this.sim.winner < 0;
+      if (p.lit) { const n = Math.min(p.raw, SPIT.rate * dt); S.wood -= fuel; L.wood += fuel; p.raw -= n; if (p.raw < 1e-9) p.raw = 0; S.grain += n; L.cooked += n; p.cooked += n; p.turn += dt * 2.4; }
+      p.heat = clamp(p.heat + (p.lit ? dt / 2 : -dt / 8), 0, 1);
+    }
+    if (this.spits.some(p => p.gone)) this.spits = this.spits.filter(p => !p.gone);
   }
 }

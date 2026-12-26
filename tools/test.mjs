@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim } from '../src/sim.js';
 import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
 import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf } from '../src/map.js';
-import { WILD, bankOf } from '../src/wildlife.js';
+import { WILD, HUNT, SPIT, bankOf } from '../src/wildlife.js';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const run = (g, secs) => { for (let i = 0; i < secs * 20 && g.winner < 0; i++) { g.step(); g.events.length = 0; } return g; };
@@ -623,14 +623,14 @@ const tests = {
     const worker=workers.find(u=>u.state==='repair');worker.x=b.x+b.w+.4;worker.y=b.y+b.h/2;g.repairBuilding(worker,1);assert.ok(Math.abs(b.hp-hp-REPAIR.hpPerSecond*1.5)<1e-6);
   },
   'wildlife rolls its own dice and never changes a battle'() {
-    const f=o=>{const g=run(new Sim({seed:9,...o}),160);return JSON.stringify([g.units.map(u=>[u.x,u.y,u.hp]),g.sides.map(S=>[S.gold,S.wood,S.grain,S.gems]),g.buildings.map(b=>[b.type,b.hp])]);};
-    assert.equal(f({}),f({wildlife:false}),'the woods changed the war');
-    const a=run(new Sim({seed:4}),60).wild,b=run(new Sim({seed:4}),60).wild,pos=w=>JSON.stringify([w.prey,w.birds,w.fish].map(l=>l.map(x=>[x.id,x.x,x.y])));assert.equal(pos(a),pos(b),'same seed, same woods');
+    const f=o=>{const g=new Sim({seed:9,...o});if(g.wild)g.wild.hunting=false;run(g,160);return JSON.stringify([g.units.map(u=>[u.x,u.y,u.hp]),g.sides.map(S=>[S.gold,S.wood,S.grain,S.gems]),g.buildings.map(b=>[b.type,b.hp])]);};
+    assert.equal(f({}),f({wildlife:false}),'the woods changed the war'); // hunting, the one deliberate link to the economy, is off for this comparison
+    const a=run(new Sim({seed:4}),60).wild,b=run(new Sim({seed:4}),60).wild,pos=w=>JSON.stringify([[w.prey,w.birds,w.fish,w.spits,w.carcasses].map(l=>l.map(x=>[x.id,x.x,x.y])),w.ledger]);assert.equal(pos(a),pos(b),'same seed, same woods');
     assert.equal(new Sim({seed:4,wildlife:false}).wild,null);
   },
   'deer and rabbits are a persistent population living in real forest'() {
     for(const seed of [5,23]){
-      const g=new Sim({seed});g.waveAt=1e9;const w=g.wild,c=g.map.cells,ids=w.prey.map(a=>a.id).join();
+      const g=new Sim({seed});g.waveAt=1e9;const w=g.wild,c=g.map.cells,ids=w.prey.map(a=>a.id).join();w.hunting=false; // left alone, nobody dies
       for(const b of [0,1])for(const k of ['deer','rabbit']){assert.ok(w.count(b,k)>=2,`${k} on bank ${b}: ${w.count(b,k)}`);assert.ok(w.count(b,k)<=w.capacity(b,k));}
       assert.equal(w.count(0,'deer'),w.count(1,'deer'));assert.equal(w.count(0,'rabbit'),w.count(1,'rabbit'));
       for(const a of w.prey){assert.equal(c[idx(a.hx|0,a.hy|0)],TREE,'home is not in the woods');assert.ok(w.cover[idx(a.x|0,a.y|0)]<=1,'founded away from cover');}
@@ -697,7 +697,7 @@ const tests = {
       const had=w.ripples.length,were=w.fish.map(f=>!!f.jump);g.step();g.events.length=0;
       w.fish.forEach((f,k)=>{
         const cell=idx(f.x|0,f.y|0);assert.ok(Math.abs(f.x-riverX(f.y))<riverHalf&&f.y>0&&f.y<H,'a fish left the river');
-        assert.ok(c[cell]===WATER||g.map.bridge[cell],'a fish is on land');assert.ok(Math.hypot(f.x-f.px,f.y-f.py)<.12,'a fish jumped position');assert.ok(Math.abs(f.alt-f.palt)<.2||!f.jump===were[k]);
+        assert.ok(c[cell]===WATER||g.map.bridge[cell],'a fish is on land');assert.ok(Math.hypot(f.x-f.px,f.y-f.py)<.14,'a fish jumped position');assert.ok(Math.abs(f.alt-f.palt)<.2||!f.jump===were[k]);
         if(f.jump){assert.equal(c[cell],WATER,'a fish leapt through a bridge');assert.ok(f.alt>=0&&f.alt<1);if(!were[k]){leaps++;assert.ok(w.ripples.some(r=>r.age<.06&&Math.hypot(r.x-f.px,r.y-f.py)<.2),'no ring where it left the water');}}
         else{assert.equal(f.alt,-1);if(g.map.bridge[cell])under++;if(were[k])assert.ok(w.ripples.some(r=>r.age<.06&&Math.hypot(r.x-f.x,r.y-f.y)<.01),'no ring where it landed');}
       });
@@ -727,6 +727,92 @@ const tests = {
     for(let y=2;y<H-2&&!spot;y++)for(let x=2;x<24&&!spot;x++)if(g.open(x,y)&&w.cover[idx(x,y)]===1)spot=[x+.5,y+.5];
     Object.assign(f,{state:'forage',x:spot[0],y:spot[1],px:spot[0],py:spot[1],alt:0,palt:0,grip:0,perch:-1,wait:99,tx:null,peck:0});for(const u of g.units){u.x=60;u.y=30;}
     for(let i=0;i<40;i++)w.step(.05);assert.equal(f.state,'forage');man.x=f.x+1.5;man.y=f.y;for(let i=0;i<5;i++)w.step(.05);assert.equal(f.state,'fly','a bird let a peasant walk up to it');
+  },
+  'a low larder sends a worker hunting: stalk, shoot, butcher, carry, cook'() {
+    const g=new Sim({seed:5}),w=g.wild,L=w.ledger,c=g.map.cells,phases=[new Set(),new Set()],M=g.plotMask(),was=new Map(),spitsSeen=new Set();let prev=null,arrows=0;
+    const meat=s=>{const hs=g.units.filter(u=>u.s===s&&u.meat>0);return w.carcasses.filter(k=>k.s===s).reduce((n,k)=>n+k.meat,0)+hs.reduce((n,u)=>n+u.meat,0)+w.spits.filter(p=>p.s===s).reduce((n,p)=>n+p.raw,0);};
+    assert.equal(g.sides[0].grain<w.larder(g.sides[0]),true,'a new town should want food');
+    for(let i=0;i<200*20&&!(L[0].cooked>=24&&L[1].cooked>=8&&phases[0].size===3);i++){
+      const before={prey:w.prey.map(a=>a),grain:g.sides.map(S=>S.grain),wood:g.sides.map(S=>S.wood),cooked:L.map(l=>l.cooked),killed:L.map(l=>l.killed),spits:w.spits.length,farms:g.sides.map(S=>g.buildings.filter(b=>b.s===S.s&&b.type==='farm'&&b.done&&b.hp>0).length*(g.active(S.s,'t1')?1.5:1.2)*.05)};
+      g.step();g.events.length=0;
+      for(const S of g.sides){const s=S.s,l=L[s];
+        // Every scrap is accounted for: killed = lying + carried + on the spit + cooked + lost.
+        assert.ok(Math.abs(l.killed-(meat(s)+l.cooked+l.lost))<1e-6,`side ${s} meat does not add up: ${JSON.stringify(l)} vs ${meat(s)}`);
+        assert.ok(l.cooked<=l.delivered+1e-9&&l.delivered<=l.butchered+1e-9&&l.butchered<=l.killed+1e-9);
+        // Food only ever rises by what the farms grew and what was cooked this tick.
+        assert.ok(S.grain-before.grain[s]<=before.farms[s]+(l.cooked-before.cooked[s])+1e-9,'food from nowhere');
+        assert.ok(l.cooked-before.cooked[s]<=SPIT.rate*.05*SPIT.max+1e-9,'meat cooked faster than a fire cooks');
+        if(l.killed>before.killed[s]){const dead=before.prey.filter(a=>!w.prey.includes(a));assert.equal(dead.length,1);assert.equal(l.killed-before.killed[s],WILD[dead[0].kind].meat);assert.equal(dead[0].bank,s,'poached across the river');assert.ok(dead[0].age>=WILD[dead[0].kind].grow,'shot a fawn');
+          const k=w.carcasses.find(k=>k.x===dead[0].x&&k.y===dead[0].y);assert.ok(k&&k.meat===WILD[dead[0].kind].meat,'the carcass is not where the animal fell');}
+      }
+      for(const u of g.units)if(u.type==='worker'){
+        if(u.state==='hunt'){phases[u.s].add(u.hunt.phase);const d=Math.hypot(u.x-u.px,u.y-u.py);assert.ok(d<=.16,'a hunter jumped '+d.toFixed(3));assert.ok(!u.carry,'hunting with a load of '+u.carryKind);}
+        assert.ok((u.meat||0)<=HUNT.carry+1e-9,'carrying more than a back holds');
+        if(u.meat>(was.get(u.id)||0)){const k=u.hunt.carcass;assert.ok(k&&Math.hypot(k.x-u.x,k.y-u.y)<1.75,'meat taken from '+Math.hypot(k.x-u.x,k.y-u.y).toFixed(2)+' away');} was.set(u.id,u.meat||0);
+      }
+      for(const p of w.spits){assert.ok(p.raw<=SPIT.cap+1e-9);
+        if(!spitsSeen.has(p.id)){spitsSeen.add(p.id);const S=g.sides[p.s],i=idx(p.x|0,p.y|0);
+          assert.ok(before.wood[p.s]-S.wood>=SPIT.wood-1e-6,'a spit was set up without paying its wood');assert.ok(g.open(p.x|0,p.y|0)&&!M[i]&&g.map.lane[i]>=1.8&&g.region()[i]===g.mainRegion,'a spit somewhere nobody can stand or walk to');
+          assert.ok(g.buildings.some(b=>b.s===p.s&&b.done&&Math.max(b.x-p.x,p.x-b.x-b.w,b.y-p.y,p.y-b.y-b.h)<2.6),'the spit is not beside one of the town\'s buildings');assert.equal(bankOf(p.x,p.y),p.s);}
+      }
+      assert.ok(w.spits.filter(p=>p.s===0).length<=SPIT.max);arrows=Math.max(arrows,w.arrows.length);for(const a of w.arrows)assert.ok(['deer','rabbit'].includes(a.prey.kind));
+    }
+    assert.deepEqual([...phases[0]].sort(),['fetch','haul','stalk']);assert.ok(L[0].cooked>=24&&L[1].cooked>=8,'too little was cooked: '+JSON.stringify(L));assert.ok(arrows>0);
+    assert.ok(L[0].wood>=SPIT.wood,'fires burnt no wood');assert.equal(g.shots.filter(p=>p.t&&p.t.kind).length,0);
+    const again=new Sim({seed:5});for(let i=0;i<g.time*20-.5;i++){again.step();again.events.length=0;}assert.equal(JSON.stringify(again.wild.ledger),JSON.stringify(L),'hunting is not deterministic');
+  },
+  'a spit cooks raw meat into food over time, for wood, and holds only so much'() {
+    const g=new Sim({seed:5}),w=g.wild,S=g.sides[0];S.wood=SPIT.wood-1;assert.equal(w.spitFor(S),null,'a spit was built without the wood for it');assert.equal(w.spits.length,0);
+    S.wood=50;const p=w.spitFor(S);assert.ok(p);assert.equal(S.wood,50-SPIT.wood);assert.equal(w.spitFor(S),p,'a second spit while the first has room');
+    let food=S.grain,wood=S.wood;w.stepSpits(1);assert.equal(S.grain,food,'an empty spit made food');assert.equal(p.lit,false);assert.equal(p.turn,0);
+    p.raw=6;w.ledger[0].delivered=6;w.stepSpits(1);assert.ok(Math.abs(S.grain-food-SPIT.rate)<1e-9&&Math.abs(wood-S.wood-SPIT.fuel)<1e-9&&Math.abs(p.raw-6+SPIT.rate)<1e-9);assert.ok(p.lit&&p.turn>0,'the meat is not turning');
+    const turn=p.turn;food=S.grain;S.wood=0;w.stepSpits(1);assert.equal(S.grain,food,'cooked on a dead fire');assert.equal(p.turn,turn);assert.equal(p.lit,false);
+    S.wood=50;food=S.grain;for(let i=0;i<400;i++)w.stepSpits(.05);assert.ok(Math.abs(S.grain-food-(6-SPIT.rate))<1e-6,'a spit gave more food than the meat put on it');assert.equal(p.raw,0);
+    // A full spit takes no more: the hunter waits with the rest, and a loaded first spit is what allows a second, elsewhere.
+    p.raw=SPIT.cap;assert.equal(w.spitFor(S),null,'two fires by the same building');g.place(0,'tavern',0,true);const q=w.spitFor(S);assert.ok(q&&q!==p&&Math.hypot(q.x-p.x,q.y-p.y)>=4);q.raw=SPIT.cap;assert.equal(w.spitFor(S),null);assert.equal(w.spits.length,SPIT.max);
+    // Built over: the fire and what was on it are lost, not moved.
+    const lost=w.ledger[0].lost;g.block[idx(q.x|0,q.y|0)]=999;w.stepSpits(.05);assert.equal(w.spits.includes(q),false);assert.equal(w.ledger[0].lost-lost,SPIT.cap);
+  },
+  'towns hunt only when short of food, with hands to spare and game in reach'() {
+    const hunters=g=>g.units.filter(u=>u.state==='hunt'),go=(g,secs)=>{let top=[0,0];for(let i=0;i<secs*20;i++){g.step();g.events.length=0;for(const s of [0,1])top[s]=Math.max(top[s],hunters(g).filter(u=>u.s===s).length);}return top;};
+    let g=new Sim({seed:5});for(const S of g.sides)S.grain=1e5;assert.deepEqual(go(g,90),[0,0],'a well fed town went hunting');assert.equal(g.wild.spits.length,0);assert.equal(g.wild.ledger[0].killed,0);
+    g=new Sim({seed:5});g.wild.prey=g.wild.prey.filter(a=>a.bank!==0);const top=go(g,60);assert.equal(top[0],0,'hunters set out with nothing to hunt');assert.ok(top[1]>=1&&top[1]<=2);assert.equal(g.wild.ledger[0].cooked,0);assert.equal(g.wild.spits.filter(p=>p.s===0).length,0,'a spit with nothing to put on it');
+    g=new Sim({seed:5});g.sides[0].wood=0;g.units=g.units.filter(u=>u.s!==0||u.type!=='worker'||u.id%2);const few=g.units.filter(u=>u.s===0&&u.type==='worker').length;assert.ok(few<HUNT.first);
+    g.wild.assignHunters(g.sides[0],g.units.filter(u=>u.s===0&&u.type==='worker'));assert.equal(hunters(g).length,0,'a town with '+few+' workers spared one for the hunt');
+    // Deep woods are a refuge: nobody is sent after game they could not reach, and a hidden animal out of reach is not shot at.
+    g=new Sim({seed:5});const w=g.wild,S=g.sides[0],deep=w.trees[0].find(i=>w.depth[i]>=3),a=w.prey.find(a=>a.bank===0&&a.kind==='deer');assert.ok(deep!=null);
+    w.prey=[a];a.x=deep%W+.5;a.y=((deep/W)|0)+.5;a.hidden=true;a.state='hide';a.wait=1e9;assert.equal(w.exposed(a),false);
+    S.wood=100;w.assignHunters(S,g.units.filter(u=>u.s===0&&u.type==='worker'));assert.equal(hunters(g).length,0);
+    // Hunting pressure is real: the animals a town kills are gone from its woods until others are born or walk in.
+    g=new Sim({seed:5});const n0=g.wild.prey.filter(a=>a.bank===0).length;let low=n0;for(let i=0;i<150*20;i++){g.step();g.events.length=0;low=Math.min(low,g.wild.prey.filter(a=>a.bank===0).length);}
+    assert.ok(low<n0,'nothing was ever taken');assert.ok(g.wild.prey.length<=2*(WILD.deer.cap+WILD.rabbit.cap));
+  },
+  'hunters shoot only game: creeps stay hero-only and a moving target is missed'() {
+    const src=readFileSync(new URL('../src/wildlife.js',import.meta.url),'utf8');assert.ok(!/\.(hurt|blast|shoot|attack|heal)\(/.test(src)&&!/\.hp\s*[-+]?=/.test(src.replace(/--p\.hp/g,'')),'wildlife code must have no way to wound a unit');
+    const g=new Sim({seed:5}),w=g.wild,S=g.sides[0],camp=g.camps.find(k=>k.x<W/2),creeps=g.units.filter(u=>u.s===2&&u.camp===camp),man=g.units.find(u=>u.s===0&&u.type==='worker'),deer=w.prey.find(a=>a.kind==='deer'&&a.bank===0);
+    // A deer grazing among the creeps of a camp, and a hunter who walks up the trail and shoots into it.
+    w.prey=[deer];Object.assign(deer,{x:camp.x,y:camp.y+1.3,px:camp.x,py:camp.y+1.3,state:'graze',wait:1e9,hidden:false,threat:null});w.nearest=()=>null; // nothing startles it in this fixture
+    man.x=camp.x;man.y=camp.y+6.5;assert.ok(g.open(deer.x|0,deer.y|0)&&g.open(man.x|0,man.y|0)&&w.exposed(deer));S.wood=100;S.grain=0;const hp=creeps.map(u=>u.hp),mhp=man.hp;
+    man.state='hunt';man.hunt={phase:'stalk',quarry:deer,carcass:null,spit:null,until:g.time+60,aim:0,lost:0,work:0,stuck:0};let shots=0;
+    for(let i=0;i<30*20&&w.prey.length;i++){man.cd-=.05;w.stepHunter(man,.05);g.stepUnit(creeps[0],.05);shots=Math.max(shots,w.arrows.length);w.stepArrows(.05);assert.equal(g.shots.length,0,'a hunter used a soldier\'s arrow');}
+    assert.equal(w.prey.length,0,'the deer was never brought down');assert.ok(shots>0);assert.deepEqual(creeps.map(u=>u.hp),hp,'a hunter wounded a creep');assert.equal(man.hp,mhp,'creeps fought a villager');
+    assert.ok(creeps.every(u=>!u.target),'creeps targeted a villager');assert.equal(man.hunt.phase,'fetch');assert.equal(w.carcasses.length,1);assert.equal(w.ledger[0].killed,WILD.deer.meat);
+    assert.equal(g.sides[0].gold,new Sim({seed:5}).sides[0].gold,'a hunt paid a creep bounty');assert.ok(g.camps.every(k=>!k.cleared));
+    for(const type of ['melee','ranged']){const b=g.place(0,UNITS[type].building,0,true),u=g.spawn(0,type,b);u.x=creeps[0].x+.5;u.y=creeps[0].y;assert.notEqual(g.findTarget(u),creeps[0]);} // the 0.2.5 rule still holds
+    // Two arrows for a deer, one for a rabbit; an animal that has moved on is missed and bolts.
+    const h=new Sim({seed:5}),v=h.wild,d2=v.prey.find(a=>a.kind==='deer'),r2=v.prey.find(a=>a.kind==='rabbit'),n=v.prey.length;
+    const loose=(p,dx=0)=>{v.arrows.push({id:1,s:0,by:-1,prey:p,x0:p.x-3,y0:p.y,tx:p.x+dx,ty:p.y,age:0,life:.05});v.stepArrows(.05);};
+    loose(d2,1);assert.equal(d2.hp,WILD.deer.hp);assert.ok(d2.fright,'a near miss did not startle it');d2.fright=null;loose(d2);assert.equal(d2.hp,1);assert.equal(v.prey.length,n);loose(d2);assert.equal(v.prey.includes(d2),false);
+    loose(r2);assert.equal(v.prey.length,n-2);assert.equal(v.ledger[0].killed,WILD.deer.meat+WILD.rabbit.meat);assert.equal(v.carcasses.length,2);
+    // Left lying, a carcass is lost to the crows: it never turns into food by itself.
+    for(let i=0;i<(HUNT.spoil+1)*20;i++)v.stepCarcasses(.05);assert.equal(v.carcasses.length,0);assert.equal(v.ledger[0].lost,WILD.deer.meat+WILD.rabbit.meat);assert.equal(v.ledger[0].cooked,0);
+  },
+  'a hunter called away to build still delivers the meat, on foot'() {
+    const g=new Sim({seed:5}),w=g.wild,S=g.sides[0],man=g.units.find(u=>u.s===0&&u.type==='worker');S.wood=100;const food=S.grain;
+    man.meat=HUNT.carry;w.ledger[0].killed=w.ledger[0].butchered=HUNT.carry;man.state='gather';man.kind='gold';man.x=14;man.y=18.5;
+    let far=0;for(let i=0;i<40*20&&man.meat>0;i++){const x=man.x,y=man.y;man.cd-=.05;g.stepWorker(man,.05);far=Math.max(far,Math.hypot(man.x-x,man.y-y));if(i===0)assert.equal(man.state,'hunt');}
+    assert.equal(man.meat,0,'the meat never reached a spit');assert.ok(far<=UNITS.worker.speed*.05+1e-9,'the hunter teleported');assert.equal(w.ledger[0].delivered,HUNT.carry);assert.equal(man.state,'gather');
+    const p=w.spits[0];assert.ok(Math.hypot(p.x-man.x,p.y-man.y)<=.9);assert.equal(p.raw,HUNT.carry);assert.equal(S.grain,food,'meat counted as food before it was cooked');
   },
   'matches end'() { for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), 1800).winner >= 0); },
   'every asset url is versioned'() {

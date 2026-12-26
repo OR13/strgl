@@ -30,6 +30,22 @@ async function suite(name, opts) {
     await page.evaluate(() => { const t = document.querySelector('#title'); t.style.opacity = 0; t.style.pointerEvents = 'none'; __strgl.sim.waveAt = __strgl.sim.time + 900; });
     const Z = 9;
 
+    await step('a villager hunts, butchers, carries the meat home and cooks it on a spit', async () => {
+      const man = `g.units.find(u=>u.s===0&&u.state==='hunt')`, at = async (zoom = Z) => { const d = await page.evaluate(m => { const g = __strgl.sim, u = new Function('g', 'return ' + m)(g); return [u.x, u.y]; }, man); await look(d[0], d[1], zoom); await onScreen(d[0], 0.6, d[1], 'the hunter'); };
+      assert.ok(await advance(150, `(${man}||{}).hunt?.phase==='stalk'&&${man}.hunt.aim>.3`), 'no hunter ever drew a bow'); await at(); await shot('hunter-aiming');
+      assert.ok(await advance(5, `w.arrows.some(a=>a.s===0&&a.age>a.life*.4)`), 'no arrow was loosed'); await shot('hunter-arrow');
+      assert.ok(await advance(150, `(${man}||{}).hunt?.phase==='fetch'&&${man}.hunt.work>1.2`), 'nothing was butchered'); await at(); await shot('hunter-butchering');
+      assert.ok(await advance(20, `g.units.some(u=>u.s===0&&u.meat>0&&u.moving>0)`), 'no meat was carried');
+      const c = await page.evaluate(() => { const u = __strgl.sim.units.find(u => u.s === 0 && u.meat > 0); return [u.x, u.y]; }); await look(c[0], c[1], Z); await shot('hunter-carrying');
+      const food = await page.evaluate(() => [__strgl.sim.sides[0].grain, __strgl.sim.wild.ledger[0].cooked]);
+      assert.ok(await advance(60, `w.spits.some(p=>p.s===0&&p.lit&&p.heat>.9&&p.raw>3)`), 'nothing was put on a spit');
+      const sp = await page.evaluate(() => { const p = __strgl.sim.wild.spits.find(p => p.s === 0 && p.lit); return [p.x, p.y, p.turn]; });
+      await look(sp[0], sp[1] - 0.5, Z - 3); await onScreen(sp[0], 0.5, sp[1], 'the spit'); await frames(40); await shot('spit-cooking');
+      await advance(1.5); await frames(20); await shot('spit-turning');
+      const after = await page.evaluate(() => { const g = __strgl.sim, p = g.wild.spits.find(p => p.s === 0); return [g.wild.ledger[0].cooked, p.turn, g.wild.ledger[0]]; });
+      assert.ok(after[0] > food[1] && after[1] > sp[2], 'the spit is not cooking: ' + JSON.stringify(after));
+      await look(sp[0] + 3, sp[1] + 2, 16); await shot('town-with-spit');
+    });
     await step('deer graze at the forest edge and run for the trees', async () => {
       assert.ok(await advance(120, `w.prey.some(a=>a.kind==='deer'&&a.bank===0&&!a.hidden&&a.state==='graze'&&a.wait>2)`), 'no deer ever grazed in the open');
       const d = await page.evaluate(() => { const a = __strgl.sim.wild.prey.find(a => a.kind === 'deer' && a.bank === 0 && !a.hidden && a.state === 'graze' && a.wait > 2); return [a.id, a.x, a.y]; });

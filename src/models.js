@@ -89,7 +89,9 @@ export function drawUnit(p, u, x, y, z, dir, t) {
       else p.box(0,.84,-.1,.36,.3,.18,T.dark).put('cone',-0.18, 0.94, 0, 0.1, 0.22, 0.1, '#d8cfae', 0, 0, 0.5).put('cone',0.18, 0.94, 0, 0.1, 0.22, 0.1, '#d8cfae', 0, 0, -0.5).glow(0,.82,.18,.16,.035,.025,'#ff6a32');
       arm(-1, walk * 0.6, skin); arm(1,-.5-sw*1.9,skin); p.box(0,-.28,.22,.06,.06,.55,WOOD);
       if(u.state==='repair'||u.state==='build') p.box(0,-.28,.48,.22,.17,.18,IRON).box(0,-.28,.56,.20,.16,.04,STEEL);
+      else if(u.state==='hunt'&&u.hunt&&u.hunt.phase==='stalk') p.box(0,-.28,.5,.05,.74,.05,'#5a3a22').box(0,-.28,.44,.02,.68,.02,'#efe6cf'); // a hunter's bow
       else p.box(0,-.28,.48,.07,.30,.10,STEEL);
+      if (u.meat) p.flat().box(0, .64, -.27, .34, .26, .2, '#8f3422').box(0, .7, -.3, .2, .1, .12, '#c8694a').box(.2, .66, -.27, .12, .07, .07, '#efe6cf'); // a haunch for the spit
       if (u.carry) { p.flat(); if (u.carryKind === 'gold') p.box(0, 0.62, -0.26, 0.34, 0.32, 0.24, '#e8a92c').glow(0, 0.8, -0.26, 0.16, 0.08, 0.14, '#ffd94f'); else p.box(0, 0.62, -0.26, 0.7, 0.18, 0.18, '#8a5a30').box(0, 0.78, -0.26, 0.6, 0.15, 0.15, '#a06d3c'); }
       break;
     }

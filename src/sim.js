@@ -446,6 +446,7 @@ export class Sim {
       if (w) { w.state = 'build'; w.site = b; }
     }
     this.assignRepairs(S, workers, blds);
+    if (this.wild) this.wild.assignHunters(S, workers); // a low larder sends someone out with a bow (wildlife.js)
     if(S.wood<60 && S.gold>180) {const w=workers.find(w=>w.kind==='gold'&&w.state==='gather'&&!w.carry&&workers.filter(w=>w.kind==='wood').length<Math.ceil(workers.length*.55));if(w){w.kind='wood';w.timer=0;w.tree=null;}}
     if(S.gold<55 && S.wood>140) {const w=workers.find(w=>w.kind==='wood'&&w.state==='gather'&&!w.carry&&workers.filter(w=>w.kind==='gold').length<Math.ceil(workers.length*.7));if(w){w.kind='gold';w.timer=0;w.tree=null;}}
     let gold = workers.filter(w => w.kind === 'gold').length, lumber = workers.filter(w => w.kind === 'wood').length;
@@ -799,6 +800,7 @@ export class Sim {
   stepWorker(u, dt) {
     const S = this.sides[u.s];
     if (u.state === 'march') return this.stepFollower(u, dt);
+    if (this.wild && (u.state === 'hunt' || u.meat) && this.wild.stepHunter(u, dt)) return;
     if(u.state==='repair') return this.repairBuilding(u,dt);
     if (u.state === 'build') {
       const b = u.site;

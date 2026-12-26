@@ -1,6 +1,6 @@
 // Draws what wildlife.js simulates, with the same pen and batches as everything else: no textures, no assets.
 // Origins are at the feet, facing +z. State kept here (face, nod) is cosmetic smoothing only.
-import { WILD } from './wildlife.js';
+import { WILD, SPIT } from './wildlife.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const turnTo = (o, dir, k) => { const d = dir - (o.face ??= dir); o.face += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, k); return o.face; };
@@ -49,6 +49,34 @@ export function drawFish(p, f, x, alt, z, t, surface, night) {
   p.box(0, 0, 0, .08, .15, .34, '#b9c4cf').box(0, .065, 0, .06, .04, .3, '#4f7186').box(0, -.055, .02, .07, .04, .26, '#eef2f4').box(0, 0, -.22 , .03, .17, .1, '#4f7186', 0, Math.sin(t * 30) * 0.5).box(0, .1, -.02, .02, .06, .1, '#4f7186').box(.045, .02, .12, .01, .03, .03, '#1b1a22').box(-.045, .02, .12, .01, .03, .03, '#1b1a22');
 }
 
+// What the hunter left: the animal on its side with the arrow in it, less of it as it is butchered.
+export function drawCarcass(p, c, life) {
+  const C = c.kind === 'deer' ? DEER[c.bank] : RABBIT[c.bank], k = 0.45 + 0.55 * c.meat / c.full, fade = Math.min(1, Math.max(0.2, (life - c.age) / 12));
+  if (c.kind === 'deer') {
+    p.at(c.x, 0, c.y, c.dir, 1.4 * fade).box(0, .11, 0, .24 * k + .06, .2, .56, C.body).box(.02, .2, 0, .16 * k, .04, .44, C.belly).box(0, .1, -.29, .15, .15, .05, C.rump).box(0, .09, .4, .12, .12, .3, C.body, 0, .5).box(.1, .08, .56, .12, .11, .2, C.body);
+    for (const lz of [.2, -.2]) p.box(.24, .05, lz, .36, .06, .06, C.dark, 0, lz > 0 ? .3 : -.3);
+    if (c.male) p.box(.16, .12, .68, .03, .03, .2, C.antler, 0, .6).box(.04, .12, .7, .03, .03, .2, C.antler, 0, -.4);
+    if (k < 0.99) p.box(-.02, .17, -.06, .2, .1, .2, '#8f3422').box(0, .2, .05, .03, .1, .03, '#efe6cf');
+  } else p.at(c.x, 0, c.y, c.dir, 1.6 * fade).put('blob', 0, .07, 0, .2, .13, .3, C.body).put('blob', .03, .06, .18, .13, .11, .15, C.body).box(.06, .04, .3, .04, .03, .16, C.ear).put('blob', 0, .07, -.17, .08, .08, .08, '#f6f1e4');
+  p.box(0, .34, 0, .03, .5, .03, '#e6cb95', .3, 0, .25).box(-.06, .56, .07, .1, .1, .03, '#f6f4ea', .3, 0, .25); // the arrow
+}
+// A cooking fire with the meat turning over it. sp.turn only advances while the fire is fed, so a spit that is out stands still.
+export function drawSpit(view, p, sp, dt, t, lamps) {
+  const m = Math.min(1, sp.raw / SPIT.cap), h = sp.heat, night = view.night || 0, lick = 0.75 + 0.25 * Math.sin(t * 13 + sp.id) * Math.sin(t * 7.3 + sp.id * 2);
+  p.at(sp.x, 0, sp.y);
+  for (let i = 0; i < 7; i++) { const a = i * 0.898 + sp.id; p.box(Math.cos(a) * .34, .05, Math.sin(a) * .3, .15, .1 + (i % 2) * .04, .14, i % 3 ? '#77716a' : '#5d5852', 0, a); }
+  p.box(0, .06, 0, .44, .08, .09, '#3b2a20', 0, .5).box(0, .08, 0, .42, .08, .09, h > 0.3 ? '#2a1c16' : '#5a3a26', 0, -.7);
+  for (const j of [-1, 1]) p.box(j * .5, .3, 0, .06, .6, .06, '#5a3a22').box(j * .5, .62, .05, .05, .12, .05, '#5a3a22', .5).box(j * .5, .62, -.05, .05, .12, .05, '#5a3a22', -.5);
+  p.box(0, .58, 0, 1.22, .035, .035, '#2f2a2e').box(.64, .58, 0, .04, .16, .04, '#2f2a2e').box(.68, .5, 0, .1, .04, .04, '#5a3a22');
+  if (m > 0) { const w = .22 + .4 * m; p.bend(0, .58, 0, sp.turn).put('blob', 0, 0, 0, w, .24, .24, '#8f3422').box(0, .09, 0, w * .7, .07, .13, '#c8694a').box(0, -.09, .02, w * .6, .06, .12, '#5d2416').box(w * .5, 0, .05, .12, .06, .06, '#efe6cf').box(-w * .5, 0, -.05, .1, .06, .06, '#b8552f'); p.flat(); }
+  if (h > 0.04) {
+    p.glow(0, .14 + .1 * h * lick, 0, .3 * h, .2 * h * lick + .06, .3 * h, '#ff7a22').glow(.03, .18 + .12 * h * lick, .02, .15 * h, .26 * h * lick, .15 * h, '#ffd05a');
+    if (Math.random() < dt * 5 * h) view.bit({ x: sp.x + (Math.random() - .5) * .25, y: .25, z: sp.y + (Math.random() - .5) * .2, vy: 1.1, life: 0.45, c: Math.random() < .5 ? '#ffc23a' : '#ff6a1c', k: 'glow', size: 0.09 });
+    if (Math.random() < dt * 3.2 * h) view.bit({ x: sp.x + (Math.random() - .5) * .2, y: .8, z: sp.y - .1, vy: .75, vx: .22, life: 2, c: m > 0 ? '#b8b2b6' : '#8d8890', size: 0.15 });
+    lamps.push({ x: sp.x, y: .7, z: sp.y + .5, c: '#ff8a3a', power: h * (1.5 + night * 8) * lick });
+  }
+}
+
 export function drawWildlife(view, wild, p, alpha, dt, t, lamps) {
   const SURFACE = -0.3, night = view.night || 0;
   for (const a of wild.prey) {
@@ -62,6 +90,13 @@ export function drawWildlife(view, wild, p, alpha, dt, t, lamps) {
     drawBird(p, b, x, y, z, turnTo(b, b.dir, dt * 10), t);
   }
   for (const f of wild.fish) drawFish(p, f, lerp(f.px, f.x, alpha), Math.max(0, lerp(f.palt, f.alt, alpha)), lerp(f.py, f.y, alpha), t, SURFACE, night);
+  for (const c of wild.carcasses) drawCarcass(p, c, 150);
+  for (const sp of wild.spits) drawSpit(view, p, sp, dt, t, lamps);
+  for (const a of wild.arrows) { // the same arrow the archers loose
+    const k = Math.min(1, (a.age + alpha * 0.05) / a.life), len = Math.hypot(a.tx - a.x0, a.ty - a.y0) || 1;
+    p.at(lerp(a.x0, a.tx, k), lerp(0.9, 0.35, k) + Math.sin(k * Math.PI) * 0.5, lerp(a.y0, a.ty, k), Math.atan2(a.tx - a.x0, a.ty - a.y0), 1, -Math.atan2(-0.55 + Math.cos(k * Math.PI) * Math.PI * 0.5, len));
+    p.put('flat', 0, 0, 0, .06, .06, .55, '#e6cb95').put('flat', 0, 0, .28, .1, .1, .12, '#f6f4ea');
+  }
   for (const r of wild.ripples) {
     const k = r.age / r.life, rad = 0.12 + r.age * 0.5, th = 0.012 + 0.05 * (1 - k), c = night > 0.5 ? '#3d5a86' : k < 0.5 ? '#b5d6f4' : '#7fa9da';
     p.at(r.x, SURFACE + 0.012, r.y);
@@ -71,4 +106,8 @@ export function drawWildlife(view, wild, p, alpha, dt, t, lamps) {
 
 export function wildEvent(view, e) {
   if (e.type === 'splash') view.burst(5, e.x, 0.06, e.y, 1.2, { c: '#cfe6ff', life: 0.4, size: 0.07 });
+  else if (e.type === 'struck') view.burst(e.kill ? 7 : 4, e.x, 0.5, e.y, 1.6, { c: e.kill ? '#b03a2a' : '#e6cb95', life: 0.4, size: 0.08 });
+  else if (e.type === 'butcher') view.burst(2, e.x, 0.3, e.y, 1.1, { c: '#b8552f', life: 0.35, size: 0.07 });
+  else if (e.type === 'spitted') view.burst(6, e.x, 0.6, e.y, 1.3, { c: '#ffc23a', k: 'glow', life: 0.4, size: 0.07 });
+  else if (e.type === 'spit') view.burst(8, e.x, 0.2, e.y, 1.5, { c: '#cba56b', life: 0.5, size: 0.09 });
 }
