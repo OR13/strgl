@@ -709,9 +709,12 @@ export class View {
         // in the texture, with dark outlying cinder and tiny embedded orange ember pixels.
         if(innerBank>0 && Math.abs(x-rowRiverX)<innerBank){
           const ad=Math.hypot(x-ISLE.x,y-ISLE.y),rip=ad+detail*.055+broadNoise*.065;
-          if(rip<ISLE.len+.75){
-            const fill=1-smooth(ISLE.len-.13,ISLE.len+.68,rip);
-            const rim=smooth(ISLE.len-1.65,ISLE.len-.14,rip);
+          if(rip<ISLE.len+.75 || (road>.04&&rip<ISLE.len+5.5)){
+            const core=1-smooth(ISLE.len-.13,ISLE.len+.68,rip);
+            // The approach is a mottled fan of loose aggregate, thinning into the worn dirt lane.
+            const approach=road*(1-smooth(ISLE.len+.2,ISLE.len+5.4,rip+.55*broadNoise))*(.72+.28*q);
+            const fill=Math.max(core,approach);
+            const rim=smooth(ISLE.len-1.65,ISLE.len-.14,rip)*(1-smooth(ISLE.len+.8,ISLE.len+3.5,rip));
             const scorch=.20+.72*rim+.16*islandScorch(x,y,map.seed);
             const chip=q>.87?3:q>.70?1:q<.20?2:0;
             // A slightly smoother strip of the same stone hints at the traffic across it,
@@ -754,6 +757,12 @@ export class View {
             float e = step(.5, smoothstep(-2.5, 3.5, vWear.x - (${MID.toFixed(1)} + 3. * sin((vWear.z - ${(H / 2).toFixed(1)}) * .27))) + (n - .5) * .5);
             float pitD = distance(vWear.xz, vec2(${(courts[1].face-PIT.offset).toFixed(3)}, ${courts[1].axis.toFixed(3)}));
             float pitEdge = ${(PIT.radius-.38).toFixed(3)} + .035 * sin(vWear.x*23. + vWear.z*17.);
+            // Street materials fray into a lived-in dirt path away from their civic gathering node.
+            // This is only a visual falloff; actual paid paving and worker tread remain in their own masks.
+            float civicD = e>.5?pitD:distance(vWear.xz,vec2(${(courts[0].face+9.2).toFixed(3)},${courts[0].axis.toFixed(3)}));
+            ${(map.layout.evilGraph?.pits||[]).filter(p=>!p.main).map(p=>`if(e>.5)civicD=min(civicD,distance(vWear.xz,vec2(${p.x.toFixed(3)},${p.y.toFixed(3)}))+.8);`).join('
+')}
+            float civic = 1.-smoothstep(4.8,16.,civicD+.8*sin(vWear.x*.8+vWear.z*.37));
             if (pitD < pitEdge) { // round earthen floor, not the square corner pixels of the logical paving mask
               float chip = fract(sin(dot(floor(vWear.xz*14.),vec2(19.71,32.13)))*25753.5);
               vec3 pitStone = mix(cobM[1]*.92,cobB[1]*1.1,.42+.4*chip);
@@ -783,7 +792,11 @@ export class View {
               float throat=1.-smoothstep(.58,1.2,min(pd.x,pd.y)+(n-.5)*.16);
               float nearPit=1.-smoothstep(${(PIT.radius+1.5).toFixed(3)},${(PIT.radius+3.3).toFixed(3)},pitD);
               connected*=mix(1.,throat,nearPit);
-              diffuseColor.rgb = mix(diffuseColor.rgb,gravel,max(connected,apron));
+              // Outer gravel is mixed with packed earth and a scattering of remaining mineral chips.
+              float fragments = smoothstep(.02,.26,(.16+.84*civic)-loose+.12);
+              vec3 earth = wearB[1]*(.82+.25*coarse);
+              vec3 agedGravel = mix(earth,gravel,max(civic*.65,fragments));
+              diffuseColor.rgb = mix(diffuseColor.rgb,mix(agedGravel,gravel,apron),max(connected,apron));
             } else if (texture2D(streetMap, wuv).r > .5) {
               // Good lays hand-set slabs: stagger, irregular width, chipped corners and darker mortar.
               vec2 q = vWear.xz * vec2(3.20, 4.05);
@@ -808,7 +821,11 @@ export class View {
               float fy = ny>.5 ? 1. : smoothstep(.005,width,dy+(n-.5)*.10);
               vec3 shoulder = mix(wearA[0],wearB[0],.47+.35*slab);
               if (n < .17) shoulder *= .77;
-              diffuseColor.rgb = mix(shoulder, laid, fx*fy);
+              // Whole pavers survive near the square and increasingly broken individual flags farther out.
+              float survivors = smoothstep(.02,.22,(.18+.82*civic)-slab+.13);
+              vec3 wornDirt = mix(wearB[0],wearC[0],.34+.31*n);
+              vec3 aged = mix(wornDirt,laid,max(civic*.62,survivors));
+              diffuseColor.rgb = mix(shoulder, aged, fx*fy);
             } else {
               float w = texture2D(wearMap, wuv).r;
               if (diffuseColor.a > .9 && w > .05 + n * .18) diffuseColor.rgb = mix(wearA[0], wearA[1], e);
