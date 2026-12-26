@@ -139,6 +139,19 @@ function waterSurface(T) {
 // The backdrop past the detailed ground: the mountains climbing on to the north, the wild wood east and west, the shore
 // and the sea floor south. One lattice of BACK.step, vertex coloured, with a hole for the detailed ground; its innermost
 // ring reaches a step under that ground, dropped out of sight, so no seam can open between the two.
+// Ridge material shared by the detailed map and its continuing backdrop. Three weathered strata, dark fissures,
+// gravel at foot and sparse snow only on the highest windswept facets. World-space coordinates avoid tiling seams.
+export function mountainRGB(h,x,z,seed,grain=0) {
+  const p=(seed%997)*.027;
+  const folds=Math.sin(x*.52+z*.32+Math.sin(z*.35+p)*1.5)+.53*Math.sin(x*1.44-z*.89+p);
+  const strata=Math.sin(h*1.45+x*.16+z*.35+folds*.8);
+  const rock=(folds*.55+strata*.24+grain*.31);
+  const wet=smooth(-.6,.6,-rock),snow=smooth(12.6,16.8,h+folds*1.38)*smooth(-.58,.66,folds+.41*strata);
+  const rim=smooth(.1,4,h);
+  const a=[104-23*wet+rock*8,100-24*wet+rock*7,91-22*wet+rock*5];
+  const talus=[103+grain*9,109+grain*8,83+grain*7],ice=[198+rock*9,207+rock*8,210+rock*8];
+  return a.map((v,i)=>Math.round(lerp(lerp(talus[i],v,rim),ice[i],snow*.85)));
+}
 export function backdropGeometry(T) {
   const s = BACK.step, x0 = -BACK.x, z0 = -BACK.z, nx = Math.round((W + 2 * BACK.x) / s) + 1, nz = Math.round((H + 2 * BACK.z) / s) + 1;
   const inner = (x, z) => x > -PAD && x < W + PAD && z > -PAD && z < H + PAD;
@@ -149,7 +162,7 @@ export function backdropGeometry(T) {
     const x = x0 + i * s, z = z0 + j * s, k = (j * nx + i) * 3, n = Math.sin(x * 0.71 + z * 0.37) + Math.sin(x * 0.23 - z * 0.61 + 1.3);
     let y = groundY(T, x, z);
     const m = T.mountain(x, z), evil = x > riverX(z);
-    if (m > 0.05) c.copy(m > 9 + n ? snow : n > 0.4 ? crag : scree);
+    if (m > 0.05){const rgb=mountainRGB(m,x,z,T.seed,n*.4);c.setRGB(rgb[0]/255,rgb[1]/255,rgb[2]/255,THREE.SRGBColorSpace);}
     else if (T.sea(x, z)) c.copy(deep);
     else if (T.beach(x, z)) c.copy(sand).lerp(rot2,smooth(-2,11,x-riverX(z))*.88);
     else if (riverDist(x, z) < 1.2) c.copy(evil ? rot2 : pine2);
@@ -379,7 +392,7 @@ export class View {
         }
         // High rocky range, warm estuary sand, and a garden lawn where the gate opens.
         const high=T.mountain(x,y);
-        if(high>.2){c=mix(c,high>9+broadNoise?[221,226,228]:[115,109,100],smooth(.1,1.4,high));turf=128;}
+        if(high>.2){c=mix(c,mountainRGB(high,x,y,map.seed,detail+(q-.5)*.8),smooth(.1,1.4,high));turf=128;}
         else if(T.beach(x,y)){
           const blend=smooth(0,2,y-(T.shoreY(x)-T.beachW(x))), bog=smooth(-2,11,x-riverX(y));
           const wetPatch=habitat+tuft*.18+Math.sin(x*.35-y*.9)*.18;
