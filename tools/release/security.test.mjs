@@ -31,8 +31,10 @@ test('release versions preserve the exact runtime allowlist', () => {
   assert.deepEqual(requiredAssets('0.2.16','MIT'), [...terrain,'LICENSE']);
   assert.deepEqual(requiredAssets('0.2.17','MIT'), [...terrain,'LICENSE']);
   assert.deepEqual(requiredAssets('0.2.18','MIT'), [...terrain,'LICENSE']);
-  assert.deepEqual(requiredAssets('0.3.0'), terrain);
-  assert.deepEqual(requiredAssets('1.0.0'), terrain);
+  const stock=[...terrain,'src/stable-stock.js'];
+  assert.deepEqual(requiredAssets('0.2.19','MIT'), [...stock,'LICENSE']);
+  assert.deepEqual(requiredAssets('0.3.0'), stock);
+  assert.deepEqual(requiredAssets('1.0.0'), stock);
   assert.equal(new Set(terrain).size, terrain.length);
   assert.deepEqual(requiredAssets('0.2.9'), legacy);
   for (const version of ['latest', '0.2.13-beta', '0.02.13', '0.2.9999999999999999999']) {

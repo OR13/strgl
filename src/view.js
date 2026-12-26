@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, buildingArt, drawPierCell, drawBoardwalkCell, drawPortPlatform, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent } from './models.js';
+import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, buildingArt, drawPierCell, drawBoardwalkCell, drawPortPlatform, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, drawStableAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent } from './models.js';
 import { islandScorch } from './habitat.js';
 export { islandScorch } from './habitat.js';
 import { drawCoastalWildlife } from './coastal-view.js';
@@ -532,7 +532,7 @@ const FX = [{ core: '#fff8dc', main: '#ffd75a', alt: '#7cc4ff', deep: '#3f8cff',
 const MAX_FX = 40; // rings, beams and pillars alive at once
 // Only effects whose event coordinates denote land actors/contact, not boats,
 // roofs, airborne wildlife, or render-generated particles with absolute Y.
-const LAND_FX_EVENTS = new Set(['hit','slam','boom','heal','drain','sig','power','shard','raise','unrisen','rise','grace','death','level','wallDown','wallRetired']);
+const LAND_FX_EVENTS = new Set(['hit','slam','boom','heal','drain','sig','power','shard','raise','unrisen','rise','grace','death','level','wallDown','wallRetired','stableCare']);
 
 // Every tree on the battlefield and in its forest border, from the match's own dice. Returns, for each tree on the map,
 // where its top really is.
@@ -2544,6 +2544,7 @@ export class View {
       case 'blooded': hot(2); this.burst(18, e.x, 0.5, e.y, 2.4, { c: '#ff3a20', k: 'glow', g: -2, life: 1 }); this.burst(8, e.x, 0.8, e.y, 1.8, { c: '#8f1a14', life: 0.9, size: 0.16 }); this.light(e.x, 1.5, e.y, '#ff3a20', 12, 0.9); break;
       case 'yield': this.burst(7, e.x, 1.2, e.y, 1.1, { c: '#d8cfae', life: 0.6, size: 0.1 }); break;
       // Pets (pets.js): a nuzzle, a bond for good, a pet pining for its lost person, a pet that wandered off.
+      case 'stableCare': if(!e.s)this.heart(e.tx,1.05,e.ty,.07);this.burst(4,e.tx,.72,e.ty,.6,{c:e.s?'#aa836c':'#f5d1a0',life:.65,size:.05});break;
       case 'workerCare': this.heart(e.tx, e.kind==='child'||e.kind==='skeleton'?1.15:.65,e.ty,.065);this.burst(4,e.tx,.75,e.ty,.6,{c:e.s?'#b49ca8':'#f5d1a0',life:.7,size:.055});break;
       case 'petted': this.heart(e.x, 2.15, e.y, 0.06); this.heart(e.px, e.kind === 'bat' ? 1.7 : 0.9, e.py, 0.05); break;
       case 'bonded': for (let i = 0; i < 5; i++) this.heart(e.x + (Math.random() - 0.5) * 0.6, 1.8 + Math.random() * 0.6, e.y, 0.075); this.light(e.x, 1.4, e.y, '#ffb0c8', 10, 0.8); break;
@@ -2870,6 +2871,11 @@ export class View {
             .box(.055,h*.75,pig?.25:.12,.031,.019,.034,pig?'#43392f':'#c2a572',.24);
         }
       }
+    }
+    for (const a of sim.stableStock?.list||[]) {
+      const x=lerp(a.px,a.x,alpha),z=lerp(a.py,a.y,alpha);
+      let turn=a.dir-(a.face??=a.dir);turn=Math.atan2(Math.sin(turn),Math.cos(turn));a.face+=turn*Math.min(1,dt*8);
+      drawStableAnimal(p,a,x,landActorSupportY(sim,x,z,this.unitGroundSampler),z,a.face,t);
     }
     // Town pets
     for (const a of sim.pets.list) {

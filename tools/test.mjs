@@ -92,6 +92,7 @@ function witnessForestArrival(w,a){
   assert.ok(-(x-a.x)*gate.dx-(y-a.y)*gate.dz>=2,'walks into the woodland, not out of habitat');
 }
 const tests = {
+  async 'stable stock: persistent horses and boars, paid labour, pastoral interactions and raid shelter'(){const {testStableStock}=await import('./stable-stock-test.mjs');assert.deepEqual(testStableStock(),{seeds:6,encounters:24});},
   'anchored fighters separate even while a past give-up grants squeeze grace'() {
     const g=new Sim({seed:5}),bar=g.standing(0,'barracks')||g.place(0,'barracks',0,true);
     Object.assign(bar,{done:true,progress:1,hp:bar.max});

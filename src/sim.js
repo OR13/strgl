@@ -6,6 +6,7 @@ import { Social, PIG_RITUAL } from './social.js';
 import { Pets } from './pets.js';
 import { Civilians } from './civilians.js';
 import { Naval, SHIPS } from './naval.js';
+import {StableStock} from './stable-stock.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const SOLDIERS = ['melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy', 'bard'];
@@ -139,7 +140,7 @@ export class Sim {
     this.wood = new Map(); this.stumps = new Map(); this.saplings = new Map(); this.forestRev = 0;                          // lumber left per tree cell
     this.wear = new Float32Array(W * H * WEAR.res * WEAR.res); this.tread = new Uint8Array(W * H); this.paved = new Uint8Array(W * H); this.paveAge = new Uint16Array(W * H); this.wearRev = 0; this.wearT = 0; this.wfields = new Map();
     this.erand = rng(seed * 53 + 411); // errands roll their own dice
-    this.animals = []; this.pasture=new PastureWear(); this.arand = rng(seed * 31 + 977); // farm animals wander on their own dice, so they never change a battle
+    this.animals = []; this.stableStock=new StableStock(this,seed); this.pasture=new PastureWear(); this.arand = rng(seed * 31 + 977); // farm animals wander on their own dice, so they never change a battle
     this.fields = new Map(); this.waveAt = R.waveFirst; this.waveNo = 0;
     this.social = new Social(this, seed); // friendships and feuds, on their own dice (see social.js)
     this.pets = new Pets(this, seed);     // dogs and cats, wolves and bats, on their own dice (see pets.js)
@@ -768,7 +769,7 @@ export class Sim {
     // Actual houses keep their door and one-cell approach; other lot rings are already reserved.
     if(this.buildings.some(b=>b.s===s&&b.type==='home'&&x>=b.x-1&&x<=b.x+b.w&&y>=b.y-1&&y<=b.y+b.h+1))return false;
     const occupied=a=>a.hp!==0&&Math.abs(a.x-x-.5)<.85&&Math.abs(a.y-y-.5)<.85;
-    if([this.units,this.animals,this.civ.kids,this.pets.list,this.wild?.prey||[]].some(list=>list.some(occupied)))return false;
+    if([this.units,this.animals,this.stableStock.list,this.civ.kids,this.pets.list,this.wild?.prey||[]].some(list=>list.some(occupied)))return false;
     return !this.sides[s].wallRetired?.has(c)&&!(this.sides[s].wallLost?.get(c)>this.time);
   }
   // A local bypass among all actual cardinal neighbours proves this block cannot cut the live walk graph.
@@ -1054,7 +1055,7 @@ export class Sim {
     this.separate(); this.stepWear(dt);
     for (const b of this.buildings) if (b.hp > 0) this.stepBuilding(b, dt);
     this.stepShots(dt); this.stepFires(dt); this.naval.step(dt); this.stepForest(dt);
-    this.reap(); this.stepAnimals(dt); this.pasture.tick(this,dt); this.pets.step(dt); this.civ.step(dt);
+    this.reap(); this.stepAnimals(dt); this.stableStock.step(dt); this.pasture.tick(this,dt); this.pets.step(dt); this.civ.step(dt);
     if (this.wild) this.wild.step(dt);
   }
 
@@ -1534,6 +1535,7 @@ export class Sim {
   }
   drillStep(u, dt) {
     const p = u.post, D = this.sides[u.s].drill;
+    if (!p && D?.off && this.stableStock.visit(u, dt)) return;
     if (!p && D?.off && this.errandStep(u, dt)) return;
     if (!p) { const g = this.guardSpot(u); if (Math.hypot(g.x - u.x, g.y - u.y) > 0.8) this.approach(u, g, dt); return; }
     u.errand = null;
@@ -3202,7 +3204,7 @@ export class Sim {
     if(u.sex!=='female'||(!u.care&&this.time<Math.max(18,S.careAt||0,u.careTry||0)))return false;
     const cancel=()=>{u.care=null;u.anchor=false;u.careTry=this.time+12;return false;};
     const safe=k=>k&&k.s===u.s&&this.open(k.x|0,k.y|0)&&this.regionAt(k.x,k.y)===this.mainRegion&&!k.social&&
-      (k.kind==='child'||k.kind==='skeleton'?this.civ.kids.includes(k)&&k.state==='play'&&!k.bout:this.animals.includes(k)&&(k.hp==null||k.hp>0));
+      (k.kind==='child'||k.kind==='skeleton'?this.civ.kids.includes(k)&&k.state==='play'&&!k.bout:(this.animals.includes(k)&&(k.hp==null||k.hp>0)||this.stableStock.active(k)));
     if(u.carry||u.meat||u.cargo||u.social||u.errand||u.timer>.1||S.muster||u.cover>this.time||this.social.emergency(u.s))return u.care?cancel():false;
     if(S.gold<30||S.wood<22||S.grain<16||S.wants===BUILDINGS.farm||S.wants===BUILDINGS.barracks)return u.care?cancel():false;
     if(!u.care){
@@ -3210,9 +3212,11 @@ export class Sim {
       const workers=this.units.filter(w=>w.s===u.s&&w.type==='worker'&&w.hp>0);
       if(workers.some(w=>w.care)||workers.filter(w=>w.state==='gather'&&!w.care).length<4||workers.length<WORKFORCE.min+1)return false;
       if(this.buildings.some(b=>b.s===u.s&&b.type!=='wall'&&!b.done&&b.hp>0&&!workers.some(w=>w.state==='build'&&w.site===b)))return false;
-      const groups=[this.animals,this.civ.kids],order=(S.careN||0)&1;
+      const groups=[this.animals,this.civ.kids],careN=S.careN||0,order=careN&1;
+      const stable=this.stableStock.list.filter(k=>k&&k.s===u.s&&this.stableStock.active(k));
+      const lists=!stable.length?[groups[order],groups[1-order]]:careN%3===0?[stable,groups[order],groups[1-order]]:[groups[order],groups[1-order],stable];
       let target=null;
-      for(const list of [groups[order],groups[1-order]]){
+      for(const list of lists){
         target=list.filter(k=>safe(k)&&Math.hypot(k.x-u.x,k.y-u.y)<12)
           .sort((a,b)=>Math.hypot(a.x-u.x,a.y-u.y)-Math.hypot(b.x-u.x,b.y-u.y)||a.id-b.id)[0];
         if(target)break;
@@ -3225,7 +3229,7 @@ export class Sim {
     if(Math.hypot(u.x-k.x,u.y-k.y)>.72){c.phase='walk';c.clock=0;u.anchor=false;this.approach(u,{x:k.x,y:k.y,r:0},dt);return true;}
     u.dir=Math.atan2(k.x-u.x,k.y-u.y);u.anchor=true;c.phase='tend';
     k.careUntil=this.time+.16;k.careBy=u.id;
-    if(c.clock===0)this.emit('workerCare',{s:u.s,kind:k.kind,x:u.x,y:u.y,tx:k.x,ty:k.y});
+    if(c.clock===0)this.emit(this.stableStock.active(k)?'stableCare':'workerCare',{s:u.s,kind:k.kind,x:u.x,y:u.y,tx:k.x,ty:k.y});
     c.clock+=dt;if(u.cd<=0){u.swing=.28;u.cd=.65;}
     if(c.clock>=1.35){S.careN=(S.careN||0)+1;S.careAt=this.time+18;return cancel();}
     return true;
