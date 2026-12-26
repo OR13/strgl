@@ -143,6 +143,76 @@ function waterSurface(T) {
   geo.setIndex(indices);
   return geo;
 }
+// The visual sea line is the measured terrain/water intersection, not the
+// nominal coastline or cell boundary. Rocky capes can project farther seaward.
+export function coastWaterline(T,x){
+  const origin=T.shoreY(x),water=-.3,step=.25;
+  let z=origin-1.75,prev=groundY(T,x,z);
+  if(prev<water)return {z,valid:false};
+  for(let k=1;k<=48;k++){
+    const q=z+step,h=groundY(T,x,q);
+    if(h<=water&&prev>water){
+      let lo=z,hi=q;
+      for(let j=0;j<5;j++){const mid=(lo+hi)*.5;if(groundY(T,x,mid)>water)lo=mid;else hi=mid;}
+      return {z:(lo+hi)*.5,valid:true};
+    }
+    prev=h;z=q;
+  }
+  return {z:origin,valid:false};
+}
+// One narrow conformal ribbon, only drawn within a few feet of the coast.
+// Fade across the actual waterline and close around exposed cape toes;
+// no plane or square shoreline, no new physics or terrain modifications.
+export function coastSwashGeometry(map){
+  const T=map.terrain,positions=[],params=[],indices=[],N=Math.ceil((W+12)*3),rows=11;
+  const ports=(map.layout.harbor||[]).flatMap(h=>[h.dock[0]+1.5,h.shipyard[0]+1.5]);
+  for(let i=0;i<=N;i++){
+    const x=-6+i*(W+12)/N,line=coastWaterline(T,x),z0=line.z;
+    const cape=T.rockCapeStrength(x,z0-.15),mud=marshBank(x,T)*(.76+.24*marshProfile(x,T.seed));
+    const inlet=(1-smooth(3.0,8.5,Math.abs(x-riverX(z0))))*(1-smooth(.08,.75,cape));
+    const nearPort=ports.reduce((m,p)=>Math.max(m,1-smooth(2.2,9,Math.abs(x-p))),0);
+    const exposure=(.68+.30*cape)*(1-.54*mud)*(1-.49*nearPort);
+    const fade=Number(line.valid)*(1-inlet)*smooth(-5,0,x)*(1-smooth(W,W+5,x));
+    for(let j=0;j<=rows;j++){
+      const d=-1.45+j*3.8/rows,z=z0+d,h=groundY(T,x,z);
+      positions.push(x,Math.max(-.275,h+.048),z);
+      params.push(d,exposure,mud,fade*(1-smooth(.34,.98,h+.3)));
+      if(i&&j){const k=i*(rows+1)+j;indices.push(k-rows-2,k-rows-1,k-1,k-rows-1,k,k-1);}
+    }
+  }
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+  geo.setAttribute('aWash',new THREE.Float32BufferAttribute(params,4));geo.setIndex(indices);return geo;
+}
+function coastSwashMaterial(uniforms){
+ return new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,uniforms,
+   vertexShader:`attribute vec4 aWash; varying vec4 vWash; varying vec2 q; void main(){vWash=aWash;q=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+   fragmentShader:`varying vec4 vWash; varying vec2 q; uniform float flow,rain,flash; uniform vec2 wind; uniform vec3 sun;
+   void main(){
+     float d=vWash.x,ex=vWash.y,mud=vWash.z,valid=vWash.w;
+     if(valid<.01)discard;
+     vec2 p=floor(q*10.)/10.;
+     float lobes=sin(p.x*.82+sin(p.x*.29)*1.9)+.35*sin(p.x*2.6+p.y*.61);
+     float phase=fract(flow*.31+p.x*.037+lobes*.055);
+     float surge=smoothstep(.0,.39,phase)*(1.-smoothstep(.44,.94,phase));
+     float retreat=smoothstep(.44,.77,phase);
+     float ragged=.13*sin(p.x*3.1+p.y*1.3)+.11*sin(p.x*6.7-p.y*3.5);
+     float power=clamp(ex*(.85+.45*rain+.12*length(wind)),.16,1.);
+     float front=.62-1.60*surge*power+ragged;
+     float crest=1.-smoothstep(.07,.29,abs(d-front));
+     float fingers=smoothstep(-.62,.64,lobes+.52*sin(p.x*4.5+p.y*5.1+flow*1.7));
+     float lace=smoothstep(.08,.75,sin(p.x*11.4+p.y*9.1+sin(p.x*3.3)*1.2));
+     float sheet=smoothstep(front-.12,front+.17,d)*(1.-smoothstep(.55,1.9,d));
+     float ebb=sheet*(1.-smoothstep(.10,.83,retreat))*fingers;
+     float washed=(1.-smoothstep(.12,.52,abs(d-front-.24)))*retreat*fingers*.35;
+     float foam=clamp(crest*(.17+.83*fingers)*(.58+.42*lace)*(1.-retreat*.58)+washed,0.,1.);
+     float fade=valid*(1.-smoothstep(1.45,2.35,d))*smoothstep(-1.45,-1.15,d);
+     vec3 wet=mix(vec3(.11,.29,.30),vec3(.14,.19,.074),mud);
+     vec3 froth=mix(vec3(.68,.79,.73),vec3(.41,.47,.23),mud);
+     float opacity=fade*(ebb*.31+foam*(.75+.17*power))*(1.-mud*.43);
+     if(opacity<.015)discard;
+     gl_FragColor=vec4(mix(wet,froth,foam)*sun+flash*.08,opacity);
+   }`});
+}
 // Match the complete riverX() centreline, including the northwest bend of the high loch.
 const RIVER_CENTER = `float waterCenter(float z){return $MID+$AMP*sin((z-$HM)*$K)-16.*(1.-smoothstep(-3.,9.,z))-22.*(1.-smoothstep(-85.,-3.,z));}`
   .replace('$MID',MID.toFixed(3)).replace('$AMP',RIVER.amp.toFixed(3)).replace('$HM',(H/2).toFixed(3)).replace('$K',RIVER.k.toFixed(3));
@@ -757,7 +827,7 @@ export class View {
 
   load(sim) {
     this.sim = sim; this.pitStains=[]; this.bits = []; this.flashes = []; this.heat = []; this.sway = []; this.fx = [];
-    if (this.ground) { this.scene.remove(this.ground, this.water, this.backdrop, this.waterfall); this.waterfall?.geometry.dispose(); this.waterfall?.material.dispose(); this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose(); this.water?.geometry.dispose(); this.water?.material.dispose(); this.backdrop?.geometry.dispose(); this.backdrop?.material.dispose(); }
+    if (this.ground) { this.scene.remove(this.ground, this.water, this.backdrop, this.waterfall, this.swash); this.swash?.geometry.dispose(); this.swash?.material.dispose(); this.waterfall?.geometry.dispose(); this.waterfall?.material.dispose(); this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose(); this.water?.geometry.dispose(); this.water?.material.dispose(); this.backdrop?.geometry.dispose(); this.backdrop?.material.dispose(); }
     this.weather = new WX.Weather(rng(sim.map.seed + WX.WEATHER_SEED)); this.weather.mix = this.weatherOpts.enabled ? 1 : 0;
     const T = WX.riverTable(riverX, -PAD, H + PAD * 2);
     for (let i = 0; i < T.n; i++) {
@@ -1429,8 +1499,9 @@ export class View {
     this.water = new THREE.Mesh(waterSurface(T), new THREE.ShaderMaterial({
       side: THREE.DoubleSide, uniforms: this.waterU, vertexShader: 'attribute vec2 aEdge,aCoast; varying vec2 edge,vCoast; varying vec3 p; void main(){ edge = aEdge; vCoast=aCoast; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader:waterFrag }));
     this.waterfall=new THREE.Mesh(waterfallGeometry(streamBoulders(this.sim.map)),waterfallMaterial(this.waterU));this.waterfall.renderOrder=2;
+    this.swash=new THREE.Mesh(coastSwashGeometry(this.sim.map),coastSwashMaterial(this.waterU));this.swash.renderOrder=3;
     this.backdrop=new THREE.Mesh(backdropGeometry(T),new THREE.MeshLambertMaterial({vertexColors:true})); this.backdrop.receiveShadow=true;
-    this.scene.add(this.ground, this.water,this.backdrop,this.waterfall);
+    this.scene.add(this.ground, this.water,this.backdrop,this.waterfall,this.swash);
   }
   // Trees and bridges only change when lumber is felled.
   plant() {
