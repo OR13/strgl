@@ -711,7 +711,7 @@ export class Sim {
   }
   // Puts a building on its plot. Never a second unique building for a town that still has one.
   place(s, type, slot, done = false) {
-    if ((unique(type) && this.standing(s, type)) || this.forfeitedBuilding(s, type)) return null;
+    if (!BUILDINGS[type] || (unique(type) && this.standing(s, type)) || this.forfeitedBuilding(s, type)) return null;
     const [x, y] = this.plot(s, type, slot), d = BUILDINGS[type], max = this.buildingHp(s, type);
     const b = { id: this.nextId++, s, type, slot, x, y, w: d.w, h: d.h, hp: done ? max : max * 0.1, max, done, progress: done ? 1 : 0, train: null, timer: 0, cd: 0, flash: 0, alarm: -99 };
     for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) { const c=idx(x+i,y+j); this.block[c]=b.id;this.clearStump(c); }
@@ -790,7 +790,7 @@ export class Sim {
     const S=this.sides[s],walls=this.walls(s);if(this.winner>=0||this.time<WALL.warm||this.time<(S.wallAt||0)||walls.length>=this.wallLimit(s)||walls.some(b=>!b.done)||!canPay(S,WALL))return null;
     const a=site||this.wallSite(s);if(!a||!this.wallSafe(s,a.c)||!pay(S,WALL))return null;
     const max=this.buildingHp(s,'wall'),b={id:this.nextId++,s,type:'wall',slot:a.c,x:a.c%W,y:(a.c/W)|0,w:1,h:1,wallAxis:a.axis===0?0:1,hp:max*.1,max,done:false,progress:0,train:null,timer:0,cd:0,flash:0,alarm:-99};
-    this.block[a.c]=b.id;this.clearStump(a.c);this.buildings.push(b);this.linkWalls(s);this.changed();S.wallLost?.delete(a.c);S.wallAt=this.time+WALL.gap;return b;
+    this.block[a.c]=b.id;this.clearStump(a.c);this.buildings.push(b);this.linkWalls(s);this.changed();S.wallLost?.delete(a.c);S.wallAt=this.time+WALL.gap;this.emit('wallOrdered',{s,id:b.id,cell:a.c,x:b.x+.5,y:b.y+.5});return b;
   }
   assignWall(S,workers,blds,guard){
     const open=this.walls(S.s).find(b=>!b.done),crew=workers.find(w=>w.state==='build'&&w.site===open);
@@ -2998,7 +2998,7 @@ export class Sim {
     if (u.state === 'job') return this.stepJob(u, dt);
     if (u.hunt && u.state !== 'hunt') u.hunt = null; // called off the hunt (to build): no stale stalk is kept; meat on the back is hauled anew
     if (this.wild && (u.state === 'hunt' || u.meat) && this.wild.stepHunter(u, dt)) return;
-    if(u.state==='repair') return this.repairBuilding(u,dt);
+    if(u.state==='repair') { if(u.site?.type==='wall'&&this.takeCover(u,S,dt))return; return this.repairBuilding(u,dt); }
     if (u.state === 'pave') return this.stepPave(u, dt);
     if (u.state === 'build') {
       const b = u.site;

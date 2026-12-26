@@ -25,7 +25,7 @@ for(let seed=1;seed<=20;seed++){
     for(let k=0;k<4;k++){
       const site=g.wallSite(s);assert.ok(site,'safe perimeter site seed '+seed+' '+s);
       const n=g.homeReach(s).n,bal=wallet(S);const b=g.orderWall(s,site);
-      assert.ok(b&&!b.done&&b.progress===0);debit(bal,S,WALL);assert.ok(!g.open(b.x,b.y)&&g.block[site.c]===b.id);
+      assert.ok(b&&!b.done&&b.progress===0);assert.ok(g.events.some(e=>e.type==='wallOrdered'&&e.s===s&&e.id===b.id&&e.cell===site.c));debit(bal,S,WALL);assert.ok(!g.open(b.x,b.y)&&g.block[site.c]===b.id);
       const after=wallet(S);assert.equal(g.orderWall(s),null);assert.deepEqual(wallet(S),after);
       assert.equal(g.homeReach(s).n,n-1,'no reachable cell lost except actual footprint');assert.ok(!paths.has(site.c)&&!g.plotMask()[site.c]&&!g.homeBan()[site.c]&&g.map.lane[site.c]>=2.8);
       const worker=work(g,s,b);debit(after,S,{});
@@ -36,9 +36,10 @@ for(let seed=1;seed<=20;seed++){
       if(k===1&&seed<=4){
         // Damage is real (duel truce still protects the town); a worker walks back and pays exact repair.
         const n=b.hp;assert.equal(g.hurt(b,35,2),0,'neutral never damages wall');g.duel.truce=true;assert.equal(g.hurt(b,35,1-s),0);g.duel.truce=false;assert.ok(g.hurt(b,35,1-s)>0);
-        const missing=n-b.hp,bal=wallet(S);worker.state='repair';worker.site=b;
-        for(let i=0;i<500&&b.hp<b.max;i++)g.repairBuilding(worker,.05);
-        assert.ok(Math.abs(b.hp-b.max)<1e-7);debit(bal,S,{gold:missing*REPAIR.goldPerHp,wood:missing*REPAIR.woodPerHp});g.resumeGather(worker);repairs[s]++;
+        const missing=n-b.hp,bal=wallet(S);
+        g.assignRepairs(S,crew(g,s),g.buildings);const repairer=crew(g,s).find(w=>w.site===b&&w.state==='repair');assert.ok(repairer,'town automatically sends a free repairer');
+        for(let i=0;i<500&&b.hp<b.max;i++)g.stepWorker(repairer,.05);
+        assert.ok(Math.abs(b.hp-b.max)<1e-7);debit(bal,S,{gold:missing*REPAIR.goldPerHp,wood:missing*REPAIR.woodPerHp});g.resumeGather(repairer);repairs[s]++;
       }
     }
     assert.ok(g.homeReach(s).n<=before.n-4);

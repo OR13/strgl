@@ -156,7 +156,7 @@ export const MARKET = { keep: { gold: 320, wood: 240, grain: 90, gems: 6, stone:
 // A town has at most one of each building, standing or under construction. Farms and towers are the only exceptions.
 // A unique building that has been destroyed may be built again.
 export const REPEATABLE = ['farm', 'tower'];
-export const unique = type => !REPEATABLE.includes(type) && type !== 'home'; // small homes (HOMES) repeat too, up to HOMES.most
+export const unique = type => !REPEATABLE.includes(type) && type !== 'home' && type !== 'wall'; // dynamic homes and protective sections use their own caps
 // Small homes: as a town grows, compact cottages (Good) or hide huts (Evil) fill genuine gaps in its neighborhoods and worn
 // streets. Not a hall: no plot in the town plan, no menu, no upgrade, and no beds (food 0), so neither the population
 // cap nor the army cap moves. The modest offcut-sized price is paid only after the ordinary town decisions, with

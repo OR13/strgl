@@ -1,6 +1,6 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
-import { Sim as GameSim, WEAR, PAVE, SOLDIERS, MINING, FOOD_STORE, TOWN_LOTS, DEFEND, WATCH, DUEL_RITUAL } from '../src/sim.js';
+import { Sim as GameSim, WEAR, PAVE, SOLDIERS, MINING, FOOD_STORE, TOWN_LOTS, DEFEND, WATCH, DUEL_RITUAL, SPEC } from '../src/sim.js';
 class Sim extends GameSim { constructor(opts={}) { super({startingHeroes:false,startingTowers:false,watchDevelopment:false,...opts}); } }
 const Sim0=Sim;
 // Place real spectators in the combat-rule fixtures where only the heroes were previously present.
@@ -16,7 +16,7 @@ function awaitRitual(g){
   for(let i=0;i<(DUEL_RITUAL.max+160)*20&&g.duel.phase==='prepare';i++){g.time+=.05;g.stepChallenge();for(const h of g.duel.seat)if(h)g.stepUnit(h,.05);for(const u of guests)g.watchStep(u,.05);g.stepDuel();}
   if(g.wild)g.wild.hunting=hunt;
 }
-import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, LABELS, FARM_YIELD, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
+import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, WALL, RESOURCES, LABELS, FARM_YIELD, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
 import { W, H, MID, REAR, TY, idx, inside, COURT, courtCells, LANES, BRIDGES, bridgeOpen, OPEN_LANES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge, shoreDist } from '../src/map.js';
 import { WILD, HUNT, SPIT, KINDS, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore, shoreProfile } from '../src/shore.js';
@@ -927,15 +927,16 @@ const tests = {
     farm.hp=0;g.reap();check();assert.equal(g.buildings.includes(farm),false);
     const before=S.grain;g.farmProduce(S,30);assert.equal(S.grain,before,'destroyed farm cannot supply food');
   },
-  'mining in a full battle: stone rises only on a real stone delivery at the keep and falls only by a laid tile; never negative; the workforce cap holds'(){
+  async 'town walls are paid worker-built, keep every gate open, withstand and rebuild after real attacks'(){await import('./town-wall-test.mjs');},
+  'mining in a full battle: stone rises only on a real stone delivery at the keep and falls only by a laid tile or a paid wall order; never negative; the workforce cap holds'(){
     const g=new Sim({seed:6});let hauls=[0,0],gemHauls=0;
     for(let t=0;t<420*20&&g.winner<0;t++){
       const pre=g.sides.map(S=>({stone:S.stone,laid:S.laid,carriers:g.units.filter(u=>u.s===S.s&&u.type==='worker'&&u.carry>0&&u.carryKind==='stone'),gems:g.units.filter(u=>u.s===S.s&&u.type==='worker'&&u.carry>0&&u.carryKind==='gems')}));
-      g.step();const deliveries=g.events.filter(e=>e.type==='mineDelivery');g.events.length=0;
+      g.step();const deliveries=g.events.filter(e=>e.type==='mineDelivery'),wallOrders=g.events.filter(e=>e.type==='wallOrdered');g.events.length=0;
       for(const S of g.sides){
-        const p=pre[S.s],dropped=p.carriers.filter(u=>!u.carry&&u.hp>0),expect=p.stone-(S.laid-p.laid)*PAVE.stone;
+        const p=pre[S.s],dropped=p.carriers.filter(u=>!u.carry&&u.hp>0),expect=p.stone-(S.laid-p.laid)*PAVE.stone-wallOrders.filter(e=>e.s===S.s).length*WALL.stone;
         if(S.stone>expect+1e-9){assert.ok(deliveries.some(e=>e.s===S.s&&e.kind==='stone'&&Math.hypot(e.x-g.rearGate(S).x,e.y-g.rearGate(S).y)<=.35),'stone credited without a delivery at the keep');assert.ok(S.stone-expect<=MINING.stone.most*S.rate*dropped.length+1e-9,'more stone than was carried');hauls[S.s]++;}
-        else assert.ok(Math.abs(S.stone-expect)<1e-9,'stone changed without a tile or a haul');
+        else assert.ok(Math.abs(S.stone-expect)<1e-9,'stone changed without a tile, paid wall section, or a haul');
         gemHauls+=p.gems.filter(u=>!u.carry&&u.hp>0).length;
         assert.ok(S.stone>=0);const c=g.census(S.s);assert.ok(c.workers<=g.workerCap(S.s),'workforce cap');
       }
@@ -1306,11 +1307,12 @@ const tests = {
       for(let i=0;i<540*20&&g.winner<0;i++){
         const before=g.sides.map(S=>S.gold),ids=new Set(g.buildings.map(b=>b.id));
         for(const S of g.sides){const b0=S.gold;g.runTown(S);const fresh=g.buildings.filter(b=>!ids.has(b.id)&&b.s===S.s);assert.ok(fresh.length<=1,'two sites opened in one decision');
-          for(const b of fresh){ids.add(b.id);assert.ok(!b.done&&b.progress===0);sites.set(b.id,b);priced[S.s]+=BUILDINGS[b.type].gold;const others=g.buildings.filter(x=>x.s===S.s&&x.type===b.type&&x.hp>0&&x!==b);if(unique(b.type))assert.equal(others.length,0,'a second '+b.type);}
-          if(fresh.length)assert.ok(b0-S.gold>=BUILDINGS[fresh[0].type].gold-1e-9,'site opened unpaid');S.gold=1e5;S.wood=1e5;}
+          for(const b of fresh){ids.add(b.id);assert.ok(!b.done&&b.progress===0);sites.set(b.id,b);priced[S.s]+=SPEC(b.type).gold;const others=g.buildings.filter(x=>x.s===S.s&&x.type===b.type&&x.hp>0&&x!==b);if(unique(b.type))assert.equal(others.length,0,'a second '+b.type);}
+          if(fresh.length)assert.ok(b0-S.gold>=SPEC(fresh[0].type).gold-1e-9,'site opened unpaid');S.gold=1e5;S.wood=1e5;}
         g.step();g.events.length=0;
         const n={};for(const b of g.buildings)if(b.hp>0){n[b.s+b.type]=(n[b.s+b.type]||0)+1;seen[b.s].add(b.type);}
         for(const [k,v] of Object.entries(n))if(unique(k.slice(1)))assert.equal(v,1,v+' of '+k+' at '+g.time.toFixed(1));
+        for(const S of g.sides){assert.ok(g.walls(S.s).length<=WALL.most);assert.equal(new Set(g.walls(S.s).map(b=>idx(b.x,b.y))).size,g.walls(S.s).length);}
         for(const b of g.buildings)if(!b.done)assert.ok(g.units.filter(u=>u.state==='build'&&u.site===b).length<=1,'two workers booked on one site');
         if([0,1].every(s=>['barracks','tavern','forge','armory','guild','mill',s?'pikehall':'stable','range','temple','academy'].every(t=>seen[s].has(t))&&g.buildings.filter(b=>b.s===s&&b.type==='farm').length>1&&g.buildings.filter(b=>b.s===s&&b.type==='tower').length>1))break;
       }
