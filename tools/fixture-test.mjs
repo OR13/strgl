@@ -3,7 +3,7 @@
 // handful of units and then steps the real simulation in bounded increments while the real loop renders it.
 // Asserts progress, damage and its provenance, and no persistent overlap or stationary pile; never transient contact.
 // Needs Playwright on NODE_PATH. node tools/fixture-test.mjs [port | https://live.url/]   STRGL_SHOTS=dir saves screenshots.
-import { openOverview, verifyKeepRadial, devices, selectDevices, startServer } from './browser-support.mjs';
+import { openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -180,8 +180,8 @@ async function suite(name, opts) {
       const p = await page.evaluate(async () => { const g = __strgl.sim, k = g.sides[0].keep, v = __strgl.view; __fx.look(k.x + k.w / 2, k.y + k.h / 2); await __fx.frame(); return v.screen(k.x + k.w / 2, 1.6, k.y + k.h / 2); });
       assert.ok(p[0] > 20 && p[0] < VW - 20 && p[1] > 100 && p[1] < VH - 60, 'castle not on screen: ' + p);
       await (touch ? page.touchscreen.tap(...p) : page.mouse.click(...p)); await verifyKeepRadial(page, 0); await openOverview(page, press, 0);
-      assert.equal(await page.evaluate(() => document.querySelector('#research-panel').dataset.mode), 'own');
-      await shot('research'); await page.keyboard.press('Escape'); await page.waitForFunction(() => __strgl.panel === -1);
+      assert.equal(await page.evaluate(() => document.querySelector('#guide').dataset.mode), 'own');
+      await shot('research'); await closeOverview(page, press); await page.waitForFunction(() => __strgl.panel === -1);
       const t = await page.evaluate(() => { document.activeElement?.blur(); return __strgl.sim.time; }); await page.keyboard.press(' ');
       await page.waitForFunction(t => __strgl.speed === 1 && __strgl.sim.time > t + 0.5, t, { timeout: 15000 });
     });

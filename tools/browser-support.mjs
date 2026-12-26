@@ -21,9 +21,19 @@ export async function startServer(port) {
   return server;
 }
 
-export async function openOverview(page, press, side) {
+// The research overview lives in the Main Menu's Guide (src/guide.js). A health orb is a shortcut to it: the menu opens
+// (the battle pauses) with that town's Research scroll on top. `tab` picks another scroll by pressing its real tab.
+export async function openOverview(page, press, side, tab = 'research') {
   await press('#orb' + side);
-  await page.waitForSelector(`#research-panel.open[data-side="${side}"]`);
+  await page.waitForSelector(`#guide.open[data-side="${side}"]`);
+  if (tab !== 'research') { await press('#gd-tab-' + tab); await page.waitForSelector(`#guide.open[data-tab="${tab}"]`); }
+}
+// Back to the battle the way a player goes: Back closes the Guide onto the paused menu, Resume restarts the battle.
+export async function closeOverview(page, press) {
+  await press('#gd-back');
+  await page.waitForFunction(() => document.querySelector('#guide').hidden && document.querySelector('#title').classList.contains('open') && __strgl.paused);
+  await press('#resume');
+  await page.waitForFunction(() => !__strgl.paused && !document.querySelector('#title').classList.contains('open'));
 }
 
 export async function verifyKeepRadial(page, side) {

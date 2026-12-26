@@ -5,7 +5,7 @@
 // on the research screen against what recruiting really debits, workers leaving with a wave, and tower damage with
 // creeps left alone. Needs Playwright on NODE_PATH.
 // node tools/economy-fixture.mjs [port]   STRGL_SHOTS=dir saves screenshots.
-import { openOverview, launchFixtureBrowser, startServer, devices, selectDevices } from './browser-support.mjs';
+import { openOverview, closeOverview, launchFixtureBrowser, startServer, devices, selectDevices } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -55,9 +55,9 @@ async function suite(name, opts) {
       await page.evaluate(() => __fx.rich(0));
       await openOverview(page, press, 0);
       await page.waitForTimeout(380);
-      await press('#tree .tech[data-id="l1"]');
-      assert.match(await page.innerText('#tip'), /construction costs 65 gold · 80 wood · 13s/);
-      await press('#rp-close');
+      await press('#gd-graph .tech[data-id="l1"]');
+      assert.match(await page.innerText('#gd-note'), /Hunting lodge: construction 65 gold · 80 wood · 13s · 430 hp\./);
+      await closeOverview(page, press);
       await page.keyboard.press('t');
       await page.waitForFunction(() => __strgl.radial.selected === 'l1');
       assert.equal(await page.evaluate(() => __strgl.sim.sides[0].tech.has('l1')), false);
@@ -92,26 +92,28 @@ async function suite(name, opts) {
 
     await step('the research screen shows the escalation and the exact prices recruiting debits', async () => {
       await page.evaluate(() => { const g = __strgl.sim; __fx.finished(0, 'barracks'); __fx.finished(0, 'range'); __fx.rich(0); g.sides[0].recruited = 13; });
-      await openOverview(page, press, 0); await page.waitForFunction(() => __strgl.panel === 0 && document.querySelector('#recruit').dataset.recruited === '13');
+      await openOverview(page, press, 0, 'recruiting'); await page.waitForFunction(() => __strgl.panel === 0 && document.querySelector('#gd-live').dataset.recruited === '13');
       const R = await page.evaluate(async () => {
-        const g = __strgl.sim, S = g.sides[0], rows = [...document.querySelectorAll('#recruit-list li')].map(li => ({ type: li.dataset.type, cost: JSON.parse(li.dataset.cost), text: li.innerText.replace(/\s+/g, ' '), none: li.classList.contains('none') }));
-        const out = { rules: document.querySelector('#recruit-rules').innerText, notes: document.querySelector('#recruit-notes').innerText, rows, actual: rows.map(r => g.unitCost(0, r.type)), hero: document.querySelector('#hero-champion .hero-what').innerText, heroCost: g.unitCost(0, 'champion') };
+        const g = __strgl.sim, S = g.sides[0], rows = [...document.querySelectorAll('#guide .gd-state[data-type]')].map(p => ({ type: p.dataset.type, cost: JSON.parse(p.dataset.cost), name: p.closest('.gd-card').querySelector('h5 span').textContent, text: p.textContent, st: p.className }));
+        const out = { live: document.querySelector('#gd-live').innerText, page: document.querySelector('#gd-page').innerText, rows, actual: rows.map(r => g.unitCost(0, r.type)), heroCost: g.unitCost(0, 'champion') };
         const b = g.standing(0, 'barracks'), before = { gold: S.gold, grain: S.grain }; out.ok = g.recruit(0, b, 'melee'); out.debit = { gold: before.gold - S.gold, grain: before.grain - S.grain }; out.recruited = S.recruited; out.busy = g.recruit(0, b, 'melee');
-        document.querySelector('#recruit').scrollIntoView({ block: 'center' }); await __fx.frame();
+        document.querySelector('#guide .gd-card[data-type="melee"]').scrollIntoView({ block: 'center' }); await __fx.frame();
         return out;
       });
-      assert.match(R.rules, /Every 6 soldiers or heroes a town recruits raise the price of the next by 10%, up to \+150%\. 13 recruited so far: prices are at \+20%, next rise in 5\./);
-      assert.match(R.notes, /Army 0\/14/); assert.match(R.notes, /One of each building per town, except farms and watchtowers/);
+      assert.match(R.live, /army 0\/14 · .* · 13 recruited, prices at 120%, next rise in 5$/);
+      assert.match(R.page, /every 6 soldiers or heroes a town recruits raise the price of the next by 10% \(gold, wood, food and gems, rounded up\), to at most 250% of the base price/i); assert.match(R.page, /only farms and watchtowers repeat/);
       assert.deepEqual(R.rows.map(r => r.cost), R.actual, 'a shown price differs from the real one');
       const row = t => R.rows.find(r => r.type === t);
-      assert.deepEqual(row('worker').cost, { gold: 35, wood: 0, grain: 3, gems: 0 }); assert.match(row('worker').text, /Peasant \d+\/10 35 gold · 3 food/);
-      assert.deepEqual(row('melee').cost, { gold: 51, wood: 0, grain: 6, gems: 0 }); assert.match(row('melee').text, /Swordsman 0\/4 51 gold · 6 food$/); assert.equal(row('melee').none, false);
-      assert.equal(row('heavy').none, true); assert.match(row('heavy').text, /no stable/);
-      assert.ok(R.hero.includes(`${R.heroCost.gold} gold`), 'hero price is not the current one: ' + R.hero); assert.equal(R.heroCost.gold, 138);
+      assert.deepEqual(row('worker').cost, { gold: 35, wood: 0, grain: 3, gems: 0 }); assert.equal(row('worker').name, 'Peasant'); assert.match(row('worker').text, /^\d+\/1\d now · next costs 35 gold · 3 food$/);
+      assert.deepEqual(row('melee').cost, { gold: 51, wood: 0, grain: 6, gems: 0 }); assert.match(row('melee').text, /^0\/4 now · next costs 51 gold · 6 food$/); assert.match(row('melee').st, /ready/);
+      assert.match(row('heavy').st, /locked/); assert.match(row('heavy').text, /no finished stable/);
+      assert.equal(R.heroCost.gold, 138);
       assert.equal(R.ok, true); assert.deepEqual(R.debit, { gold: 51, grain: 6 }, 'the debit is not the price shown'); assert.equal(R.recruited, 14); assert.equal(R.busy, false);
-      await page.waitForFunction(() => document.querySelector('#recruit').dataset.recruited === '14' && /Army 1\/14/.test(document.querySelector('#recruit-notes').innerText));
+      await page.waitForFunction(() => document.querySelector('#gd-live').dataset.recruited === '14' && /army 1\/14/.test(document.querySelector('#gd-live').innerText));
       await shot('research-prices');
+      await press('#gd-tab-heroes'); await page.waitForFunction(c => document.querySelector('.gd-state[data-hero="champion"]').textContent.includes(`${c} gold`) || /In the field|Training|Queued/.test(document.querySelector('.gd-state[data-hero="champion"]').textContent), R.heroCost.gold);
       await page.keyboard.press('Escape'); assert.equal(await page.evaluate(() => __strgl.panel), -1);
+      await press('#resume'); await page.waitForFunction(() => !__strgl.paused);
     });
 
     await step('two workers leave with a wave of fourteen, keep to it, and eight stay at work', async () => {

@@ -32,7 +32,7 @@ vendor/three.core.js
 vendor/three.module.js
 `.trim().split('\n');
 
-// All versions from 0.2.12 onward use the same reviewed runtime allowlist.
+// All versions from 0.2.12 onward use the same reviewed runtime allowlist; 0.2.13 adds src/guide.js.
 // Additional runtime assets must be individually approved and added here.
 export function requiredAssets(version) {
   const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(version);
@@ -40,7 +40,8 @@ export function requiredAssets(version) {
   const [major, minor, patch] = match.slice(1).map(Number);
   if (![major, minor, patch].every(Number.isSafeInteger)) throw new Error('invalid release version');
   const modern = major > 0 || minor > 2 || (minor === 2 && patch >= 12);
-  return modern ? [...assets, 'src/radial.js', 'src/social.js', 'src/pets.js', 'src/civilians.js', 'src/weather.js'] : [...assets];
+  const guide = major > 0 || minor > 2 || (minor === 2 && patch >= 13); // 0.2.13: the Main Menu's documentation scrolls
+  return modern ? [...assets, 'src/radial.js', 'src/social.js', 'src/pets.js', 'src/civilians.js', 'src/weather.js', ...(guide ? ['src/guide.js'] : [])] : [...assets];
 }
 
 export function manifest(candidate) {

@@ -1,7 +1,7 @@
 // Short, targeted real-browser check of town life: deterministic fixtures stepped by hand, rendered by the real view.
 // Needs Playwright on NODE_PATH. node tools/browser-townlife.mjs [port | https://live.url/]   STRGL_SHOTS=dir saves screenshots.
 // One pass per viewport (desktop and Android phone), fixed seed.
-import { openOverview, verifyKeepRadial, devices, selectDevices, startServer } from './browser-support.mjs';
+import { openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -158,21 +158,22 @@ async function suite(name, opts) {
     await page.evaluate(() => { const g = __strgl.sim, k = g.sides[0].keep, v = __strgl.view; v.auto = false; v.setZoom(21); v.aim(k.x + 1.5, k.y + 1.5, true); });
     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     const pt = await page.evaluate(() => { const k = __strgl.sim.sides[0].keep; return __strgl.view.screen(k.x + 1.5, 1.6, k.y + 1.5); });
-    await (touch ? page.touchscreen.tap(...pt) : page.mouse.click(...pt)); await verifyKeepRadial(page, 0); await openOverview(page, press, 0);
-    await page.waitForFunction(() => /level \d/.test(document.querySelector('#hero-champion em').textContent));
-    const P = await page.evaluate(() => ({ tavern: document.querySelector('#tavern-stat').textContent, rules: document.querySelector('#hero-rules').textContent, champ: document.querySelector('#hero-champion em').textContent, ranger: document.querySelector('#hero-ranger em').textContent, rangerLive: __strgl.sim.units.some(u => u.s === 0 && u.type === 'ranger' && u.hp > 0),
-      fits: (r => r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight)(document.querySelector('.sheet').getBoundingClientRect()) }));
-    assert.match(P.tavern, /^Tavern: open · \d+\/\d+ hp\. Heroes are recruited only while it stands\. A meal costs 20 food, takes 6s, restores 48% health; 30s between meals\.$/);
-    assert.match(P.rules, /assists 50%.*12% health and 10% damage, up to level 5 \(\+48% \/ \+40%\)/); assert.match(P.champ, /^Deployed · level [2-5]( \(max\)| · \d+\/\d+ xp) · \d+ kills, \d+ assists · /); assert.match(P.ranger, P.rangerLive ? /^Deployed · level [1-5]( \(max\)| · \d+\/\d+ xp) · \d+ kills, \d+ assists · / : /fallen|Awaiting|Training/); // with a real tavern the town may have recruited its own ranger by now
-    assert.ok(P.fits, 'research sheet leaves the viewport');
+    await (touch ? page.touchscreen.tap(...pt) : page.mouse.click(...pt)); await verifyKeepRadial(page, 0); await openOverview(page, press, 0, 'heroes');
+    await page.waitForFunction(() => /level \d/.test(document.querySelector('.gd-state[data-hero="champion"]').textContent));
+    const P = await page.evaluate(() => ({ tavern: document.querySelector('#gd-tavern').textContent, page: document.querySelector('#gd-page').innerText, champ: document.querySelector('.gd-state[data-hero="champion"]').textContent, ranger: document.querySelector('.gd-state[data-hero="ranger"]').textContent, rangerLive: __strgl.sim.units.some(u => u.s === 0 && u.type === 'ranger' && u.hp > 0),
+      fits: (r => r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight)(document.querySelector('.gd-frame').getBoundingClientRect()) }));
+    assert.match(P.tavern, /^Tavern: open · \d+\/\d+ hp$/);
+    assert.match(P.page, /A meal costs 20 food, takes 6s and restores 48% health; 30s between meals\./); assert.match(P.page, /helping with a kill \(within 8s\) earns 50% of it/);
+    assert.match(P.champ, /^In the field · level [2-5]( \(max\)| · \d+\/\d+ xp) · \d+ kills, \d+ assists$/); assert.match(P.ranger, P.rangerLive ? /^In the field · level [1-5]( \(max\)| · \d+\/\d+ xp) · \d+ kills, \d+ assists$/ : /fallen|Awaiting|Training|Queued|Casualties met/); // with a real tavern the town may have recruited its own ranger by now
+    assert.ok(P.fits, 'the Guide leaves the viewport');
     await shot('research-heroes');
     // With the tavern gone the same screen says so, and no hero can be recruited.
     await page.evaluate(() => { const g = __strgl.sim; g.sides[0].gold = 0; for (const b of g.buildings) if (b.s === 0 && b.type === 'tavern') b.hp = 0; });
     const idle = await page.evaluate(async () => { const { HEROES } = await import('./src/data.js'), g = __strgl.sim, id = ['ranger', 'archmage'].find(t => !g.heroBusy(0, t)); if (id) g.sides[0].losses[HEROES[id].class] = 99; return id; }); // a hero class owed to the town, with nobody living or in training
     assert.ok(idle, 'no hero class left to recruit');
-    await page.waitForFunction(id => /^Tavern: none standing/.test(document.querySelector('#tavern-stat').textContent) && /Awaiting tavern/.test(document.querySelector('#hero-' + id + ' em').textContent), idle, { timeout: 5000 });
+    await page.waitForFunction(id => /^Tavern: none standing/.test(document.querySelector('#gd-tavern').textContent) && /Awaiting a tavern/.test(document.querySelector(`.gd-state[data-hero="${id}"]`).textContent), idle, { timeout: 5000 });
     assert.equal(await page.evaluate(id => __strgl.sim.heroAvailable(0, id), idle), false);
-    await page.keyboard.press('Escape');
+    await closeOverview(page, press);
   });
 
   assert.deepEqual(errors, []);

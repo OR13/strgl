@@ -19,9 +19,10 @@ test('release versions preserve the exact runtime allowlist', () => {
   assert.deepEqual(modern.filter(f => !legacy.includes(f)), [
     'src/radial.js', 'src/social.js', 'src/pets.js', 'src/civilians.js', 'src/weather.js'
   ]);
-  assert.deepEqual(requiredAssets('0.2.13'), modern);
-  assert.deepEqual(requiredAssets('0.3.0'), modern);
-  assert.deepEqual(requiredAssets('1.0.0'), modern);
+  const guide = [...modern, 'src/guide.js']; // 0.2.13 adds the Main Menu's documentation scrolls
+  assert.deepEqual(requiredAssets('0.2.13'), guide);
+  assert.deepEqual(requiredAssets('0.3.0'), guide);
+  assert.deepEqual(requiredAssets('1.0.0'), guide);
   assert.deepEqual(requiredAssets('0.2.9'), legacy);
   for (const version of ['latest', '0.2.13-beta', '0.02.13', '0.2.9999999999999999999']) {
     assert.throws(() => requiredAssets(version));

@@ -1,8 +1,8 @@
 // Real-browser regressions, driven through the real entrypoint with real pointer input (mouse on desktop, touch on Android):
-// the map fills the viewport, a keep tap opens its radial and health orbs open the research overview, drags/pinches never open it,
+// the map fills the viewport, a keep tap opens its radial and health orbs open the Main Menu's read-only Guide, drags/pinches never open it,
 // a local purchase requires two activations (tools/orb-hud-test.mjs covers that and the orb HUD in detail), only the player's own research is buyable, and neutral deaths, repairs and all building types keep the loop alive.
 // Needs Playwright on NODE_PATH. node tools/browser-test.mjs [port | https://live.url/]   STRGL_SHOTS=dir saves screenshots.
-import { openOverview, verifyKeepRadial, devices, selectDevices, startServer } from './browser-support.mjs';
+import { openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -34,7 +34,9 @@ async function suite(name, opts) {
   const settle = () => page.evaluate(() => new Promise(done => { let n = 0; const f = () => { const v = __strgl.view; if (++n > 2 && Math.hypot(v.look.x - v.goal.x, v.look.y - v.goal.y) < 0.02 || n > 240) done(); else requestAnimationFrame(f); }; f(); }));
   const cam = () => page.evaluate(() => { const v = __strgl.view; return { x: v.goal.x, y: v.goal.y, lx: v.look.x, ly: v.look.y, zoom: v.zoom, auto: v.auto }; });
   const keepPt = (side, h = 1.6, dx = 0, dz = 0) => page.evaluate(([side, h, dx, dz]) => { const k = __strgl.sim.sides[side].keep; return __strgl.view.screen(k.x + k.w / 2 + dx, h, k.y + k.h / 2 + dz); }, [side, h, dx, dz]);
-  const panel = () => page.evaluate(() => { const el = document.querySelector('#research-panel'); return { side: __strgl.panel, open: el.classList.contains('open') && getComputedStyle(el).display !== 'none', mode: el.dataset.mode, title: document.querySelector('#rp-title').textContent, buy: !!document.querySelector('#rp-act.ready, #rp-act.saving, #rp-act.locked') }; });
+  // The Guide never offers a purchase: `buy` looks for anything that could confirm one inside it.
+  const panel = () => page.evaluate(() => { const el = document.querySelector('#guide'); return { side: __strgl.panel, open: el.classList.contains('open') && getComputedStyle(el).display !== 'none', mode: el.dataset.mode, title: document.querySelector('#gd-page h2')?.textContent || '', buy: !!document.querySelector('#guide .rd-confirm, #guide [data-buy]') }; });
+  const escBack = async why => { await page.keyboard.press('Escape'); await page.waitForFunction(() => document.querySelector('#guide').hidden && __strgl.paused); await press('#resume'); await closed(why); }; // Escape: Guide to the paused menu; Resume: battle
   const time = () => page.evaluate(() => __strgl.sim.time);
   const runs = async (secs = 1) => { const t = await time(); await page.waitForFunction(([t, s]) => __strgl.sim.time > t + s, [t, secs], { timeout: 20000 }); };
   const visible = ([x, y]) => x > 30 && x < VW - 30 && y > 110 && y < VH - 90;
@@ -65,7 +67,7 @@ async function suite(name, opts) {
     return p;
   }
   async function openKeep(side, h = 1.6, far = false) { await (far ? frame : bring)(side); await settle(); await tapAt(...await keepPt(side, h)); await verifyKeepRadial(page, side); await openOverview(page, press, side); await sleep(380); return panel(); } // the opening tap's own click is ignored for a moment
-  const inspectTwice = async id => { const n = `#tree .tech[data-id="${id}"]`; await press(n); await sleep(350); await press(n); }; // Repeated inspection must never purchase.
+  const inspectTwice = async id => { const n = `#gd-graph .tech[data-id="${id}"]`; await page.$eval(n, b => b.scrollIntoView({ block: 'center', inline: 'center' })); await press(n); await sleep(350); await press(n); }; // Repeated inspection must never purchase.
   const closed = async why => { await sleep(250); assert.equal((await panel()).open, false, why); assert.equal(await page.evaluate(() => __strgl.radial.isOpen()), false, why); };
   const step = async (label, f) => { try { await f(); done.push(label); } catch (e) { e.message = `[${label}] ${e.message}`; throw e; } };
 
@@ -78,7 +80,7 @@ async function suite(name, opts) {
       const L = await page.evaluate(() => {
         const r = s => { const b = document.querySelector(s).getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
         return { vw: innerWidth, vh: innerHeight, canvas: r('#view'), good: r('.keep.good'), evil: r('.keep.evil'), clock: r('#clock'), menu: r('#menu'), gone: ['#side', '#mini', '#foe', '#foetech'].filter(s => document.querySelector(s)),
-          panelShown: getComputedStyle(document.querySelector('#research-panel')).display, counters: document.querySelectorAll('#top .resources').length, orbs: document.querySelectorAll('#top .orb svg').length, sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight };
+          panelShown: getComputedStyle(document.querySelector('#guide')).display, counters: document.querySelectorAll('#top .resources').length, orbs: document.querySelectorAll('#top .orb svg').length, sw: document.documentElement.scrollWidth, sh: document.documentElement.scrollHeight };
       });
       assert.deepEqual(L.gone, [], 'sidebar/minimap elements still in the page');
       assert.equal(L.panelShown, 'none', 'research is not a permanent panel');
@@ -126,31 +128,37 @@ async function suite(name, opts) {
     let before;
     await step('own castle: research, heroes, purchase, close', async () => {
       await bring(0); await settle(); before = { cam: await cam(), speed: await page.evaluate(() => __strgl.speed) };
-      const P = await openKeep(0); assert.deepEqual([P.open, P.mode], [true, 'own']); assert.match(P.title, /Good research overview/);
+      const P = await openKeep(0); assert.deepEqual([P.open, P.mode, P.buy], [true, 'own', false]); assert.match(P.title, /Good: Research/);
       const R = await page.evaluate(async () => {
-        const { HEROES, TECH_IDS } = await import('./src/data.js'), b = s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
-        const heroes = [...document.querySelectorAll('#research-panel .hero')].map(h => { const c = h.querySelector('canvas'), px = c.getContext('2d').getImageData(0, 0, 12, 12).data; return { name: h.querySelector('b').textContent, about: h.querySelector('span').textContent, status: h.querySelector('em').textContent, drawn: px.some(v => v) && c.getBoundingClientRect().width >= 24 }; });
-        return { heroes, want: Object.values(HEROES).map(h => h.names[0]), abilities: Object.values(HEROES).map(h => h.ability), nodes: [...document.querySelectorAll('#tree .tech')].map(b => b.dataset.id).sort(), expectedNodes: [...TECH_IDS].sort(), small: [...document.querySelectorAll('#tree .tech')].filter(t => t.getBoundingClientRect().width < 32).length,
-          sheet: b('.sheet'), close: b('#rp-close'), vw: innerWidth, vh: innerHeight, pop: document.querySelector('#pop').textContent, modeText: document.querySelector('#rp-mode').textContent, focus: document.activeElement.id };
+        const { TECH_IDS } = await import('./src/data.js'), b = s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+        return { nodes: [...document.querySelectorAll('#gd-graph .tech')].map(b => b.dataset.id).sort(), expectedNodes: [...TECH_IDS].sort(), small: [...document.querySelectorAll('#gd-graph .tech')].filter(t => t.getBoundingClientRect().width < 40).length,
+          sheet: b('.gd-frame'), close: b('#gd-back'), vw: innerWidth, vh: innerHeight, status: document.querySelector('#gd-status').textContent, menu: document.querySelector('#title').classList.contains('open'), focus: document.activeElement.id };
       });
       assert.deepEqual(R.nodes, R.expectedNodes); assert.equal(R.small, 0, 'tech nodes too small to tap');
-      assert.deepEqual(R.heroes.map(h => h.name), R.want); R.heroes.forEach((h, i) => { assert.ok(h.about.includes(R.abilities[i])); assert.match(h.status, /fallen|Deployed|Training|Awaiting/); assert.ok(h.drawn, 'hero icon not rendered'); });
-      assert.ok(R.sheet[0] >= 0 && R.sheet[1] >= 0 && R.sheet[2] <= R.vw && R.sheet[3] <= R.vh, 'research sheet leaves the viewport');
-      assert.ok(R.close[0] >= 0 && R.close[1] >= 0 && R.close[2] <= R.vw && R.close[3] <= R.vh && R.close[3] - R.close[1] >= 40, 'close button must be visible and tappable');
-      assert.match(R.pop, /^\d+\/\d+ units$/); assert.equal(R.modeText, 'Your town'); assert.equal(R.focus, 'rp-close');
+      assert.ok(R.sheet[0] >= 0 && R.sheet[1] >= 0 && R.sheet[2] <= R.vw && R.sheet[3] <= R.vh, 'the Guide leaves the viewport');
+      assert.ok(R.close[0] >= 0 && R.close[1] >= 0 && R.close[2] <= R.vw && R.close[3] <= R.vh && R.close[3] - R.close[1] >= 40, 'Back must be visible and tappable');
+      assert.match(R.status, /^Your town · battle paused · read only$/); assert.equal(R.menu, true, 'the Guide sits on the Main Menu'); assert.equal(R.focus, 'gd-back');
       await shot('research');
-      // Hero status tracks the clicked faction's real losses.
-      await page.evaluate(() => { __strgl.sim.sides[0].losses.melee = 5; }); await page.waitForFunction(() => !/fallen/.test(document.querySelector('#hero-champion em').textContent));
+      // The Heroes scroll: every hero, its real ability text, a drawn icon, and a status that tracks the faction's real losses.
+      await press('#gd-tab-heroes'); await page.waitForSelector('#guide[data-tab="heroes"] .gd-card.hero');
+      const H = await page.evaluate(async () => {
+        const { HEROES } = await import('./src/data.js');
+        const heroes = [...document.querySelectorAll('#guide .gd-card.hero')].map(h => { const c = h.querySelector('h5 canvas'), px = c.getContext('2d').getImageData(0, 0, 12, 12).data; return { name: h.querySelector('h5 span').textContent, about: h.querySelector('p').textContent, status: h.querySelector('.gd-state').textContent, drawn: px.some(v => v) && c.getBoundingClientRect().width >= 24 }; });
+        return { heroes, want: Object.values(HEROES).map(h => h.names[0]), abilities: Object.values(HEROES).map(h => h.ability) };
+      });
+      assert.deepEqual(H.heroes.map(h => h.name), H.want); H.heroes.forEach((h, i) => { assert.ok(h.about.includes(H.abilities[i])); assert.match(h.status, /fallen|In the field|Training|Queued|Awaiting|Casualties met/); assert.ok(h.drawn, 'hero icon not rendered'); });
+      await page.evaluate(() => { __strgl.sim.sides[0].losses.melee = 5; }); await page.waitForFunction(() => !/fallen/.test(document.querySelector('.gd-state[data-hero="champion"]').textContent));
+      await press('#gd-tab-research'); await page.waitForSelector('#guide[data-tab="research"] #gd-graph');
       const t0 = await page.evaluate(() => ({ gems: __strgl.sim.sides[0].gems, tech: [...__strgl.sim.sides[0].tech] }));
-      await inspectTwice('a2'); assert.deepEqual(await page.evaluate(() => [[...__strgl.sim.sides[0].tech].join(), document.querySelector('#rp-act').className]), [t0.tech.join(), 'locked'], 'locked node must not be buyable');
-      await press('#tree .tech[data-id="t1"]'); assert.deepEqual(await page.evaluate(() => [...__strgl.sim.sides[0].tech]), t0.tech, 'the first tap only selects'); await press('#rp-close');
+      await inspectTwice('a2'); assert.deepEqual(await page.evaluate(() => [[...__strgl.sim.sides[0].tech].join(), document.querySelector('#gd-act').className]), [t0.tech.join(), 'locked'], 'a locked node is only explained');
+      await press('#gd-graph .tech[data-id="t1"]'); assert.deepEqual(await page.evaluate(() => [...__strgl.sim.sides[0].tech]), t0.tech, 'a tap only selects'); await closeOverview(page, press);
       await tapAt(...await bring(0)); await verifyKeepRadial(page, 0);
       await press('.rd-opt[data-id="t1"]'); await sleep(350); await press('.rd-confirm');
-      await openOverview(page, press, 0); await sleep(380); await press('#tree .tech[data-id="t1"]');
-      const t1 = await page.evaluate(() => ({ tech: [...__strgl.sim.sides[0].tech], foe: [...__strgl.sim.sides[1].tech], gems: __strgl.sim.sides[0].gems, cls: document.querySelector('#tree .tech[data-id="t1"]').className, tip: document.querySelector('#tip').innerText, buy: !!document.querySelector('#rp-act.ready') }));
+      await openOverview(page, press, 0); await sleep(380); await press('#gd-graph .tech[data-id="t1"]');
+      const t1 = await page.evaluate(() => ({ tech: [...__strgl.sim.sides[0].tech], foe: [...__strgl.sim.sides[1].tech], gems: __strgl.sim.sides[0].gems, cls: document.querySelector('#gd-graph .tech[data-id="t1"]').className, tip: document.querySelector('#gd-note').innerText, buy: !!document.querySelector('#guide .rd-confirm, #guide [data-buy]') }));
       assert.deepEqual(t1.tech, [...t0.tech, 't1']); assert.ok(t1.gems < t0.gems - 0.5, 'research must be paid for'); assert.match(t1.cls, /owned/); assert.match(t1.tip, /Researched/); assert.equal(t1.buy, false);
       const frozen = await time(); await sleep(400); assert.equal(await time(), frozen);
-      await press('#rp-close'); await closed('Back should close research');
+      await closeOverview(page, press); await closed('Back, then Resume, returns to the battle');
       const after = { cam: await cam(), speed: await page.evaluate(() => __strgl.speed) };
       assert.deepEqual(after, before, 'closing research must leave the camera and speed alone'); await runs(0.5);
       await drag(VW / 2, VH / 2, VW / 2 - 60, VH / 2); assert.ok(Math.abs((await cam()).x - before.cam.x) > 0.2, 'camera controls must work after closing');
@@ -158,14 +166,15 @@ async function suite(name, opts) {
 
     await step('enemy fortress is view only', async () => {
       const mine = await page.evaluate(() => [...__strgl.sim.sides[0].tech].join());
-      const P = await openKeep(1, 1.6, true); assert.deepEqual([P.open, P.mode, P.side], [true, 'readonly', 1]); assert.match(P.title, /Evil research overview/);
-      await press('#tree .tech[data-id="h1"]');
-      const R = await page.evaluate(() => ({ buy: !!document.querySelector('#rp-act.ready, #research'), note: document.querySelector('#tip .readonly')?.textContent, mode: document.querySelector('#rp-mode').textContent, heroes: [...document.querySelectorAll('.hero b')].map(b => b.textContent), foe: [...__strgl.sim.sides[1].tech].join() }));
-      assert.equal(R.buy, false, 'enemy research must not be buyable'); assert.match(R.note, /view only/); assert.match(R.mode, /Enemy town/); assert.deepEqual(R.heroes, ['Dreadlord', 'Nightstalker', 'Doomcaller']);
-      await page.keyboard.press('w'); await sleep(150); // the Archers hotkey must not buy while the enemy's research is on show
+      const P = await openKeep(1, 1.6, true); assert.deepEqual([P.open, P.mode, P.side, P.buy], [true, 'readonly', 1, false]); assert.match(P.title, /Evil: Research/);
+      await page.$eval('#gd-graph .tech[data-id="h1"]', b => b.scrollIntoView({ block: 'center', inline: 'center' })); await press('#gd-graph .tech[data-id="h1"]');
+      const R = await page.evaluate(() => ({ buy: !!document.querySelector('#guide .rd-confirm, #guide [data-buy]'), note: document.querySelector('#gd-note b')?.textContent, mode: document.querySelector('#gd-status').textContent, foe: [...__strgl.sim.sides[1].tech].join() }));
+      assert.equal(R.buy, false, 'enemy research must not be buyable'); assert.equal(R.note, 'Archers'); assert.match(R.mode, /Enemy town · battle paused · read only/);
+      await page.keyboard.press('w'); await sleep(150); // the Archers hotkey must not buy while the Guide is open
       assert.equal(await page.evaluate(() => [...__strgl.sim.sides[0].tech].join()), mine); assert.equal(await page.evaluate(() => __strgl.sim.sides[1].tech.has('h1') ? 'x' : ''), R.foe.includes('h1') ? 'x' : '');
+      await press('#gd-tab-heroes'); assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#guide .gd-card.hero h5 span')].map(b => b.textContent)), ['Dreadlord', 'Nightstalker', 'Doomcaller']);
       await shot('enemy'); await sleep(200);
-      await tapAt(4, VH / 2); await closed('tapping outside the sheet should close research'); await runs(0.5);
+      await closeOverview(page, press); await closed('Back and Resume return to the battle'); await runs(0.5);
     });
 
     await step('menu pauses, resumes and keeps speed', async () => {
@@ -175,7 +184,7 @@ async function suite(name, opts) {
       await press('#settings [data-speed="2"]'); await press('#resume');
       assert.equal(await page.evaluate(() => document.querySelector('#title').classList.contains('open')), false); assert.equal(await page.evaluate(() => __strgl.speed), 2);
       await runs(1); assert.deepEqual(await cam(), c0, 'resume must keep the camera');
-      await openKeep(0); await page.keyboard.press('Escape'); await closed('Escape');
+      await openKeep(0); await escBack('Escape');
     });
 
     let report;
@@ -193,7 +202,7 @@ async function suite(name, opts) {
       });
       assert.ok(built.n >= 16); assert.deepEqual(built.missing, [], 'building types not placed'); await runs(2);
       await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-      await bring(0); await shot('buildings'); await openKeep(0); await page.keyboard.press('Escape'); await closed('Escape'); // still pickable among the full town
+      await bring(0); await shot('buildings'); await openKeep(0); await escBack('Escape'); // still pickable among the full town
       report = `neutral ${killed.type} died, keep repaired, ${built.n} building types drew on both sides`;
     });
 
@@ -202,10 +211,11 @@ async function suite(name, opts) {
       for (const s of [0, 1]) {
         const P = await openKeep(s, 1.6, true); assert.deepEqual([P.side, P.mode], [s, 'readonly']);
         const was = await page.evaluate(() => __strgl.sim.sides.map(S => [...S.tech].join()).join('|')); await inspectTwice('t1'); assert.equal(await page.evaluate(() => __strgl.sim.sides.map(S => [...S.tech].join()).join('|')), was, 'two taps as a spectator must buy nothing');
-        const R = await page.evaluate(() => ({ buy: !!document.querySelector('#rp-act.ready, #research'), mode: document.querySelector('#rp-mode').textContent, hero: document.querySelector('.hero b').textContent }));
+        await press('#gd-tab-heroes');
+        const R = await page.evaluate(() => ({ buy: !!document.querySelector('#guide .rd-confirm, #guide [data-buy]'), mode: document.querySelector('#gd-status').textContent, hero: document.querySelector('#guide .gd-card.hero h5 span').textContent }));
         assert.equal(R.buy, false, 'spectators must not buy'); assert.match(R.mode, /Spectating/); assert.equal(R.hero, s ? 'Dreadlord' : 'Vanguard');
         if (s) await shot('spectator');
-        await press('#rp-close'); await closed('Back');
+        await closeOverview(page, press); await closed('Back');
       }
     });
 
@@ -213,10 +223,10 @@ async function suite(name, opts) {
       await press('#menu'); await press('#sides [data-side="1"]'); await runs(0.5);
       const first = await keepPt(1); assert.ok(visible(first), 'the evil player must start looking at their own fortress: ' + first);
       let P = await openKeep(1); assert.deepEqual([P.side, P.mode], [1, 'own']);
-      await press('#rp-close'); await tapAt(...await bring(1)); await verifyKeepRadial(page, 1); await press('.rd-opt[data-id="h1"]'); await sleep(350); await press('.rd-confirm'); await openOverview(page, press, 1);
+      await closeOverview(page, press); await tapAt(...await bring(1)); await verifyKeepRadial(page, 1); await press('.rd-opt[data-id="h1"]'); await sleep(350); await press('.rd-confirm'); await openOverview(page, press, 1);
       assert.equal(await page.evaluate(() => __strgl.sim.sides[1].tech.has('h1') && !__strgl.sim.sides[0].tech.has('h1')), true);
-      await press('#rp-close'); await closed('Back');
-      P = await openKeep(0, 1.6, true); assert.deepEqual([P.side, P.mode, P.buy], [0, 'readonly', false]); await page.keyboard.press('Escape'); await closed('Escape'); await runs(1);
+      await closeOverview(page, press); await closed('Back');
+      P = await openKeep(0, 1.6, true); assert.deepEqual([P.side, P.mode, P.buy], [0, 'readonly', false]); await escBack('Escape'); await runs(1);
     });
 
     const urls = await page.evaluate(() => performance.getEntriesByType('resource').map(r => r.name).filter(n => /\.(js|css)(\?|$)/.test(n)));
