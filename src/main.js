@@ -14,7 +14,7 @@ try { view = new View($('#view')); } catch (e) { $('#lead').textContent = 'strgl
 
 // ---------- match setup ----------
 function start(side) {
-  const seed = (Math.random() * 1e6) | 0;
+  const fixed = +new URLSearchParams(location.search).get('seed'), seed = fixed > 0 ? fixed | 0 : (Math.random() * 1e6) | 0; // ?seed=N replays one battlefield
   me = side; over = false; acc = 0; alarmed = -99;
   sim = new Sim({ seed, human: side, rates: side < 0 ? [1, 1] : [0, 1].map(s => s === side ? 1 : rate) });
   view.me = side; view.load(sim); setFollow(true); setSpeed(1); $('#log').replaceChildren();

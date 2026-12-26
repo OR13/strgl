@@ -68,5 +68,7 @@ export function makeMap(seed) {
   for (const [type, list] of Object.entries(PLOTS)) for (const [x, y] of list) clear(x, y, BUILDINGS[type].w, BUILDINGS[type].h);
   clear(MINE[0], MINE[1], 2, 2);
   for(const c of CAMPS) clear(Math.floor(c.x)-1,Math.floor(c.y)-1,3,3);
+  // A trail from each west-bank camp to the middle road (mirrored east), so no camp is sealed in by forest.
+  for(const c of CAMPS) if(c.x<W/2) for(let y=Math.min(c.y|0,H>>1);y<=Math.max(c.y|0,H>>1);y++) clear(c.x|0,y,1,1);
   return { cells, bridge, lane, seed };
 }

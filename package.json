@@ -1,12 +1,13 @@
 {
   "name": "strgl",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node tools/serve.mjs",
     "test": "node tools/test.mjs",
     "test:browser": "node tools/browser-test.mjs",
+    "test:fixture": "node tools/fixture-test.mjs",
     "balance": "node tools/balance.mjs"
   }
 }

@@ -82,10 +82,102 @@ const tests = {
     }
     for (const s of seen) for (const t of Object.keys(UNITS).filter(t=>UNITS[t].building&&!HEROES[t])) assert.ok(s.has(t), t);
   },
-  'neutral camps oppose both sides and pay rewards only on death'(){
+  'neutral camps pay rewards only on death, and only to a hero'(){
     const g=new Sim({seed:4,human:0});assert.equal(g.camps.length,4);assert.equal(g.units.filter(u=>u.s===2).length,10);
-    const c=g.units.find(u=>u.type==='bandit'); const before=g.sides[0].gold;g.hurt(c,c.hp+1,0);g.reap();assert.equal(g.sides[0].gold,before+18);assert.ok(!g.units.includes(c));
-    const t=g.units.find(u=>u.type==='troll'),worker=g.units.find(u=>u.s===1);worker.x=t.x;worker.y=t.y;t.cd=0;const hp=worker.hp;g.stepCreep(t,.05);assert.ok(worker.hp<hp);
+    const c=g.units.find(u=>u.type==='bandit'); const before=g.sides[0].gold,gems=g.sides[0].gems;
+    g.hurt(c,c.hp+1,0);g.reap();assert.equal(c.hp,c.max);assert.equal(g.sides[0].gold,before); // not hero-origin: no wound, no reward
+    g.hurt(c,c.hp-1,0,1,true);g.reap();assert.equal(g.sides[0].gold,before);assert.ok(g.units.includes(c)); // wounded pays nothing
+    g.hurt(c,2,0,1,true);g.reap();assert.equal(g.sides[0].gold,before+18);assert.ok(Math.abs(g.sides[0].gems-gems-.35)<1e-9);assert.ok(!g.units.includes(c));
+    const t=g.units.find(u=>u.type==='troll'),g0=g.sides[1].gold;g.hurt(t,t.hp,1,1,true);g.reap();assert.equal(g.sides[1].gold,g0+35);
+  },
+  'only hero-origin damage wounds neutral creeps: weapons, arrows, spells, blasts, fires, towers, global spells'(){
+    const g=new Sim({seed:4,human:0}),S=g.sides[0];g.waveAt=1e9;
+    const mk=(type)=>{const b=g.buildings.find(b=>b.s===0&&b.type===UNITS[type].building)||g.place(0,UNITS[type].building,0,true);if(HEROES[type]){S.losses[HEROES[type].class]=99;b.train=type;}const u=g.spawn(0,type,b);b.train=null;assert.ok(u,type);return u;};
+    const camp=g.camps[0],creeps=g.units.filter(u=>u.s===2&&u.camp===camp),c=creeps[0],hp=()=>creeps.reduce((a,u)=>a+u.hp,0),full=hp();
+    const settle=()=>{for(let i=0;i<40;i++){g.stepShots(.05);g.stepFires(.05);}};
+    const at=u=>{u.x=c.x+.6;u.y=c.y;return u;};
+    // Ordinary soldiers of every class, by hand and by missile, including the wizard's blast and its lingering fire.
+    S.tech.add('m3');g.place(0,'guild',0,true);
+    for(const type of ['worker','melee','pike','ranged','caster','wizard','heavy']){const u=at(mk(type));g.attack(u,c);settle();assert.equal(hp(),full,type+' wounded a creep');assert.notEqual(g.findTarget(u),c,type+' targets a creep');assert.ok(!g.findTarget(u)||g.findTarget(u).s!==2);u.hp=0;}
+    g.reap();
+    // Global battle magic and raw blasts/fires with no hero behind them.
+    g.blast(c.x,c.y,3,50,0);g.fires.push({x:c.x,y:c.y,r:3,s:0,left:1});g.shots.push({id:g.nextId++,s:1,kind:'meteor',x0:c.x,y0:c.y,h0:9,t:null,tx:c.x,ty:c.y,dmg:34,siege:.6,age:0,life:.1});settle();assert.equal(hp(),full,'global spell or fire wounded a creep');
+    for(let i=0;i<30;i++)g.capstoneSpell(1);assert.ok(g.shots.every(p=>Math.hypot(p.tx-c.x,p.ty-c.y)>3),'battle magic aimed at a creep');g.shots.length=0;
+    // Towers and the keep never fire on creeps.
+    const tower=g.place(0,'tower',0,true);for(const u of creeps){u.x=tower.x+1.5;u.y=tower.y+.5;}
+    for(let i=0;i<60;i++)g.stepBuilding(tower,.05);settle();assert.equal(hp(),full,'a tower wounded a creep');assert.equal(g.shots.length,0);
+    creeps.forEach((u,i)=>{u.x=camp.x+(i-1)*.75;u.y=camp.y;});
+    // Each hero does wound them: champion's blow and cleave, ranger's volley, archmage's fireball, fire and meteor.
+    let last=full;const less=why=>{settle();assert.ok(hp()<last-1,why+' did not wound a creep');last=hp();};
+    const champ=at(mk('champion'));assert.equal(g.findTarget(champ).s,2,'a hero in town hunts creeps');g.attack(champ,c);assert.ok(creeps[1].hp<creeps[1].max,'cleave');less('champion');
+    const ranger=at(mk('ranger'));g.attack(ranger,c);assert.ok(g.shots.length>=2&&g.shots.every(p=>p.hero));less('ranger');
+    const mage=at(mk('archmage'));g.attack(mage,c);assert.ok(g.shots[0].hero);less('archmage fireball');assert.ok(g.fires.length===0||g.fires.every(f=>f.hero));
+    g.fires.push({x:c.x,y:c.y,r:2,s:0,left:.5,hero:true});less('hero fire');
+    g.time=40;mage.cd=9;mage.look=9;mage.target=null;g.stepUnit(mage,.05);assert.ok(g.shots.some(p=>p.kind==='meteor'&&p.hero));less('archmage meteor');
+  },
+  'creeps engage heroes only, and soldiers march past camps'(){
+    const g=new Sim({seed:4,human:0}),S=g.sides[0];g.waveAt=1e9;
+    const camp=g.camps[0],t=g.units.find(u=>u.s===2&&u.camp===camp),worker=g.units.find(u=>u.s===1),b=g.place(0,'barracks',0,true);
+    worker.x=t.x+.3;worker.y=t.y;const sw=g.spawn(0,'melee',b);sw.x=t.x-.3;sw.y=t.y;t.cd=0;
+    const hp=[worker.hp,sw.hp];for(let i=0;i<60;i++)g.stepCreep(t,.05);assert.deepEqual([worker.hp,sw.hp],hp,'creeps must leave non-heroes alone');
+    S.losses.melee=99;b.train='champion';const hero=g.spawn(0,'champion',b);b.train=null;hero.x=t.x+.5;hero.y=t.y;t.cd=0;g.stepCreep(t,.05);assert.ok(hero.hp<hero.max,'creeps fight a hero');
+    // A marching hero only defends themselves; a resting one leaves camps alone.
+    hero.state='march';hero.x=camp.x;hero.y=camp.y+5;assert.ok(!g.findTarget(hero)||g.findTarget(hero).s!==2);
+    hero.state='guard';assert.equal(g.findTarget(hero).s,2);hero.rest=true;assert.ok(!g.findTarget(hero)||g.findTarget(hero).s!==2);
+  },
+  'every camp is reachable, and heroes hunt them between waves for the usual reward'(){
+    for(let seed=1;seed<=150;seed++){const g=new Sim({seed});g.region();for(const c of g.camps)assert.equal(g.regionAt(c.x,c.y),g.mainRegion,`camp ${c.id} sealed in on seed ${seed}`);}
+    const g=new Sim({seed:3,human:0}),S=g.sides[0];g.waveAt=1e9;g.sides[1].gold=0;S.losses.melee=99;
+    const b=g.place(0,'barracks',0,true);b.train='champion';const hero=g.spawn(0,'champion',b);b.train=null;
+    const gold=S.gold,mine=g.camps.filter(c=>c.x<W/2);let paid=0,seen=new Set();
+    for(let i=0;i<240*20&&!mine.every(c=>c.cleared);i++){g.step();for(const e of g.events)if(e.type==='death'&&e.s===2){paid+=e.unit==='troll'?35:18;}g.events.length=0;if(hero.hp>0&&hero.rest)seen.add('rest');assert.ok(hero.hp>0,'hero died hunting at '+g.time);}
+    assert.ok(mine.every(c=>c.cleared),'hero did not clear both camps on their bank in 240s: '+mine.map(c=>c.cleared));assert.equal(paid,3*18+2*35);
+    assert.ok(g.camps.filter(c=>c.x>W/2).every(c=>!c.cleared),'a hero must not cross the river to hunt');
+  },
+  'a marching crowd surrounds its target and everyone gets to fight'(){
+    // 20 swordsmen and 8 archers arrive at the fortress in one column. Deterministic: no random draws are involved.
+    const g=new Sim({seed:5}),foe=g.sides[1],K=foe.keep;g.units=g.units.filter(u=>u.s!==1);foe.gold=0;g.sides[0].gold=0;g.waveAt=1e9;
+    const army=[];for(let i=0;i<28;i++){const type=i<20?'melee':'ranged',b=g.buildings.find(b=>b.s===0&&b.type===UNITS[type].building)||g.place(0,UNITS[type].building,0,true),u=g.spawn(0,type,b);
+      Object.assign(u,{x:43-i*.45,y:18.5,cd:0,jit:((i*7)%5-2)*.1,jit2:((i*3)%5-2)*.1,look:(i%3)*.1,state:'march',lane:1,step:4});army.push(u);}
+    const hp=K.hp;for(let i=0;i<15*20;i++){g.step();g.events.length=0;}
+    const live=army.filter(u=>u.hp>0),fighting=live.filter(u=>u.target&&g.dist(u,u.target)<=g.range(u)),melee=fighting.filter(u=>u.type==='melee'&&u.target===K);
+    const sides=new Set(melee.map(u=>u.x<K.x?'W':u.x>K.x+K.w?'E':u.y<K.y?'N':'S'));
+    assert.ok(fighting.length>=25,`only ${fighting.length}/28 in range after 15s`);assert.equal(sides.size,4,'attackers on '+[...sides].join(''));assert.ok(hp-K.hp>600,'keep damage '+(hp-K.hp));
+    for(let a=0;a<live.length;a++)for(let b=a+1;b<live.length;b++)assert.ok(Math.hypot(live[a].x-live[b].x,live[a].y-live[b].y)>(live[a].r+live[b].r)*.6,'two soldiers stacked on one spot');
+    const slots=melee.map(u=>u.slot).filter(Boolean);for(let a=0;a<slots.length;a++)for(let b=a+1;b<slots.length;b++)assert.ok(Math.hypot(slots[a].ox-slots[b].ox,slots[a].oy-slots[b].oy)>.5,'two soldiers hold one attack position');
+    for(let i=0;i<25*20&&g.winner<0;i++){g.step();g.events.length=0;}assert.equal(g.winner,0,'the crowd should finish the fortress');
+  },
+  'soldiers never freeze on a target they cannot reach, and walk out of sealed pockets'(){
+    // The cause of the stationary piles: an enemy in sight but walled off by forest. Seal one in beside the middle road.
+    const g=new Sim({seed:3});g.waveAt=1e9;g.sides[1].gold=0;g.sides[0].gold=0;
+    for(let y=14;y<=16;y++)for(let x=21;x<=23;x++)g.map.cells[idx(x,y)]=x===22&&y===15?0:2;g.changed();
+    const bait=g.units.find(u=>u.s===1&&u.type==='worker');bait.x=22.5;bait.y=15.5;bait.hp=bait.max=1e6; // workers are never rescued, so it stays put
+    assert.notEqual(g.regionAt(22.5,15.5),(g.region(),g.mainRegion));
+    const b=g.place(0,'barracks',0,true),army=[];for(let i=0;i<10;i++){const u=g.spawn(0,'melee',b);Object.assign(u,{x:17-i*.5,y:18.5,state:'march',lane:1,step:1,look:(i%3)*.1});army.push(u);}
+    assert.equal(g.reachable(army[0],bait),false);
+    for(let i=0;i<14*20;i++){g.step();g.events.length=0;assert.ok(army.every(u=>u.target!==bait),'locked onto an unreachable enemy');}
+    assert.ok(army.every(u=>u.x>30),'column should be past the pocket: '+army.map(u=>u.x.toFixed(0)));
+    // A soldier shoved into the pocket climbs back out rather than being stranded.
+    bait.hp=0;g.reap();const lost=g.spawn(0,'melee',b);lost.x=22.5;lost.y=15.5;lost.state='march';lost.step=1;
+    for(let i=0;i<6*20;i++){g.step();g.events.length=0;}assert.equal(g.regionAt(lost.x,lost.y),g.mainRegion,'still stranded');assert.ok(g.open(lost.x|0,lost.y|0));
+  },
+  'a soldier who cannot make progress gives the target up and picks another'(){
+    const g=new Sim({seed:3});g.waveAt=1e9;g.sides[1].gold=0;g.units=g.units.filter(u=>u.s!==1);
+    const b=g.place(0,'barracks',0,true),u=g.spawn(0,'melee',b),K=g.sides[1].keep,far=g.buildings.find(x=>x.s===1&&x.type==='farm');
+    Object.assign(u,{x:40,y:18.5,state:'march',lane:1,step:5,target:K,still:1.8,look:9});
+    g.stepUnit(u,.05);assert.equal(u.avoid,K);assert.notEqual(u.target,K);assert.equal(u.slot,null);
+    assert.notEqual(g.findTarget(u),K);g.time+=6;u.x=K.x-2;u.y=K.y+1;assert.equal(g.findTarget(u),K,'the grudge expires');
+    assert.notEqual(g.findTarget(u,K),K);assert.ok(far);
+  },
+  'seeded battles keep moving: no stalled piles in three full matches'(){
+    for(const seed of [3,7,11]){
+      const g=new Sim({seed}),last=new Map();let stalled=0,total=0,worst=0,streak=new Map();
+      for(let i=0;i<420*20&&g.winner<0;i++){g.step();g.events.length=0;if(i%40)continue;
+        for(const u of g.units)if(u.s<2&&u.type!=='worker'&&u.hp>0){const p=last.get(u.id);last.set(u.id,[u.x,u.y]);if(!p)continue;total++;
+          const t=u.target,stuck=t&&t.hp>0&&g.dist(u,t)>g.range(u)&&Math.hypot(u.x-p[0],u.y-p[1])<.15&&!(u.slot&&u.slot.rank>0);
+          if(stuck){stalled++;const n=(streak.get(u.id)||0)+1;streak.set(u.id,n);worst=Math.max(worst,n);}else streak.delete(u.id);}}
+      assert.ok(total>2000,'match too short to judge: '+total);assert.ok(stalled/total<.01,`seed ${seed}: ${(100*stalled/total).toFixed(1)}% of soldier time stalled`);assert.ok(worst<=3,`seed ${seed}: a soldier stood stalled for ${worst*2}s`);
+    }
   },
   'heroes spend resources, require class losses and completed buildings'(){
     for(const [type,h] of Object.entries(HEROES)){
