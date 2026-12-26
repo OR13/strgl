@@ -31,7 +31,7 @@ export class Sim {
     this.sides = [0, 1].map(s => ({
       s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
       food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, recruited: 0, built: new Set(), razed: 0, spellAt: 0, think: 0.3 * s, picks: 0,
-      econ: { baked: 0, served: 0, lost: 0 }, // the staffed buildings' ledger: what was made, delivered and lost on the way
+      econ: { baked: 0, served: 0, picked: 0, fruit: 0, lost: 0 }, // the staffed buildings' ledger: what was made, delivered and lost on the way
       mine: s ? { id: -2, x: W - MINE[0] - 2, y: H - MINE[1] - 2, w: 2, h: 2 } : { id: -1, x: MINE[0], y: MINE[1], w: 2, h: 2 },
       plan: this.makePlan(),
     }));
@@ -976,7 +976,7 @@ export class Sim {
   release(u) {
     const c = u.cargo, b = u.job, S = this.sides[u.s], here = !!b && b.hp > 0 && this.buildings.includes(b);
     u.cargo = null;
-    if (c) { if (c.kind === 'flour') S.grain += c.n; else if (c.kind === 'loaf' && here) b.stock++; else S.econ.lost++; }
+    if (c) { if (c.kind === 'flour') S.grain += c.n; else if (c.kind === 'loaf' && here) b.stock++; else if (c.kind === 'basket' && here) b.grow = 1; else S.econ.lost++; } // a basket set down: ripe again, for whoever comes next
     u.job = null; this.resumeGather(u);
   }
   dropCargo(u) { u.cargo = null; this.sides[u.s].econ.lost++; }
@@ -984,6 +984,7 @@ export class Sim {
     const b = u.job;
     if (!this.jobOpen(b)) return this.release(u);
     if (b.type === 'bakery') return this.bakeryJob(u, b, dt);
+    if (b.type === 'orchard') return this.orchardJob(u, b, dt);
   }
   at(u, t, dt, reach = 0.35) { if (this.dist(u, t) > reach) { this.approach(u, t, dt); return false; } return true; } // walks there; true once arrived
   // A loaf goes to a wounded nonhero soldier of the town resting between waves, out of combat for a while; most wounded first.
@@ -1016,6 +1017,20 @@ export class Sim {
       return;
     }
     this.at(u, b, dt, 0.6); // nothing to do: wait by the oven
+  }
+
+  orchardJob(u, b, dt) {
+    const S = this.sides[u.s], J = JOBS.orchard, c = u.cargo;
+    b.grow ||= 0;
+    if (c && c.kind === 'basket') { // to the mill; to the keep while no mill stands. Credited once, on arrival.
+      const to = this.finished(u.s, 'mill') || S.keep;
+      if (this.at(u, to, dt)) { S.grain += c.n; u.cargo = null; S.econ.picked++; S.econ.fruit += c.n; this.emit('basket', { s: u.s, x: u.x, y: u.y }); }
+      return;
+    }
+    if (!this.at(u, b, dt)) return;
+    u.dir = Math.atan2(this.cx(b) - u.x, this.cy(b) - u.y); b.grow = Math.min(1, b.grow + dt / J.grow); // the crop ripens only under the orchardist's hand
+    if (u.cd <= 0) { u.cd = 1.1; u.swing = 0.35; this.emit('tend', { s: u.s, x: this.cx(b), y: this.cy(b) }); }
+    if (b.grow >= 1 - 1e-9) { b.grow = 0; u.cargo = { kind: 'basket', n: J.basket }; }
   }
 
   // ---------- workers ----------

@@ -1374,6 +1374,24 @@ const tests = {
     for(let i=0;i<300*20;i++){g.step();g.events.length=0;if(i%50)continue;for(const S of g.sides){assert.ok(g.buildings.filter(b=>b.s===S.s&&b.type==='bakery'&&b.hp>0).length<=1);for(const b of g.jobs(S.s))assert.ok(g.units.filter(u=>u.job===b&&u.state==='job').length<=1,'two workers at one post');}}
     for(const S of g.sides)assert.ok(S.econ.baked>0,'side '+S.s+' never baked');
   },
+  'orchard and fungus cellar: a crop ripens only while tended, one basket at a time, food credited once at the mill'() {
+    assert.equal(TECH.t5.at,'mill');assert.equal(TECH.t5.building,'orchard');assert.deepEqual(TECH.t5.req,['t1']);assert.ok(unique('orchard'));assert.equal(BUILDINGS.orchard.food,0,'houses nobody');
+    assert.deepEqual(FACTIONS.map(f=>f.buildings.orchard),['Orchard','Fungus cellar']);assert.deepEqual(TECH.t5.name,['Orchard','Fungus cellar']);
+    for(const s of [0,1]){
+      const g=new Sim({seed:9,human:s}),S=g.sides[s],J=JOBS.orchard,dt=.05;
+      const mill=g.place(s,'mill',0,true),b=g.place(s,'orchard',0,true),u=g.spawn(s,'worker',S.keep);u.state='job';u.job=b;
+      const step=n=>{for(let i=0;i<n;i++){g.time+=dt;g.stepUnit(u,dt);}};
+      S.grain=0;step(160);const t0=b.grow;assert.ok(t0>0&&t0<1,'tending');
+      g.release(u);step(200);assert.equal(b.grow,t0,'the crop does not ripen untended');assert.equal(S.grain,0);
+      u.state='job';u.job=b;let n=0,first=-1;for(let i=0;i<120/dt;i++){const before=S.grain;g.time+=dt;g.stepUnit(u,dt);if(S.grain!==before){assert.equal(S.grain-before,J.basket,'one basket, one credit');n++;if(first<0)first=g.time;assert.ok(Math.hypot(u.x-g.cx(mill),u.y-g.cy(mill))<2.5,'credited at the mill');}}
+      assert.ok(n>=3&&n<=Math.floor(120/J.grow),n+' baskets');assert.equal(S.econ.picked,n);assert.equal(S.econ.fruit,n*J.basket);
+      // A basket set down when called away goes back on the trees; one lost with its carrier is gone.
+      step(400);for(let i=0;i<20/dt&&!(u.cargo&&u.cargo.kind==='basket');i++)step(1);assert.ok(u.cargo);const g1=S.grain;g.release(u);assert.equal(b.grow,1);assert.equal(S.grain,g1);
+      u.state='job';u.job=b;step(5);assert.ok(u.cargo&&u.cargo.kind==='basket','picked straight away');const lost=S.econ.lost;u.hp=0;g.reap();assert.equal(S.econ.lost,lost+1);assert.equal(S.grain,g1);
+      // No mill: the basket goes to the keep instead.
+      const v=g.spawn(s,'worker',S.keep);v.state='job';v.job=b;mill.hp=0;g.reap();b.grow=1;const g2=S.grain;for(let i=0;i<60/dt&&S.grain===g2;i++){g.time+=dt;g.stepUnit(v,dt);}assert.equal(S.grain,g2+J.basket);assert.ok(g.dist(v,S.keep)<.5);
+    }
+  },
   'matches end'() { for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), 1800).winner >= 0); },
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {
     const record = (g) => { const calls = []; const pen = { at(x, y, z) { calls.push(['at', x, y, z]); }, box(...a) { calls.push(['box', ...a]); }, put(...a) { calls.push(['put', ...a]); } }; shore(pen, g.map); return calls; };

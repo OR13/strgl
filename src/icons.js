@@ -31,10 +31,12 @@ const MUSIC_ICONS = {
 };
 Object.assign(A, MUSIC_ICONS);
 const TOWN_ICONS = {
+  apple: ['......', '.....n', '....n.', '...rrg', '..rrrr', '.rrwrr', '.rwrrr', '.rrrrr', '.rrrrr', '..rrrr', '...rr.', '......'],
+  shroom: ['......', '...mmm', '.mmmmm', 'mmwmmm', 'mmmmwm', 'kkkkkk', '...ww.', '...ww.', '...ww.', '..www.', '.gggg.', '......'],
   bread: ['......', '......', '......', '....oo', '..ooyy', '.oyyny', '.oynyy', 'oyyyyy', 'onnnnn', '.nnnnn', '......', '......'],
 };
 Object.assign(A, TOWN_ICONS);
-const MAP = { m4: ['lute', 'drum'], a1: ['sword', 'axe'], a2: 'armor', a3: ['horse', 'boar'], h1: 'arrow', h2: 'pike', h3: 'horde', t1: 'tools', t2: 'tower', t3: 'wall', m1: 'heal', m2: 'flame', m3: 'ray', c1: 'drill', c2: ['grace', 'meteor'], l1: 'stag', t4: 'bread' };
+const MAP = { m4: ['lute', 'drum'], a1: ['sword', 'axe'], a2: 'armor', a3: ['horse', 'boar'], h1: 'arrow', h2: 'pike', h3: 'horde', t1: 'tools', t2: 'tower', t3: 'wall', m1: 'heal', m2: 'flame', m3: 'ray', c1: 'drill', c2: ['grace', 'meteor'], l1: 'stag', t4: 'bread', t5: ['apple', 'shroom'] };
 const PAL = { k: '#17141f', w: '#f6f4ea', s: '#b4b8c6', g: '#6b6a7a', y: '#fcc84a', o: '#f58a3c', r: '#bd3427', n: '#7a4e2c', m: '#c98074' };
 export function icon(id, side) {
   const n = MAP[id], rows = A[Array.isArray(n) ? n[side] : n], c = document.createElement('canvas'); c.width = c.height = 12;

@@ -98,6 +98,7 @@ export function drawUnit(p, u, x, y, z, dir, t) {
         p.flat(); const k = u.cargo.kind;
         if (k === 'flour') p.put('blob', 0, .66, -.27, .36, .4, .26, '#eee4cc').box(0, .87, -.27, .14, .06, .1, '#b89b71');
         else if (k === 'loaf') p.put('blob', 0, .62, .3, .3, .16, .2, s ? '#4a2f22' : '#c98a42');
+        else if (k === 'basket') { p.box(0, .5, .32, .4, .2, .28, '#b0793e').box(0, .62, .32, .44, .04, .32, '#8a5a30'); for (const f of [-.1, .1]) p.put('blob', f, .66, .32, .14, .12, .14, s ? '#7c3f8a' : '#d23a2a'); }
       }
       if (u.carry) { p.flat(); if (u.carryKind === 'gold') p.box(0, 0.62, -0.26, 0.34, 0.32, 0.24, '#e8a92c').glow(0, 0.8, -0.26, 0.16, 0.08, 0.14, '#ffd94f'); else p.box(0, 0.62, -0.26, 0.7, 0.18, 0.18, '#8a5a30').box(0, 0.78, -0.26, 0.6, 0.15, 0.15, '#a06d3c'); }
       break;
@@ -489,6 +490,24 @@ export function drawBuilding(p, b, t, night) {
       if (fire) p.glow(.6, .3, .6, .26 * fire, .22 * fire, .04, s ? '#ff5a1a' : '#ff9a3a');
       p.box(-.3, .3, .66, 1.0, .08, .3, BEAM[s]); // the counter
       for (let i = 0; i < n; i++) p.put('blob', -.62 + i * .32, .4, .66, .24, .14, .16, s ? '#4a2f22' : '#c98a42');
+      break;
+    }
+    case 'orchard': { // Good: four fruit trees in a fenced plot; Evil: a dug cellar mound with glowing mushroom beds. Fruit swells with the crop (b.grow) and the trees are bare once picked.
+      const g = b.grow || 0, ripe = g > 0.25 ? Math.min(1, (g - 0.25) / 0.75) : 0;
+      if (!s) {
+        p.box(0, .05, 0, 1.95, .08, 1.95, '#5f8a3a');
+        for (const i of [-.9, .9]) p.box(i, .22, 0, .06, .34, 1.9, WOOD).box(0, .22, i, 1.9, .06, .06, WOOD);
+        for (const [tx, tz] of [[-.45, -.45], [.45, -.45], [-.45, .45], [.45, .45]]) {
+          p.box(tx, .35, tz, .1, .6, .1, '#6b432a').put('blob', tx, .85, tz, .62, .5, .62, '#3f7a35');
+          if (ripe) for (const [fx, fz] of [[-.18, .2], [.2, .12], [0, -.2]]) p.put('blob', tx + fx, .78 + (fx + fz) * .3, tz + fz + .1, .1 * ripe + .02, .1 * ripe + .02, .1 * ripe + .02, '#d23a2a');
+        }
+      } else {
+        p.box(0, .05, 0, 1.95, .08, 1.95, '#2c2224').put('blob', -.2, .25, -.35, 1.5, .75, 1.1, '#3e2c26').box(-.45, .25, .2, .44, .4, .06, '#120d12');
+        for (const [mx, mz] of [[.35, .45], [.65, .1], [.6, .65], [-.1, .6], [.85, .4]]) {
+          const k = .3 + ripe * .7; p.box(mx, .12 * k, mz, .05, .24 * k, .05, '#cfc4a0').put('blob', mx, .26 * k + .04, mz, .22 * k, .1 * k, .22 * k, '#7c3f8a');
+          if (ripe > .5) p.glow(mx, .3 * k, mz, .06, .04, .06, '#c070ff');
+        }
+      }
       break;
     }
     case 'tower': {

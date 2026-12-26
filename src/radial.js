@@ -16,8 +16,9 @@ const unitOf = type => Object.keys(UNITS).find(u => UNITS[u].building === type &
 function jobLine(g, b, F) {
   const J = JOBS[b.type]; if (!J || !b.done) return '';
   if (!g.jobOpen(b)) return '';
-  const w = g.staff(b), who = F.units.worker, c = w && w.cargo, out = [w ? `${who} at work${c ? ' · carrying ' + ({ flour: 'flour', loaf: 'a loaf' }[c.kind] || c.kind) : ''}` : `Waiting for a free ${who.toLowerCase()}`];
+  const w = g.staff(b), who = F.units.worker, c = w && w.cargo, out = [w ? `${who} at work${c ? ' · carrying ' + ({ flour: 'flour', loaf: 'a loaf', basket: 'a basket to the mill' }[c.kind] || c.kind) : ''}` : `Waiting for a free ${who.toLowerCase()}`];
   if (b.type === 'bakery') { out.push(`${b.stock || 0}/${J.stock} loaves`); if (b.dough) out.push(`baking ${Math.floor(100 * b.bake / J.bake)}%`); if (!g.finished(b.s, 'mill')) out.push('needs a standing mill for flour'); }
+  if (b.type === 'orchard') out.push(`crop ${Math.floor(100 * (b.grow || 0))}% · ${g.sides[b.s].econ.fruit} food picked so far`);
   return out.join(' · ');
 }
 export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
