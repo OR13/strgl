@@ -446,7 +446,7 @@ export class Wildlife {
     let f=this.feasts[s],sp=this.spits.find(p=>p.island&&p.s===s);
     // A late hunt cannot reliably butcher, carry and cook a whole animal before the ceremony deadline.
     // Late spectators share carried provisions instead; an early active hunt still finishes normally.
-    const R=this.sim.duel.challenge?.ritual,early=!R||this.sim.time-R.at<24;
+    const R=this.sim.duel.challenge?.ritual,early=!R||R.sideAt?.[s]==null||this.sim.duelFeastAge(s)<24;
     if(!f&&early&&!this.sim.duelFeastEnough(s)&&['melee','pike','ranged'].includes(u.type)&&this.sim.time>=this.feastRetry[s]&&d<.23&&this.feastOpen(u.x|0,u.y|0,s)&&(!sp||(sp.raw<.01&&sp.ready<2))&&S.wood>=SPIT.wood) {
       this.feastRetry[s]=this.sim.time+4;
       const target=this.prey.filter(a=>a.bank===2&&a.homeSide===s&&!a.gone&&a.age>=WILD[a.kind].grow)
@@ -463,7 +463,8 @@ export class Wildlife {
     if(f?.u!==u) {
       const waitingWorker=u.type!=='worker'&&this.sim.units.some(a=>a.s===s&&a.feastWorker&&!a.feastFed&&a.watch&&Math.hypot(a.x-a.watch.x,a.y-a.watch.y)<.23);
       const C=this.sim.duel.challenge,h=this.sim.duel.seat[s],heroWaiting=h!==u&&h?.watch&&!C?.consumers?.[s]?.has(h.id)&&Math.hypot(h.x-h.watch.x,h.y-h.watch.y)<.23;
-      if(sp?.ready>=1&&d<.23&&!heroWaiting&&(!waitingWorker||u===h)&&this.sim.time>=(u.feastEat||0)) {
+      const reserveHero=C&&h&&h!==u&&!C.consumers?.[s]?.has(h.id);
+      if(sp?.ready>=(reserveHero?2:1)&&d<.23&&!heroWaiting&&(!waitingWorker||u===h)&&this.sim.time>=(u.feastEat||0)) {
         sp.ready--; L.eaten++; u.feastEat=this.sim.time+9;u.swing=.32;
         this.sim.duelMeal(u,'hunt');
         this.sim.emit('ration',{s,x:u.x,y:u.y});
