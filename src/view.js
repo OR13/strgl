@@ -475,10 +475,40 @@ export class View {
       sh.fragmentShader = WX.GROUND_FRAG_DECL + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + WX.GROUND_FRAG_MAIN);
     };
     this.ground = new THREE.Mesh(geo, mat); this.ground.receiveShadow = true;
-    this.waterU ||= { sun: { value: new THREE.Color() }, flow: { value: 0 }, rain: { value: 0 }, flash: { value: 0 }, wind: { value: new THREE.Vector2() } };
+    this.waterU ||= { sun: { value: new THREE.Color() }, flow: { value: 0 }, rain: { value: 0 }, flash: { value: 0 }, wind: { value: new THREE.Vector2() }, mouth: { value: new THREE.Vector3() } };
+    const mz=mouthZ(T); this.waterU.mouth.value.set(riverX(mz),mz,bankHalf(mz));
+    // Shared world-space water field: river ribbons and sea evaluate matching colour at their overlap. The estuary is
+    // a broad continuous brackish transition with a broken sediment fan, not a binary sea-colour switch at a mesh edge.
+    const waterFrag = `varying vec2 edge; varying vec3 p; uniform float flow,rain,flash; uniform vec2 wind; uniform vec3 sun,mouth;
+      void main(){
+        vec2 q=floor(p.xz*6.)/6.;
+        float dz=q.y-${(H/2).toFixed(2)}, cx=${MID.toFixed(2)}+${RIVER.amp}*sin(dz*${RIVER.k});
+        float bend=${RIVER.amp*RIVER.k}*cos(dz*${RIVER.k});
+        float split=(1.-smoothstep(12.,24.,abs(dz)));
+        float fork=-sign(q.x-cx)*clamp(dz/13.,-1.,1.)*split*.55;
+        float brackish=smoothstep(mouth.y-14.,mouth.y+13.,q.y);
+        float spread=max(mouth.z,1.)*(.7+brackish*1.7);
+        float plume=(1.-smoothstep(.22,1.0,abs(q.x-mouth.x)/spread))*(1.-smoothstep(.45,1.,brackish))*smoothstep(mouth.y-12.,mouth.y+1.,q.y);
+        vec2 stream=normalize(mix(vec2(bend+fork,1.),vec2(.76,.42),smoothstep(.48,1.,brackish)));
+        vec2 across=vec2(stream.y,-stream.x), local=vec2(dot(q,across),dot(q,stream));
+        vec2 wd=length(wind)>1e-4?normalize(wind):vec2(.7,.7); float wm=length(wind);
+        float a=sin(local.x*2.85+sin(local.y*1.45+flow*.65)*1.05)+sin(local.y*mix(3.15,2.1,brackish)-flow*1.52+sin(local.x*1.8)*1.15)+.22*wm*sin(dot(q,wd)*7.5-flow*3.2);
+        vec2 cg=q*1.25,id=floor(cg),fc=fract(cg)-.5;float h=fract(sin(dot(id,vec2(127.1,311.7)))*43758.5453),ph=fract(flow*.9+h);
+        float rd=length(fc-(vec2(fract(h*13.7),fract(h*29.3))-.5)*.45);
+        float rp=step(.08,rain)*step(h,rain*.85)*step(abs(rd-ph*.42),.055)*(1.-ph);
+        float crest=step(mix(1.78,1.60,clamp(wm+rain*.4,0.,1.)),a);
+        vec3 river=mix(vec3(.027,.105,.205),vec3(.045,.205,.325),smoothstep(-1.2,1.,a));
+        vec3 sea=mix(vec3(.018,.12,.15),vec3(.036,.235,.25),smoothstep(-1.2,1.,a));
+        vec3 c=mix(river,sea,brackish)+vec3(.075,.058,.023)*plume;
+        c=mix(c,mix(vec3(.34,.59,.69),vec3(.40,.67,.66),brackish),clamp(crest*.8+rp*.75,0.,1.));
+        float surf=1.-smoothstep(.12,.68,min(edge.x,edge.y));
+        surf*=smoothstep(-.2,1.2,a)*(.70+.30*sin(local.y*2.7-flow*1.1));
+        c=mix(c,vec3(.60,.76,.70),surf*.76);
+        c+=vec3(.45,.62,.90)*flash*(.16+.35*crest);
+        gl_FragColor=vec4(c*sun,1.);
+      }`;
     this.water = new THREE.Mesh(waterSurface(T), new THREE.ShaderMaterial({
-      side: THREE.DoubleSide, uniforms: this.waterU, vertexShader: 'attribute vec2 aEdge; varying vec2 edge; varying vec3 p; void main(){ edge = aEdge; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: 'varying vec2 edge;\n' + WX.WATER_FRAG.replace('gl_FragColor =', 'float sea = step(99.,edge.y); c = mix(c,vec3(.018,.17,.25),sea*.55); c = mix(c, vec3(.58,.78,.74), (1. - smoothstep(.12,.54,min(edge.x,edge.y))) * smoothstep(-.5,1.,a)); gl_FragColor =') }));
+      side: THREE.DoubleSide, uniforms: this.waterU, vertexShader: 'attribute vec2 aEdge; varying vec2 edge; varying vec3 p; void main(){ edge = aEdge; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader:waterFrag }));
     this.backdrop=new THREE.Mesh(backdropGeometry(T),new THREE.MeshLambertMaterial({vertexColors:true})); this.backdrop.receiveShadow=true;
     this.scene.add(this.ground, this.water,this.backdrop);
   }
