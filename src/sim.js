@@ -2,7 +2,7 @@
 import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES, GOD_POWERS, GOD_POWER_IDS, GOD, HOMES } from './data.js';
 import { W, H, MID, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, bankHalf, ISLE, DUEL_STANDS, courtCells, TOWN, GARDEN } from './map.js';
 import { Wildlife } from './wildlife.js';
-import { Social } from './social.js';
+import { Social, PIG_RITUAL } from './social.js';
 import { Pets } from './pets.js';
 import { Civilians } from './civilians.js';
 import { Naval, SHIPS } from './naval.js';
@@ -2256,7 +2256,7 @@ export class Sim {
       for (let n = 0; n < count; n++) {
         const hx = this.cx(b), hy = this.cy(b); let x = hx, y = hy + 1.5;
         for (let i = 0; i < 30; i++) { const a = r() * 6.283, d = 1.5 + r() * 2, ax = hx + Math.cos(a) * d, ay = hy + Math.sin(a) * d; if (free(ax, ay)) { x = ax; y = ay; break; } }
-        this.animals.push({ id: this.animals.length + 1, s: b.s, kind, hx, hy, bound: ANIMAL_BOUND, x, y, px: x, py: y, dir: r() * 6.283, tx: null, ty: 0, wait: r() * 3, moving: 0, peck: 0 });
+        this.animals.push({ id: this.animals.length + 1, s: b.s, kind, hx, hy, bound: ANIMAL_BOUND, x, y, px: x, py: y, dir: r() * 6.283, tx: null, ty: 0, wait: r() * 3, moving: 0, peck: 0, ...(kind==='pig'?{type:'pig',hp:PIG_RITUAL.hp,max:PIG_RITUAL.hp,r:PIG_RITUAL.radius,cd:0,swing:0,flash:0,socialAt:this.time+15,born:this.time,blood:0}: {}) });
       }
     }
     for (const a of this.animals) {
@@ -2267,6 +2267,7 @@ export class Sim {
         if (best) { const v = Math.min(bd, dt); a.x += (best[0] - a.x) / bd * v; a.y += (best[1] - a.y) / bd * v; a.dir = Math.atan2(best[0] - a.x, best[1] - a.y); a.moving = 1; }
         a.tx = null; continue;
       }
+      if (this.social.actPig(a,dt)) continue;
       if (a.wait > 0) { a.wait -= dt; a.peck = a.wait > 0 && a.wait < 1.6 ? 1 : 0; continue; }
       if (a.tx == null) { // somewhere new, between about one and four steps from the farm
         for (let i = 0; i < 4 && a.tx == null; i++) { const ang = r() * 6.283, d = 1.4 + r() * (a.bound - 1.4), x = a.hx + Math.cos(ang) * d, y = a.hy + Math.sin(ang) * d; if (free(x, y) && this.clearLine(a, x, y)) { a.tx = x; a.ty = y; } }
@@ -2276,7 +2277,7 @@ export class Sim {
       if (d < 0.12) { a.tx = null; a.wait = 1 + r() * (a.kind === 'pig' ? 5 : 3); continue; }
       // Turn gradually and walk the way they face, so paths curve instead of snapping.
       let turn = Math.atan2(dx, dy) - a.dir; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); a.dir += clamp(turn, -3.2 * dt, 3.2 * dt);
-      const v = Math.min(d, (a.kind === 'pig' ? 0.5 : 0.8) * dt * Math.max(0.25, Math.cos(turn))), nx = a.x + Math.sin(a.dir) * v, ny = a.y + Math.cos(a.dir) * v;
+      const v = Math.min(d, (a.kind === 'pig' ? 0.5*(1+PIG_RITUAL.gain*(a.blood||0)) : 0.8) * dt * Math.max(0.25, Math.cos(turn))), nx = a.x + Math.sin(a.dir) * v, ny = a.y + Math.cos(a.dir) * v;
       const out = Math.hypot(nx - a.hx, ny - a.hy);
       if (!clear(nx, ny) || (out > a.bound && out > Math.hypot(a.x - a.hx, a.y - a.hy))) { a.tx = null; a.wait = 0.3; continue; } // never onto a plot, never further out than its bound
       a.x = nx; a.y = ny; a.moving = 1;

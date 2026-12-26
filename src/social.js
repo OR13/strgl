@@ -30,9 +30,14 @@ export const SOCIAL = {
   yieldGain: 0.5, yieldCap: 1, yieldPeer: 0.75, // a brawl: half a level each, never past one level, only against a partner at least 3/4 one's own size
   floor: 0.3, reach: 1.2, // a brawl blow never takes anyone below 30% health; even archers and casters close to arm's length
 };
+export const PIG_RITUAL = { hp: 48, radius: .22, recovery: .8, cooldown: 1.3, gain: .25 };
 export const BRAWLERS = ['worker', 'melee', 'pike', 'heavy']; // the grown-ups a little skeleton may dare (civilians.js)
 export const FIGHTERS = ['worker', 'melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy', 'bard', 'champion', 'ranger', 'archmage']; // every Evil adult who may brawl off duty
 const K = SOCIAL, ARMOURED = ['melee', 'pike', 'heavy'];
+const isPig = u => u.kind === 'pig' && u.s === EVIL && u.type === 'pig';
+const rival = u => isPig(u) ? 'pig:' + u.id : u.id; // separate persistent livestock ids from soldier ids
+const peers = (a,b) => isPig(a) !== isPig(b) || (!isPig(a) && !isPig(b) && Math.min(a.max,b.max)>=K.yieldPeer*Math.max(a.max,b.max));
+const fought = (a,b) => a.brawled?.has(rival(b)) || b.brawled?.has(rival(a));
 const key = (a, b) => a < b ? a + ':' + b : b + ':' + a;
 
 export class Social {
@@ -57,6 +62,7 @@ export class Social {
   // Off duty and unhurried: a soldier waiting in the ranks with no enemy in mind, a worker gathering. Never anyone
   // marching, fighting, building, repairing, eating, lost, or sent on a town errand (u.errand, reserved for those).
   free(u) {
+    if (isPig(u)) return u.hp > 0 && this.sim.animals.includes(u) && this.sim.open(u.x|0,u.y|0);
     if (u.hp <= 0 || u.s > 1 || u.lost || u.errand || u.summon) return false;
     // Heroes and musicians are off duty only while the sim finds them nothing to do (no camp, isle, rival, meal or
     // tune): sim marks u.easy each tick it hands them to act(); a stale mark means duty called them away.
@@ -68,6 +74,7 @@ export class Social {
   idle(u) {
     const g = this.sim, t = g.time;
     if (!this.free(u) || u.social || t < (u.socialAt ?? u.born + 15) || u.grief > t) return false;
+    if (isPig(u)) return u.hp >= u.max*K.duelHp && (u.blood||0)<K.yieldCap;
     return u.type === 'worker' ? !u.carry : (HEROES[u.type] || u.drill === 'dress') && g.waveAt - t > 14;
   }
   // The town is under attack, or was moments ago.
@@ -103,20 +110,29 @@ export class Social {
     this.next[s] = t + this.span(duel ? K.duelRetry : K.talkEvery);
     if (this.quiet || this.emergency(s) || this.pairs.filter(p => p.s === s).length >= (duel ? 1 : K.maxTalks)) return;
     const pool = g.units.filter(u => u.s === s && this.idle(u) && (!duel || (FIGHTERS.includes(u.type) && (u.blood || 0) < K.yieldCap && u.hp >= u.max * K.duelHp)));
-    if (pool.length < 2) return;
+    if (!pool.length || (!duel && pool.length < 2)) return;
     const a = pool[(this.rand() * pool.length) | 0], worker = a.type === 'worker';
     if (duel) { // never thin a town that is already short of hands or of soldiers
       const n = g.units.filter(u => u.s === s && u.hp > 0 && !HEROES[u.type] && (u.type === 'worker') === worker).length;
       if (n < (worker ? K.minWorkers : K.minSoldiers)) return;
     }
     const c = g.regionAt(a.x, a.y); let b = null, bd = K.near;
-    for (const o of pool) if (o !== a && (o.type === 'worker') === worker && g.regionAt(o.x, o.y) === c && (!duel || (Math.min(a.max,o.max)>=K.yieldPeer*Math.max(a.max,o.max) && !a.brawled?.has(o.id) && !o.brawled?.has(a.id)))) {
+    for (const o of pool) if (o !== a && (o.type === 'worker') === worker && g.regionAt(o.x, o.y) === c && (!duel || (peers(a,o) && !fought(a,o)))) {
       const d = Math.hypot(o.x - a.x, o.y - a.y) - (o.id === a.friend ? 3 : 0); // an old friend is worth a longer walk
       if (d < bd) { bd = d; b = o; }
+    }
+    // Pigs stay where they root; the adult comes to them. Only readily accessible, eligible nearby pigs are
+    // challenged and the normal single-bout limit, army reserves, rest and emergency rules still apply.
+    if(duel){
+      const pig=g.animals.filter(o=>isPig(o)&&this.idle(o)&&!fought(a,o)&&g.regionAt(o.x,o.y)===c&&Math.hypot(o.x-a.x,o.y-a.y)<K.near)
+        .sort((a,b)=>a.id-b.id)[0];
+      if(pig&&(!b||this.rand()<.35))b=pig;
     }
     if (b) this.start(duel ? 'duel' : 'talk', a, b);
   }
   start(kind, a, b) {
+    if(a.s!==b.s||a.kind==='chicken'||b.kind==='chicken')return null;
+    if((isPig(a)||isPig(b))&&(kind!=='duel'||a.s!==EVIL||b.s!==EVIL||!peers(a,b)))return null;
     const t = this.sim.time, p = { kind, s: a.s, a, b, phase: 'meet', at: t, until: t + K.meetTime, speaker: null, sayAt: 0, over: false, why: null };
     a.social = b.social = p; this.pairs.push(p);
     if (kind === 'duel') { this.stats.duels++; this.next[a.s] = t + this.span(K.duelEvery); this.sim.emit('challenge', { s: a.s, x: a.x, y: a.y, tx: b.x, ty: b.y }); }
@@ -154,31 +170,44 @@ export class Social {
       }
       face(); return true;
     }
-    if (g.dist(u, o) > Math.min(g.range(u), K.reach)) { g.approach(u, o, dt); return true; }
+    if (g.dist(u, o) > Math.min(g.range(u), isPig(o) ? .45 : K.reach)) { g.approach(u, o, dt); return true; }
     if (p.phase === 'meet') { p.phase = 'fight'; p.until = g.time + K.duelTime; }
     face();
     if (u.cd <= 0) this.strike(p, u, o);
+    return true;
+  }
+  // The animal never becomes a soldier or leaves its farm. It pauses its wandering, faces the challenger and
+  // delivers a headbutt only once they have met. Recovery and model animation are updated by stepAnimals.
+  actPig(u,dt) {
+    if(u.kind!=='pig'||u.type!=='pig')return false;
+    const p=u.social,g=this.sim;
+    u.cd=Math.max(0,(u.cd||0)-dt);u.swing=Math.max(0,(u.swing||0)-dt);u.flash=Math.max(0,(u.flash||0)-dt);
+    if(!p||p.over){u.hp=Math.min(u.max,u.hp+dt*PIG_RITUAL.recovery);return false;}
+    if(!this.holds(p)||this.emergency(p.s)){this.end(p,'broken');return false;}
+    const o=p.a===u?p.b:p.a;
+    u.dir=Math.atan2(o.x-u.x,o.y-u.y);u.tx=null;u.peck=0;
+    if(p.phase==='fight'&&g.dist(o,u)<=.6&&u.cd<=0)this.strike(p,u,o);
     return true;
   }
   // One brawl blow, on the chosen opponent and nobody else, applied directly (never through sim.hurt or a missile: no
   // splash, burn, drain, hero credit or kill) and clamped to the floor, so nobody ever dies of it, then or later.
   strike(p, u, o) {
     if(p.over||u.hp<=0||o.hp<=0||this.emergency(p.s)){this.end(p,'broken');return;}
-    const g = this.sim, base = Math.max(g.dmg(u), UNITS.worker.dmg) * (u.type === 'pike' && o.type === 'heavy' ? 2 : 1); // a drummer still has fists
-    u.cd = g.cooldown(u); u.swing = 0.35; u.dir = Math.atan2(o.x - u.x, o.y - u.y);
+    const g = this.sim, base = (isPig(u) ? 5*(1+K.bloodDmg*(u.blood||0)) : Math.max(g.dmg(u), UNITS.worker.dmg)) * (u.type === 'pike' && o.type === 'heavy' ? 2 : 1); // a drummer still has fists
+    u.cd = isPig(u) ? PIG_RITUAL.cooldown : g.cooldown(u); u.swing = 0.35; u.dir = Math.atan2(o.x - u.x, o.y - u.y);
     const d = Math.max(0, Math.min(Math.max(o.max*.085,Math.min(o.max*.18,base*this.armour(o))), o.hp - o.max * K.floor));
     o.hp -= d; o.flash = 0.12; o.calm = g.time;
     g.emit('hit', { x: (u.x + o.x) / 2, y: (u.y + o.y) / 2, heavy: u.type === 'heavy', duel: true });
     if (o.hp < o.max * K.yieldAt) {
       this.stats.yields++; g.emit('yield', { s: o.s, x: o.x, y: o.y });
       this.end(p, 'yield');
-      if(Math.min(u.max,o.max)>=K.yieldPeer*Math.max(u.max,o.max)&&!u.brawled?.has(o.id)&&!o.brawled?.has(u.id))for (const [x, y] of [[u, o], [o, u]]) this.honour(x, y); // only now, the brawl honestly completed: both are blooded
+      if(peers(u,o)&&!fought(u,o))for (const [x, y] of [[u, o], [o, u]]) this.honour(x, y); // only now, the brawl honestly completed: both are blooded
     }
   }
   honour(u, o) {
     const b = u.blood || 0, seen = u.brawled ||= new Set();
-    if (u.hp <= 0 || b >= K.yieldCap || o.max < u.max * K.yieldPeer || seen.has(o.id)) return; // capped, peers only, once per partner
-    seen.add(o.id); u.blood = Math.min(K.yieldCap, b + K.yieldGain); this.stats.honours++;
+    if (u.hp <= 0 || b >= K.yieldCap || !peers(u,o) || seen.has(rival(o))) return; // capped, peers only, once per partner
+    seen.add(rival(o)); u.blood = Math.min(K.yieldCap, b + K.yieldGain); this.stats.honours++;
     this.sim.emit('blooded', { s: u.s, unit: u.type, x: u.x, y: u.y, blood: u.blood, yield: true });
   }
 

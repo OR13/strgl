@@ -1216,11 +1216,12 @@ export function drawAnimal(p, a, x, y, z, dir, t) {
   const go = a.moving ? Math.sin(t * 9 + a.id) : 0, dip = a.peck ? Math.max(0, Math.sin(t * (a.kind === 'pig' ? 3 : 9) + a.id)) : 0;
   if (a.kind === 'pig') {
     // Domestic pigs have pale rose skin even under Evil's cool, dim lighting; darker snout, ears and hooves.
-    const c = ['#ebaaa5', '#ffc6b9', '#d98683', '#995d60'];
-    p.at(x, y, z, dir, 1.15).box(0, .2, 0, .26, .24, .4, c[0]).box(0, .21 - dip * .07, .25, .2, .18, .16, c[1]).box(0, .18 - dip * .09, .35, .11, .08, .06, c[2]).box(-.07, .32 - dip * .05, .2, .05, .06, .05, c[2]).box(.07, .32 - dip * .05, .2, .05, .06, .05, c[2]).box(0, .26, -.22, .04, .04, .06, c[2]);
+    const c = a.flash>0?['#f4b4ad','#ffd3bf','#d98683','#995d60']:['#ebaaa5', '#ffc6b9', '#d98683', '#995d60'];
+    const ram = a.swing>0 ? Math.sin(Math.PI*Math.min(1,a.swing/.35))*.09 : 0;
+    p.at(x, y+ram*.45, z, dir, 1.15).box(0, .2, ram, .26, .24, .4, c[0]).box(0, .21 - dip * .07, .25+ram, .2, .18, .16, c[1]).box(0, .18 - dip * .09, .35+ram, .11, .08, .06, c[2]).box(-.07, .32 - dip * .05, .2, .05, .06, .05, c[2]).box(.07, .32 - dip * .05, .2, .05, .06, .05, c[2]).box(0, .26, -.22, .04, .04, .06, c[2]);
     for (const k of [-1, 1]) {
-      p.box(k * .026, .18 - dip * .09, .382, .017, .019, .012, '#784952');
-      p.box(k * .102, .244 - dip * .07, .281, .016, .023, .021, '#432c30');
+      p.box(k * .026, .18 - dip * .09, .382+ram, .017, .019, .012, '#784952');
+      p.box(k * .102, .244 - dip * .07, .281+ram, .016, .023, .021, '#432c30');
     }
     for (const [lx, lz, k] of [[-.09, .13, 1], [.09, .13, -1], [-.09, -.13, -1], [.09, -.13, 1]]) p.bend(lx, .1, lz, go * k * .6).box(0, -.04, 0, .07, .13, .07, c[3]);
   } else {
