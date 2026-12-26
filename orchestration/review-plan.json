@@ -1,0 +1,37 @@
+{
+  "slug": "strgl-example-review",
+  "goal": "Review a local STRGL candidate without changing or publishing it.",
+  "tasks": [
+    {
+      "id": "gameplay-review",
+      "agent": "claude-gameplay-reviewer",
+      "harness": "claude",
+      "acp_mode": "default",
+      "model": "opus#high",
+      "prompt": "gameplay-review.txt",
+      "expected": "Strict JSON describing actual findings, evidence and limitations.",
+      "json": {
+        "required": ["decision", "findings", "checks", "limitations"],
+        "equals": {"project": "STRGL"}
+      },
+      "timeout_seconds": 180,
+      "attempts": 1
+    },
+    {
+      "id": "independent-review",
+      "agent": "codex-integration-reviewer",
+      "harness": "codex",
+      "acp_mode": "read-only",
+      "model": "gpt-6.2-astra#high",
+      "prompt": "independent-review.txt",
+      "needs": ["gameplay-review"],
+      "expected": "Independent strict JSON review of the producer's exact result.",
+      "json": {
+        "required": ["decision", "findings", "checks", "limitations"],
+        "equals": {"project": "STRGL"}
+      },
+      "timeout_seconds": 180,
+      "attempts": 1
+    }
+  ]
+}

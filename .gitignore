@@ -1,2 +1,37 @@
 .DS_Store
 node_modules/
+
+# Machine-local agent state, task journals, and tool artifacts
+.ahu/
+.maya/
+.claude/
+.codex/
+.opencode/
+.agy/
+.grok/
+.worktrees/
+scratch/
+tmp/
+artifacts/
+screenshots/
+test-results/
+playwright-report/
+coverage/
+*.log
+*.jsonl
+*.sqlite
+*.sqlite-*
+*.local.json
+*.local.toml
+
+# Local credentials and environment overrides; tracked examples must be inert.
+.env
+.env.*
+!.env.example
+.envrc
+*.pem
+*.key
+*.p12
+*.pfx
+credentials.json
+secrets.json
