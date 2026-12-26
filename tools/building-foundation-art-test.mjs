@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict';
+import * as THREE from '../vendor/three.module.js';
+import {Sim} from '../src/sim.js';
+import{buildingArt,drawBuilding,drawBuildingFooting,EARTHEN_BUILDINGS,Pen}from '../src/models.js';
+import{groundY}from '../src/view.js';
+const kinds=['box','blob','drum','cone','pyr','glow','flat','crystal'];
+function capture(fn){const parts=[];const p=new Pen(Object.fromEntries(kinds.map(k=>[k,{add(m,c){parts.push({k,m:m.clone(),c:c.getHexString()});}}])));fn(p);return parts;}
+const seen=new Map();
+for(const seed of [1,3,7,23,73,127]){
+ const g=new Sim({seed,wildlife:false});
+ for(const s of [0,1])for(const type of EARTHEN_BUILDINGS){
+  const b=g.finished(s,type)||g.place(s,type,0,true),snapshot=JSON.stringify(b);
+  assert(b&&b.done);
+  const sample=(x,z)=>groundY(g.map.terrain,x,z),art=buildingArt(b,seed,sample);
+  assert.deepEqual(art,buildingArt(b,seed,sample));assert.equal(JSON.stringify(b),snapshot);
+  const tag=s+':'+type,variants=seen.get(tag)||new Set();variants.add(art.variant);seen.set(tag,variants);
+  assert(art.parts.length>=6&&art.parts.length<=24);
+  for(const o of art.parts){
+   assert.equal(o.bed,sample(o.x,o.z));assert(o.y+o.h/2>o.bed&&o.y-o.h/2<=o.bed+.025,'not hovering');
+  }
+  const f=capture(p=>drawBuildingFooting(p,art));
+  for(const o of f){
+    for(const i of [-.5,.5])for(const j of [-.5,.5]){
+      const q=new THREE.Vector3(i,0,j).applyMatrix4(o.m);
+      assert(q.x>=b.x-.025&&q.x<=b.x+b.w+.025&&q.z>=b.y-.025&&q.z<=b.y+b.h+.025,tag+' foundation stays in plot '+q.toArray());
+    }
+  }
+  const first=capture(p=>drawBuilding(p,b,1,0,art)),again=capture(p=>drawBuilding(p,b,1,0,art));
+  assert.deepEqual(first.map(r=>[r.c,r.m.toArray()]),again.map(r=>[r.c,r.m.toArray()]));
+  assert(first.length<=170&&first.every(o=>o.m.toArray().every(Number.isFinite)));
+  const future=capture(p=>drawBuilding(p,{...b,done:false,progress:0},1,0,art));
+  assert(future.length<first.length&&future.length<=10,'no prebuilt decorative foundation on unfunded site');
+ }
+}
+for(const [key,variant]of seen){console.log(key,[...variant]);assert(variant.size>=2,'seeded roof/foundation variation');}

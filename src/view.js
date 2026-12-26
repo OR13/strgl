@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawPierCell, drawBoardwalkCell, drawPortPlatform, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent } from './models.js';
+import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, buildingArt, drawPierCell, drawBoardwalkCell, drawPortPlatform, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent } from './models.js';
 import { islandScorch } from './habitat.js';
 export { islandScorch } from './habitat.js';
 import { drawCoastalWildlife } from './coastal-view.js';
@@ -840,7 +840,7 @@ export class View {
   }
 
   load(sim) {
-    this.sim = sim; this.pitStains=[]; this.bits = []; this.flashes = []; this.heat = []; this.sway = []; this.fx = [];
+    this.sim = sim; this.buildingArtCache=new WeakMap(); this.pitStains=[]; this.bits = []; this.flashes = []; this.heat = []; this.sway = []; this.fx = [];
     if (this.ground) { this.scene.remove(this.ground, this.water, this.backdrop, this.waterfall, this.swash); this.swash?.geometry.dispose(); this.swash?.material.dispose(); this.waterfall?.geometry.dispose(); this.waterfall?.material.dispose(); this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose(); this.water?.geometry.dispose(); this.water?.material.dispose(); this.backdrop?.geometry.dispose(); this.backdrop?.material.dispose(); }
     this.weather = new WX.Weather(rng(sim.map.seed + WX.WEATHER_SEED)); this.weather.mix = this.weatherOpts.enabled ? 1 : 0;
     const T = WX.riverTable(riverX, -PAD, H + PAD * 2);
@@ -2298,7 +2298,11 @@ export class View {
         if(path.some(c=>sim.map.cells[c]===WATER&&!sim.pierBuilt[c]))continue;
         drawPortPlatform(p,b,(x,z)=>groundY(sim.map.terrain,x,z));
       }
-      drawBuilding(p, b, t, night);
+      // Geometry/material choices are seeded once per actual structure. Ground
+      // anchors remain stable as weather animates; no gameplay RNG or state.
+      const cache=this.buildingArtCache||(this.buildingArtCache=new WeakMap());
+      let art=cache.get(b);if(!art){art=buildingArt(b,sim.map.seed,(x,z)=>groundY(sim.map.terrain,x,z));cache.set(b,art);}
+      drawBuilding(p,b,t,night,art);
       if(b.done&&b.type==='farm'){
         const K=PASTURE_WEAR.res,seed=(sim.map.seed+Math.imul(b.slot+1,29))>>>0,ground=(x,z)=>groundY(sim.map.terrain,x,z);
         const wear=(x,z)=>sim.pasture.bytes[(z*K|0)*W*K+(x*K|0)]/255;

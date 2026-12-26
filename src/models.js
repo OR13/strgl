@@ -558,9 +558,81 @@ export function drawPortPlatform(p,b,height){
   const l=rows*.2;
   p.at(cx,0,b.y+l*.5).box(-b.w*.46,-.13,0,.15,.19,l,wet).box(b.w*.46,-.13,0,.15,.19,l,wet);
 }
-export function drawBuilding(p, b, t, night) {
+// Land-building art is deterministic from the actual world and plot identity,
+// not animation time, AI/random streams, or resources. The full foundation is
+// sampled once per building by the view; no terrain queries per frame.
+export const EARTHEN_BUILDINGS=Object.freeze(['keep','farm','barracks','tavern']);
+export function buildingArt(b,worldSeed=0,ground=()=>0){
+  let h=(worldSeed>>>0)^Math.imul(b.id||0,0x9e3779b1)^Math.imul(b.x+1,0x85ebca6b)^Math.imul(b.y+1,0xc2b2ae35)^Math.imul((b.slot||0)+1,0x27d4eb2f);
+  for(const c of b.type)h=Math.imul(h^c.charCodeAt(0),0x85ebca6b);
+  let xh=h>>>0; const dice=()=>{xh=Math.imul(xh^xh>>>16,0x7feb352d);xh=Math.imul(xh^xh>>>15,0x846ca68b);return ((xh^xh>>>16)>>>0)/4294967296;};
+  const variant= Math.floor(dice()*3),wear=dice(),pitch=.90+dice()*.20,trim=dice(),parts=[];
+  if(!EARTHEN_BUILDINGS.includes(b.type))return{variant,wear,pitch,trim,parts};
+  const cx=b.x+b.w/2,cz=b.y+b.h/2,s=b.s,stone=s?['#55463c','#625247','#423a36']:['#8d8876','#a49a82','#77776d'];
+  const soil=s?['#55443a','#634c3c','#483b34']:['#93784c','#a58a60','#85724e'];
+  const add=(kind,dx,dz,w,d,top,color,tilt=0)=>{
+    // Every individual footing lives on its sampled ground. The buried lower
+    // portion ties it into rough soil rather than resembling a lifted tile.
+    const ex=(Math.abs(Math.cos(tilt))*w+Math.abs(Math.sin(tilt))*d)*.5,ez=(Math.abs(Math.cos(tilt))*d+Math.abs(Math.sin(tilt))*w)*.5;
+    const xx=Math.max(b.x+ex,Math.min(b.x+b.w-ex,cx+dx)),zz=Math.max(b.y+ez,Math.min(b.y+b.h-ez,cz+dz)),y=ground(xx,zz),thick=Math.max(kind==='box'?.19:.092,top-y+.045);
+    parts.push({kind,x:xx,z:zz,y:Math.max(y+.028,top)-thick*.49,w,d,h:thick,c:color,tilt,bed:y});
+  };
+  const earth=(dx,dz,w,d)=>add('blob',dx,dz,w,d,.015,soil[Math.floor(dice()*3)],(dice()-.5)*.19);
+  if(b.type==='farm'){
+    // Footprint is an old, asymmetric beaten yard, never a square platform.
+    for(const [dx,dz,w,d]of [[-.10,.00,1.66,1.46],[-.46,.34,.83,.65],[.49,.32,.72,.79],[.18,.64,.70,.46]])
+      earth(dx+(dice()-.5)*.09,dz+(dice()-.5)*.09,w*(.94+dice()*.08),d*(.94+dice()*.08));
+    // Isolated low stones under the shelter posts enlarge the earthy footing
+    // without laying an artificial road or blocking the trough.
+    for(const dx of [-.61,.61])add('blob',dx,-.54,.34,.30,.044,stone[0],dice()*.3);
+  }else if(!s){
+    const w=b.type==='keep'?2.72:b.type==='barracks'?2.53:1.62,d=b.type==='keep'?2.64:b.type==='barracks'?1.43:1.33,zz=b.type==='keep'?-.04:-.17;
+    // Chamfered stepped perimeter courses, uneven sized limestone blocks.
+    // The center of the footing under the wall is flush earth; the visible
+    // course is made of individual overlapping mortared stones.
+    const seg=Math.ceil(w/.57),len=w/seg;
+    for(const sign of [-1,1])for(let i=0;i<seg;i++){
+      const dx=-w/2+len*(i+.5),z=zz+sign*d*.47;
+      if(sign>0&&Math.abs(dx)<.42)continue; // doorway joins ground naturally
+      add('box',dx,z,len*(.93+dice()*.05),.22+dice()*.08,.09+dice()*.045,stone[(i+variant)%3],(dice()-.5)*.07);
+    }
+    const ds=Math.ceil(d/.54),dl=d/ds;
+    for(const side of [-1,1])for(let i=0;i<ds;i++){
+      const dz=zz-d/2+dl*(i+.5);
+      add('box',side*w*.47,dz,.24+dice()*.08,dl*(.92+dice()*.055),.08+dice()*.035,stone[(i+variant+1)%3],(dice()-.5)*.07);
+    }
+    // Footing shoulders crumble into tiny stones and moss, staying inside
+    // the actual plot. No broad raised pad over the surrounding ground.
+    for(const sign of [-1,1]){
+      earth(sign*w*.40,zz+d*.42,.37,.28);
+      if(dice()<.67)add('blob',sign*w*.42,zz+d*.41,.20+dice()*.09,.16,.062,['#65734c','#75835a','#58684a'][variant],dice()*.24);
+    }
+  }else{
+    const rx=b.type==='keep'?1.21:b.type==='barracks'?1.22:.74,rz=b.type==='keep'?1.20:b.type==='barracks'?.67:.72;
+    const count=b.type==='keep'?12:10;
+    // Tribal circles rise from packed earth, irregular boulders and timber
+    // sockets rather than a mechanical identical disk. Break at south gate.
+    earth(0,-.06,Math.min(b.w*.89,rx*2.10),Math.min(b.h*.87,rz*2.20));
+    for(let i=0;i<count;i++){
+      const a=(i+.12*(dice()-.5))*Math.PI*2/count;
+      if(Math.cos(a)>.76&&Math.abs(Math.sin(a))<.62)continue;
+      add('blob',Math.sin(a)*rx,Math.cos(a)*rz-.08,.29+dice()*.17,.26+dice()*.15,.065+dice()*.10,stone[(i+variant)%3],a*.31);
+      if(i%4===variant&&dice()<.58)add('blob',Math.sin(a)*rx*.92,Math.cos(a)*rz*.91-.08,.20,.14,.038,'#766347',a*.7);
+    }
+  }
+  return{variant,wear,pitch,trim,parts};
+}
+export function drawBuildingFooting(p,art,progress=1){
+  for(let i=0;i<art.parts.length;i++){
+    if(i>=Math.ceil(progress*art.parts.length))break;
+    const o=art.parts[i];p.at(o.x,o.y,o.z,o.tilt).put(o.kind,0,0,0,o.w,o.h,o.d,o.c);
+  }
+}
+export function drawBuilding(p, b, t, night, art=null) {
   const s = b.s, x = b.x + b.w / 2, z = b.y + b.h / 2, lit = night > 0.35 || s, win = s ? '#ff7a2a' : '#ffd873';
   p.flash = b.flash > 0 ? 0.14 : 0;
+  art ||= buildingArt(b);
+  if(EARTHEN_BUILDINGS.includes(b.type)&& (b.done||b.progress>.02))drawBuildingFooting(p,art,b.done?1:Math.min(1,b.progress*3));
   if (!b.done) { // foundations rise inside scaffolding
     const g = Math.max(0.12, b.progress), w = b.w * 0.8, d = b.h * 0.8;
     p.at(x,0,z);
@@ -569,7 +641,10 @@ export function drawBuilding(p, b, t, night) {
       // rectangular stone foundation floating on the ocean.
       for(const a of [-1,1])p.box(a*w*.42,g*.55,-d*.28,.12,g*1.1,.12,'#896747');
       p.box(0,g*1.06,-d*.28,w*.9,.10,.11,'#b18d5b');
-    }else p.box(0, 0.05, 0, b.w * 0.95, 0.12, b.h * 0.95, '#6a5240').box(0, g * 0.6, 0, w, g * 1.2, d, b.type === 'farm' ? WALL[s] : STONE[s]);
+    }else{
+      if(!EARTHEN_BUILDINGS.includes(b.type))p.box(0,0.05,0,b.w*.95,.12,b.h*.95,'#6a5240');
+      if(b.progress>.02)p.box(0, g*.6,0,w,g*1.2,d,b.type==='farm'?WALL[s]:STONE[s]);
+    }
     for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) p.box(i * b.w * 0.45, 0.8, j * b.h * 0.45, 0.1, 1.6, 0.1, '#a5794a');
     p.box(0, 1.1, b.h * 0.45, b.w * 0.95, 0.08, 0.1, '#a5794a').box(0, 1.1, -b.h * 0.45, b.w * 0.95, 0.08, 0.1, '#a5794a'); p.flash = 0; return;
   }
@@ -607,7 +682,7 @@ export function drawBuilding(p, b, t, night) {
     case 'keep': {
       if (!s) { // a limestone citadel: weighty curtain walls, four tiered towers and a ceremonial south gate
         const wall = '#b9b8ae', light = '#d8d1bd', shade = '#858b96';
-        p.box(0, .1, 0, 2.96, .2, 2.96, shade).box(0, .24, 0, 2.72, .12, 2.72, wall)
+        p.box(0, .15, -.09, 2.28, .25, 2.08, shade)
           .box(0, 1.12, -.1, 2.12, 1.68, 1.9, wall).box(0, .5, -.1, 2.2, .16, 1.98, shade)
           .box(0, 1.82, -.1, 2.26, .18, 2.04, light).box(0, 2, -.1, 2.3, .16, 2.08, shade);
         for (const wy of [.72, 1.18, 1.58]) p.box(0, wy, .856, 1.4, .045, .035, shade);
@@ -616,7 +691,7 @@ export function drawBuilding(p, b, t, night) {
         for (const i of [-1, 1]) {
           const rx = i * .98, tx = i * 1.04, tz = .73;
           p.put('drum', rx, 1.35, -.82, .72, 2.2, .72, wall).put('drum', rx, .53, -.82, .82, .16, .82, shade)
-            .put('drum', rx, 2.32, -.82, .86, .18, .86, light).put('cone', rx, 2.82, -.82, .94, .9, .94, ROOF[0]);
+            .put('drum',rx,2.32,-.82,.86,.18,.86,light).put('cone',rx,2.82+art.trim*.05,-.82,.94,.85+art.trim*.1,.94,['#2f63cc','#376fa9','#2b59b7'][art.variant]);
           p.box(tx, 1.16, tz, .68, 1.84, .72, wall).box(tx, .48, tz, .76, .16, .8, shade)
             .box(tx, 1.86, tz, .76, .14, .8, light).box(tx, 2.1, tz, .84, .2, .88, shade)
             .box(tx, 2.25, tz, .74, .12, .78, wall).box(tx, 2.325, tz, .5, .05, .54, ROOF2[0]);
@@ -642,12 +717,11 @@ export function drawBuilding(p, b, t, night) {
       } else {
         // A stockade wrapped around the chief's tiered watch drum. Leave the southern gate open.
         const basalt = '#514249', dark = '#30262d', iron = '#76605a', red = '#96382e';
-        p.put('drum', 0, .12, 0, 2.98, .24, 2.98, dark)
-          .put('drum', 0, .93, -.06, 2.54, 1.64, 2.58, basalt)
+        p.put('drum', 0, .88, -.06, 2.54, 1.74, 2.58, basalt)
           .put('drum', 0, 1.68, -.06, 2.65, .2, 2.67, iron);
         for (let i = 1; i < 12; i++) {
           const a = i * Math.PI / 6, px = 1.24 * Math.sin(a), pz = 1.24 * Math.cos(a);
-          const h = i % 2 ? 1.85 : 2.08;
+          const h=(i%2?1.85:2.08)+.11*Math.sin(i*1.7+art.trim*6.28);
           p.put('drum', px, h / 2, pz, .26, h, .26, i % 2 ? '#694939' : '#463337')
             .put('cone', px, h + .2, pz, .26, .45, .26, '#c3ad89');
         }
@@ -673,21 +747,15 @@ export function drawBuilding(p, b, t, night) {
     case 'farm': {
       // The muddy Evil pig pen is a few overlapping low, irregular patches rather than a square platform.
       if (s) {
-        p.put('drum', -.05, .025, .15, 1.82, .048, 1.65, '#4a3931', 0, .32)
-         .put('blob', -.5, .032, .38, .72, .056, .57, '#55453a')
-         .put('blob', .52, .018, .27, .63, .035, .73, '#443631')
-         .put('blob', .25, .032, .67, .58, .043, .38, '#574237');
+
         // Broken low rails flank the muddy entrance: no closed fence blocks the roaming pigs.
-        for (const [px,pz,angle] of [[-.84,.15,.2],[-.71,.59,.62],[.82,.06,-.25]]) {
+        for (const [px,pz,angle] of [[-.84,.15,.2+art.trim*.17],[-.71,.59,.62],[.82,.06,-.25+art.wear*.22]]) {
           p.put('drum',px,.18,pz,.09,.34,.09,'#66503d',0,angle,.12)
            .box(px,.22,pz,.08,.07,.40,'#56392c',0,angle,.08);
         }
       } else {
         // An earthen farmyard worn around its shelter and trough, not a square plinth.
-        p.put('blob',-.12,.015,.03,1.74,.045,1.52,'#8c6e44')
-          .put('blob',-.47,.018,.35,.83,.036,.69,'#9c7a4e')
-          .put('blob',.52,.017,.33,.72,.036,.89,'#9e8055')
-          .put('blob',.17,.021,.70,.72,.035,.36,'#a68a57');
+
         for(const [x,z,r] of [[-.6,.35,.4],[.6,.5,1.1],[.05,.81,-.5],[-.3,.66,-.4]]){
           p.box(x,.035,z,.20,.018,.023,'#c7a673',0,r)
             .box(x+.06,.037,z+.04,.12,.018,.022,'#d5b87c',0,r+.7);
@@ -696,20 +764,22 @@ export function drawBuilding(p, b, t, night) {
       p.box(.45,.14,.72,.7,.12,.24,BEAM[s]).box(.45,.2,.72,.6,.04,.16,'#c9a85a'); // feed trough; the animals themselves roam (drawAnimal)
       if (s) {
         p.put('drum', 0, .48, -.3, 1.45, .86, 1.06, WALL[1]);
-        hideCap(0, .91, -.3, 1.74, .78, 1.34, '#947043', '#614831');
+        hideCap(0, .91, -.3, 1.74, .78*art.pitch, 1.34, ['#947043','#85613d','#a17e51'][art.variant], '#614831');
+        if(art.variant===1)p.box(-.65,.48,.18,.10,.80,.10,'#614831').put('cone',-.65,.97,.18,.12,.25,.12,'#bba58a');
         door(-.3, .2, .32, .5); window_(.35, .5, .19);
         p.put('drum', .45, 1.3, -.46, .24, .96, .24, STONE2[1]);
         break;
       }
       p.box(0, 0.5, -0.3, 1.45, 0.85, 1.0, WALL[s]).box(0, 0.88, -0.3, 1.5, 0.1, 1.05, BEAM[s]); door(-0.3, 0.2, 0.32, 0.5); window_(0.35, 0.5, 0.21);
-      gable(0, 0.92, -0.3, 1.75, 0.85, 1.35, s ? '#7a5a34' : '#c9963e', s ? '#5c4228' : '#a87830'); p.box(0.5, 1.6, -0.5, 0.24, 0.6, 0.24, STONE2[s]);
+      gable(0,.92,-.3,1.75,.85*art.pitch,1.35,['#c9963e','#b68a41','#d7a953'][art.variant],'#a87830');
+      p.box(art.variant===1?-.5:.5,1.59,-.5,.24,.60,.24,STONE2[s]);
+      if(art.variant===2)p.box(.72,.45,.22,.07,.80,.09,BEAM[s]).box(.59,.82,.27,.39,.075,.35,'#b48b4e',.18);
       break;
     }
     case 'barracks': {
       if (s) {
-        p.put('drum', 0, .09, 0, 2.88, .18, 1.88, STONE2[1])
-          .put('drum', 0, .72, -.15, 2.44, 1.16, 1.38, '#634637');
-        hideCap(0, 1.3, -.15, 2.74, .9, 1.68, '#833a31', '#493034');
+        p.put('drum', 0, .68, -.15, 2.44, 1.29, 1.38, '#634637');
+        hideCap(0,1.3,-.15,2.74,.9*art.pitch,1.68,['#833a31','#714035','#953b2c'][art.variant],'#493034');
         for (const side of [-1, 1]) {
           p.put('cone', side * .96, .94, .32, .25, 1.82, .25, '#c5ae89', 0, 0, -side * .28)
             .put('drum', side * .77, .72, .42, .44, .12, .44, '#9e4135', Math.PI / 2);
@@ -719,14 +789,15 @@ export function drawBuilding(p, b, t, night) {
         flag(-1.14, 1.96, -.15);
         break;
       }
-      const roof = ['#46637e', '#2d455f'];
-      p.box(0, 0.08, 0, 2.9, 0.14, 1.9, STONE2[s]).box(0, 0.7, -0.15, 2.4, 1.2, 1.3, s ? '#5b463b' : '#c9bb98');
+      const roof=[['#46637e','#2d455f'],['#52758b','#354f68'],['#3f668a','#294b6b']][art.variant];
+      p.box(0,0.7,-.15,2.4,1.2,1.3,'#c9bb98');
       p.box(0, 0.22, -0.15, 2.5, 0.28, 1.4, STONE2[s]).box(0, 0.1, 0.72, 0.78, 0.12, 0.38, STONE2[s]);
       for (const i of [-1.18, -0.4, 0.4, 1.18]) p.box(i, 0.7, 0.54, 0.12, 1.2, 0.1, BEAM[s]);
       p.box(0, 0.38, 0.56, 2.4, 0.09, 0.08, BEAM[s]).box(0, 1.18, 0.56, 2.48, 0.12, 0.1, BEAM[s]);
       for (const i of [-1, 1]) p.box(i * 1.08, 0.86, 0.59, 0.07, 0.48, 0.06, s ? IRON : BEAM[0], 0, 0, i * 0.55);
-      gable(0, 1.28, -0.15, 2.75, 0.95, 1.7, roof[0], roof[1]);
-      dormer(-0.72, 1.62, 0.4, 0.4, roof[0], roof[1]); dormer(0.72, 1.62, 0.4, 0.4, roof[0], roof[1]);
+      gable(0,1.28,-.15,2.75,.95*art.pitch,1.7,roof[0],roof[1]);
+      if(art.variant===2)dormer(0,1.65,.40,.62,roof[0],roof[1]);
+      else{dormer(-.72,1.62,.4,.4,roof[0],roof[1]);dormer(.72,1.62,.4,.4,roof[0],roof[1]);}
       door(0, 0.52, 0.55, 0.8); window_(-0.8, 0.8, 0.61); window_(0.8, 0.8, 0.61); flag(-1.2, 1.9, -0.15);
       p.box(1.2, 0.5, 0.8, 0.08, 0.9, 0.08, WOOD).box(1.2, 0.65, 0.84, 0.42, 0.42, 0.1, TEAM[s].main).box(1.2, 0.65, 0.88, 0.15, 0.15, 0.1, s ? '#e3d9b8' : '#f2c84b');
       break;
@@ -1000,14 +1071,13 @@ export function drawBuilding(p, b, t, night) {
     }
     case 'tavern': {
       if (!s) { // A two-storey jettied inn: stone taproom, timber lodging floor, deep porch and brewery annex.
-        const timber = '#62402b', plaster = '#d9c28f', roof = '#3f5f7d', roofDark = '#293f58';
-        p.box(0, .06, 0, 1.95, .12, 1.95, '#80633e')
-          .box(-.12, .43, -.18, 1.52, .7, 1.22, '#9a917b').box(-.12, .19, -.18, 1.62, .2, 1.32, STONE2[0])
+        const timber='#62402b',plaster=['#d9c28f','#cfb995','#d5c8a7'][art.variant],roof=['#3f5f7d','#51718a','#415b72'][art.variant],roofDark='#293f58';
+        p.box(-.12, .43, -.18, 1.52, .7, 1.22, '#9a917b').box(-.12, .19, -.18, 1.62, .2, 1.32, STONE2[0])
           .box(-.12, .98, -.18, 1.7, .58, 1.34, plaster).box(-.12, .73, -.18, 1.82, .14, 1.44, timber)
           .box(-.12, 1.25, -.18, 1.82, .1, 1.44, timber);
         // The projecting upper floor and cross-gabled dormer give the inn a broad, hospitable silhouette.
-        gable(-.12, 1.29, -.18, 1.94, .7, 1.62, roof, roofDark);
-        dormer(-.42, 1.57, .39, .48, roof, roofDark);
+        gable(-.12,1.29,-.18,1.94,.7*art.pitch,1.62,roof,roofDark);
+        dormer(art.variant===1?.20:-.42,1.57,.39,.48,roof,roofDark);
         p.box(.45, 1.87, -.48, .26, .82, .28, '#84796b').box(.45, 2.27, -.48, .36, .12, .38, STONE2[0]);
         p.box(.74, .46, -.32, .34, .72, .92, timber).box(.74, .87, -.32, .44, .1, 1.04, roof, 0, 0, -.12);
         for (const bx of [-.9, -.12, .66]) p.box(bx, .99, .51, .09, .56, .07, timber);
@@ -1031,10 +1101,9 @@ export function drawBuilding(p, b, t, night) {
         p.box(.12, .24, .88, .58, .08, .22, WOOD).box(-.1, .13, .88, .07, .22, .18, WOOD).box(.34, .13, .88, .07, .22, .18, WOOD);
       } else { // Mead yurt with a broad mantle, smoke cap and tusked entry porch.
         const dark = '#38282a', red = '#a42b29';
-        p.put('drum', 0, .06, 0, 1.96, .12, 1.96, dark)
-          .put('drum', 0, .59, -.14, 1.76, 1.04, 1.54, '#795343')
+        p.put('drum', 0, .55, -.14, 1.76, 1.10, 1.54, '#795343')
           .put('drum', 0, .88, -.14, 1.8, .14, 1.58, red);
-        hideCap(0, 1.08, -.14, 1.99, 1, 1.7, '#984538', '#563036');
+        hideCap(0,1.08,-.14,1.99,art.pitch,1.7,['#984538','#7d4235','#a44b3a'][art.variant],'#563036');
         p.put('cone', -.45, 1.21, .54, 1.02, .32, .74, '#704239');
         p.box(-.45, .57, .59, .86, 1.02, .18, dark).box(-.45, .51, .697, .64, .86, .07, red)
           .box(-.45, .51, .741, .48, .78, .04, '#1a1218');
