@@ -619,6 +619,10 @@ const tests = {
   },
   'street crews yield: a site, repair, post or hunt comes first; a dead, raided or reassigned crew leaves the tile earth and the next crew starts it afresh; pause and restart'(){
     const g=street(7,false);const S=g.sides[0],W0=()=>g.units.filter(u=>u.s===0&&u.type==='worker'),blds=()=>g.buildings.filter(b=>b.s===0);
+    // Test ordinary crew preemption in the player's town. An AI with no soldiers now deliberately
+    // reserves money and hands for its opening patrol, even before optional repairs. The dedicated
+    // muster test covers that exception (including emergency repairs to the keep).
+    g.human=0;
     const hire=()=>{for(const w of W0())if(w.state==='gather')w.carry=0;g.assignPaver(S,W0(),blds(),null);return W0().find(w=>w.state==='pave');};
     // Never assigned while a site waits for hands, while mustering, or from workers with something in hand.
     const site=g.place(0,'tower',0);assert.ok(site);g.assignPaver(S,W0(),blds(),null);assert.ok(!W0().some(u=>u.state==='pave'),'a site first');
