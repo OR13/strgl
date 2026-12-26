@@ -115,6 +115,11 @@ const LEAVE = { from: 33, until: 15 }; // off duty while the next wave is betwee
 // Reserve a small paid garrison during the opening, then a four-body reserve after a full army has been recruited.
 // Long hauling routes leave fewer spare coins; avoid researching a whole town while its halls sit empty.
 const MUSTER = { army: 4, after: R.armyCap, opening: 3 };
+// Watch is a paced exhibition: build a living settlement first, contest the middle roads with real
+// patrols, then lift the strategic siege limit. No price, damage, health or unlock rule is bypassed.
+export const WATCH_DEVELOPMENT={min:780,max:1500,patrolHold:14,patrolPush:9,waveEvery:62,homeGoal:4,siegeArmy:9};
+const WATCH_RESEARCH=['t1','l1','h1','m1','a1','t5','t6','t4','t8','t7','n1','n2','n3','n4','m4','h2','a3','a2','h3','m2','h4','t2','t3','m3','c1','c2'];
+
 const START_TOWERS = [0,1]; // middle and northern approach posts; coastal and farther posts remain buildable
 export const PIER = {wood:3,secs:1.8,dredgeWood:1,dredgeSecs:1.4};
 const WORKER_COVER = 4.5; // local threat radius for workers, including the remote countryside
@@ -122,8 +127,8 @@ const ESCORT_BOOST = 0.3, ESCORT_MAX = 1.5; // a campaign worker who trails thei
 
 export class Sim {
   // rates: gathering multiplier per side. human: side index the player picks for, or -1.
-  constructor({ seed = 1, human = -1, rates = [1, 1], wildlife = true, startingHeroes = true, startingTowers = true } = {}) {
-    this.startingTowers=startingTowers;
+  constructor({ seed = 1, human = -1, rates = [1, 1], wildlife = true, startingHeroes = true, startingTowers = true, watchDevelopment = true } = {}) {
+    this.startingTowers=startingTowers;this.watchEnabled=watchDevelopment;this.watchFinished=false;this.watchSiegeAt=null;
     this.rand = rng(seed); this.lean = rng(seed * 53 + 11); this.human = human; this.map = makeMap(seed); this.layout = this.map.layout; // lean: each AI town's field-arm preference, on its own dice
     this.time = 0; this.winner = -1; this.nextId = 1; this.version = 0;
     this.units = []; this.buildings = []; this.shots = []; this.fires = []; this.events = [];
@@ -307,9 +312,46 @@ export class Sim {
     if (g==='field') { const foe=1-s, cav=this.sides[foe].tech.has('a3')||this.units.some(u=>u.s===foe&&u.type==='heavy'&&u.hp>0); if (cav) return 'h2'; }
     return opts.slice().sort((a,b)=>S.plan.indexOf(a)-S.plan.indexOf(b))[0];
   }
+  watchingTown() { return this.watchEnabled&&this.human===-1; }
+  watchingDevelopment() {
+    return this.watchingTown()&&!this.watchFinished&&this.time<WATCH_DEVELOPMENT.max;
+  }
+  decisiveWatchSiege(){return this.watchingTown()&&this.watchFinished&&this.time-this.watchSiegeAt>240;}
+  watchResearch(S) {
+    const ids=[...new Set([...WATCH_RESEARCH,...S.plan])];
+    const field=this.aiPick(S.s,'field');
+    return ids.find(id=>TECH[id]&&(!TECH[id].group||id===field)&&this.finished(S.s,TECH[id].at)&&['ready','saving'].includes(this.techState(S.s,id)))||null;
+  }
+  watchCivicUpgrade(S) {
+    // Once the mill is available invest in the first efficiency level, then research broadly.
+    // After the graph is complete, buy one level per obtainable building before stacking repeated attack levels.
+    const candidates=this.upBought(S.s,'mill')===0?['mill']:this.watchResearch(S)?[]:UPGRADE_IDS.filter(k=>this.upBought(S.s,k)===0);
+    for(const k of candidates){
+      const b=this.finished(S.s,UPGRADES[k].at),cost=this.upCost(S.s,k);
+      if(b&&this.upState(S.s,k)==='ready'&&S.gold-(cost.gold||0)>=30&&S.wood-(cost.wood||0)>=18)
+        return this.buyUpgrade(S.s,b,k);
+    }
+    return false;
+  }
+  watchHomeWanted(S) {
+    return this.watchingDevelopment()&&this.time>=Math.max(HOMES.warm,S.homeAt||0)&&S.tech.size>=2&&
+      this.buildings.filter(b=>b.s===S.s&&b.type==='home'&&b.hp>0).length<Math.min(WATCH_DEVELOPMENT.homeGoal,this.homeAllowance(S.s))&&
+      !this.buildings.some(b=>b.s===S.s&&b.hp>0&&!b.done);
+  }
+  watchReady() {
+    return this.sides.every(S=>TECH_IDS.every(id=>S.tech.has(id)||this.forfeit(S.s,id))&&
+      TECH_IDS.every(id=>!S.tech.has(id)||!TECH[id].building||this.completed(S.s,TECH[id].building))&&
+      UPGRADE_IDS.filter(k=>this.completed(S.s,UPGRADES[k].at)&&this.upState(S.s,k)!=='excluded').every(k=>this.upBought(S.s,k)>0));
+  }
   aiTech(s) {
     const S=this.sides[s];
     if (!this.completed(s,'barracks') || S.wants || S.muster || this.buildings.some(b=>b.s===s&&!b.done)) return; // mustering: soldiers first (runTown)
+    if(this.watchingTown()){
+      if(this.watchCivicUpgrade(S))return;
+      const id=this.watchResearch(S);if(id){if(this.techState(s,id)==='ready')this.buyTech(s,id);return;}
+      if(UPGRADE_IDS.some(k=>this.completed(s,UPGRADES[k].at)&&this.upBought(s,k)===0&&!['excluded','locked'].includes(this.upState(s,k))))return;
+      this.aiUpgrade(s);return;
+    }
     // With the class caps a town's army can only be as big as the classes it can train. While those caps add up to less
     // than the army cap, research that raises a new training building moves up, behind the plan's opening step only (a
     // locked one is simply skipped).
@@ -815,9 +857,11 @@ export class Sim {
   step(dt = R.tick) {
     if (this.winner >= 0) { this.time += dt; for (const u of this.units) { u.px = u.x; u.py = u.y; u.moving = 0; u.flash = 0; } for (const b of this.buildings) b.flash = 0; this.stepShots(dt); this.stepFires(dt); if (this.wild) this.wild.step(dt); return; }
     this.time += dt;
+    if(this.watchEnabled&&this.human===-1&&!this.watchFinished&&
+      (this.time>=WATCH_DEVELOPMENT.max||(this.time>=WATCH_DEVELOPMENT.min&&this.waveNo%2===0&&this.time>=this.waveAt-1&&this.watchReady()))){this.watchFinished=true;this.watchSiegeAt=this.time;}
     for (const S of this.sides) {
       this.farmProduce(S,dt); this.spoilFood(S,dt);
-      if ((S.think -= dt) <= 0) { S.think = 0.6; this.runTown(S); if (S.s !== this.human) { this.aiTech(S.s); this.aiTrade(S); this.aiPower(S); } this.autoTrade(S); this.raiseHome(S); } // raiseHome: a small home from a surplus, both towns alike // the player's side casts god powers only by the player's hand // the market sells surplus for both towns
+      if ((S.think -= dt) <= 0) { S.think = 0.6; this.runTown(S); if(this.watchHomeWanted(S))this.raiseHome(S); if (S.s !== this.human) { this.aiTech(S.s); this.aiTrade(S); this.aiPower(S); } this.autoTrade(S); this.raiseHome(S); } // raiseHome: a small home from a surplus, both towns alike // the player's side casts god powers only by the player's hand // the market sells surplus for both towns
       if (this.active(S.s,'c2') && this.time >= S.spellAt) { S.spellAt = this.time + 20; this.capstoneSpell(S.s); }
     }
     if (this.time >= this.waveAt) this.launchWave();
@@ -855,31 +899,41 @@ export class Sim {
 
   // Autonomous naval orders obey the same costs and access as the player's shipyard, and preserve land reserves.
   aiFleet(S){
-    if(S.muster||!this.finished(S.s,'shipyard')||this.waveAt-this.time<12||this.naval.queue[S.s].length)return;
-    for(const type of ['fishing','galley','shipping']){
+    const watch=this.watchingTown();
+    if(!this.finished(S.s,'shipyard')||this.waveAt-this.time<12||this.naval.queue[S.s].length)return;
+    const types=watch?['fishing','shipping','galley']:['fishing','galley','shipping'];
+    for(const type of types){
       if(type==='shipping'&&!this.finished(S.s,'market'))continue;
       const st=this.naval.status(S.s,type);
-      const first=type==='fishing'&&!this.naval.ships.some(u=>u.s===S.s&&u.type==='fishing'&&u.hp>0);
+      const first=!this.naval.ships.some(u=>u.s===S.s&&u.type===type&&u.hp>0)&&(watch||type==='fishing');
+      if(S.muster&&!watch&&!first)continue; // one working fishing boat may be paid from real surplus during muster
+      if(this.watchingDevelopment()&&!first)continue; // build one of each hull before strengthening the fleet in the siege phase
       const critical=S.wants===BUILDINGS.farm||S.wants===BUILDINGS.barracks;
-      const gold=Math.max(first?35:150,first&&!critical?0:S.wants?.gold||0),wood=Math.max(first?25:95,first&&!critical?0:S.wants?.wood||0);
-      if(st.available&&S.gold-(st.cost.gold||0)>=gold&&S.wood-(st.cost.wood||0)>=wood&&S.stone-(st.cost.stone||0)>=4){this.naval.order(S.s,type);break;}
+      const gold=Math.max(first?35:150,S.muster?.gold||0,first&&!critical?0:S.wants?.gold||0),wood=Math.max(first?25:95,S.muster?.wood||0,first&&!critical?0:S.wants?.wood||0);
+      if(st.available&&S.gold-(st.cost.gold||0)>=gold&&S.wood-(st.cost.wood||0)>=wood&&S.stone-(st.cost.stone||0)>=(type!=='galley'?0:4)){this.naval.order(S.s,type);break;}
     }
   }
 
   launchWave() {
-    this.waveAt += R.waveEvery; this.waveNo++;
+    this.waveAt += this.watchingDevelopment()?WATCH_DEVELOPMENT.waveEvery:R.waveEvery; this.waveNo++;
     for (const S of this.sides) {
       const army = this.units.filter(u => u.s === S.s && u.state === 'guard' && !this.mealDue(u) && this.duel.seat[S.s] !== u); // a hero at, or bound for, the tavern joins the next wave; the isle's hero stays there
       // A young AI town waits for a small coherent patrol instead of sending isolated ordinary recruits to the towers.
       // A player or an available hero retains the usual scheduled-wave behaviour.
       if (!army.length || (S.s!==this.human && army.length<MUSTER.opening && army.every(u=>SOLDIERS.includes(u.type)))) continue;
-      const openLanes = this.map.openLanes || [0, 1, 2], lane = openLanes[(this.rand() * openLanes.length) | 0];
+      // A mature spectator town mounts a real siege column rather than feeding its rival's upgraded
+      // towers isolated handfuls of units. After repeated balanced assaults, strike opposite lanes.
+      const siege=this.watchingTown()&&this.watchFinished;
+      if(siege&&army.filter(u=>SOLDIERS.includes(u.type)).length<WATCH_DEVELOPMENT.siegeArmy&&(S.siegeWait||0)<2){S.siegeWait=(S.siegeWait||0)+1;continue;}
+      if(siege)S.siegeWait=0;
+      const openLanes = this.map.openLanes || [0, 1, 2], drawn=(this.rand()*openLanes.length)|0;
+      const lane = openLanes[siege&&this.time-this.watchSiegeAt>240?(this.waveNo+S.s)%openLanes.length:drawn];
       const L = LANES[lane], wp = k => L[S.s ? L.length - 1 - k : k], gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
       for (const u of army) { // leave straight from the drill ranks: a waypoint already behind the soldier is not walked back to
-        u.state = 'march'; u.lane = lane; u.wave = this.waveNo; u.step = 0; u.still = 0; u.lx = null; u.drill = null; u.post = null; u.errand = null;
+        u.state = 'march'; u.lane = lane; u.wave = this.waveNo;u.patrolAt=null; u.step = 0; u.still = 0; u.lx = null; u.drill = null; u.post = null; u.errand = null;
         while (u.step < L.length - 1 && gap([u.x, u.y], wp(u.step + 1)) < gap(wp(u.step), wp(u.step + 1))) u.step++;
       }
-      const hands = this.waveWorkers(S.s, army.length);
+      const allHands=this.waveWorkers(S.s,army.length),hands=this.watchingDevelopment()?allHands.slice(0,1):allHands;
       for (const w of hands) { w.state = 'march'; w.lane = lane; w.wave = this.waveNo; w.carry = 0; w.site = null; w.tree = null; w.timer = 0; }
       this.emit('wave', { s: S.s, lane, n: army.length, workers: hands.length });
     }
@@ -900,7 +954,7 @@ export class Sim {
   stepFollower(u, dt) {
     let lead = null, bd = 1e9;
     for (const a of this.units) if (a.s === u.s && a.hp > 0 && a.type !== 'worker' && a.state === 'march' && a.wave === u.wave) { const d = Math.hypot(a.x - u.x, a.y - u.y); if (d < bd) { bd = d; lead = a; } }
-    if (!lead) { u.wave = null; this.resumeGather(u); return; }
+    if (!lead) { u.wave = null; if(this.watchingDevelopment()){u.state='return';u.returnSpot=null;}else this.resumeGather(u); return; }
     const t = lead.target && lead.target.w && lead.target.hp > 0 && bd < 6 ? lead.target : null;
     if (t) {
       if (this.dist(u, t) > UNITS.worker.range) return this.approach(u, t, dt);
@@ -958,10 +1012,11 @@ export class Sim {
     this.assignMiners(S, workers);
 
     // 3. Train.
-    if(s!==this.human&&!guard)this.aiFleet(S);
-    const planned = S.s===this.human ? null : S.plan.find(id=>['ready','saving'].includes(this.techState(s,id))&&(!TECH[id].group||this.aiPick(s,TECH[id].group)===id));
-    const reserve = guard ? {} : S.wants || (planned ? TECH[planned].cost : S.tech.size<TECH_IDS.length ? {gold:70,wood:35} : {}); // mustering: soldiers before savings
-    const spare = (c,type) => canPay(S,c) && (type==='worker' || HEROES[type] || this.time<40 || (S.gold-(reserve.gold||0)>=c.gold && S.wood-(reserve.wood||0)>=c.wood));
+    if(s!==this.human)this.aiFleet(S);
+    const planned = S.s===this.human ? null : this.watchingTown()?this.watchResearch(S):S.plan.find(id=>['ready','saving'].includes(this.techState(s,id))&&(!TECH[id].group||this.aiPick(s,TECH[id].group)===id));
+    const reserve = guard ? {} : S.wants || (this.watchHomeWanted(S)?HOMES:null) || (planned ? TECH[planned].cost : S.tech.size<TECH_IDS.length ? {gold:70,wood:35} : {}); // mustering: soldiers before savings
+    const spare = (c,type) => canPay(S,c) && (type==='worker' || HEROES[type] || !this.watchingDevelopment()&&this.time<40 || (S.gold-(reserve.gold||0)>=c.gold && S.wood-(reserve.wood||0)>=c.wood));
+    const patrolCap=this.watchingDevelopment()?Math.min(R.armyCap,6+Math.floor(S.tech.size/5)):R.armyCap;
     const start = (b, type) => spare(this.unitCost(s, type), type) && this.recruit(s, b, type); // the AI only decides when; recruit() holds the rules and takes the money
     // Emptiest class first (share of its cap), so a missing or thin role is filled before a strong one grows.
     const roles = this.census(s).roles, fill = b => { const t = SOLDIERS.find(t => UNITS[t].building === b.type); return t ? roles[t] / ARMY_CAPS[t] : -1; };
@@ -971,7 +1026,7 @@ export class Sim {
         const hero=Object.keys(HEROES).find(t=>UNITS[t].building===b.type&&this.heroAvailable(s,t));
         if(hero&&start(b,hero)) continue;
         const type=SOLDIERS.find(t=>UNITS[t].building===b.type);
-        if (type) start(b,type);
+        if (type&&this.census(s).army<patrolCap) start(b,type);
       }
     }
     S.siteOpen = siteOpen;
@@ -980,7 +1035,7 @@ export class Sim {
   // or null. While it is set the town's resources go to that soldier before new sites, research, upgrades or repairs
   // (a keep below half excepted); prices, caps and the recruitment rules are untouched. Never for the player's town.
   muster(S, head = this.census(S.s)) {
-    const s = S.s; if (s === this.human || head.army >= (S.recruited < MUSTER.after ? MUSTER.opening : MUSTER.army)) return null;
+    const s = S.s; if (s === this.human || head.army >= (this.watchingDevelopment()?MUSTER.opening:this.watchingTown()&&this.watchFinished&&(S.siegeWait||0)<2?WATCH_DEVELOPMENT.siegeArmy:S.recruited < MUSTER.after ? MUSTER.opening : MUSTER.army)) return null;
     let best = null;
     for (const b of this.buildings) if (b.s === s && b.done && b.hp > 0 && !b.train) for (const t of SOLDIERS) {
       if (UNITS[t].building !== b.type) continue;
@@ -1114,6 +1169,14 @@ export class Sim {
     // March: lane waypoints, then the enemy keep. A wave sent to the stands watches the duel there instead.
     if (u.watch) return this.watchStep(u, dt);
     const L = LANES[u.lane], k = u.step;
+    if(this.watchingDevelopment()&&!this.duel.truce){
+      const next=k>=L.length?[this.cx(foe.keep),this.cy(foe.keep)]:L[u.s?L.length-1-k:k];
+      if((next[0]-MID)*(u.s?-1:1)>WATCH_DEVELOPMENT.patrolPush){
+        u.patrolAt??=this.time;u.still=0;
+        if(this.time-u.patrolAt>=WATCH_DEVELOPMENT.patrolHold){u.state='return';u.returnSpot=null;u.patrolAt=null;u.target=null;u.slot=null;}
+        return;
+      }
+    }
     if (this.duel.truce) { const q = k >= L.length ? [this.cx(foe.keep), this.cy(foe.keep)] : L[u.s ? L.length - 1 - k : k]; if (this.covered(foe.s, q[0], q[1])) { u.still = 0; return; } } // the isle truce: the wave halts short of the enemy's guns, and marches on when it ends
     if (k >= L.length) return this.approach(u, foe.keep, dt);
     const p = L[u.s ? L.length - 1 - k : k];
@@ -1324,7 +1387,9 @@ export class Sim {
     }
     if(D.phase==='fight')return;
     if(D.phase==='wait'&&D.waitSince!=null&&this.time-D.waitSince>150){this.closeChallenge(false);return;}
-    if(this.time<D.nextChallenge)return;
+    // Existing challenges, feasts and countdowns finish untouched. A decisive spectator siege stops
+    // issuing fresh invitations so repeated retreats cannot indefinitely interrupt the armies.
+    if(this.decisiveWatchSiege()||this.time<D.nextChallenge)return;
     D.nextChallenge=this.time+10;
     if(this.challengeState(0).ready)this.callDuel(this.duelRand()<.5?0:1);
   }
@@ -1446,6 +1511,7 @@ export class Sim {
   // to answer (one away with a wave cannot), and their own town is not under attack when they set out. Null otherwise.
   isleSpot(u) {
     const D = this.duel, s = u.s, mine = D.seat[s] === u, K = this.sides[s].keep;
+    if(!mine&&this.decisiveWatchSiege())return null; // no new seat during decisive siege; existing duels still fight
     if ((!mine&&this.time<Math.max(u.isleAt||0,D.cooldown||0)) || (D.seat[s] && !mine)) return null;
     if (!this.units.some(e => e.s === 1 - s && e.hp > 0 && HEROES[e.type] && e.state === 'guard')) return null;
     if (!mine) {
@@ -1661,6 +1727,7 @@ export class Sim {
     const off = !hero || u.rest || this.mealDue(u); // wounded, or on the way to supper: camps can wait
     let best = null, bd = 1e9;
     for (const e of this.units) if (e.s !== u.s && e.hp > 0 && e !== not && e !== skip && e !== skip2 && !this.apart(u, e)) {
+      if (this.watchingDevelopment()&&u.state==='march'&&(e.x-MID)*(u.s?-1:1)>WATCH_DEVELOPMENT.patrolPush+4)continue;
       if (u.summon && e.type === 'worker') continue; // conjured fighters fight soldiers, never workers
       if (hero && this.isleBound(u, e)) continue; // the seated rival is met on the isle, not on the stones
       const d = this.dist(u, e);
@@ -1678,6 +1745,7 @@ export class Sim {
     if (best && (bd < 4 || u.state === 'guard' || u.summon)) return best;
     if (this.duel.truce || this.sealed(u) || u.watch) return best; // the isle truce: no one lays a hand on a building; nor does a wave watching the duel
     for (const b of this.buildings) if (b.s !== u.s && b.hp > 0 && b !== not && b !== skip && b !== skip2) {
+      if(this.watchingDevelopment()&&b.type!=='tower')continue;
       const d = this.dist(u, b) + (b.type === 'tower' ? 0.5 : 1.5);
       if (d < sight && d < bd && this.reachable(u, b)) { bd = d; best = b; }
     }
@@ -1997,7 +2065,8 @@ export class Sim {
     if (t.hp <= 0 || (t.s === 2 && !hero)) return 0;
     if (t.w ? this.duel.truce || this.sealed(hero) : this.apart(hero || null, t)) return 0; // the duel isle: truce on buildings, and a seal no third party crosses
     if (t.w) {
-      dmg *= siege * (1 + Math.max(0, this.time - R.escalateAt) * R.escalateRate);
+      const escalate=this.watchEnabled&&this.human===-1?(this.watchSiegeAt??Infinity):R.escalateAt;
+      dmg *= siege * (1 + Math.max(0, this.time - escalate) * R.escalateRate);
       if (this.time - t.alarm > 12) this.emit('alarm', { s: t.s, x: this.cx(t), y: this.cy(t) });
       t.alarm = this.time;
     }
@@ -2540,7 +2609,7 @@ export class Sim {
   // at a finished hall (both towns), and for the player the cheapest research still out of reach for want of gems.
   gemNeed(S) {
     const s = S.s; let n = (S.wants && S.wants.gems) || 0;
-    if (s !== this.human) { const id = S.plan.find(id => ['ready', 'saving'].includes(this.techState(s, id))); if (id) n = Math.max(n, TECH[id].cost.gems || 0); }
+    if (s !== this.human) { const id = this.watchingTown()?this.watchResearch(S):S.plan.find(id => ['ready', 'saving'].includes(this.techState(s, id))); if (id) n = Math.max(n, TECH[id].cost.gems || 0); }
     else { const short = TECH_IDS.filter(id => this.techState(s, id) === 'saving' && (TECH[id].cost.gems || 0) > S.gems).map(id => TECH[id].cost.gems); if (short.length) n = Math.max(n, Math.min(...short)); }
     for (const t of Object.keys(HEROES)) if (this.heroAvailable(s, t) && this.finished(s, UNITS[t].building)) n = Math.max(n, this.unitCost(s, t).gems || 0);
     return n;
@@ -2552,10 +2621,14 @@ export class Sim {
     let room = Math.max(0, N - 2);
     const take = k => { const v = Math.min(room, k); room -= v; return v; };
     const need = this.gemNeed(S), haveGems = n('gems'), haveStone = n('stone');
+    const wantResearch=this.watchingTown()?this.watchResearch(S):S.s!==this.human?S.plan.find(id=>['ready','saving'].includes(this.techState(S.s,id))):null;
+    const navalStone=this.watchingTown()&&this.finished(S.s,'shipyard')&&S.tech.has('n4')&&!this.naval.ships.some(a=>a.s===S.s&&a.type==='galley'&&a.hp>0)?SHIPS.galley.stone+4:0;
+    const upgradeStone=this.watchingTown()&&this.finished(S.s,'shipyard')&&!this.upBought(S.s,'shipyard')?UPGRADES.shipyard.cost.stone||0:0;
+    const mineralNeed=Math.max(S.wants?.stone||0,wantResearch?TECH[wantResearch].cost.stone||0:0,navalStone,upgradeStone);
     const grain=take(N>=4&&this.buildings.some(b=>b.s===S.s&&b.type==='farm'&&b.done&&b.hp>0)?1:0);
     let gems = take(S.gems < need ? (N >= 6 ? 2 : 1) : 0);
     const streets = S.paveQ.length > 0, stone = take(N < 4 ? 0 : streets&&S.stone < PAVE.stone && S.paveQ.length > 6 && N >= 7 ? 2 :
-      ((streets&&(S.stone<MINING.stoneWant||haveStone&&S.stone<MINING.stonePlenty))||N>=6&&S.stone<MINING.stonePlenty) ? 1 : 0);
+      (S.stone<mineralNeed||(streets&&(S.stone<MINING.stoneWant||haveStone&&S.stone<MINING.stonePlenty))||N>=6&&S.stone<MINING.stonePlenty) ? 1 : 0);
     if (!gems && N >= 5 && (S.gems < MINING.gemsLow || (haveGems && S.gems < MINING.gemsLow + 2))) gems = take(1);
     const want = { grain, gems, stone };
     // Retain assigned gatherers, especially someone already working or carrying, before picking new specialists.

@@ -1,7 +1,7 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
 import { Sim as GameSim, WEAR, PAVE, SOLDIERS, MINING, FOOD_STORE, TOWN_LOTS, DEFEND, WATCH, DUEL_RITUAL } from '../src/sim.js';
-class Sim extends GameSim { constructor(opts={}) { super({startingHeroes:false,startingTowers:false,...opts}); } }
+class Sim extends GameSim { constructor(opts={}) { super({startingHeroes:false,startingTowers:false,watchDevelopment:false,...opts}); } }
 const Sim0=Sim;
 // Place real spectators in the combat-rule fixtures where only the heroes were previously present.
 function feastAudience(g){for(const S of g.sides){S.grain=Math.max(S.grain,25);const b=g.standing(S.s,'barracks')||g.place(S.s,'barracks',0,true);for(let i=0;i<2;i++){const u=g.spawn(S.s,'melee',b),p=g.standSlots(S.s)[i];Object.assign(u,{x:p.x,y:p.y,state:'guard'});}}}
