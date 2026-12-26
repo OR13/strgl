@@ -140,10 +140,12 @@ async function suite(name, opts) {
     done.push('Music off survives a reload and a new battle stays silent until it is switched on');
 
     // ---- spectator: Good first, then whichever town the camera stays on; quick pans change nothing ----
-    await press('#follow'); assert.equal(await page.evaluate(() => __strgl.view.auto), false); await press('#watch');
+    const followOff = async () => { if (await page.evaluate(() => __strgl.view.auto)) await press('#follow'); assert.equal(await page.evaluate(() => __strgl.view.auto), false); };
+    const look = s => page.evaluate(s => { const v = strgl.view, k = strgl.sim.sides[s].keep; v.aim(k.x + k.w / 2, k.y + k.h / 2, true); }, s);
+    // Watching a live battle keeps its camera and simulation; set the actual Good viewpoint before taking the spectator role.
+    await followOff(); await look(0); await press('#watch');
     await until(() => __strgl.audio.theme === 0 && __strgl.audio.bar === 0); const t0 = Date.now();
-    await menu(); await press('#follow'); assert.equal(await page.evaluate(() => __strgl.view.auto), false); await press('#resume');
-    const look = s => page.evaluate(s => { const v = strgl.view, k = strgl.sim.sides[s].keep; v.auto = false; v.aim(k.x + k.w / 2, k.y + k.h / 2, true); }, s);
+    await menu(); await followOff(); await press('#resume');
     for (let i = 0; i < 12; i++) { await look(i % 2 ? 0 : 1); await sleep(1000); assert.equal((await audio()).want, 0, 'a passing glance at the other town changed the score'); }
     await look(1); await sleep(8000); assert.equal((await audio()).want, 0, `score changed ${(Date.now() - t0) / 1000}s into the battle, inside the 25s hold`);
     await until(() => __strgl.audio.theme === 1, null, 12000); const t1 = Date.now(); assert.ok(t1 - t0 >= 24500, 'changed after only ' + (t1 - t0) + 'ms');
