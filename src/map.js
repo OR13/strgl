@@ -8,7 +8,7 @@ import { BUILDINGS } from './data.js';
 //
 // Each town keeps its own bank's frame: its clearing, keep, forecourt and lots are drawn in a 37-row band (TY .. TY +
 // TH) centred on the valley, exactly the frame the town rules were tuned on, and moved onto the map afterwards.
-export const REAR = 18; // rear countryside, including the outer flank of the valley beyond each town
+export const REAR = 30; // expanded rear countryside and foothills; central 144-cell valley unchanged
 const valleyWidth = 144;
 export const W = valleyWidth + 2 * REAR, H = 87, MID = W / 2;
 export const OPEN = 0, WATER = 1, TREE = 2, ROCK = 3;
@@ -594,7 +594,14 @@ export function makeMap(seed) {
     }
     if (cy < terrain.ridge(cx)||terrain.flank(cx,cy)>.7) { cells[i] = ROCK; continue; } // north and outer mountain flanks
     if (terrain.beach(cx, cy)) continue; // open sand down to the sea
-    if((x>=5&&x<REAR&&Math.abs(cy-layout.court[0].axis)<4.25)||(x<W-5&&x>=W-REAR&&Math.abs(cy-layout.court[1].axis)<4.25))continue; // open rear town growth meadow
+    // Wide, naturally bowed rear meadows follow each castle's rear gate toward the distant mountain toes.
+    // The original central valley and towns retain their frame, while rear farms and workshops gain actual ground.
+    const rearSide=x<MID?0:1,rearCell=rearSide?W-1-x:x;
+    if(rearCell>=5&&rearCell<REAR){
+      const dy=Math.abs(cy-layout.court[rearSide].axis),bulge=4.25+7.4*smooth(6,REAR-2,rearCell);
+      const edge=bulge+.72*Math.sin(rearCell*.44+seed*.071+rearSide*.8);
+      if(dy<Math.max(4.25,edge))continue;
+    }
     if (groves.has(i)) { cells[i] = TREE; continue; }
     if (d < 2.1 || (band(y) && (towns[0](cx - REAR, cy - TY) || towns[1](W - cx - REAR, H - cy - TY)))) continue;
     if (riverDist(cx, cy) < 1.8) continue; // a towpath along each outer bank
@@ -795,7 +802,11 @@ function placeForestry(seed,layout,cells,lane,terrain){
     for(const [t,pts]of Object.entries(layout.plots[side]))for(const [x,y] of pts){
       const b=BUILDINGS[t];if(!b)continue;
       mark(x,y,b.w,b.h,0,blocked);mark(x,y,b.w,b.h,1,reserved);
-      const d=b.door||[b.w/2,b.h+.5];mark(x+Math.floor(d[0]),y+Math.floor(d[1]),1,2,0,reserved);
+      const d=b.door||[b.w/2,b.h+.5],north=d[1]<0;
+      // Keep both centre columns of a wide building's complete apron free, not just its exact door cell.
+      // Expanded rear meadows otherwise permit a late forestry plot to clip the neighbouring pike hall access.
+      const cols=b.w%2?[Math.floor(d[0])]:[Math.floor(d[0])-1,Math.floor(d[0])];
+      for(const col of cols)for(let k=0;k<TOWN.apron;k++)mark(x+Math.max(0,col),y+Math.floor(d[1])+(north?-k:k),1,1,0,reserved);
     }
     for(const m of [layout.mine[side],layout.gemMine[side],layout.stoneMine[side]]){mark(m[0],m[1],2,2,1,blocked);mark(m[0],m[1],2,2,2,reserved);}
     for(const i of reserveCells(layout.court[side]))reserved.add(i);
@@ -1151,7 +1162,7 @@ function allocateResources(seed, layout, cells, lane, terrain) {
       for(let dy=0;dy<b.h;dy++)for(let dx=0;dx<b.w;dx++)blocked.add(idx(x+dx,y+dy));
     }
     const K=layout.plots[side].keep[0],gate=idx(side?K[0]+5:K[0]-3,Math.floor(layout.court[side].axis));
-    const rearKeepX=side?W-K[0]-BUILDINGS.keep.w:K[0],rearGap=10,maxRear=rearKeepX-rearGap-1;
+    const rearKeepX=side?W-K[0]-BUILDINGS.keep.w:K[0],rearGap=20,maxRear=rearKeepX-rearGap-1;
     layout.mineGate[side]=[gate%W,Math.floor(gate/W)];
     // All shafts and their approach corridors stay behind the rear wall of the castle. The entire north/south
     // frontage of the settlement remains free for its buildings, gardens, forests and civic paths.

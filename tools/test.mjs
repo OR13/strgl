@@ -101,7 +101,7 @@ const tests = {
     }
   },
   'rear countryside stays connected to both built towns and the valley'() {
-    assert.ok(REAR >= 14 && REAR <= 20);
+    assert.ok(REAR >= 28 && REAR <= 32);
     assert.deepEqual([W - 2 * REAR, H], [144, 87]);
     for (let seed = 1; seed <= 40; seed++) {
       const g = new Sim({ seed });

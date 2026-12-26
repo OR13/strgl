@@ -15,7 +15,7 @@ for(let seed=1;seed<=60;seed++){
   for(const S of g.sides){
     const mines=[S.mine,S.gemMine,S.stoneMine],s=S.s;
     assert.ok(S.mine.y<TY&&S.gemMine.y>TY&&S.stoneMine.y<TY,'top and side mountains are separate');
-    for(const m of mines)assert.ok(s?m.x+m.w/2>=S.keep.x+S.keep.w+10:m.x+m.w/2<=S.keep.x-10,'every shaft lies at least ten world units behind the castle wall');
+    for(const m of mines)assert.ok(s?m.x+m.w/2>=S.keep.x+S.keep.w+20:m.x+m.w/2<=S.keep.x-20,'every shaft lies at least twenty world units behind the castle wall');
     const [gx,gy]=g.layout.mineGate[s];assert.equal(gy,Math.floor(S.court.axis));assert.equal(gx,s?S.keep.x+5:S.keep.x-3);
     assert.ok(g.layout.mineTracks[s].includes(idx(gx,gy)),'all dirt access feeds rear gate');
     for(const m of mines){
