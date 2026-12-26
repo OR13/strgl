@@ -413,6 +413,8 @@ export class View {
           if(u>=0&&u<GARDEN.depth&&v>GARDEN.walk&&v<COURT.half&&Math.hypot(x-(this.sim.sides[side].keep.x+1.5),y-(this.sim.sides[side].keep.y+1.5))>GARDEN.radius+.45){
             c=mix(c,side?pick(ash,k):pick(grass,k),.95);turf=255;
           }
+          if(u>=0&&u<GARDEN.depth+.45&&v<GARDEN.walk*.8){c=mix(c,side?pick(mire,k):pick(gravel,k),.94);turf=200;}
+
         }
         const offset = (j * gw + i) * 4;
         pixels[offset] = c[0]; pixels[offset + 1] = c[1]; pixels[offset + 2] = c[2]; pixels[offset + 3] = turf;
