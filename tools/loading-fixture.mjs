@@ -51,7 +51,6 @@ try{
   await page.waitForFunction(()=>__strgl.audio.state==="running",{timeout:15000});
   const before=await page.evaluate(()=>({seed:__strgl.sim.map.seed,sim:__strgl.sim.time}));
   await pressControl(page,'#menu',!!devices[name].hasTouch);
-  await pressControl(page,'#setup-open',!!devices[name].hasTouch);
   // Capture actual compositor frames during restart. Every frame is ACKed
   // immediately, then persisted locally for inspection.
   const cdp=await ctx.newCDPSession(page), frames=[];

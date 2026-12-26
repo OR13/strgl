@@ -32,6 +32,7 @@ try {
     assert.equal(await page.locator('#restart').isVisible(), false);
     await page.locator('#setup-open').evaluate(b=>b.click());
     await page.locator('#diff [data-rate="1.3"]').evaluate(b => b.click());
+    await page.locator('[data-menu-home]:visible').evaluate(b=>b.click());
     const result = await page.evaluate(async selector => {
       const { sim: title, view } = __strgl;
       let ticks = 0, lastPlant = -1, maxChunk = 0, renders = 0;
@@ -78,10 +79,7 @@ try {
         seed: __strgl.sim.map.seed, side: __strgl.sim.human, rates: __strgl.sim.sides.map(s => s.rate)
       }));
       await page.locator('#menu').evaluate(b => b.click());
-      await page.locator('#settings-open').evaluate(b=>b.click());
       await page.locator('[data-speed="2"]').evaluate(b => b.click());
-      await page.locator('[data-menu-home]:visible').evaluate(b=>b.click());
-      await page.locator('#setup-open').evaluate(b=>b.click());
       await page.locator('#restart').evaluate(b => b.click());
       await page.evaluate(()=>finishLoad());
       const after = await page.evaluate(() => ({

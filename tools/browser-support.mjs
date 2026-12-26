@@ -64,7 +64,9 @@ export async function openControlPage(page,selector,touch=false){
   if(dest==='settings')await press('#settings-open');
 }
 export async function pressControl(page,selector,touch=false){
+  // A live spectator resumes through the single visible bottom action rather than a duplicate Resume button.
+  if(selector==='#resume'&&await page.locator('#watch').textContent()==='Resume watching')selector='#watch';
   await openControlPage(page,selector,touch);
   await (touch?page.tap(selector):page.click(selector));
-  if(selector==='#watch'||selector==='#watch-main'||selector==='#restart'||selector.startsWith('#sides ')) await page.waitForFunction(()=>!globalThis.__strgl?.loading);
+  if(selector==='#watch'||selector==='#restart'||selector.startsWith('#sides ')) await page.waitForFunction(()=>!globalThis.__strgl?.loading);
 }

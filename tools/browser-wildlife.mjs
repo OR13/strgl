@@ -25,7 +25,7 @@ async function suite(name, opts) {
     await page.goto(url); await page.waitForFunction(() => globalThis.__strgl?.sim&&!__strgl.loading);
     await pressControl(page,'#setup-open',touch); await pressControl(page,'#sides [data-side="0"]',touch); await page.waitForFunction(() => __strgl.sim.time > 0.2);
     const press = selector => pressControl(page,selector,touch);
-    await press('#menu'); await press('#setup-open'); await press('[data-speed="0"]'); await press('#menu-setup [data-menu-home]'); await press('#resume');
+    await press('#menu'); await press('[data-speed="0"]'); await press('#resume');
     assert.equal(await page.evaluate(() => __strgl.speed), 0);
     await page.evaluate(() => { __strgl.sim.waveAt = __strgl.sim.time + 900; });
     // This fixture exercises the hunt itself, with a completed lodge; economy-fixture verifies the real paid construction path.

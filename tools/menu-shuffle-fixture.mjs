@@ -17,8 +17,8 @@ for (const [name,opts] of [['desktop',devices.desktop],['android',devices.androi
   await shot('home');assert.ok(await visible('#setup-open'));assert.equal(await visible('#settings'),false);
   await page.click('#settings-open');await shot('settings');assert.ok(await visible('#shuffle'));
   assert.equal(await page.locator('#shuffle').textContent(),'Faction music');
-  await page.click('#settings [data-speed="4"]');await home();await page.click('#setup-open');await shot('setup');
-  assert.ok(await visible('#diff'));assert.match(await page.locator('#sides [data-side="0"]').textContent(),/Friendships and harmony/);
+  await home();await page.click('[data-speed="4"]');await page.click('#setup-open');await shot('setup');
+  assert.ok(await visible('#diff'));assert.equal(await visible('#sides'),false);await home();assert.ok(await visible('#sides'));assert.match(await page.locator('#sides [data-side="0"]').textContent(),/Friendships and harmony/);
   assert.match(await page.locator('#sides [data-side="1"]').textContent(),/Violence and pain/);
   await page.click('#sides [data-side="1"]');await page.waitForFunction(()=>__strgl.audio.theme===1&&__strgl.audio.voices>0);
   assert.equal(await page.evaluate(()=>__strgl.speed),4);
@@ -26,7 +26,7 @@ for (const [name,opts] of [['desktop',devices.desktop],['android',devices.androi
   await page.click('#menu');await page.click('#settings-open');await page.click('#shuffle');
   await page.waitForFunction(()=>__strgl.audio.shuffle&&__strgl.audio.track!==null);
   const track=await page.evaluate(()=>__strgl.audio.track);
-  await home();await page.click('#setup-open');await page.click('#sides [data-side="0"]');
+  await home();await page.click('#sides [data-side="0"]');
   assert.equal(await page.evaluate(()=>__strgl.audio.track),track,'shuffle stays selected when switching faction');
   await page.click('#menu');await page.click('#settings-open');await page.click('#shuffle');
   await page.waitForFunction(()=>__strgl.audio.theme===0);

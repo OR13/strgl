@@ -5,7 +5,7 @@ try{for(const name of ['desktop','android']){
  const ctx=await browser.newContext(devices[name]),p=await ctx.newPage(),errors=[],warn=[];
  p.on('pageerror',e=>errors.push(e.message));p.on('console',x=>{if(x.type()==='error')errors.push(x.text());if(x.type()==='warning')warn.push(x.text())});
  await p.goto('http://127.0.0.1:'+server.address().port+'/?seed=7');await p.waitForFunction(()=>globalThis.__strgl?.sim&&!__strgl.loading,null,{timeout:45000});
- if(await p.locator('#setup-open').count())await p.click('#setup-open');await p.click('#watch');await p.waitForFunction(()=>!__strgl.loading&&!__strgl.paused,null,{timeout:45000});
+ await p.click('#watch');await p.waitForFunction(()=>!__strgl.loading&&!__strgl.paused,null,{timeout:45000});
  const data=await p.evaluate(async()=>{
   const {W,H,BRIDGES,bridgeOpen}=await import('/src/map.js?v=0.2.14'),g=__strgl.sim,v=__strgl.view;
   g.waveAt=1e9;g.social.quiet=true;g.civ.adults=false;
