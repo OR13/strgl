@@ -3719,8 +3719,23 @@ const tests = {
       const seen = [new Set(), new Set()], last = [-1e9, -1e9], prog = new Map(), paid = new Set(),wallPaid=new Set(),wallProg=new Map();
       const build=g.buildHome.bind(g);g.buildHome=s=>{const S=g.sides[s],before=RESOURCES.map(k=>S[k]),b=build(s);RESOURCES.forEach((k,i)=>assert.ok(Math.abs(before[i]-S[k]-(b?(HOMES[k]||0):0))<1e-8,'each home actually paid'));if(b)paid.add(b.id);return b;};
       const order=g.orderWall.bind(g);g.orderWall=(s,site)=>{const S=g.sides[s],before=RESOURCES.map(k=>S[k]),b=order(s,site);RESOURCES.forEach((k,i)=>assert.ok(Math.abs(before[i]-S[k]-(b?(WALL[k]||0):0))<1e-8,'each wall actually paid'));if(b)wallPaid.add(b.id);return b;};
-      // Civic paths are now constructed and paid before the cottage finishes; allow the same real workers extra time.
-      for (let i = 0; i < 600 * 20 && g.winner < 0; i++) {
+      // Civic paths are physically paid before each cottage finishes. Preserve the 600s
+      // checkpoint; allow a further bounded 120s only when a paid home is visibly waiting
+      // for its own real access and the town has adequate stone and an active crew.
+      const delayed=new Map();
+      const completed=s=>g.buildings.filter(b=>b.s===s&&b.type==='home'&&b.done).length;
+      for (let i = 0; i < 720 * 20 && g.winner < 0; i++) {
+        if(i===600*20){
+          for(const S of g.sides){
+            if(completed(S.s)>=7)continue;
+            const b=g.buildings.find(b=>b.s===S.s&&b.type==='home'&&!b.done);
+            assert.ok(b&&paid.has(b.id)&&b.progress>=.9&&!g.streetReady(b),`side ${S.s} has no genuinely paid home awaiting access at600s, seed ${seed}`);
+            assert.ok(S.accessPending&&S.accessStone>0&&S.stone>=S.accessStone&&S.paveQ.length>0&&g.units.some(u=>u.s===S.s&&u.type==='worker'&&u.hp>0&&u.state==='pave'&&g.regionAt(u.x,u.y)===g.mainRegion),'actual funded access queue and connected paving crew');
+            delayed.set(S.s,{site:b,laid:S.laid});
+          }
+          if(!delayed.size)break;
+        }
+        if(i>600*20&&g.sides.every(S=>completed(S.s)>=7))break;
         if (i % 20 === 0) for (const S of g.sides) { S.gold = Math.max(S.gold, 700); S.wood = Math.max(S.wood, 600); } // a prosperous town
         g.step(); g.events.length = 0;
         for (const s of [0, 1]) {
@@ -3751,6 +3766,8 @@ const tests = {
       }
       for (const s of [0, 1]) {
         const homes=g.buildings.filter(b=>b.s===s&&b.type==='home'&&b.done),walls=g.walls(s).filter(b=>b.done);
+        const waiting=delayed.get(s);
+        if(waiting)assert.ok(homes.includes(waiting.site)&&g.streetReady(waiting.site)&&g.sides[s].laid>waiting.laid,'the original paid backlog physically finished, not bypassed');
         assert.ok(homes.length>=7,`side ${s} raised ${homes.length} homes, seed ${seed}`);assert.ok(walls.length>0,'the prosperous town cooperates with actual wall building');
         for(const b of homes){const door=g.door(b);assert.ok(g.open(door.x|0,door.y|0)&&g.regionAt(door.x,door.y)===g.mainRegion&&g.streetReady(b),'home door still reachable with walls');}
         console.log('    prosperous ordinary seed',seed,'side',s,'completed homes',homes.length,'completed walls',walls.length);
