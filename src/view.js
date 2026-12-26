@@ -291,7 +291,13 @@ float poisonField(vec2 q,float clock,vec3 mouth){
   float fan=smoothstep(-spread*.26,spread*.56,dx)*(1.-smoothstep(spread*1.15,spread*3.10,dx));
   float estuary=smoothstep(mouth.y-12.,mouth.y+9.,q.y);
   float sink=1.-smoothstep(mouth.y+7.,mouth.y+36.,q.y);
-  return mix(inland,fan,estuary)*sink;
+  float legacy=mix(inland,fan,estuary)*sink;
+  // A coastal plume joins the entire eastern sea. Limit the down-current drift
+  // rather than ending the green field with a rectangular offshore cutoff.
+  float sweep=down*.44/(1.+down*.045);
+  float tide=2.8*sin(q.y*.11+clock*.055)+1.3*sin(q.y*.31-clock*.075);
+  float east=smoothstep(0.,3.,center)*smoothstep(-spread*.2,spread*.85+4.,q.x-mouth.x-sweep+tide)*estuary;
+  return mix(legacy,1.,east);
 }`.replace('$HM',(H/2).toFixed(3));
 // Coast seepage varies with mud habitat and actual coast distance, not distance from
 // the river's mouth. Shallow silt blooms taper away into clear saltwater.
@@ -307,7 +313,10 @@ export function waterPoison(x,z,clock,mouth){
   const bankLimit=1-smooth(spread*1.7,spread*3.10,Math.abs(x-mouth[0]));
   const inland=smooth(-width,width,center+swirl*.42)*lerp(1,bankLimit,smooth(mouth[1]-9,mouth[1]+1,z)),dx=x-mouth[0]-Math.max(0,z-mouth[1])*.44+swirl*.55;
   const fan=smooth(-spread*.26,spread*.56,dx)*(1-smooth(spread*1.15,spread*3.10,dx));
-  return lerp(inland,fan,smooth(mouth[1]-12,mouth[1]+9,z))*(1-smooth(mouth[1]+7,mouth[1]+36,z));
+  const estuary=smooth(mouth[1]-12,mouth[1]+9,z),legacy=lerp(inland,fan,estuary)*(1-smooth(mouth[1]+7,mouth[1]+36,z));
+  const down=Math.max(0,z-mouth[1]),sweep=down*.44/(1+down*.045),tide=2.8*Math.sin(z*.11+clock*.055)+1.3*Math.sin(z*.31-clock*.075);
+  const east=smooth(0,3,center)*smooth(-spread*.2,spread*.85+4,x-mouth[0]-sweep+tide)*estuary;
+  return lerp(legacy,1,east);
 }
 // A translucent animated whitewater sheet lies over the real raised water mesh. Its per-vertex slope is
 // derived from the physical drops, so the froth travels over the cliffs and gathers at each plunge pool.
@@ -465,6 +474,7 @@ export function backdropGeometry(T) {
   const pos = new Float32Array(nx * nz * 3), col = new Float32Array(nx * nz * 3), c = new THREE.Color(),bed=new THREE.Color();
   const pine = new THREE.Color('#25502c'), pine2 = new THREE.Color('#1c4227'), rot = new THREE.Color('#4a3d3d'), rot2 = new THREE.Color('#3a3034');
   const scree = new THREE.Color('#77716a'), crag = new THREE.Color('#5d5a57'), snow = new THREE.Color('#e9edf2'), sand = new THREE.Color('#d5bc86'), deep = new THREE.Color('#2f5a62');
+  const poisonSea=new THREE.Color('#334e29'),mz=mouthZ(T),mouth=[riverX(mz),mz,bankHalf(mz)];
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const x = x0 + i * s, z = z0 + j * s, k = (j * nx + i) * 3, n = Math.sin(x * 0.71 + z * 0.37) + Math.sin(x * 0.23 - z * 0.61 + 1.3);
     const ground=groundY(T,x,z);let y=ground;
@@ -472,7 +482,12 @@ export function backdropGeometry(T) {
     const coast=T.shoreY(x),delta=z-coast,land=1-smooth(-T.beachW(x)-1.8,-T.beachW(x)+1.2,delta+n*.42);
     const rock=Math.max(smooth(.04,2.2,m+n*.13),smooth(.04,.65,cape));
     c.copy(evil?(n>0?rot:rot2):(n>0?pine:pine2));
-    if(T.sea(x,z))c.copy(deep);
+    if(T.sea(x,z)){
+      c.copy(deep);
+      // At maximum portrait zoom the very last sliver of sea floor may be
+      // visible beyond the animated mesh; continue the same eastern colour.
+      if(evil)c.lerp(poisonSea,waterPoison(x,z,0,mouth));
+    }
     else{
       const coastal=evil?rot2:sand;
       c.lerp(coastal,(1-land)*(1-smooth(.08,.65,cape)));
@@ -1697,6 +1712,11 @@ export class View {
         float toxin=poisonField(q,flow,mouth);
         float sheen=smoothstep(.55,1.5,swirl)*smoothstep(-.2,1.2,a);
         vec3 toxic=mix(vec3(.031,.078,.049),vec3(.098,.159,.068),smoothstep(-1.2,1.,a)) + vec3(.029,.046,.008)*sheen;
+        // Deeper poisoned saltwater keeps a darker olive-green swell, distinct
+        // from the lighter fresh river and the ochre muddy shore shallows.
+        vec3 toxicSea=mix(vec3(.024,.071,.039),vec3(.075,.141,.052),smoothstep(-1.2,1.,a))+vec3(.017,.028,.006)*sheen;
+        float salt=brackish*smoothstep(mouth.y-12.,mouth.y+9.,q.y)*smoothstep(0.,3.,center);
+        toxic=mix(toxic,toxicSea,salt);
         vec3 c=mix(mix(river,sea,brackish)+vec3(.075,.058,.023)*plume,toxic,toxin*.91);
         float clearCoast=(1.-smoothstep(-12.,-5.,center))*smoothstep(-.04,.35,vCoast.x)*(1.-smoothstep(.8,4.5,vCoast.x))*brackish*(1.-vCoast.y);
         vec3 shallows=mix(vec3(.030,.115,.14),vec3(.063,.20,.185),smoothstep(-1.,1.,a));
