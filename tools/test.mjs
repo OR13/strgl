@@ -1569,19 +1569,30 @@ const tests = {
     const T2=g.place(0,'tavern',0,true);S.grain=100;hero.mealAt=0;run(30,()=>!!hero.meal);assert.ok(hero.meal&&hero.meal.at===T2);g.launchWave();assert.equal(hero.state,'guard');
     run(30,()=>!hero.meal);hero.hp=hero.max;hero.rest=false;hero.hungry=false;g.launchWave();assert.equal(hero.state,'march');assert.equal(hero.meal,null);
   },
-  'Good farms keep only chickens and Evil farms only pigs, two or three each, roaming inside a fixed bound, smoothly, on open ground, and never touching the war'(){
-    const a=new Sim({seed:9}),b=new Sim({seed:9});a.social.quiet=b.social.quiet=true;b.stepAnimals=()=>{};
+  'Good farms keep only chickens and Evil farms only pigs, two or three each, roaming inside a fixed bound, smoothly, on open ground, with domestic care separate from war'(){
+    // Ordinary wandering still consumes its own random stream. Disable only the intentional domestic care and
+    // social brawls in this comparison: a worker choosing a pig rather than a child genuinely changes its route.
+    const a=new Sim({seed:9}),b=new Sim({seed:9});a.social.quiet=b.social.quiet=true;a.careStep=b.careStep=()=>false;b.stepAnimals=()=>{};
     for(let i=0;i<120*20;i++){a.step();b.step();a.events.length=0;b.events.length=0;}
-    assert.equal(JSON.stringify(a.units.map(u=>[u.x,u.y,u.hp])),JSON.stringify(b.units.map(u=>[u.x,u.y,u.hp])),'animals changed the battle');
+    assert.deepEqual(a.units.map(u=>[u.id,u.x,u.y,u.hp,u.state]),b.units.map(u=>[u.id,u.x,u.y,u.hp,u.state]),'ordinary wandering changed the battle');
+    assert.deepEqual(a.sides.map(S=>RESOURCES.map(k=>S[k])),b.sides.map(S=>RESOURCES.map(k=>S[k])),'ordinary wandering changed the economy');
+    assert.equal(a.rand(),b.rand(),'farm roaming advanced the battle RNG');
     const g=new Sim({seed:9});g.waveAt=1e9;g.social.quiet=true;assert.equal(g.animals.length,0);g.step();
     const herd=f=>g.animals.filter(x=>x.hx===g.cx(f)&&x.hy===g.cy(f)),species=()=>{const farms=g.buildings.filter(f=>f.type==='farm'&&f.done);assert.ok(farms.some(f=>f.s===0)&&farms.some(f=>f.s===1));let n=0;
       for(const f of farms){const h=herd(f);n+=h.length;assert.ok(h.length===2||h.length===3,'a farm keeps '+h.length+' animals');for(const x of h){assert.equal(x.s,f.s);assert.equal(x.kind,f.s?'pig':'chicken','a '+x.kind+' at a '+(f.s?'Evil':'Good')+' farm');}}
       assert.equal(g.animals.length,n,'an animal without a home farm');assert.ok(g.animals.every(x=>x.kind===(x.s?'pig':'chicken')));return farms.length;};
     const first=species(),food=new Sim({seed:9}).sides.map(S=>[S.cap,S.grain]);assert.deepEqual(g.sides.map(S=>[S.cap,S.grain]).map(v=>v[0]),food.map(v=>v[0]),'farm output changed');
     const bounds=new Map(g.animals.map(x=>[x.id,x.bound])),shoved=new Set();assert.ok(g.animals.every(x=>x.bound>2&&x.bound<=5));
-    const ids=g.animals.map(x=>x.id).join(),walked=new Map(),turned=new Map();
+    const ids=g.animals.map(x=>x.id).join(),walked=new Map(),turned=new Map(),care=[0,0];
     for(let i=0;i<180*20;i++){
-      g.step();g.events.length=0;
+      g.step();
+      for(const e of g.events)if(e.type==='workerCare'&&(e.kind==='pig'||e.kind==='chicken'))care[e.s]++;
+      g.events.length=0;
+      assert.ok(g.units.every(u=>!g.animals.includes(u.target))&&g.shots.every(p=>!g.animals.includes(p.t)),'ordinary combat targeted livestock');
+      for(const S of g.sides){const c=g.census(S.s);assert.ok(c.army<=RULES.armyCap&&c.workers<=g.workerCap(S.s));
+        assert.ok(RESOURCES.every(k=>Number.isFinite(S[k])&&S[k]>=-1e-8),'invalid resource balance');
+        const farmStock=g.buildings.filter(b=>b.s===S.s&&b.type==='farm').reduce((n,b)=>n+(b.harvest||0),0), carried=g.units.filter(u=>u.s===S.s&&u.carryKind==='grain').reduce((n,u)=>n+u.carry,0), E=S.econ;
+        assert.ok(Math.abs(E.grown-E.subsistence-E.harvestDelivered-E.harvestLost-farmStock-carried)<1e-6,'farm yield/stock/physical delivery ledger');}
       if(i===60*20)for(const t of ['tower','farm','mill','armory','range'])for(const s of [0,1])g.place(s,t,t==='tower'?5:t==='farm'?4:0,true); // towns grow around them mid-roam
       for(const x of g.animals){
         const step=Math.hypot(x.x-x.px,x.y-x.py),home=Math.hypot(x.x-x.hx,x.y-x.hy);walked.set(x.id,(walked.get(x.id)||0)+step);
@@ -1591,6 +1602,7 @@ const tests = {
         assert.ok(g.open(x.x|0,x.y|0),'an animal is inside a structure, tree or water');assert.ok(!g.plotMask()[idx(x.x|0,x.y|0)],'an animal is standing on a building plot');
       }
     }
+    assert.ok(care.every(n=>n>0),'both towns actually care for their own livestock: '+care);
     assert.equal(g.animals.map(x=>x.id).join().startsWith(ids),true,'animals persist');assert.ok(species()>first,'the farms built mid-roam were not stocked');
     for(const x of g.animals.filter(x=>ids.includes(x.id)))assert.ok(walked.get(x.id)>4,x.kind+' barely moved: '+walked.get(x.id).toFixed(1));
     const far=g.animals.map(x=>Math.hypot(x.x-x.hx,x.y-x.hy));assert.ok(Math.max(...far)>2,'nobody wandered');
