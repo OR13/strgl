@@ -659,6 +659,7 @@ export function makeMap(seed) {
   placeTowers(seed, layout, cells, lane, terrain);
   planEvilGraph(seed,layout,cells,lane,terrain);
   placeForestry(seed,layout,cells,lane,terrain);
+  placeLandscapeBoulders(seed,layout,cells,lane,terrain,bridge,ruin,island);
   return { cells, bridge, ruin, isle, island, lane, seed, layout, terrain, openLanes: OPEN_LANES };
 }
 
@@ -825,6 +826,181 @@ function placeForestry(seed,layout,cells,lane,terrain){
     }
     if(!chosen)throw new Error('No forestry plot seed '+seed+' side '+side);
   }
+  layout.groves=layout.groves.filter(i=>cells[i]===TREE);
+}
+
+// Varied grounded erratics and moraine clusters. Main rocks fit entirely inside existing rock terrain or
+// a locally verified new solid patch in a distant woodland glade. Every route and all future footprints
+// are reserved before placement; a new obstruction may never disconnect adjacent walkable ground.
+function placeLandscapeBoulders(seed,layout,cells,lane,terrain,bridge,ruin,island){
+  const rand=rng(seed*104729+231),reserved=new Uint8Array(W*H),footprint=new Uint8Array(W*H),features=[],clusters=[];
+  const mark=(x,y,w,h,pad,mask)=>{for(let dy=-pad;dy<h+pad;dy++)for(let dx=-pad;dx<w+pad;dx++)if(inside(x+dx,y+dy))mask[idx(x+dx,y+dy)]=1;};
+  for(const plots of layout.plots)for(const [t,a]of Object.entries(plots))for(const [x,y]of a){
+    const b=BUILDINGS[t];mark(x,y,b.w,b.h,0,footprint);mark(x,y,b.w,b.h,2,reserved);
+    const d=b.door||[b.w/2,b.h+.5];mark(x+Math.floor(d[0]),y+Math.floor(d[1]),1,2,1,reserved);
+  }
+  for(const p of [layout.mine,layout.gemMine,layout.stoneMine].flat())mark(p[0],p[1],2,2,3,reserved);
+  const paths=[...layout.streets,...layout.court.flatMap(c=>[...reserveCells(c)]),...layout.mineTracks.flat(),...layout.forestryTracks.flat(),...layout.harbor.flatMap(h=>h.track),...layout.campTrails.flatMap(t=>t.cells),...(layout.evilGraph?.floorCells||[])];
+  for(const i of paths)mark(i%W,i/W|0,1,1,1,reserved);
+  for(const c of CAMPS)mark(c.x|0,c.y|0,1,1,4,reserved);
+  for(let i=0;i<cells.length;i++)if(bridge[i]||ruin[i]||(island[i]&&(Math.hypot(i%W+.5-ISLE.x,(i/W|0)+.5-ISLE.y)<ISLE.len+2.9||standEdge(i%W+.5,(i/W|0)+.5)<2||lane[i]<3.2)))reserved[i]=1;
+  if(layout.islandRuin)mark(layout.islandRuin.x|0,layout.islandRuin.y|0,1,1,3,reserved);
+  const safe=(x,y)=>inside(x,y)&&!reserved[idx(x,y)]&&lane[idx(x,y)]>3.1;
+  const add=(x,z,w,h,l,cluster,zone)=>{
+    const ry=rand()*6.283,kind=(rand()*3)|0,moss=rand();
+    features.push({x,z,w,h,l,ry,kind,moss,cluster,zone});
+  };
+  const separation=(x,z)=>!clusters.some(c=>Math.hypot(c.x-x,c.z-z)<4.0);
+  const fitTerrainRock=(x,z,w,l)=>{
+    const radius=Math.max(w,l)*.68;
+    for(let y=Math.floor(z-radius);y<=Math.floor(z+radius);y++)for(let xx=Math.floor(x-radius);xx<=Math.floor(x+radius);xx++){
+      if(!safe(xx,y)||cells[idx(xx,y)]!==ROCK)return false;
+    }
+    return true;
+  };
+  // Natural bedrock: dense under some ridgelines, absent in others. Wide crags with actual ground-level
+  // anchors and slope talus, rather than repeating identical pebbles on every mountain tile.
+  const natural=[];
+  for(let y=2;y<H-2;y+=2)for(let x=2;x<W-2;x+=2){
+    const cx=x+.5+(rand()-.5)*.45,cz=y+.5+(rand()-.5)*.45,i=idx(cx|0,cz|0);
+    if(cells[i]!==ROCK||island[i]||!safe(cx|0,cz|0)||(cz<17&&shoreDist(cx,cz)<12)||harborNear(layout,cx,cz,x,y))continue;
+    const h=terrain.mountain(cx,cz);
+    if(h<.4||h>8.8)continue;
+    const slope=Math.max(Math.abs(terrain.mountain(cx+.65,cz)-terrain.mountain(cx-.65,cz)),Math.abs(terrain.mountain(cx,cz+.65)-terrain.mountain(cx,cz-.65)));
+    if(slope>3.1)continue;
+    const patch=.5+.5*Math.sin(cx*.36+Math.sin(cz*.48)*1.5+seed)*Math.cos(cz*.31-seed);
+    const type=terrain.rockCapeStrength(cx,cz)>.3?'cape':'mountain';
+    natural.push({cx,cz,h,type,score:rand()*.8+patch*.45});
+  }
+  natural.sort((a,b)=>b.score-a.score);
+  for(const q of natural){
+    if(clusters.length>=66)break;
+    const {cx,cz,type}=q;if(!separation(cx,cz))continue;
+    let w=1.55+rand()*1.25,l=w*(.70+rand()*.3);while(w>1.0&&!fitTerrainRock(cx,cz,w,l)){w*=.87;l*=.87;}
+    if(w<1.05||!fitTerrainRock(cx,cz,w,l))continue;
+    const id=clusters.length;clusters.push({x:cx,z:cz,zone:type,cells:[]});
+    add(cx,cz,w,.85+rand()*1.75,l,id,type);
+    const count=2+(rand()*3|0);
+    for(let n=0;n<count;n++){
+      const a=rand()*6.28,d=w*(.4+rand()*.68),x=cx+Math.cos(a)*d,z=cz+Math.sin(a)*d;
+      const sw=.42+rand()*.84,sl=sw*(.8+rand()*.25);
+      if(fitTerrainRock(x,z,sw,sl))add(x,z,sw,.28+rand()*.78,sl,id,type);
+    }
+  }
+  // A rare large erratic in a broad clearing is a real 2x2 blocker. To avoid any new dead end, all previously
+  // open cells touching the candidate patch must still meet in a small surrounding ring after it is removed.
+  const canBlock=(x,y,n)=>{
+    const patch=new Set(),border=new Set();
+    for(let dy=0;dy<n;dy++)for(let dx=0;dx<n;dx++){
+      const cx=x+dx,cy=y+dy,i=idx(cx,cy);
+      if(!safe(cx,cy)||cells[i]!==OPEN||footprint[i]||terrain.mountain(cx+.5,cy+.5)>.24)return null;
+      patch.add(i);
+    }
+    const walk=i=>cells[i]===OPEN&&!footprint[i]&&!patch.has(i);
+    for(const i of patch)for(const [dx,dy]of DIRS8.slice(0,4)){const j=idx(i%W+dx,(i/W|0)+dy);if(walk(j))border.add(j);}
+    if(border.size<(n===1?3:4))return null; // not a cramped forest corridor
+    const first=[...border][0],seen=new Set([first]),q=[first];
+    for(let k=0;k<q.length;k++){
+      const i=q[k],px=i%W,py=i/W|0;
+      for(const [dx,dy]of DIRS8.slice(0,4)){
+        const xx=px+dx,yy=py+dy,j=idx(xx,yy);
+        if(!inside(xx,yy)||xx<x-4||xx>x+n+3||yy<y-4||yy>y+n+3||seen.has(j)||!walk(j))continue;
+        seen.add(j);q.push(j);
+      }
+    }
+    return [...border].every(i=>seen.has(i))?[...patch]:null;
+  };
+  for(const side of [0,1]){
+    let made=0;
+    for(let n=0;n<1100&&made<10;n++){
+      const rear=TOWN.edge+5+rand()*(MID-TOWN.edge-13),x=Math.floor(side?W-rear-2:rear),y=8+Math.floor(rand()*(H-21)),cx=x+1,cz=y+1;
+      if(island[idx(cx|0,cz|0)]||!separation(cx,cz)||distToLane(cx,cz)<4.3||shoreDist(cx,cz)<2.1||terrain.beach(cx,cz)||harborNear(layout,cx,cz,x,y))continue;
+      // Some near the outer riverbank, the rest in forest openings. Never obstruct a civic forecourt.
+      const nhood=[];for(let dy=-3;dy<=4;dy++)for(let dx=-3;dx<=4;dx++)if(inside(x+dx,y+dy)&&cells[idx(x+dx,y+dy)]===TREE)nhood.push(1);
+      if(nhood.length<5)continue;
+      const full=canBlock(x,y,2),block=full||canBlock(x,y,1);if(!block)continue;
+      for(const i of block)cells[i]=ROCK;
+      const px=full?cx:x+.5,pz=full?cz:y+.5;
+      const id=clusters.length,zone=shoreDist(px,pz)<7?'river':'woodland';
+      clusters.push({x:px,z:pz,zone,cells:block});
+      if(full){
+        add(px+.06*(rand()-.5),pz+.06*(rand()-.5),1.24+rand()*.19,1.13+rand()*.76,1.08+rand()*.25,id,zone);
+        for(let k=0;k<2;k++){const a=rand()*6.28,d=.32+rand()*.18;add(px+Math.cos(a)*d,pz+Math.sin(a)*d,.35+rand()*.19,.35+rand()*.38,.36+rand()*.22,id,zone);}
+      }else add(px,pz,.58+rand()*.08,.72+rand()*.52,.60,id,zone);
+      made++;
+    }
+  }
+  // A handful of glacier-carried erratics frame each end of the central sanctuary, away from the
+  // fighting ring, stands, ruined settlement and wooded animal refuges. Every stone has a true blocked patch.
+  for(const sign of [-1,1]){
+    const cand=[];
+    for(let y=Math.floor(ISLE.y-ISLAND.len+1);y<=ISLE.y+ISLAND.len-2;y++)for(let x=Math.floor(ISLE.x-ISLAND.half+1);x<ISLE.x+ISLAND.half-1;x++){
+      const cx=x+1,cz=y+1,dz=(cz-ISLE.y)*sign;
+      if(dz<7.5||dz>ISLAND.len-2.2||shoreDist(cx,cz)<1.55||standEdge(cx,cz)<2.4||lane[idx(x,y)]<3.4||Math.hypot(cx-ISLE.x,cz-ISLE.y)<ISLE.len+3)continue;
+      if(![idx(x,y),idx(x+1,y),idx(x,y+1),idx(x+1,y+1)].every(i=>island[i]))continue;
+      cand.push({x,y,v:rand()+.12*Math.abs(cx-ISLE.x)});
+    }
+    cand.sort((a,b)=>b.v-a.v);
+    let made=0;
+    for(const {x,y}of cand){
+      const cx=x+1,cz=y+1;if(made>=3||!separation(cx,cz))continue;
+      const patch=canBlock(x,y,2);if(!patch)continue;
+      for(const i of patch)cells[i]=ROCK;
+      const id=clusters.length;clusters.push({x:cx,z:cz,zone:'island',cells:patch});
+      add(cx,cz,1.28+rand()*.13,1.4+rand()*.63,1.06+rand()*.25,id,'island');
+      const a=rand()*6.28;add(cx+Math.cos(a)*.44,cz+Math.sin(a)*.44,.48,.56+rand()*.4,.44,id,'island');
+      made++;
+    }
+  }
+  // Evil's wet mountain toe becomes a broken boulder field where its tidal bog meets the cape.
+  // Use safe solid patches in the marsh clearings, not the exposed coastal rock or naval berths.
+  layout.marshToeScrub=[];
+  const marsh=[];
+  for(let y=H-27;y<H-3;y++)for(let x=W-23;x<W-10;x++){
+    const cx=x+1,cz=y+1;if(terrain.rockCapeStrength(cx,cz)>.20||terrain.sea(cx,cz)||harborNear(layout,cx,cz,x,y)||!separation(cx,cz))continue;
+    const edge=Math.min(cx,W-cx),d=terrain.shoreY(cx)-cz;
+    if(edge>19||d>16||d<.65)continue;
+    marsh.push({x,y,v:rand()+.12*(19-edge)+.05*Math.max(0,12-d)});
+  }
+  marsh.sort((a,b)=>b.v-a.v);
+  let wetCount=0;
+  for(const {x,y}of marsh){
+    if(wetCount>=6||!separation(x+1,y+1))continue;
+    const full=canBlock(x,y,2),patch=full||canBlock(x,y,1);if(!patch)continue;
+    for(const i of patch)cells[i]=ROCK;
+    const cx=full?x+1:x+.5,cz=full?y+1:y+.5,id=clusters.length;
+    clusters.push({x:cx,z:cz,zone:'marsh-toe',cells:patch});
+    add(cx,cz,full?1.4:.63,1.2+rand()*.6,full?1.25:.59,id,'marsh-toe');
+    if(full){
+      for(let j=0;j<3;j++){const a=rand()*6.28;add(cx+.43*Math.cos(a),cz+.43*Math.sin(a),.42+rand()*.19,.34+rand()*.45,.47,id,'marsh-toe');}
+      layout.marshToeScrub.push({x:cx-.48,z:cz+.46,ry:rand()*6.28});
+    }
+    wetCount++;
+  }
+  // Existing beach rock blockers are given a genuinely visible, grounded rocky crown without expanding
+  // their collision footprint. The central sandy/swamp shores remain open near every harbor.
+  for(const b of layout.shoreRocks){
+    if(reserved[idx(b.x|0,b.y|0)]||!separation(b.x,b.y))continue;
+    const id=clusters.length;clusters.push({x:b.x,z:b.y,zone:'shore',cells:[]});add(b.x,b.y,.65,.63+rand()*.48,.60,id,'shore');
+  }
+  // Seeded treeline copses on low, safe mountain shelves. The canopy softens the slope texture boundary;
+  // roots sit on the actual rock surface and the logical ROCK cell is already inaccessible to units.
+  const groves=[],perSide=[0,0];
+  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){
+    const cx=x+.5+(rand()-.5)*.42,cz=y+.5+(rand()-.5)*.42,i=idx(x,y),side=x<MID?0:1;
+    if(perSide[side]>=205||cells[i]!==ROCK||!safe(x,y)||terrain.rockCapeStrength(cx,cz)>.16||(cz<17&&shoreDist(cx,cz)<13)||terrain.beach(cx,cz))continue;
+    const h=terrain.mountain(cx,cz);
+    if(h<.25||h>5.8)continue;
+    const slope=Math.max(Math.abs(terrain.mountain(cx+.45,cz)-terrain.mountain(cx-.45,cz)),Math.abs(terrain.mountain(cx,cz+.45)-terrain.mountain(cx,cz-.45)));
+    if(slope>1.48||features.some(b=>Math.hypot(b.x-cx,b.z-cz)<Math.max(b.w,b.l)*.65+.55))continue;
+    let forest=0;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++)if(inside(x+dx,y+dy)&&cells[idx(x+dx,y+dy)]===TREE)forest++;
+    const patch=.45+.55*Math.sin(cx*.55+cz*.33+seed)**2;
+    if(rand()>(forest>0?.93:.38)*patch)continue;
+    groves.push({x:cx,z:cz,k:.37+rand()*.62,ry:rand()*6.28,side});perSide[side]++;
+  }
+  layout.boulderClusters=clusters;layout.boulders=features;layout.slopeGroves=groves;
+  // Do not leave the old buried mountain model poking through any of these new surface features.
+  layout.mountains=layout.mountains.filter(m=>!features.some(b=>Math.hypot(m.x-b.x,m.y-b.z)<Math.max(b.w,b.l)*.65+.8)&&!groves.some(t=>Math.hypot(m.x-t.x,m.y-t.z)<.85));
   layout.groves=layout.groves.filter(i=>cells[i]===TREE);
 }
 

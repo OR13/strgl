@@ -417,7 +417,12 @@ export function forest(p,map,stumps,treePos,block,ruinCells) {
       a < .30*(.36+.64*Math.sin(cx*.49+cz*.44+seed)**2) &&
       Math.max(Math.abs(groundY(T,cx+.45,cz)-groundY(T,cx-.45,cz)),Math.abs(groundY(T,cx,cz+.45)-groundY(T,cx,cz-.45)))<1.7;
     if(!alpine && (out ? bare(x+.5,y+.5)||a<.62||hillside>.65 : cells[idx(x,y)]!==TREE)) continue;
-    if(alpine){if((cz>=15.8||shoreDist(cx,cz)>11.5))drawTree(p,cx,cz,d*6.28,a*.999,blightAt(x,y)+(d-.5)*.4,elevation);continue;}
+    if(alpine){
+      const rocks=map.layout.boulders||[],groves=map.layout.slopeGroves||[];
+      if((cz>=15.8||shoreDist(cx,cz)>11.5)&&!rocks.some(b=>Math.hypot(b.x-cx,b.z-cz)<Math.max(b.w,b.l)*.65+.5)&&!groves.some(t=>Math.hypot(t.x-cx,t.z-cz)<.9))
+        drawTree(p,cx,cz,d*6.28,a*.999,blightAt(x,y)+(d-.5)*.4,elevation);
+      continue;
+    }
     const island=!out&&!!map.island?.[idx(x,y)],mixed=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
     const burn=island ? islandScorch(cx,cz,seed) : 0;
     if(!out && ruinCells?.has(idx(x,y))){
@@ -446,6 +451,11 @@ export function forest(p,map,stumps,treePos,block,ruinCells) {
       const [dx, by, dz] = treePerch(a * .999, mixed + (d - .5) * .4, d * 6.28);
       tops.set(idx(x, y), [x + .5 + (b - .5) * .45 + dx, by+treeY, y + .5 + (c - .5) * .45 + dz]);
     }
+  }
+  // Mountain-edge copses root at physical terrain height and are separate from walkable timber cells.
+  for(const t of map.layout.slopeGroves||[]){
+    const blend=t.side? .60+.29*Math.max(0,Math.sin(t.x*.23+t.z*.19)): .12;
+    drawTree(p,t.x,t.z,t.ry,t.k,blend,groundY(T,t.x,t.z));
   }
   return tops;
 }
@@ -1353,6 +1363,12 @@ export class View {
     const gorge=gorgeDressing(map);
     for(const b of gorge.rocks)drawGorgeBoulder(p,b);
     for(const t of gorge.trees)drawTree(p,t.x,t.z,t.ry,t.k,t.blight,t.y);
+    // The same split-slab, erratic and layered-crag forms recur across real rock blockers throughout
+    // the valley. Each piece is bedded into its own world-space ground instead of floating at y=0.
+    for(const b of map.layout.boulders||[]){
+      const y=groundY(map.terrain,b.x,b.z)-b.h*.16;
+      drawGorgeBoulder(p,{...b,y,side:b.x<MID?-1:1});
+    }
     // Angular strata crown the actual sea-stack terrain; the base remains part of the height field and
     // its mapped rock cells prevent vessels sailing through. Irregular, tilted ledges keep them from reading
     // as perfectly round cones.
@@ -1363,6 +1379,15 @@ export class View {
         if(y<.30)continue;
         drawGorgeBoulder(p,{x,z,y:y-.38,w:S.rx*(.58+coastDice()*.40),h:.72+S.h*.19+coastDice()*.34,l:S.rz*(.52+coastDice()*.35),ry:coastDice()*6.28,kind:(coastDice()*3)|0,side:x<MID?-1:1,moss:.15});
       }
+    }
+    // Scrubby drowned roots on actual solid ground at the Evil mountain-bog transition;
+    // bare sea cliffs themselves remain vegetation-free.
+    for(const t of map.layout.marshToeScrub||[]){
+      const y=groundY(map.terrain,t.x,t.z);p.at(t.x,y,t.z,t.ry);
+      p.box(0,.28,0,.12,.63,.12,'#53453c',0,.2,.20);
+      p.box(-.17,.50,.02,.33,.075,.08,'#51473c',0,-.14,.72);
+      p.put('blob',-.21,.25,.10,.48,.28,.36,'#555d3b');
+      p.put('blob',.19,.18,-.1,.38,.23,.32,'#435033');
     }
     for (const m of this.sim.layout.mountains ?? []) drawMountain(p, m.x - 1, m.y - 1, m.height, m.seed, m.x >= MID ? 1 : 0);
     const scorchPen={x:0,z:0,at(x,y,z,...args){this.x=x;this.z=z;p.at(x,y,z,...args);return this;},
