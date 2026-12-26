@@ -114,7 +114,7 @@ async function suite(name, opts) {
     });
 
     await step('hit zone follows the tall model, not the ground around it', async () => {
-      await bring(0); await settle();
+      await bring(0); await frame(0); await settle();
       // Town lots now vary around the castle. A real barracks may stand at an old fixed ground-test coordinate.
       // Find each required empty-screen point using an independent projected envelope of the OTHER buildings,
       // not pickBuilding (the implementation under test). Keep the negative castle offsets as the first choice.
@@ -133,7 +133,7 @@ async function suite(name, opts) {
             const xx = x + dx + (dx ? Math.sign(dx) * d : q), zz = z + dz + (dz ? Math.sign(dz) * d : q);
             // Exclude the castle's projected roof shadow geometrically by keeping the original directional depth.
             const t = view.screen(xx, 0, zz);
-            if (t[0] < 16 || t[0] > innerWidth - 16 || t[1] < 180 || t[1] > innerHeight - 60) continue;
+            if (t[0] < 30 || t[0] > innerWidth - 30 || t[1] < 110 || t[1] > innerHeight - 90 || document.elementFromPoint(...t)?.id !== 'view') continue;
             if (!bounds.some(([l,top,r,bottom])=> t[0] >= l-4 && t[0]<=r+4 && t[1]>=top-4 && t[1]<=bottom+4)) return t;
           }
           return null;

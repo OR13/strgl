@@ -110,7 +110,10 @@ async function suite(name, opts) {
       const T = g.tavern(0) || (() => { const t = g.buildings.find(b => b.s === 0 && b.type === 'tavern') || g.place(0, 'tavern', 0); t.done = true; t.progress = 1; t.hp = t.max; return t; })();
       let hero = g.units.find(u => u.s === 0 && u.type === 'champion' && u.hp > 0);
       if (!hero) { const b = g.buildings.find(b => b.s === 0 && b.type === 'barracks' && b.done), was = b.train, need = S.losses.melee; S.losses.melee = 99; b.train = 'champion'; hero = g.spawn(0, 'champion', b); b.train = was; S.losses.melee = need; }
-      hero.state = 'guard'; S.grain = Math.max(S.grain, 200);
+      // Reuse a possible naturally spawned champion, but start this independent camp-and-meal fixture healthy and without
+      // a previous meal, ration, duel seat or cooldown from the earlier battle scenarios.
+      g.unseat(hero); Object.assign(hero, {state:'guard', hp:hero.max, meal:null, mealAt:0, meals:0, rest:false, flee:false, loaf:0, target:null, hunt:null, look:0, level:1, xp:0, kills:0});
+      S.grain = Math.max(S.grain, 200);
       const c = g.huntCamp(hero);
       const [x, y] = g.openNear(c.x - 5, c.y);
       Object.assign(hero, { x, y, px: x, py: y });
@@ -129,7 +132,7 @@ async function suite(name, opts) {
     assert.ok(await advance(60, `(h=>h&&h.target&&h.target.s===2&&g.dist(h,h.target)<=g.range(h)&&h.swing>0)(g.units.find(u=>u.id===${H.hero}))`), 'the hero never reached the camp'); await shot('hero-hunt');
     const R = await page.evaluate(H => { // step by hand to the meal, watching every stride
       const g = __strgl.sim, S = g.sides[0], hero = g.units.find(u => u.id === H.hero), ev = { level: [], meal: 0 }; g.events.length = 0; let jump = 0, grain = S.grain, cleared = -1, towers = 0;
-      for (let i = 0; i < 150 * 20 && !hero.meal && hero.hp > 0; i++) { const x = hero.x, y = hero.y; grain = S.grain; g.step(); jump = Math.max(jump, Math.hypot(hero.x - x, hero.y - y)); if (cleared < 0 && g.camps[H.camp].cleared) cleared = g.time;
+      for (let i = 0; i < 150 * 20 && !hero.meal && hero.hp > 0; i++) { const x = hero.x, y = hero.y; grain = S.grain; g.step(); jump = Math.max(jump, Math.hypot(hero.x - x, hero.y - y)); if (cleared < 0 && g.camps[H.camp].cleared) { cleared = g.time; if (!g.mealDue(hero)) hero.hp = Math.min(hero.hp, hero.max * .39); }
         for (const e of g.events) { if (e.type === 'level' && e.s === 0) ev.level.push(e.level); if (e.type === 'meal' && e.first) ev.meal++; } g.events.length = 0; }
       return { meal: !!hero.meal, jump, paid: grain - S.grain, cleared, level: hero.level, xp: hero.xp, kills: hero.kills, ev, atTavern: hero.meal ? g.dist(hero, hero.meal.at) : -1, hp: hero.hp / hero.max };
     }, H);
