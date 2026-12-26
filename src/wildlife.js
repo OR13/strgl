@@ -172,7 +172,10 @@ export class Wildlife {
     const off = wrap(Math.atan2(dx, dy) - a.dir); a.dir += clamp(off, -turn * dt, turn * dt);
     const v = Math.min(d, speed * dt * Math.max(0.3, Math.cos(off)));
     let nx = a.x + Math.sin(a.dir) * v, ny = a.y + Math.cos(a.dir) * v;
-    const pass = (x,y) => this.pass(x,y,a.bank,clear,a.homeSide??null);
+    // Prey may cross a clearing, but never widen their exposure beyond five cells. If felling
+    // exposes an animal already standing farther out, allow it to walk back toward cover.
+    const limit=WILD[a.kind]?.run?Math.max(5,this.cover[idx(a.x|0,a.y|0)]):Infinity;
+    const pass = (x,y) => this.pass(x,y,a.bank,clear,a.homeSide??null)&&this.cover[idx(x|0,y|0)]<=limit;
     if (!pass(nx, ny)) { if (pass(nx, a.y)) ny = a.y; else if (pass(a.x, ny)) nx = a.x; else return null; }
     a.x = nx; a.y = ny; a.moving = speed > 2 ? 2 : 1;
     return false;
@@ -189,6 +192,7 @@ export class Wildlife {
     this.live(a, K, r, dt); a.hidden = this.hiddenAt(a.x, a.y);
   }
   stepOff(a, dt) {
+    a.escapePath=null;
     let best = null, bd = 1e9;
     for (let y = (a.y | 0) - 3; y <= (a.y | 0) + 3; y++) for (let x = (a.x | 0) - 3; x <= (a.x | 0) + 3; x++) if (this.pass(x+.5,y+.5,a.bank,false,a.homeSide??null)) { const d = Math.hypot(x + 0.5 - a.x, y + 0.5 - a.y); if (d < bd) { bd = d; best = [x + 0.5, y + 0.5]; } }
     if (!best) return;
@@ -197,12 +201,24 @@ export class Wildlife {
   live(a, K, r, dt) {
     if ((this.tick + a.id) % 4 === 0) a.threat = this.nearest(a, K.scare * 1.3);
     const t = a.threat, calm = a.hidden && a.state !== 'flee' ? 0.45 : 1;
-    if (a.fright) { this.bolt(a, a.fright.x, a.fright.y); a.fright = null; }
-    else if (t && t.d < K.scare * calm && (a.state !== 'flee' || (this.tick + a.id) % 12 === 0)) this.bolt(a, t.x, t.y);
+    if(a.escapePath&&a.escapeVersion!==this.sim.version){
+      const limit=Math.max(5,this.cover[idx(a.x|0,a.y|0)]);
+      if(a.escapePath.some(([x,y])=>!this.pass(x,y,a.bank,false,a.homeSide??null)||this.cover[idx(x|0,y|0)]>limit))a.escapePath=null;
+      a.escapeVersion=this.sim.version;
+    }
+    if (a.fright) { a.escapePath=null;this.bolt(a, a.fright.x, a.fright.y); a.fright = null; }
+    else if (!a.escapePath&&t && t.d < K.scare * calm && (a.state !== 'flee' || (this.tick + a.id) % 12 === 0)) this.bolt(a, t.x, t.y);
     if (a.state === 'flee') {
       a.wait -= dt;
-      const at = this.move(a, a.tx, a.ty, K.run * (a.hp < K.hp ? 0.7 : 1), 9, dt, 0.2);
-      if (at !== false || a.wait <= 0) { a.state = 'hide'; a.wait = 5 + r() * 5; }
+      if(a.escapePath?.length){
+        const p=a.escapePath[0],at=this.move(a,p[0],p[1],K.run*(a.hp<K.hp?.7:1),9,dt,.2);
+        if(at===true)a.escapePath.shift();
+        if(a.escapePath.length&&a.wait>0)return; // a turn against a bank is not a reason to abandon reachable shelter
+        a.escapePath=null;a.state='hide';a.wait=5+r()*5;
+      }else{
+        const at = this.move(a, a.tx, a.ty, K.run * (a.hp < K.hp ? 0.7 : 1), 9, dt, 0.2);
+        if (at !== false || a.wait <= 0) { a.state = 'hide'; a.wait = 5 + r() * 5; }
+      }
     } else if (a.state === 'hide') {
       if ((a.wait -= dt) <= 0) { if (t) a.wait = 2; else { a.state = 'graze'; a.wait = 1 + r() * 3; } }
     } else if (a.state === 'graze') {
@@ -224,14 +240,40 @@ export class Wildlife {
     const c = this.sim.map.cells, x0 = a.x | 0, y0 = a.y | 0; let best = null, bs = -1e9;
     for (let y = y0 - 6; y <= y0 + 6; y++) for (let x = x0 - 6; x <= x0 + 6; x++) {
       if (!inside(x, y) || (a.bank === 2 && bankOf(x+.5,y+.5) !== a.homeSide) || c[idx(x, y)] !== TREE || !this.pass(x+.5,y+.5,a.bank,false,a.homeSide??null)) continue;
-      const dT = Math.hypot(x + 0.5 - fx, y + 0.5 - fy), dS = Math.hypot(x + 0.5 - a.x, y + 0.5 - a.y); if (dT < dS + 1) continue;
-      const s = dT - dS * 0.7 + Math.min(3, this.depth[idx(x, y)]) * 1.2; if (s > bs) { bs = s; best = [x + 0.5, y + 0.5]; }
+      const dT = Math.hypot(x + 0.5 - fx, y + 0.5 - fy), dS = Math.hypot(x + 0.5 - a.x, y + 0.5 - a.y);
+      const s = dT - dS * 0.7 + Math.min(3, this.depth[idx(x, y)]) * 1.2;
+      if(dT>=dS+1){if(s>bs){bs=s;best=[x+.5,y+.5];}}
     }
-    if (!best) { // no trees in reach: straight away from it
+    if(!best){
+      const route=this.shelterPath(a,fx,fy);
+      if(route?.length){a.escapePath=route;a.escapeVersion=this.sim.version;a.state='flee';[a.tx,a.ty]=route.at(-1);a.wait=Math.min(12,Math.max(5,route.length*.8+2));return;}
+    }
+    if (!best) { // no trees in reach: move away only along ground that stays near cover
       const d = Math.hypot(a.x - fx, a.y - fy) || 1; best = [a.x, a.y];
-      for (let k = 5; k > 0; k--) { const x = a.x + (a.x - fx) / d * k, y = a.y + (a.y - fy) / d * k; if (this.pass(x,y,a.bank,false,a.homeSide??null)) { best = [x, y]; break; } }
+      for (let k = 5; k > 0; k--) { const x = a.x + (a.x - fx) / d * k, y = a.y + (a.y - fy) / d * k; if (this.pass(x,y,a.bank,false,a.homeSide??null)&&this.cover[idx(x|0,y|0)]<=Math.max(5,this.cover[idx(x0,y0)])) { best = [x, y]; break; } }
     }
     a.state = 'flee'; a.tx = best[0]; a.ty = best[1]; a.wait = 4;
+  }
+
+  // A short local search only for the difficult escape: every waypoint is traversable on this
+  // animal's own habitat, and cannot increase exposure beyond the woodland edge. Prefer a real
+  // tree reachable without running directly into the threat, even if it is not straight away.
+  shelterPath(a,fx,fy){
+    const x0=a.x|0,y0=a.y|0,start=idx(x0,y0),limit=Math.max(5,this.cover[start]),q=[start],prev=new Map([[start,-1]]),steps=new Map([[start,0]]);let best=null,score=-Infinity,edge=null,edgeScore=-Infinity;
+    const initialThreat=Math.hypot(a.x-fx,a.y-fy);
+    for(let h=0;h<q.length;h++){
+      const i=q[h],x=i%W,y=i/W|0,d=steps.get(i),threat=Math.hypot(x+.5-fx,y+.5-fy);
+      if(i!==start&&this.sim.map.cells[i]===TREE&&threat>.8){const s=threat*.5-d+Math.min(3,this.depth[i]);if(s>score){score=s;best=i;}}
+      else if(i!==start&&threat>=initialThreat-.1){const s=(limit-this.cover[i])*3+Math.min(5,threat)-d*.3;if(s>edgeScore){edgeScore=s;edge=i;}}
+      if(d>=12)continue;
+      for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+        const nx=x+dx,ny=y+dy;if(!inside(nx,ny)||Math.abs(nx-x0)>8||Math.abs(ny-y0)>8)continue;
+        const j=idx(nx,ny);if(prev.has(j)||this.cover[j]>limit||!this.pass(nx+.5,ny+.5,a.bank,false,a.homeSide??null))continue;
+        if(Math.hypot(nx+.5-fx,ny+.5-fy)<.8)continue;
+        prev.set(j,i);steps.set(j,d+1);q.push(j);
+      }
+    }
+    best ??= edge;if(best===null)return null;const route=[];for(let i=best;i!==start;i=prev.get(i))route.push([i%W+.5,(i/W|0)+.5]);return route.reverse();
   }
 
   // The woods refill slowly and only as far as the trees left standing will carry. Two adults of a kind can raise
