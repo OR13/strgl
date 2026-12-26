@@ -433,6 +433,16 @@ export class View {
         p.box(0, 0.46, 0, 0.20, 0.07, 0.20, side ? '#96665c' : '#a6aa80');
       }
     }
+    // Forward watchtower plots out on the roads: a packed-earth pad pegged at its corners, the pegs capped in the
+    // owner's colour, so the post can be seen waiting long before it is bought and raised.
+    for (const [side, plots] of this.sim.layout.plots.entries()) for (const [x, y] of plots.tower ?? []) {
+      p.at(x + 0.5, 0, y + 0.5);
+      p.box(0, 0.012, 0, 1.08, 0.024, 1.08, side ? '#5d5249' : '#7a6a4f');
+      for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        p.box(dx * 0.6, 0.2, dz * 0.6, 0.09, 0.4, 0.09, side ? '#4a3a36' : '#6e5a40');
+        p.box(dx * 0.6, 0.42, dz * 0.6, 0.12, 0.06, 0.12, side ? '#c0392b' : '#3f7fe0');
+      }
+    }
     // Reserve the packed yards and their entrances from grass, deadfall and rock scatter.
     const map = this.sim.map;
     const reserved = new Uint8Array(this.sim.plotMask());

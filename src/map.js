@@ -376,12 +376,69 @@ export function makeMap(seed) {
   // The riverside strip beside each run of stones stays open ground, so the stones are always reached from the bank.
   for (let x = 1; x < W - 1; x++) if (isle[idx(x, ISLE.row)] === 2) for (const dx of [-1, 1]) { const j = idx(x + dx, ISLE.row); if (!isle[j] && cells[j] === TREE) cells[j] = OPEN; }
   allocateResources(seed, layout, cells, lane);
+  placeTowers(seed, layout, cells, lane);
   return { cells, bridge, isle, lane, seed, layout };
 }
 
 // Public layout callers get the same sites as makeMap, including terrain-dependent hills.
 export function makeLayout(seed) {
   return makeMap(seed).layout;
+}
+
+// Forward watchtower plots, out past each town's clearing beside the three roads toward their bridges: a near post on
+// each road first, then one by each bridge approach. Each stands on cleared ground with an open path to its road, clear
+// of the camps and their trails, the duel stands, the riverside, every mine and the rock pockets. Every tower is paid for
+// and raised by workers like any building; none stands at the start.
+const TOWER_LANES = [1, 0, 2];
+function laneDist(L, x, y) {
+  let best = 1e9;
+  for (let i = 0; i < L.length - 1; i++) {
+    const [ax, ay] = L[i], [bx, by] = L[i + 1], dx = bx - ax, dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)));
+    best = Math.min(best, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+  }
+  return best;
+}
+function placeTowers(seed, layout, cells, lane) {
+  const placed = [], mines = [layout.mine, layout.gemMine, layout.stoneMine].flat().map(([x, y]) => [x + 1, y + 1]);
+  const near = (x, y, r, kind) => { for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (inside(x + i, y + j) && cells[idx(x + i, y + j)] === kind) return true; return false; };
+  for (const side of [0, 1]) {
+    const r = rng(sideSeed(seed, side) * 389 + 53), plots = [];
+    for (let k = 0; k < SLOTS.tower; k++) {
+      const road = LANES[side ? 2 - TOWER_LANES[k % 3] : TOWER_LANES[k % 3]], target = k < 3 ? TOWN.edge + 6 : MID - 14;
+      let best = null, bs = 1e9;
+      for (let gy = 2; gy < H - 3; gy++) for (let gx = TOWN.edge + 3; gx < MID - 6; gx++) {
+        const x = side ? W - 1 - gx : gx, y = side ? H - 1 - gy : gy, i = idx(x, y), cx = x + 0.5, cy = y + 0.5, own = laneDist(road, cx, cy);
+        if (own < 2.3 || own > 3.4 || lane[i] < 2.3 || cells[i] === WATER || cells[i] === ROCK) continue;
+        if (Math.abs(cx - riverX(cy)) < bankHalf(cy) + 4 || standEdge(cx, cy) < 3) continue;
+        if (CAMPS.some(c => Math.hypot(c.x - cx, c.y - cy) < 5.5 || (Math.abs(c.x - cx) < 2.5 && cy > Math.min(c.y, H / 2) - 1 && cy < Math.max(c.y, H / 2) + 1))) continue;
+        if (mines.some(([mx, my]) => Math.hypot(mx - cx, my - cy) < 4.5) || placed.some(([px, py]) => Math.hypot(px - x, py - y) < 4)) continue;
+        if (near(x, y, 3, ROCK) || near(x, y, 2, WATER)) continue;
+        const v = Math.abs(gx - target) + r() * 2;
+        if (v < bs) { bs = v; best = [x, y]; }
+      }
+      if (!best) throw new Error('no tower plot for seed ' + seed + ' side ' + side);
+      const [x, y] = best;
+      // Clear the ground round the post, then an open path from that ring to the road.
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (cells[idx(x + i, y + j)] === TREE) cells[idx(x + i, y + j)] = OPEN;
+      const from = new Map(), q = [];
+      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (i || j) { const c = idx(x + i, y + j); from.set(c, -1); q.push(c); }
+      let end = -1;
+      for (let h = 0; h < q.length; h++) {
+        const c = q[h], cx = c % W, cy = (c / W) | 0;
+        if (lane[c] < 2) { end = c; break; }
+        for (const [dx, dy] of DIRS8.slice(0, 4)) {
+          const nx = cx + dx, ny = cy + dy, n = idx(nx, ny);
+          if (!inside(nx, ny) || from.has(n) || n === idx(x, y) || cells[n] === WATER || cells[n] === ROCK || near(nx, ny, 1, ROCK)) continue;
+          from.set(n, c); q.push(n);
+        }
+      }
+      if (end < 0) throw new Error('no path to tower plot for seed ' + seed + ' side ' + side);
+      for (let c = end; c >= 0; c = from.get(c)) if (cells[c] === TREE) cells[c] = OPEN;
+      placed.push(best); plots.push(best);
+    }
+    layout.plots[side].tower = plots;
+  }
 }
 
 function allocateResources(seed, layout, cells, lane) {

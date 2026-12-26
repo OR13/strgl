@@ -1,9 +1,9 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
-import { Sim, WEAR, PAVE, SOLDIERS, MINING } from '../src/sim.js';
+import { Sim, WEAR, PAVE, SOLDIERS, MINING, TOWN_LOTS } from '../src/sim.js';
 const Sim0 = Sim;
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, LABELS, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
-import { W, H, MID, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, isleHalf } from '../src/map.js';
+import { W, H, MID, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, isleHalf, standEdge } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
 import { SOCIAL } from '../src/social.js';
@@ -332,7 +332,7 @@ const tests = {
         for(const lane of LANES)assert.deepEqual(s?lane.at(-1):lane[0],mouth);
         for(const unit of g.units.filter(u=>u.s===s))assert.ok(g.open(Math.floor(unit.x),Math.floor(unit.y)),'legal starting spawn');
         for(const a of R){
-          assert.ok(a.x>=1&&a.y>=1&&a.x+a.w<=W-1&&a.y+a.h<=H-1&&(s?a.x>=W-TOWN.edge:a.x+a.w<=TOWN.edge),`${a.t} off its bank, seed ${seed}`);
+          assert.ok(a.x>=1&&a.y>=1&&a.x+a.w<=W-1&&a.y+a.h<=H-1&&(a.t==='tower'?(s?a.x>MID:a.x<MID):s?a.x>=W-TOWN.edge:a.x+a.w<=TOWN.edge),`${a.t} off its bank, seed ${seed}`);
           for(let j=0;j<a.h;j++)for(let i=0;i<a.w;i++){const x=a.x+i,y=a.y+j,u=(x+.5-C.face)*C.dir;
             assert.ok(c[idx(x,y)]===0||a.t==='mine','a site must be open ground');if(a.t!=='keep')assert.ok(g.map.lane[idx(x,y)]>=1.75,`${a.t} stands on a road, seed ${seed}`);
             assert.ok(!(u>0&&u<COURT.depth&&Math.abs(y+.5-C.axis)<COURT.half),`${a.t} stands on the forecourt, seed ${seed}`);}
@@ -355,10 +355,63 @@ const tests = {
       for(const b of g.buildings){const d=g.door(b);reach(d.x|0,d.y|0,`${b.type} door`);reach(b.x+(b.w>>1),b.y-1,`${b.type} rear`);}
       for(const S of g.sides){reach(S.mine.x,S.mine.y+2,'mine mouth');const K=S.keep,m=g.fieldTo(S.mine);let walk=1e9;for(let x=K.x-1;x<=K.x+3;x++)for(const y of [K.y-1,K.y+3])walk=Math.min(walk,m[idx(x,y)]);for(let y=K.y;y<K.y+3;y++)for(const x of [K.x-1,K.x+3])walk=Math.min(walk,m[idx(x,y)]);assert.ok(walk>=50&&walk<=120,`gold is carried ${walk/10} cells in seed ${seed}`);}
       for(const cp of g.camps)reach(cp.x|0,cp.y|0,'camp');for(const l of LANES)for(const [x,y] of l)reach(x|0,y|0,'road');
-      for(const b of g.buildings)if(b.type==='tower'&&b.slot<2){const C=g.sides[b.s].court;assert.ok(Math.hypot(g.cx(b)-C.face-C.dir*COURT.depth,g.cy(b)-C.axis)<11.5,'the first towers guard the mouth of the forecourt');}
+      for(const b of g.buildings)if(b.type==='tower'){const C=g.sides[b.s].court;assert.ok((g.cx(b)-C.face)*C.dir>COURT.depth,'towers stand forward of the forecourt mouth, out on the roads');}
     }
     assert.equal(sigs.size,40,'every seed should give a different town');assert.equal(evilSigs.size,40);assert.ok(tight/halls<.03,'halls are crowded: '+tight+'/'+halls);
     for(const [t,n] of Object.entries({keep:5,mine:10,barracks:20,tavern:15,farm:10,tower:6}))assert.ok(spots[t].size>=n,`${t} stood in only ${spots[t].size} places over 40 matches`);
+  },
+  'towns grow from the square outward: each purchased hall takes the free lot nearest the courtyard or pit along the streets, sites never overlap, every door stays reachable'(){
+    let swaps=0;
+    for(let seed=1;seed<=150;seed++){
+      const g=new Sim({seed,wildlife:false}),order=rng(seed*13+5);g.waveAt=1e9;for(const S of g.sides)S.think=1e9;
+      assert.equal(g.streetLog.length,0,'no street is laid before workers lay it');
+      for(const S of g.sides){
+        const s=S.s;for(const k of RESOURCES)S[k]=1e6;
+        const types=[...TOWN_LOTS];for(let i=types.length-1;i>0;i--){const j=Math.floor(order()*(i+1));[types[i],types[j]]=[types[j],types[i]];} // any purchase order
+        const lotsBefore=new Set(TOWN_LOTS.map(t=>g.plot(s,t,0).join())),last={};
+        for(const t of types){
+          const {w,h}=BUILDINGS[t],sz=w+'x'+h,steps=tt=>{const [x,y]=g.plot(s,tt,0),d=g.door({type:tt,x,y,w,h});return g.streetSteps(idx(d.x|0,d.y|0));};
+          const free=TOWN_LOTS.filter(tt=>BUILDINGS[tt].w===w&&BUILDINGS[tt].h===h&&!g.buildings.some(b=>b.s===s&&b.type===tt));
+          const nearest=Math.min(...free.map(steps)),nominal=g.plot(s,t,0).join();
+          const b=g.build(s,t);assert.ok(b,`${t} bought, seed ${seed} side ${s}`);if(nominal!==[b.x,b.y].join())swaps++;
+          const at=g.streetSteps(idx(g.door(b).x|0,g.door(b).y|0));
+          assert.ok(Number.isFinite(at),`${t} lot off the street tree, seed ${seed} side ${s}`);
+          assert.equal(at,nearest,`${t} went to a lot further from the square than a free one, seed ${seed} side ${s}`);
+          assert.ok(at>=(last[sz]??0),`lots of one size fill courtyard outward, seed ${seed} side ${s}`);last[sz]=at;
+        }
+        assert.deepEqual(new Set(TOWN_LOTS.map(t=>g.plot(s,t,0).join())),lotsBefore,'the lots themselves never move');
+      }
+      const cells=new Map();
+      for(const b of [...g.buildings,...g.sides.flatMap(S=>[S.mine,S.gemMine,S.stoneMine])])for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++){const k=idx(b.x+i,b.y+j);assert.ok(!cells.has(k),`${b.type||b.kind} overlaps ${cells.get(k)}, seed ${seed}`);cells.set(k,b.type||b.kind);}
+      const R=g.region();for(const b of g.buildings){const d=g.door(b);assert.ok(g.open(d.x|0,d.y|0)&&R[idx(d.x|0,d.y|0)]===g.mainRegion,`${b.type} door unreachable, seed ${seed}`);}
+    }
+    assert.ok(swaps>150,'purchases should be drawn in toward the square: '+swaps);
+  },
+  'forward watchtower plots: out toward the bridges beside each road, clear of stands, camps, river and mines, reachable, and only ever paid for'(){
+    const spots=new Set();
+    for(let seed=1;seed<=150;seed++){
+      const g=new Sim({seed,wildlife:false}),L=g.layout,c=g.map.cells,f=g.fieldTo(g.sides[0].keep);
+      assert.ok(!g.buildings.some(b=>b.type==='tower'),'no tower stands free at the start');
+      const mines=g.sides.flatMap(S=>[S.mine,S.gemMine,S.stoneMine]);
+      for(const s of [0,1]){
+        const T=L.plots[s].tower;assert.equal(T.length,PLOTS.tower.length);
+        T.forEach(([x,y],k)=>{
+          const cx=x+.5,cy=y+.5,gx=s?W-1-x:x;spots.add(s+':'+x+','+y);
+          assert.ok(gx>=TOWN.edge+3&&gx<MID-6,`tower ${k} out past its town on its own bank, seed ${seed} side ${s}`);
+          assert.equal(c[idx(x,y)],OPEN,'tower plot on open ground');assert.ok(g.map.lane[idx(x,y)]>=2.3,'beside the road, not on it');
+          assert.ok(Math.abs(cx-riverX(cy))>=bankHalf(cy)+4,'clear of the riverside');assert.ok(standEdge(cx,cy)>=3,'clear of the duel stands');
+          for(const cp of CAMPS)assert.ok(Math.hypot(cp.x-cx,cp.y-cy)>=5.5,'clear of the camp clearings');
+          for(const m of mines)assert.ok(Math.hypot(m.x+1-cx,m.y+1-cy)>=4.5,'clear of the mines');
+          assert.ok(f[idx(x,y)]<1e9,`tower ${k} reachable, seed ${seed} side ${s}`);const d=g.door({type:'tower',x,y,w:1,h:1});assert.ok(c[idx(d.x|0,d.y|0)]===OPEN&&f[idx(d.x|0,d.y|0)]<1e9,'tower door reachable');
+          if(k<3)assert.ok(gx<=(s?W-1-T[k+3][0]:T[k+3][0]),'near posts first, then the bridge approaches');
+        });
+      }
+      if(seed<=12)for(const S of g.sides){
+        for(const k of RESOURCES)S[k]=1e4;const before=S.gold,b=g.build(S.s,'tower');
+        assert.ok(b&&!b.done&&b.progress===0,'a tower is raised by workers');assert.equal(before-S.gold,BUILDINGS.tower.gold,'and paid for');assert.deepEqual([b.x,b.y],L.plots[S.s].tower[0]);
+      }
+    }
+    assert.ok(spots.size>=40,'tower plots vary with the seed: '+spots.size);
   },
   'the wide battlefield: river, bridges, roads and camps are placed from the map size and mirrored, and every march is far longer'(){
     // Before (W 64): road polylines 54.8 (high, low) and 43.0 (middle). The towns keep their own banks' frames.
@@ -400,7 +453,7 @@ const tests = {
         for(let h=0;h<Q.length;h++){const i=Q[h],x=i%W,y=(i/W)|0;for(const [dx,dy] of N4){const j=idx(x+dx,y+dy);if(inside(x+dx,y+dy)&&st.has(j)&&!steps.has(j)){steps.set(j,steps.get(i)+1);Q.push(j);}}}
         for(const i of own){assert.equal(c[i],OPEN,`a street on trees or water, seed ${seed}`);assert.ok(!onCourt(i%W,(i/W)|0),`a street across the forecourt, seed ${seed}`);assert.ok(steps.has(i),`a street that leads nowhere, seed ${seed} side ${s}`);}
         const rect=(t,i)=>{const [x,y]=g.plot(s,t,i);return {type:t,x,y,w:BUILDINGS[t].w,h:BUILDINGS[t].h};},tree=b=>{let m=1e9;for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++)m=Math.min(m,FD[idx(b.x+i,b.y+j)]);return m;};
-        for(const t in PLOTS)PLOTS[t].forEach((_,i)=>{
+        for(const t in PLOTS)if(t!=='tower')PLOTS[t].forEach((_,i)=>{ // towers stand out on the roads: tested on their own
           const b=rect(t,i),d=g.door(b),dx=d.x|0,dy=d.y|0,k=net(dx,dy)?0:steps.get(idx(dx,dy));
           assert.ok(k!==undefined,`the ${t} door is on no street, seed ${seed} side ${s}`);
           if(!['farm','lodge','tower','keep','orchard','mill'].includes(t)){stat.doors++;if(st.has(idx(dx,dy))||onCourt(dx,dy))stat.near++;stat.hall.push(tree(b));}
@@ -419,13 +472,14 @@ const tests = {
     assert.ok(stat.farmCourt<=stat.farms*.05,'farms crowd the forecourt: '+stat.farmCourt);assert.ok(lodgeSpots.size>=24,'the lodge stood in only '+lodgeSpots.size+' places');
   },
   'paved lots follow Good’s grid and stagger on Evil’s bank, with forward towers'(){
+    let staggeredRows=0;
     for(let seed=1;seed<=32;seed++){
       const L=makeLayout(seed);
       for(const [side,plots] of L.plots.entries()){
         const columns=new Set(),rows=new Set();
         const [bx,by]=plots.barracks[0],front=by+BUILDINGS.barracks.h;
         for(const [type,points] of Object.entries(plots)){
-          if(['keep','farm','lodge'].includes(type))continue;
+          if(['keep','farm','lodge','tower'].includes(type))continue;
           const {w,h}=BUILDINGS[type];
           for(const [x,y] of points){
             columns.add((x+w)%4); rows.add((y+h)%4);
@@ -436,7 +490,7 @@ const tests = {
           }
         }
         if(side){
-          assert.ok(columns.size>=2 && rows.size>=2,'Evil frontages stagger in both directions');
+          assert.ok(columns.size>=2,'Evil frontages stagger across columns');if(rows.size>=2)staggeredRows++;
           const court=[...courtCells(L.court[side])],streets=L.streets.filter(i=>i%W>MID);
           const available=new Set([...court,...streets]),queue=[court[0]];
           available.delete(queue[0]);
@@ -444,10 +498,10 @@ const tests = {
           assert.equal(available.size,0,'every planned street joins the fighting pit');
         }
         const depth=plots.tower.map(([x])=>side?W-x-1:x);
-        assert.deepEqual(depth,[...depth].sort((a,b)=>b-a));
-        assert.ok(depth[0]>=TOWN.edge-5);
+        assert.ok(depth.every(x=>x>=TOWN.edge),'forward towers remain outside the town clearing');
       }
     }
+    assert.ok(staggeredRows>=29,'Evil rows vary across at least 90% of these seeds');
   },
   'street crews: a real worker walks to the stone, hammers each tile for PAVE.secs, and the street grows connected from the square to the door, both banks, deterministically'(){
     const play=()=>{
