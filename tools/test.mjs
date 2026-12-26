@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim as GameSim, WEAR, PAVE, SOLDIERS, MINING, TOWN_LOTS, DEFEND, WATCH } from '../src/sim.js';
 class Sim extends GameSim { constructor(opts={}) { super({startingHeroes:false,startingTowers:false,...opts}); } }
 const Sim0=Sim;
-import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, LABELS, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
+import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, LABELS, FARM_YIELD, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
 import { W, H, MID, REAR, TY, idx, inside, COURT, courtCells, LANES, BRIDGES, bridgeOpen, OPEN_LANES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge, shoreDist } from '../src/map.js';
 import { WILD, HUNT, SPIT, KINDS, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore, shoreProfile } from '../src/shore.js';
@@ -531,7 +531,7 @@ const tests = {
     const mean=a=>a.reduce((x,y)=>x+y,0)/a.length,med=a=>[...a].sort((x,y)=>x-y)[a.length>>1];
     console.log(`    doors directly fronting paving ${stat.near}/${stat.doors}; cells from a tree: farms mean ${mean(stat.farm).toFixed(2)} median ${med(stat.farm)}, lodge mean ${mean(stat.lodge).toFixed(2)}, halls mean ${mean(stat.hall).toFixed(2)}; farms beside the forecourt ${stat.farmCourt}/${stat.farms}; street cells ${Math.min(...stat.cells)}-${Math.max(...stat.cells)}`);
     assert.ok(stat.near===stat.doors,'halls and trades should front the paving: '+stat.near+'/'+stat.doors);
-    assert.ok(mean(stat.farm)<mean(stat.hall)-.5&&med(stat.farm)<=3,'farms should keep to the forest edge');assert.ok(mean(stat.lodge)<=3.2&&mean(stat.lodge)<mean(stat.hall),'the lodge should stand at the forest edge');
+    assert.ok(med(stat.farm)>=3,'farms now have broad, tree-cleared grazing land instead of narrow forest-edge lots');assert.ok(mean(stat.lodge)<=3.2&&mean(stat.lodge)<mean(stat.hall),'the lodge should stand at the forest edge');
     assert.ok(stat.farmCourt<=stat.farms*.05,'farms crowd the forecourt: '+stat.farmCourt);assert.ok(lodgeSpots.size>=24,'the lodge stood in only '+lodgeSpots.size+' places');
   },
   'paved lots follow Good’s grid and stagger on Evil’s bank, with forward towers'(){
@@ -1171,7 +1171,7 @@ const tests = {
     assert.ok(Object.values(ARMY_CAPS).reduce((a,b)=>a+b)>RULES.armyCap,'caps leave a choice');for(const t of SOLDIERS)assert.ok(ARMY_CAPS[t]*3<RULES.armyCap,t+' could fill a third of the army');
     const g=new Sim({seed:1,human:0}),S=g.sides[0];g.waveAt=1e9;S.think=1e9;g.sides[1].think=1e9;
     for(let i=1;i<8;i++)g.place(0,'farm',i,true);const b=g.place(0,'barracks',0,true),K=S.keep;for(const k of RESOURCES)S[k]=1e6;
-    g.spawn(0,'worker',K);assert.equal(g.census(0).town,6);assert.equal(g.census(0).cap,12+8*7);
+    g.spawn(0,'worker',K);assert.equal(g.census(0).town,6);assert.equal(g.census(0).cap,BUILDINGS.keep.food+8*BUILDINGS.farm.food);
     const train=(bld,type)=>{const ok=g.recruit(0,bld,type);if(ok)g.stepBuilding(bld,bld.timer+.01);return ok;};
     // One class alone stops at its own cap, however rich the town and however many beds stand empty.
     let n=0;while(train(b,'melee'))n++;assert.equal(n,4,'swordsmen stop at 4');assert.equal(g.census(0).army,4);assert.equal(g.armyBlock(0,'melee'),'class full');
@@ -1210,7 +1210,7 @@ const tests = {
     const q=new Sim({seed:1,human:0}),Q=q.sides[0],qb=q.place(0,'barracks',0,true);q.waveAt=1e9;Q.think=1e9;for(const k of RESOURCES)Q[k]=1e5;
     const qs=[qb,...['pikehall','range','temple','academy'].map(t=>q.place(0,t,0,true))];let k=0,more=true;
     while(more){more=false;for(const qbl of qs){const t=SOLDIERS.find(t=>UNITS[t].building===qbl.type);if(q.recruit(0,qbl,t)){q.stepBuilding(qbl,qbl.timer+.01);k++;more=true;}}}
-    assert.equal(q.census(0).cap,19);assert.equal(k,19-5-1,'one bed held for the sixth worker');assert.ok(q.recruit(0,Q.keep,'worker'));q.stepBuilding(Q.keep,Q.keep.timer+.01);assert.equal(q.census(0).food,19);
+    const beds=BUILDINGS.keep.food+BUILDINGS.farm.food;assert.equal(q.census(0).cap,beds);assert.equal(k,beds-5-1,'one bed held for the sixth worker');assert.ok(q.recruit(0,Q.keep,'worker'));q.stepBuilding(Q.keep,Q.keep.timer+.01);assert.equal(q.census(0).food,beds);
     // With a full workforce nothing is held back.
     const r=new Sim({seed:1,human:0}),Rs=r.sides[0],rb=r.place(0,'barracks',0,true);r.spawn(0,'worker',Rs.keep);Rs.gold=42;Rs.grain=5;assert.equal(r.recruit(0,rb,'melee'),true);assert.equal(Rs.gold,0);
   },
@@ -1741,7 +1741,7 @@ const tests = {
     };
     for(let i=0;i<Math.ceil(200*W/64)*20&&!(L[0].cooked>=12&&L[1].cooked>=8&&phases[0].size===3);i++){
       useFood(g);
-      const before={prey:w.prey.map(a=>a),grain:g.sides.map(S=>S.grain),wood:g.sides.map(S=>S.wood),cooked:L.map(l=>l.cooked),fish:g.sides.map(S=>S.econ.fishFood),killed:L.map(l=>l.killed),spits:w.spits.length,farms:g.sides.map(S=>g.buildings.filter(b=>b.s===S.s&&b.type==='farm'&&b.done&&b.hp>0).length*(g.active(S.s,'t1')?1.5:1.2)*.05)};
+      const before={prey:w.prey.map(a=>a),grain:g.sides.map(S=>S.grain),wood:g.sides.map(S=>S.wood),cooked:L.map(l=>l.cooked),fish:g.sides.map(S=>S.econ.fishFood),killed:L.map(l=>l.killed),spits:w.spits.length,farms:g.sides.map(S=>g.buildings.filter(b=>b.s===S.s&&b.type==='farm'&&b.done&&b.hp>0).length*(g.active(S.s,'t1')?FARM_YIELD.mill:FARM_YIELD.base)*.05)};
       g.step();g.events.length=0;
       for(const S of g.sides){const s=S.s,l=L[s];
         // No lodge, no hunt: until a researched, paid-for lodge stands finished nobody stalks, shoots, butchers or cooks.
@@ -1879,7 +1879,7 @@ const tests = {
     const quiet=(g,why)=>{const l=g.wild.ledger[0];assert.equal(hunters(g).length,0,why);assert.equal(l.killed,0,why);assert.equal(g.wild.spits.filter(p=>p.s===0).length,0,why);assert.equal(g.wild.arrows.filter(a=>a.s===0).length,0,why);};
     // 1. No lodge at all, then only a building site: nobody goes, nothing dies, no fire is lit, no food appears.
     let g=town(),S=g.sides[0],w=g.wild,L=w.ledger[0];const n0=w.prey.filter(a=>a.bank===0).length;
-    for(let i=0;i<40*20;i++){S.grain=0;g.step();g.events.length=0;quiet(g,'hunting with no lodge');assert.ok(S.grain<=1.5*.05*g.buildings.filter(b=>b.s===0&&b.type==='farm'&&b.done).length+1e-9,'food from nowhere');}
+    for(let i=0;i<40*20;i++){S.grain=0;g.step();g.events.length=0;quiet(g,'hunting with no lodge');assert.ok(S.grain<=FARM_YIELD.mill*.05*g.buildings.filter(b=>b.s===0&&b.type==='farm'&&b.done).length+1e-9,'food from nowhere');}
     assert.equal(w.prey.filter(a=>a.bank===0&&a.age>=0).length>=n0,true,'game died with no lodge');
     // The lodge is real: researched for its price, then paid for and built over time by workers.
     S.gold=500;S.wood=300;S.gems=5;S.grain=TECH.l1.cost.grain;const g0=S.gold;assert.ok(g.buyTech(0,'l1'));assert.equal(S.grain,0,'research costs food too');assert.equal(g0-S.gold,TECH.l1.cost.gold);assert.equal(g.hasLodge(0),false);
@@ -1904,7 +1904,7 @@ const tests = {
     // Hold rebuilding funds until the carrier returns, so even a long rural route finishes during the outage.
     let fundRebuild=false,again=null,repaid=null;const ruin=(secs,until,each)=>{for(let i=0;i<secs*20;i++){const gold=S.gold,wood=S.wood,had=g.standing(0,'lodge'),f=S.grain,c=L.cooked;S.grain=Math.min(S.grain,5);S.gold=fundRebuild?Math.max(S.gold,200):0;S.wood=Math.max(S.wood,150);const paidFrom=[S.gold,S.wood];g.step();g.events.length=0;adds(g);
       if(!had&&g.standing(0,'lodge')){assert.equal(again,null,'two lodges');again=g.standing(0,'lodge');repaid=[paidFrom[0]-S.gold,paidFrom[1]-S.wood];assert.ok(!again.done&&again.progress===0);}
-      assert.ok(S.grain-Math.min(f,5)<=1.5*.05*5+(L.cooked-c)+1e-9,'food from nowhere');
+      assert.ok(S.grain-Math.min(f,5)<=FARM_YIELD.mill*.05*5+(L.cooked-c)+1e-9,'food from nowhere');
       if(!g.hasLodge(0)){assert.ok(hunters(g).every(u=>u.hunt.phase==='haul'&&u.meat>0),'a hunt went on without a lodge');assert.equal(L.killed,killed,'killed without a lodge');assert.equal(L.butchered,but,'butchered without a lodge');assert.equal(w.arrows.filter(a=>a.s===0).length,0);}
       if(each)each();if(until&&until())return true;}return false;};
     let far=0,px=carrier.x,py=carrier.y;assert.ok(ruin(60,()=>carrier.meat===0,()=>{far=Math.max(far,Math.hypot(carrier.x-px,carrier.y-py));px=carrier.x;py=carrier.y;}),'the load never reached a spit');

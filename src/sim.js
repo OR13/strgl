@@ -1,6 +1,6 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES, GOD_POWERS, GOD_POWER_IDS, GOD, HOMES } from './data.js';
-import { W, H, MID, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, bankHalf, ISLE, DUEL_STANDS, courtCells, TOWN, GARDEN } from './map.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES, GOD_POWERS, GOD_POWER_IDS, GOD, HOMES, FARM_YIELD } from './data.js';
+import { W, H, MID, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, bankHalf, ISLE, DUEL_STANDS, courtCells, TOWN, GARDEN, FARM_PASTURE } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social, PIG_RITUAL } from './social.js';
 import { Pets } from './pets.js';
@@ -11,7 +11,7 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -
 const SOLDIERS = ['melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy', 'bard'];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const DRILL_ORDER = ['pike', 'melee', 'ranged', 'caster', 'bard', 'wizard', 'heavy'];
-const ANIMAL_BOUND = 4.2; // how far, in cells, a farm animal may ever roam from the middle of its home farm
+const ANIMAL_BOUND = FARM_PASTURE.radius; // how far, in cells, a farm animal may ever roam from the middle of its home farm
 const SPACING = 0.72; // room one soldier needs in a fighting line
 // Defending the town (planDefense). every: seconds between a side's looks; reach: how far from a building under attack
 // soldiers answer the call; strike: how far past their own reach an enemy may stand and still count as at work on the
@@ -614,7 +614,7 @@ export class Sim {
     }
     for (const S of this.sides) for (const m of [S.mine, S.gemMine, S.stoneMine]) mark(m.x, m.y, m.w, m.h, 2);
     for (const C of this.layout.court) for (const c of courtCells(C)) mark(c % W, (c / W) | 0, 1, 1, 1);
-    for (const c of [...this.layout.streets,...(this.layout.evilGraph?.floorCells||[]),...(this.layout.mineTracks||[]).flat(),...(this.layout.forestryTracks||[]).flat(),...(this.layout.harbor||[]).flatMap(h=>h.track||[]),...(this.layout.campTrails||[]).flatMap(t=>t.cells||[])]) ban[c] = 1;
+    for (const c of [...this.layout.streets,...(this.layout.evilGraph?.floorCells||[]),...(this.layout.mineTracks||[]).flat(),...(this.layout.forestryTracks||[]).flat(),...(this.layout.harbor||[]).flatMap(h=>h.track||[]),...(this.layout.campTrails||[]).flatMap(t=>t.cells||[]),...(this.layout.farmPastures||[]).flat(2)]) ban[c] = 1;
     for (let c = 0; c < W * H; c++) if (this.square[c] || this.streetParent[c] >= 0) ban[c] = 1;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const c = idx(x, y);
@@ -719,7 +719,7 @@ export class Sim {
     if (this.winner >= 0) { this.time += dt; for (const u of this.units) { u.px = u.x; u.py = u.y; u.moving = 0; u.flash = 0; } for (const b of this.buildings) b.flash = 0; this.stepShots(dt); this.stepFires(dt); if (this.wild) this.wild.step(dt); return; }
     this.time += dt;
     for (const S of this.sides) {
-      S.grain += dt * this.buildings.filter(b=>b.s===S.s && b.type==='farm' && b.done && b.hp>0).length * (this.active(S.s,'t1') ? 1.5 : 1.2);
+      S.grain += dt * this.buildings.filter(b=>b.s===S.s && b.type==='farm' && b.done && b.hp>0).length * (this.active(S.s,'t1') ? FARM_YIELD.mill : FARM_YIELD.base);
       if ((S.think -= dt) <= 0) { S.think = 0.6; this.runTown(S); if (S.s !== this.human) { this.aiTech(S.s); this.aiTrade(S); this.aiPower(S); } this.autoTrade(S); this.raiseHome(S); } // raiseHome: a small home from a surplus, both towns alike // the player's side casts god powers only by the player's hand // the market sells surplus for both towns
       if (this.active(S.s,'c2') && this.time >= S.spellAt) { S.spellAt = this.time + 20; this.capstoneSpell(S.s); }
     }
@@ -809,7 +809,9 @@ export class Sim {
     // 1. What to build next.
     const want = [];
     if (!count('barracks')) want.push('barracks');
-    if ((S.cap - S.food < 3 || S.grain < 12) && count('farm') < Math.min(5,PLOTS.farm.length)) want.push('farm');
+    // A small first pasture is enough for the starting households, not a growing town.
+    const growing=head.workers>=8 && count('barracks') && count('farm')<2;
+    if ((growing || S.cap - S.food < 3 || S.grain < 12) && count('farm') < PLOTS.farm.length) want.push('farm');
     for (const id of S.tech) { const type=TECH[id].building; if(type && !count(type) && !want.includes(type)) want.push(type); }
     if (!count('tavern') && this.time > 75) want.push('tavern');
     if (count('tower') < (S.tech.has('t2') ? PLOTS.tower.length : this.startingTowers ? START_TOWERS.length+1 : 2) && this.time > 40) want.push('tower');

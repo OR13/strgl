@@ -41,6 +41,9 @@ export function dress(p, map, sim) {
     }
   for (const MINE of map.layout.mine) for (let y = MINE[1] - 2; y <= MINE[1] + 3; y++) for (let x = MINE[0] - 2; x <= MINE[0] + 3; x++) clearRock(x, y);
   for (const MINE of map.layout.mine) for (let y = MINE[1] - 1; y <= MINE[1] + 2; y++) for (let x = MINE[0] - 1; x <= MINE[0] + 2; x++) mark(x, y);
+  // Open fields retain fine grass/scrub detail but no decorative rock piles or remains where animals walk.
+  const grazing=new Set((map.layout.farmPastures||[]).flat(2));
+  for(const i of grazing)for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)clearRock(i%W+dx,(i/W|0)+dy);
   const pavement = [...map.layout.streets, ...map.layout.court.flatMap(court => [...courtCells(court)])];
   for (const i of pavement) {
     block[i] = 1;
@@ -114,7 +117,7 @@ export function dress(p, map, sim) {
   const rr = rng(seed + 2711), spots = [];
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
     const v = cells[idx(x, y)];
-    if (block[idx(x, y)] || v === TREE || v === WATER || v === ROCK_CELL) continue;
+    if (grazing.has(idx(x,y)) || block[idx(x, y)] || v === TREE || v === WATER || v === ROCK_CELL) continue;
     const cx = x + 0.5, cy = y + 0.5;
     if (blightAt(cx, cy) <= 0.55) continue; // Evil ground only
     if (map.island?.[idx(x, y)] || (T && T.beach(cx, cy))) continue; // never on the island or the beach

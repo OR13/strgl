@@ -24,6 +24,7 @@ const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a
 
 export const COURT = { depth: 13.5, half: 3.2 }; // the forecourt: open ground from the keep's gate toward the battlefield
 const townWidth = 28;
+export const FARM_PASTURE = { radius:4.2, separation:9.2 }; // non-overlapping grazing circles; animals stay inside them
 export const TOWN = { edge: REAR + townWidth, apron: 2 }; // buildings stand west of x = edge (Good's frame); a door keeps this many cells clear before it
 
 // Reserve whole tiles at the fractional boundary of the drill square.
@@ -666,6 +667,7 @@ export function makeMap(seed) {
   placeTowers(seed, layout, cells, lane, terrain);
   planEvilGraph(seed,layout,cells,lane,terrain);
   placeForestry(seed,layout,cells,lane,terrain);
+  placeFarmPastures(seed,layout,cells,lane,terrain);
   placeLandscapeBoulders(seed,layout,cells,lane,terrain,bridge,ruin,island);
   return { cells, bridge, ruin, isle, island, lane, seed, layout, terrain, openLanes: OPEN_LANES };
 }
@@ -674,7 +676,7 @@ export function makeMap(seed) {
 // Build on a copy, reserve all real geography and fixed plots, then commit only a connected layout.
 function planEvilGraph(seed,layout,cells,lane,terrain) {
   const s=1, plots=layout.plots[s], keep=plots.keep[0], C=layout.court[s], kc=[keep[0]+1.5,keep[1]+1.5];
-  const moving=new Set(['barracks','range','stable','tavern','pikehall','mill','bakery','orchard','temple','academy','forge','armory','guild','market','musichall','farm']);
+  const moving=new Set(['barracks','range','stable','tavern','pikehall','mill','bakery','orchard','temple','academy','forge','armory','guild','market','musichall']);
   const minX=W-TOWN.edge-1,maxX=W-REAR+9,minY=TY,maxY=TY+TH-1;
   const world=(x,y)=>x>=minX&&x<=maxX&&y>=minY&&y<=maxY&&inside(x,y);
   const copy=new Uint8Array(cells), occupied=new Set(), reserve=new Set(), roads=new Set(), floorCells=new Set(), pits=[], edges=[], next={...plots}, rng0=rng(seed*8563+19);
@@ -840,6 +842,80 @@ function placeForestry(seed,layout,cells,lane,terrain){
   layout.groves=layout.groves.filter(i=>cells[i]===TREE);
 }
 
+// Rural farms are assigned after the actual halls, mine entrances, ports and civic graph are known.
+// Their grazing circles have independent space, a broad clearing of walkable grass, and a genuinely
+// connected doorstep. Existing woodland survives around irregular margins instead of being cut to squares.
+function placeFarmPastures(seed,layout,cells,lane,terrain){
+  layout.farmPastures=[[],[]];
+  const footprint=new Set(),reserve=new Set(),pasture=new Set();
+  const mark=(x,y,w,h,pad,set)=>{for(let dy=-pad;dy<h+pad;dy++)for(let dx=-pad;dx<w+pad;dx++)if(inside(x+dx,y+dy))set.add(idx(x+dx,y+dy));};
+  const dirs=DIRS8.slice(0,4);
+  for(const [s,p]of layout.plots.entries())for(const [t,points]of Object.entries(p))if(t!=='farm')for(const [x,y]of points){
+    const b=BUILDINGS[t],d=b.door||[b.w/2,b.h+.5];
+    mark(x,y,b.w,b.h,0,footprint);mark(x,y,b.w,b.h,1,reserve);
+    const cols=b.w%2?[Math.floor(d[0])]:[Math.floor(d[0])-1,Math.floor(d[0])];
+    for(const col of cols)for(let n=0;n<TOWN.apron;n++)mark(x+Math.max(0,col),Math.floor(y+d[1])+(d[1]<0?-n:n),1,1,0,reserve);
+  }
+  for(const p of [layout.mine,layout.gemMine,layout.stoneMine].flat()){
+    mark(p[0],p[1],2,2,0,footprint);mark(p[0],p[1],2,2,2,reserve);
+  }
+  for(const i of [...layout.streets,...layout.court.flatMap(c=>[...reserveCells(c)]),...layout.mineTracks.flat(),...layout.forestryTracks.flat(),...layout.harbor.flatMap(h=>h.track),...layout.campTrails.flatMap(t=>t.cells),...(layout.evilGraph?.floorCells||[])])reserve.add(i);
+  for(const c of CAMPS)mark(c.x|0,c.y|0,1,1,5,reserve);
+  const eligible=new Uint8Array(W*H);
+  for(let i=0;i<eligible.length;i++)if(!reserve.has(i)&&cells[i]!==WATER&&cells[i]!==ROCK&&lane[i]>=1.6&&terrain.mountain(i%W+.5,(i/W|0)+.5)<=.18)eligible[i]=1;
+  const circle=[];for(let dy=-4;dy<=5;dy++)for(let dx=-4;dx<=5;dx++){const d=Math.hypot(dx-.5,dy-.5);if(d<=FARM_PASTURE.radius+.2)circle.push([dx,dy,d]);}
+  const blocked=i=>footprint.has(i)||cells[i]!==OPEN;
+  function region(start){
+    const seen=new Uint8Array(W*H),q=[start];seen[start]=1;
+    for(let n=0;n<q.length;n++){const i=q[n],x=i%W,y=i/W|0;for(const [dx,dy]of dirs){const nx=x+dx,ny=y+dy,j=idx(nx,ny);if(!inside(nx,ny)||seen[j]||blocked(j))continue;seen[j]=1;q.push(j);}}
+    return seen;
+  }
+  for(const side of [0,1]){
+    const r=rng(seed*23497+side*5101),K=layout.plots[side].keep[0],kx=K[0]+1.5,ky=K[1]+1.5,C=layout.court[side],
+      root=idx(Math.floor(C.face+C.dir*.5),Math.floor(C.axis)),sites=[],pastures=[];
+    let reaches=region(root);
+    const candidates=[];
+    for(let z=9;z<H-11;z++)for(let rear=5;rear<TOWN.edge-3;rear++){
+      const x=side?W-rear-2:rear,cx=x+1,cy=z+1;
+      if(Math.hypot(cx-kx,cy-ky)<GARDEN.radius+FARM_PASTURE.radius+.3||shoreDist(cx,cy)<3||terrain.beach(cx,cy)||terrain.mountain(cx,cy)>.15||lane[idx(x,z)]<2.6)continue;
+      const foot=[idx(x,z),idx(x+1,z),idx(x,z+1),idx(x+1,z+1)];
+      const cells0=[];let trees=0,usable=0,border=0,reaches0=0;
+      let fail=false;
+      for(const [dx,dy,d]of circle){
+        const xx=x+dx,y=z+dy,i=idx(xx,y);
+        if(!inside(xx,y)||!eligible[i]){
+          if(d<2.4)fail=true;continue;
+        }
+        cells0.push(i);usable++;if(cells[i]===TREE)trees++;if(reaches[i])reaches0++;
+        if(d>3)border++;
+      }
+      if(fail||usable<43||reaches0<3||border<15||foot.some(i=>reserve.has(i)||cells[i]===WATER||cells[i]===ROCK))continue;
+      const dist=Math.hypot(cx-kx,cy-ky),edge=Math.abs(cy-ky),rearPref=(side?cx-kx:kx-cx),v=dist*.18-Math.min(19,edge)*.1-Math.max(0,rearPref)*.06+trees*.09+r()*3;
+      candidates.push({x,y:z,cx,cy,foot,cells:cells0,v,dist});
+    }
+    // The opening farm remains a convenient walk from the keep; later pastures expand through the countryside.
+    for(let n=0;n<SLOTS.farm;n++){
+      let made=false;
+      const sorted=candidates.filter(q=>sites.every(([x,y])=>Math.hypot(q.cx-x-1,q.cy-y-1)>=FARM_PASTURE.separation)&&q.cells.every(i=>!pasture.has(i)))
+        .map(q=>({q,v:q.v+(n===0?Math.max(0,q.dist-10)*1.6:0)})).sort((a,b)=>a.v-b.v);
+      for(const {q}of sorted){
+        const old=q.cells.map(i=>cells[i]);for(const i of q.cells)if(cells[i]===TREE)cells[i]=OPEN;
+        for(const i of q.foot)footprint.add(i);
+        const now=region(root),door=idx(q.x+1,q.y+2);
+        // Building on a candidate may not cut any previously connected street, mine/port entrance or clearing.
+        let ok=!!now[door]&&q.cells.filter(i=>!footprint.has(i)&&now[i]).length>=39;
+        if(ok)for(let i=0;i<now.length;i++)if(reaches[i]&&!now[i]&&!q.foot.includes(i)){ok=false;break;}
+        if(!ok){q.cells.forEach((i,j)=>{cells[i]=old[j];});for(const i of q.foot)footprint.delete(i);continue;}
+        sites.push([q.x,q.y]);pastures.push(q.cells);for(const i of q.cells)pasture.add(i);
+        reaches=now;made=true;break;
+      }
+      if(!made)throw new Error('No independent farm pasture '+side+' '+n+' seed '+seed);
+    }
+    layout.plots[side].farm=sites;layout.farmPastures[side]=pastures;
+  }
+  layout.groves=layout.groves.filter(i=>cells[i]===TREE);
+}
+
 // Varied grounded erratics and moraine clusters. Main rocks fit entirely inside existing rock terrain or
 // a locally verified new solid patch in a distant woodland glade. Every route and all future footprints
 // are reserved before placement; a new obstruction may never disconnect adjacent walkable ground.
@@ -853,6 +929,7 @@ function placeLandscapeBoulders(seed,layout,cells,lane,terrain,bridge,ruin,islan
   for(const p of [layout.mine,layout.gemMine,layout.stoneMine].flat())mark(p[0],p[1],2,2,3,reserved);
   const paths=[...layout.streets,...layout.court.flatMap(c=>[...reserveCells(c)]),...layout.mineTracks.flat(),...layout.forestryTracks.flat(),...layout.harbor.flatMap(h=>h.track),...layout.campTrails.flatMap(t=>t.cells),...(layout.evilGraph?.floorCells||[])];
   for(const i of paths)mark(i%W,i/W|0,1,1,1,reserved);
+  for(const i of layout.farmPastures.flat(2))reserved[i]=1;
   for(const c of CAMPS)mark(c.x|0,c.y|0,1,1,4,reserved);
   for(let i=0;i<cells.length;i++)if(bridge[i]||ruin[i]||(island[i]&&(Math.hypot(i%W+.5-ISLE.x,(i/W|0)+.5-ISLE.y)<ISLE.len+2.9||standEdge(i%W+.5,(i/W|0)+.5)<2||lane[i]<3.2)))reserved[i]=1;
   if(layout.islandRuin)mark(layout.islandRuin.x|0,layout.islandRuin.y|0,1,1,3,reserved);
