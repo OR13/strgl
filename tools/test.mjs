@@ -4,7 +4,7 @@ import { Sim, WEAR, PAVE, SOLDIERS, MINING, TOWN_LOTS } from '../src/sim.js';
 const Sim0 = Sim;
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, LABELS, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
 import { W, H, MID, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge } from '../src/map.js';
-import { WILD, HUNT, SPIT, bankOf, Wildlife } from '../src/wildlife.js';
+import { WILD, HUNT, SPIT, KINDS, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
 import { SOCIAL } from '../src/social.js';
 import { PETS } from '../src/pets.js';
@@ -1470,11 +1470,12 @@ const tests = {
     const a=run(new Sim({seed:4}),60).wild,b=run(new Sim({seed:4}),60).wild,pos=w=>JSON.stringify([[w.prey,w.birds,w.fish,w.spits,w.carcasses].map(l=>l.map(x=>[x.id,x.x,x.y])),w.ledger]);assert.equal(pos(a),pos(b),'same seed, same woods');
     assert.equal(new Sim({seed:4,wildlife:false}).wild,null);
   },
-  'deer and rabbits are a persistent population living in real forest'() {
+  'deer, beetles and rabbits are a persistent population living in real forest'() {
     for(const seed of [5,23]){
       const g=new Sim({seed});g.waveAt=1e9;const w=g.wild,c=g.map.cells,ids=w.prey.map(a=>a.id).join();w.hunting=false; // left alone, nobody dies
-      for(const b of [0,1])for(const k of ['deer','rabbit']){assert.ok(w.count(b,k)>=2,`${k} on bank ${b}: ${w.count(b,k)}`);assert.ok(w.count(b,k)<=w.capacity(b,k));}
-      for(const b of [0,1])for(const k of ['deer','rabbit'])assert.equal(w.count(b,k),w.capacity(b,k),'founding stock fills its own woods');
+      for(const b of [0,1])for(const k of KINDS[b]){assert.ok(w.count(b,k)>=2,`${k} on bank ${b}: ${w.count(b,k)}`);assert.ok(w.count(b,k)<=w.capacity(b,k));}
+      for(const b of [0,1])for(const k of KINDS[b])assert.equal(w.count(b,k),w.capacity(b,k),'founding stock fills its own woods');
+      assert.equal(w.count(1,'deer'),0,'deer on Evil\'s bank');assert.equal(w.count(0,'beetle'),0,'giant beetles on Good\'s bank');
       for(const a of w.prey){assert.equal(c[idx(a.hx|0,a.hy|0)],TREE,'home is not in the woods');assert.ok(w.cover[idx(a.x|0,a.y|0)]<=1,'founded away from cover');}
       const walked=new Map(),seen=new Map();
       for(let i=0;i<150*20;i++){
@@ -1489,9 +1490,10 @@ const tests = {
         }
       }
       assert.equal(w.prey.map(a=>a.id).join().slice(0,ids.length),ids,'the founding animals are still the same animals');
+      assert.ok(w.prey.every(a=>KINDS[a.bank].includes(a.kind)),'an animal on the wrong bank for its kind');
       for(const a of w.prey)if(walked.has(a.id)&&a.age>150)assert.ok(walked.get(a.id)>1.5,a.kind+' never moved');
       const all=[...seen.values()];assert.ok(all.some(s=>s[0]>100)&&all.some(s=>s[1]>100),'nobody was ever both under the trees and out in the open');
-      assert.ok(g.units.every(u=>u.type!=='deer'&&u.type!=='rabbit'),'wildlife must not be units');
+      assert.ok(g.units.every(u=>!WILD[u.type]),'wildlife must not be units');
     }
   },
   'prey bolt from anyone who comes near and shelter under real trees'() {
@@ -1515,6 +1517,41 @@ const tests = {
     const at=[deer.x,deer.y];for(let i=0;i<60;i++)w.step(.05);assert.deepEqual([deer.x,deer.y],at,'a hidden deer broke cover');assert.equal(deer.state,'hide');
     man.x=60;man.y=30;for(let i=0;i<20*40&&deer.state==='hide';i++)w.step(.05);assert.notEqual(deer.state,'hide','it never came back out');
     }
+  },
+  'Evil\'s woods hold giant beetles in place of deer, on the same numbers, and no new caps'() {
+    for(const k of ['cap','trees','walk','run','scare','roam','edge','breed','grow','meat','hp','big','males'])assert.equal(WILD.beetle[k],WILD.deer[k],'beetle '+k+' differs from the deer it replaces');
+    assert.deepEqual(WILD.beetle.herds,WILD.deer.herds);assert.deepEqual(KINDS,[['deer','rabbit'],['beetle','rabbit']]);
+    for(const seed of [2,5,23]){
+      const g=new Sim({seed}),w=g.wild,c=g.map.cells;
+      assert.ok(w.count(0,'deer')>=2&&w.count(1,'beetle')>=2&&w.count(0,'rabbit')>=2&&w.count(1,'rabbit')>=2,'seed '+seed+': '+KINDS.map((ks,b)=>ks.map(k=>k+' '+w.count(b,k)).join()).join(' | '));
+      assert.equal(w.count(1,'deer'),0);assert.equal(w.count(0,'beetle'),0);
+      assert.equal(w.count(1,'beetle'),w.capacity(1,'beetle'));assert.ok(w.capacity(1,'beetle')<=WILD.beetle.cap);
+      for(const a of w.prey.filter(a=>a.kind==='beetle')){assert.equal(bankOf(a.x,a.y),1);assert.equal(c[idx(a.hx|0,a.hy|0)],TREE,'a beetle\'s home is not in the woods');assert.equal(a.hp,WILD.beetle.hp);assert.equal(a.age,WILD.beetle.grow);}
+      const herd=w.prey.filter(a=>a.kind==='beetle');assert.ok(herd.some(a=>a.male)&&herd.some(a=>!a.male),'a beetle herd needs both sexes');
+      // Same seed, same woods: kinds, places and ids.
+      const h=new Sim({seed}).wild,sig=v=>JSON.stringify(v.prey.map(a=>[a.id,a.kind,a.bank,a.x,a.y,a.male]));assert.equal(sig(h),sig(w));
+    }
+  },
+  'beetles breed beside a beetle mother and wander in from Evil\'s forest edge, deterministically'() {
+    const scene=()=>{
+      const g=new Sim({seed:5}),w=g.wild,log=[];for(const u of g.units){u.x=riverX(H/2);u.y=H/2;} // everyone out of the way, mid-river
+      const bugs=()=>w.prey.filter(a=>a.kind==='beetle'),cap=w.capacity(1,'beetle');assert.ok(cap>=3,'capacity '+cap);
+      const step=()=>{g.time+=.05;const was=new Map(w.prey.map(a=>[a.id,[a.x,a.y]]));w.step(.05);
+        for(const a of w.prey){assert.ok(KINDS[a.bank].includes(a.kind),a.kind+' on bank '+a.bank);if(a.kind==='beetle')assert.equal(bankOf(a.x,a.y),1,'a beetle crossed the river');
+          const p=was.get(a.id);if(p)assert.ok(Math.hypot(a.x-p[0],a.y-p[1])<=WILD[a.kind].run*.05+1e-9,a.kind+' teleported');else{log.push([a.id,a.kind,a.bank,a.x,a.y,a.male,a.mother]);}}};
+      // Down to one female and one other: they breed back to the trees' capacity, one young at a time.
+      const keep=[bugs().find(a=>!a.male),bugs().find(a=>a.male)||bugs().filter(a=>!a.male)[1]];w.prey=w.prey.filter(a=>a.kind!=='beetle'||keep.includes(a));
+      let births=0,seen=log.length;const until=g.time+WILD.beetle.breed*1.25*(cap-2)+30;
+      while(g.time<until&&bugs().length<cap){step();while(seen<log.length){const e=log[seen++];if(e[1]!=='beetle')continue;births++;const m=w.prey.find(x=>x.id===e[6]),a=w.prey.find(x=>x.id===e[0]);assert.ok(m&&m.kind==='beetle'&&!m.male&&m.bank===1,'a young beetle without a beetle mother');assert.ok(a.age<.1&&Math.hypot(e[3]-m.x,e[4]-m.y)<.1,'born away from its mother');}}
+      assert.equal(bugs().length,cap,'beetles did not breed back');assert.equal(births,cap-2);
+      // Hunted out: nothing is born, and a lone wanderer walks in from the map edge under the trees.
+      w.prey=w.prey.filter(a=>a.kind!=='beetle');const t0=g.time;let first=null;
+      while(g.time<t0+WILD.migrate*2.5&&!first){step();first=bugs()[0];}
+      assert.ok(first,'no beetle wandered in');assert.ok(g.time-t0>=WILD.migrate-1,'it came before word of the empty wood could travel');
+      assert.ok(first.x>W-.5||first.y<.5||first.y>H-.5,'it did not come from the forest edge: '+first.x+','+first.y);assert.ok(first.hidden&&!first.mother&&first.age>=WILD.beetle.grow&&first.bank===1);
+      assert.equal(w.count(1,'deer'),0);return JSON.stringify(log);
+    };
+    assert.equal(scene(),scene(),'beetle births and migration are not deterministic');
   },
   'woods carry only what their trees support; stock is born or walks in'() {
     const g=new Sim({seed:2}),w=g.wild,c=g.map.cells;for(const u of g.units){u.x=60;u.y=30;}
@@ -1636,7 +1673,7 @@ const tests = {
           assert.ok(before.wood[p.s]-S.wood>=SPIT.wood-1e-6,'a spit was set up without paying its wood');assert.ok(g.open(p.x|0,p.y|0)&&!M[i]&&g.map.lane[i]>=1.8&&g.region()[i]===g.mainRegion,'a spit somewhere nobody can stand or walk to');
           assert.ok(g.buildings.some(b=>b.s===p.s&&b.done&&Math.max(b.x-p.x,p.x-b.x-b.w,b.y-p.y,p.y-b.y-b.h)<2.6),'the spit is not beside one of the town\'s buildings');assert.equal(bankOf(p.x,p.y),p.s);}
       }
-      assert.ok(w.spits.filter(p=>p.s===0).length<=SPIT.max);arrows=Math.max(arrows,w.arrows.length);for(const a of w.arrows)assert.ok(['deer','rabbit'].includes(a.prey.kind));
+      assert.ok(w.spits.filter(p=>p.s===0).length<=SPIT.max);arrows=Math.max(arrows,w.arrows.length);for(const a of w.arrows)assert.ok(KINDS[a.s].includes(a.prey.kind));
     }
     assert.ok(lodgeAt[0]>=BUILDINGS.lodge.time&&lodgeAt[1]>=BUILDINGS.lodge.time,'the lodges went up at '+lodgeAt);
     assert.deepEqual([...phases[0]].sort(),['fetch','haul','stalk']);assert.ok(L[0].cooked>=12&&L[1].cooked>=8,'too little was cooked: '+JSON.stringify(L));assert.ok(arrows>0);
@@ -1693,6 +1730,52 @@ const tests = {
     loose(r2);assert.equal(v.prey.length,n-2);assert.equal(v.ledger[0].killed,WILD.deer.meat+WILD.rabbit.meat);assert.equal(v.carcasses.length,2);
     // Left lying, a carcass is lost to the crows: it never turns into food by itself.
     for(let i=0;i<(HUNT.spoil+1)*20;i++)v.stepCarcasses(.05);assert.equal(v.carcasses.length,0);assert.equal(v.ledger[0].lost,WILD.deer.meat+WILD.rabbit.meat);assert.equal(v.ledger[0].cooked,0);
+  },
+  'an Evil hunter brings down a giant beetle and delivers its meat once, as for a deer'() {
+    const g=lodged({seed:5}),w=g.wild,S=g.sides[1],L=w.ledger[1],man=g.units.find(u=>u.s===1&&u.type==='worker'),beetle=w.prey.find(a=>a.kind==='beetle'&&a.bank===1&&a.age>=WILD.beetle.grow);
+    let spot=null;for(let y=1;y<H-1&&!spot;y++)for(let x=W-3;x>W-28&&!spot;x--)if(g.open(x,y)&&g.open(x+1,y)&&g.open(x+2,y)&&w.cover[idx(x,y)]===1&&g.map.lane[idx(x,y)]>3&&bankOf(x+.5,y+.5)===1&&w.pass(x+.5,y+.5,1)&&w.exposed({x:x+.5,y:y+.5}))spot=[x+.5,y+.5];
+    assert.ok(spot&&beetle&&man,'no Evil forest edge, beetle or thrall');
+    // A grown beetle grazing at the edge of Evil's wood, and a thrall sent to stalk it.
+    w.prey=[beetle];Object.assign(beetle,{x:spot[0],y:spot[1],px:spot[0],py:spot[1],state:'graze',wait:1e9,hidden:false,threat:null});w.nearest=()=>null;
+    man.x=spot[0]+2;man.y=spot[1];man.px=man.x;man.py=man.y;S.wood=100;S.grain=0;const id=beetle.id;
+    man.state='hunt';man.hunt={phase:'stalk',quarry:beetle,carcass:null,spit:null,until:g.time+1e9,aim:0,lost:0,work:0,stuck:0};
+    const meat=()=>w.carcasses.filter(k=>k.s===1).reduce((n,k)=>n+k.meat,0)+(man.meat||0)+w.spits.filter(p=>p.s===1).reduce((n,p)=>n+p.raw,0),phases=[];let kills=0,body=null;
+    for(let i=0;i<240*20&&man.state==='hunt';i++){
+      const k0=L.killed;man.cd-=.05;w.stepHunter(man,.05);w.stepArrows(.05);w.stepCarcasses(.05);w.stepSpits(.05);
+      if(man.hunt&&phases[phases.length-1]!==man.hunt.phase)phases.push(man.hunt.phase);
+      if(L.killed>k0){kills++;body=w.carcasses.find(k=>k.s===1);assert.ok(body&&body.kind==='beetle'&&body.bank===1&&body.full===WILD.deer.meat,'not a beetle carcass');assert.ok(Math.hypot(body.x-spot[0],body.y-spot[1])<1e-9,'the carcass is not where the beetle fell');}
+      for(const k of w.carcasses)assert.equal(k,body,'a second carcass');
+      assert.ok((man.meat||0)<=HUNT.carry+1e-9,'carrying more than a back holds');assert.ok(Math.abs(L.killed-(meat()+L.cooked+L.lost))<1e-6,'meat does not add up: '+JSON.stringify(L));
+    }
+    assert.notEqual(man.state,'hunt','the hunt never finished: '+phases.join('>'));assert.equal(kills,1);assert.deepEqual([...new Set(phases)],['stalk','fetch','haul']);
+    assert.equal(w.prey.some(a=>a.id===id),false);assert.equal(w.carcasses.length,0);
+    for(const k of ['killed','butchered','delivered'])assert.equal(L[k],WILD.deer.meat,k+': '+L[k]);assert.equal(L.lost,0);assert.equal(w.ledger[0].killed,0,'Good\'s ledger moved');
+    for(let i=0;i<120*20;i++)w.stepSpits(.05);assert.ok(Math.abs(L.cooked-WILD.deer.meat)<1e-6&&Math.abs(S.grain-WILD.deer.meat)<1e-6,'the beetle did not cook into a deer\'s worth of food: '+S.grain);
+  },
+  async 'a giant beetle stands on six walking legs, never clipping or floating, and lies on its back as a carcass'() {
+    const THREE=await import('../vendor/three.module.js'),{Pen}=await import('../src/models.js'),V=await import('../src/wildview.js');
+    const rec=[],b=new Proxy({},{get:()=>({add:m=>rec.push(m.clone())})}),p=new Pen(b),v=new THREE.Vector3();
+    const span=parts=>{let lo=1e9,hi=-1e9,x=0;for(const m of parts)for(const i of [-.5,.5])for(const j of [-.5,.5])for(const k of [-.5,.5]){v.set(i,j,k).applyMatrix4(m);lo=Math.min(lo,v.y);hi=Math.max(hi,v.y);x=Math.max(x,Math.abs(v.x));}return {lo,hi,x};};
+    const draw=(a,t)=>{rec.length=0;V.drawBeetle(p,{id:3,bank:1,...a},0,0,0,0,t,.016);return rec.slice();};
+    const LEGS=24; // six legs of femur, knee, tibia and claw, drawn first
+    for(const moving of [0,1,2])for(const age of [0,25,50])for(const male of [false,true])for(let t=0;t<2;t+=.011){
+      const parts=draw({age,male,moving,state:moving?'walk':'graze',nod:moving?0:.36},t),all=span(parts),body=span(parts.slice(LEGS)); // nod: head fully down to the litter
+      assert.ok(all.lo>=-.003,'the beetle sinks into the ground by '+(-all.lo).toFixed(3));assert.ok(all.lo<=.006,'the beetle floats '+all.lo.toFixed(3)+' up');
+      assert.ok(body.lo>.04,'the body or jaws drag on the ground: '+body.lo.toFixed(3));assert.ok(all.hi<.6,'too tall for a beetle: '+all.hi.toFixed(2));
+      const planted=[0,1,2,3,4,5].filter(l=>span(parts.slice(l*4+3,l*4+4)).lo<.006).length;assert.ok(planted>=3,'only '+planted+' feet on the ground');
+      for(let l=0;l<6;l++){const knee=span(parts.slice(l*4+1,l*4+2)),claw=span(parts.slice(l*4+3,l*4+4));assert.ok(knee.lo>claw.hi,'a leg folds through the ground');}
+    }
+    // The legs walk: they move between frames while walking and keep still when standing.
+    const legs=(moving,t)=>draw({age:50,male:false,moving,state:moving?'walk':'graze'},t).slice(0,LEGS).map(m=>m.elements.map(e=>e.toFixed(4)).join()).join('|');
+    assert.notEqual(legs(1,0),legs(1,.1),'the legs do not move');assert.equal(legs(0,0),legs(0,.1),'the legs paddle while it stands');
+    // A beetle is low and wide where a deer stands tall.
+    rec.length=0;V.drawDeer(p,{id:3,bank:0,age:50,male:true,moving:1,state:'walk'},0,0,0,0,0,.016);const deer=span(rec),bug=span(draw({age:50,male:true,moving:1,state:'walk'},0));
+    assert.ok(deer.hi>.9&&bug.hi<deer.hi*.5&&bug.x>.25,'not a distinct silhouette: deer '+deer.hi.toFixed(2)+', beetle '+bug.hi.toFixed(2)+' x '+bug.x.toFixed(2));
+    // Its carcass: a shell on its back, resting on the ground, that opens as it is butchered.
+    const carcass=meat=>{rec.length=0;V.drawCarcass(p,{id:9,kind:'beetle',bank:1,x:0,y:0,dir:0,meat,full:WILD.beetle.meat,age:0,male:true},150);return span(rec.slice(0,6));};
+    const whole=carcass(WILD.beetle.meat),cut=carcass(2);
+    for(const c of [whole,cut]){assert.ok(c.lo>=-.003&&c.lo<=.02,'the shell is not resting on the ground: '+c.lo.toFixed(3));assert.ok(c.hi<.3);}
+    assert.ok(cut.x>whole.x+.05,'butchering does not open the shell');
   },
   'villagers hunt only while a finished lodge stands: a site is not enough, a fallen lodge calls the hunt off, meat is conserved'() {
     const workers=g=>g.units.filter(u=>u.s===0&&u.type==='worker'),hunters=g=>workers(g).filter(u=>u.state==='hunt');

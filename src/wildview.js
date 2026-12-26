@@ -5,6 +5,11 @@ import { WILD, SPIT } from './wildlife.js';
 const lerp = (a, b, t) => a + (b - a) * t;
 const turnTo = (o, dir, k) => { const d = dir - (o.face ??= dir); o.face += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, k); return o.face; };
 const DEER = [{ body: '#b0743f', belly: '#dcbc8c', dark: '#6b4226', rump: '#f6eeda', antler: '#eadcb4', spot: '#ecd9ae' }, { body: '#84706a', belly: '#ab9a90', dark: '#463836', rump: '#d9d2c6', antler: '#cfc8b6', spot: '#b3a69c' }];
+// Evil's giant beetle: near-black segmented chitin, copper elytra with raised ridges and a sheen that shifts green to violet.
+const BEETLE = { shell: '#272130', plate: '#3a3245', belly: '#1d1824', band: '#2e2738', leg: '#16131b', joint: '#4a3f57', elytra: '#7c4a22', edge: '#5a3318', ridge: '#c8843c', sheen: ['#3f9a86', '#7b5bbb'], eye: '#d2451e', horn: '#2f2838', flesh: '#b98a3e', fat: '#e3cf8a' };
+// Legs front to back: hip z and how far the foot reaches forward (+) or back (-) when standing.
+const BEETLE_LEGS = [[0.15, 0.55], [0.03, 0.05], [-0.1, -0.5]];
+const BEETLE_HIP = 0.155; // hip height: femur, knee and tibia reach exactly down to the ground from here
 const RABBIT = [{ body: '#b89c78', ear: '#d9a79a', dark: '#8a7257' }, { body: '#77706c', ear: '#a08880', dark: '#57504d' }];
 const BIRDS = [[{ body: '#7a5a40', breast: '#e0582c', wing: '#4f3a2b', beak: '#e2ae46' }, { body: '#3f72c8', breast: '#f0a860', wing: '#2b4f96', beak: '#3a3340' }, { body: '#e0bb3a', breast: '#f6dd6a', wing: '#4a4034', beak: '#d9793a' }],
   [{ body: '#221f29', breast: '#2e2a37', wing: '#15131a', beak: '#9a94a0' }, { body: '#2b2630', breast: '#3b3340', wing: '#1b1820', beak: '#c9bfa8' }, { body: '#3a2b2e', breast: '#7a2a26', wing: '#1e181b', beak: '#9a94a0' }]];
@@ -20,6 +25,46 @@ export function drawDeer(p, a, x, y, z, dir, t, dt = 0.016) {
   if (grown < 1) p.box(-.06, .625, .05, .04, .02, .1, C.spot).box(.05, .625, -.1, .04, .02, .1, C.spot).box(.06, .625, .16, .04, .02, .06, C.spot);
   p.bend(0, .56, .24, nod).box(0, .16, 0, .1, .34, .12, C.body).box(0, .36, .06, .13, .13, .22, C.body).box(0, .34, .18, .08, .07, .06, C.dark).box(-.09, .42, 0, .05, .09, .03, C.dark).box(.09, .42, 0, .05, .09, .03, C.dark);
   if (a.male && grown >= 1) for (const j of [-1, 1]) p.box(j * .08, .52, .0, .03, .2, .03, C.antler, 0, 0, -j * .45).box(j * .15, .6, .0, .03, .14, .03, C.antler, 0, 0, j * .2).box(j * .12, .55, .05, .03, .03, .1, C.antler);
+  p.flat();
+}
+// Six legs in an alternating tripod: front and back on one side with the middle on the other plant while the other three
+// swing forward, lifted clear. A planted foot always ends on the ground, so the body never floats or sinks.
+export function drawBeetle(p, a, x, y, z, dir, t, dt = 0.016) {
+  const K = WILD.beetle, grown = Math.min(1, a.age / K.grow), s = (0.5 + 0.5 * grown) * 1.4, run = a.moving === 2, C = BEETLE;
+  const ph = t * (run ? 16 : 8) + a.id, amp = a.moving ? (run ? 0.42 : 0.3) : 0;
+  const down = a.state === 'graze' && !a.moving && Math.sin(t * 0.45 + a.id * 2.1) > -0.35; // mandibles to the leaf litter
+  const nod = a.nod = lerp(a.nod ?? 0, down ? 0.32 + Math.sin(t * 5 + a.id) * 0.04 : a.state === 'hide' ? -0.05 : 0, Math.min(1, dt * 6));
+  p.at(x, y, z, dir, s);
+  BEETLE_LEGS.forEach(([hz, reach], i) => {
+    for (const j of [-1, 1]) {
+      const k = ph + ((i + (j > 0 ? 1 : 0)) % 2) * Math.PI, fwd = reach + amp * Math.sin(k), lift = a.moving ? Math.max(0, Math.cos(k)) * (run ? 0.06 : 0.04) : 0;
+      p.bend(j * 0.1, BEETLE_HIP + lift, hz, 0, -j * fwd, 0)
+        .box(j * 0.08, 0.035, 0, 0.17, 0.035, 0.04, C.leg, 0, 0, j * 0.4) // femur, up and out
+        .box(j * 0.16, 0.066, 0, 0.045, 0.045, 0.045, C.joint) // knee
+        .box(j * 0.19, -0.04, 0, 0.03, 0.23, 0.03, C.leg, 0, 0, j * 0.27) // tibia, down and out to the ground
+        .box(j * 0.232, -0.142, 0, 0.05, 0.02, 0.025, C.leg); // claw
+    }
+  });
+  p.flat();
+  // Underside: three abdominal plates, banded so the segments read from the side.
+  [[-0.05, 0.24, C.belly], [-0.15, 0.22, C.band], [-0.25, 0.17, C.belly], [-0.33, 0.1, C.band]].forEach(([bz, bw, c]) => p.box(0, 0.16, bz, bw, 0.07, 0.095, c));
+  // Elytra: two domed copper wing cases with ridges, a dark seam and a shifting sheen.
+  const sheen = C.sheen[Math.sin(t * 0.8 + a.id + dir * 2) > 0 ? 0 : 1];
+  for (const j of [-1, 1]) {
+    p.box(j * 0.066, 0.24, -0.11, 0.13, 0.1, 0.42, C.elytra).box(j * 0.06, 0.296, -0.11, 0.1, 0.03, 0.36, C.elytra).box(j * 0.128, 0.21, -0.11, 0.014, 0.05, 0.4, C.edge);
+    p.box(j * 0.035, 0.314, -0.11, 0.014, 0.012, 0.34, C.ridge).box(j * 0.1, 0.292, -0.11, 0.014, 0.012, 0.32, C.ridge).box(j * 0.07, 0.313, -0.15, 0.03, 0.006, 0.22, sheen);
+  }
+  p.box(0, 0.23, -0.34, 0.17, 0.07, 0.08, C.elytra).box(0, 0.302, -0.11, 0.012, 0.02, 0.4, C.shell);
+  // Pronotum: the armoured plate behind the head.
+  p.box(0, 0.22, 0.14, 0.25, 0.13, 0.16, C.shell).box(0, 0.29, 0.13, 0.2, 0.03, 0.13, C.plate).box(0, 0.25, 0.22, 0.2, 0.06, 0.03, C.plate);
+  // Head on a neck pivot: eyes, mandibles (great curved jaws on a grown male) and small clubbed antennae.
+  const flick = a.moving ? 0 : Math.sin(t * 3 + a.id) * 0.15;
+  p.bend(0, 0.2, 0.2, nod).box(0, -0.01, 0.07, 0.15, 0.1, 0.1, C.shell).box(-0.065, 0.01, 0.09, 0.025, 0.035, 0.035, C.eye).box(0.065, 0.01, 0.09, 0.025, 0.035, 0.035, C.eye);
+  for (const j of [-1, 1]) {
+    if (a.male && grown >= 1) p.box(j * 0.06, -0.01, 0.18, 0.03, 0.035, 0.16, C.horn, -0.25, j * 0.3).box(j * 0.035, 0.01, 0.25, 0.025, 0.025, 0.05, C.horn, 0, -j * 0.6);
+    else p.box(j * 0.045, -0.04, 0.14, 0.025, 0.025, 0.08, C.horn, 0, -j * 0.4);
+    p.box(j * 0.06, 0.05, 0.14, 0.015, 0.015, 0.09, C.leg, -0.5 + flick, j * 0.6).box(j * 0.09, 0.075, 0.18, 0.03, 0.025, 0.03, C.joint);
+  }
   p.flat();
 }
 export function drawRabbit(p, a, x, y, z, dir, t) {
@@ -56,8 +101,18 @@ export function drawFish(p, f, x, alt, z, t, surface, night) {
 
 // What the hunter left: the animal on its side with the arrow in it, less of it as it is butchered.
 export function drawCarcass(p, c, life) {
-  const C = c.kind === 'deer' ? DEER[c.bank] : RABBIT[c.bank], k = 0.45 + 0.55 * c.meat / c.full, fade = Math.min(1, Math.max(0.2, (life - c.age) / 12));
-  if (c.kind === 'deer') {
+  const C = c.kind === 'deer' ? DEER[c.bank] : c.kind === 'beetle' ? BEETLE : RABBIT[c.bank], k = 0.45 + 0.55 * c.meat / c.full, fade = Math.min(1, Math.max(0.2, (life - c.age) / 12));
+  if (c.kind === 'beetle') { // on its back, domed shell to the ground, legs curled up; butchering prises the wing cases apart
+    const open = (1 - c.meat / c.full) * 0.07;
+    p.at(c.x, 0, c.y, c.dir, 1.4 * fade);
+    for (const j of [-1, 1]) p.box(j * (0.066 + open), 0.07, -0.11, 0.13, 0.12, 0.42, C.elytra).box(j * (0.128 + open), 0.1, -0.11, 0.014, 0.06, 0.4, C.edge).box(j * (0.07 + open), 0.025, -0.11, 0.1, 0.03, 0.36, C.ridge);
+    [[-0.05, 0.24, C.belly], [-0.15, 0.22, C.band], [-0.25, 0.17, C.belly]].forEach(([bz, bw, col]) => p.box(0, 0.16, bz, bw * k, 0.05, 0.095, col));
+    p.box(0, 0.1, 0.14, 0.25, 0.14, 0.16, C.shell).box(0, 0.08, 0.27, 0.15, 0.1, 0.1, C.shell);
+    for (const j of [-1, 1]) p.box(j * 0.05, 0.06, c.male ? 0.38 : 0.34, 0.03, 0.03, c.male ? 0.16 : 0.08, C.horn, 0, -j * 0.3);
+    BEETLE_LEGS.forEach(([hz], i) => { for (const j of [-1, 1]) p.bend(j * 0.1, 0.17, hz, 0, 0, -j * (0.3 + i * 0.12)).box(j * 0.02, 0.07, 0, 0.03, 0.14, 0.03, C.leg).box(-j * 0.01, 0.16, 0, 0.03, 0.1, 0.03, C.leg, 0, 0, j * 0.9); });
+    p.flat();
+    if (k < 0.99) p.box(0, 0.14, -0.12, 0.04 + open * 2, 0.06, 0.28, C.flesh).box(0, 0.175, -0.05, 0.03 + open, 0.02, 0.1, C.fat);
+  } else if (c.kind === 'deer') {
     p.at(c.x, 0, c.y, c.dir, 1.4 * fade).box(0, .11, 0, .24 * k + .06, .2, .56, C.body).box(.02, .2, 0, .16 * k, .04, .44, C.belly).box(0, .1, -.29, .15, .15, .05, C.rump).box(0, .09, .4, .12, .12, .3, C.body, 0, .5).box(.1, .08, .56, .12, .11, .2, C.body);
     for (const lz of [.2, -.2]) p.box(.24, .05, lz, .36, .06, .06, C.dark, 0, lz > 0 ? .3 : -.3);
     if (c.male) p.box(.16, .12, .68, .03, .03, .2, C.antler, 0, .6).box(.04, .12, .7, .03, .03, .2, C.antler, 0, -.4);
@@ -86,7 +141,7 @@ export function drawWildlife(view, wild, p, alpha, dt, t, lamps) {
   const SURFACE = -0.3, night = view.night || 0;
   for (const a of wild.prey) {
     const x = lerp(a.px, a.x, alpha), z = lerp(a.py, a.y, alpha), dir = turnTo(a, a.dir, dt * 10);
-    if (a.kind === 'deer') drawDeer(p, a, x, 0, z, dir, t, dt); else drawRabbit(p, a, x, 0, z, dir, t);
+    if (a.kind === 'deer') drawDeer(p, a, x, 0, z, dir, t, dt); else if (a.kind === 'beetle') drawBeetle(p, a, x, 0, z, dir, t, dt); else drawRabbit(p, a, x, 0, z, dir, t);
   }
   for (const b of wild.birds) {
     let x = lerp(b.px, b.x, alpha), z = lerp(b.py, b.y, alpha), y = lerp(b.palt, b.alt, alpha);

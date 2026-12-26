@@ -1,11 +1,15 @@
-// Wildlife: deer and rabbits that live in the woods, birds in the trees and fish in the river. Headless, like the
+// Wildlife: deer (Good's bank), giant beetles (Evil's bank) and rabbits (both) that live in the woods, birds in the trees and fish in the river. Headless, like the
 // rest of the simulation. Everything here rolls its own dice (this.rand), reads the map through cell queries and
 // never touches a soldier, so the woods can be switched off (new Sim({ wildlife: false })) without changing a battle.
 import { W, H, WATER, TREE, ROCK, idx, inside, rng, riverX, bankHalf, isleHalf, ISLE } from './map.js';
 
 // cap: most animals one bank's woods will carry; trees: forest cells needed per animal; scare: how near anyone may come.
 export const WILD = {
-  deer: { cap: 5, trees: 70, walk: 0.8, run: 3.6, scare: 3.6, roam: 4.5, edge: 2, breed: 55, grow: 50, meat: 24, hp: 2, herds: [3, 2] },
+  // big: large game a hunter walks further for. males: born male or female (a herd needs a female to breed).
+  deer: { cap: 5, trees: 70, walk: 0.8, run: 3.6, scare: 3.6, roam: 4.5, edge: 2, breed: 55, grow: 50, meat: 24, hp: 2, herds: [3, 2], big: true, males: true },
+  // The giant beetle stands in for the deer on Evil's bank: the same woods, numbers, meat and two arrows, so a hunt
+  // there feeds a town exactly as one on Good's bank does. Only the animal, and how it is drawn, differs.
+  beetle: { cap: 5, trees: 70, walk: 0.8, run: 3.6, scare: 3.6, roam: 4.5, edge: 2, breed: 55, grow: 50, meat: 24, hp: 2, herds: [3, 2], big: true, males: true },
   rabbit: { cap: 7, trees: 45, walk: 1.1, run: 3.2, scare: 2.6, roam: 3.2, edge: 2, breed: 30, grow: 30, meat: 8, hp: 1, herds: [3, 2, 2] },
   birds: 6, fish: 8, migrate: 75, perch: 2, ripples: 24,
   // fishBack: seconds after a fish is landed before another swims in from the river's end (top and bottom by turns),
@@ -14,6 +18,8 @@ export const WILD = {
 };
 // larder: food a town wants in store before it stops hunting, plus perHead for each mouth. first: workers a town needs
 // before it spares one for the hunt; a second goes only from `second` workers with the store below `hungry`. carry: meat one back holds. bow: reach of a shot; close: of one into cover.
+// The species each bank's woods hold, in the order their founding stock is seeded (bank 0 is Good's, 1 is Evil's).
+export const KINDS = [['deer', 'rabbit'], ['beetle', 'rabbit']];
 export const HUNT = { larder: 30, perHead: 6, first: 8, second: 10, hungry: 15, carry: 12, bow: 4.2, close: 2.3, hit: 0.55, aim: 0.5, reload: 1.8, arrow: 11, butcher: 2.5, patience: 70, wait: 8, rest: 12, spoil: 150 };
 // wood: to set one up. cap: raw meat it holds. rate: food cooked per second. fuel: wood burnt per second of cooking.
 export const SPIT = { wood: 8, cap: 24, rate: 0.6, fuel: 0.04, max: 2 };
@@ -31,7 +37,7 @@ export class Wildlife {
     this.ledger = [0, 1].map(() => ({ killed: 0, butchered: 0, delivered: 0, cooked: 0, lost: 0, wood: 0 })); // where every scrap of meat went, per town
     this.cover = new Uint8Array(W * H); this.depth = new Uint8Array(W * H); this.meadow = new Uint8Array(W * H); this.trees = [[], []]; this.sites = [[], []];
     this.survey(); this.populate();
-    this.birthAt = [0, 1].map(() => ({ deer: WILD.deer.breed, rabbit: WILD.rabbit.breed })); this.loneAt = [0, 1].map(() => ({ deer: null, rabbit: null }));
+    this.birthAt = KINDS.map(ks => Object.fromEntries(ks.map(k => [k, WILD[k].breed]))); this.loneAt = KINDS.map(ks => Object.fromEntries(ks.map(k => [k, null])));
   }
 
   // ---------- habitat ----------
@@ -86,7 +92,7 @@ export class Wildlife {
   // lives its own life: nothing is ever respawned, only born beside a mother or walked in from the forest edge.
   populate() {
     const r = this.rand;
-    for (const bank of [0, 1]) for (const kind of ['deer', 'rabbit']) {
+    for (const bank of [0, 1]) for (const kind of KINDS[bank]) {
       const S = this.sites[bank];
       const homes = [];
       for (const size of WILD[kind].herds) {
@@ -96,7 +102,7 @@ export class Wildlife {
         for (let n = 0; n < size && this.count(bank, kind) < this.capacity(bank, kind); n++) {
           let x = home[0], y = home[1];
           for (let i = 0; i < 12; i++) { const a = r() * 6.283, d = 0.5 + r() * 1.6, ax = home[0] + Math.cos(a) * d, ay = home[1] + Math.sin(a) * d; if (this.pass(ax, ay, bank) && this.cover[idx(ax | 0, ay | 0)] <= 1) { x = ax; y = ay; break; } }
-          const dir = r() * 6.283, wait = r() * 6, male = kind === 'deer' && n === 0, age = WILD[kind].grow;
+          const dir = r() * 6.283, wait = r() * 6, male = !!WILD[kind].males && n === 0, age = WILD[kind].grow;
           this.addPrey(kind, bank, x, y, dir, home[0], home[1], age, male, wait);
         }
       }
@@ -157,7 +163,7 @@ export class Wildlife {
     return false;
   }
 
-  // ---------- deer and rabbits ----------
+  // ---------- deer, beetles and rabbits ----------
   // graze -> walk -> graze, near the edge of the home wood. Anyone coming close sends them running for the trees
   // (flee), where they stand still (hide) until it has been quiet for a while. Under the canopy they hold their nerve
   // far longer than in the open.
@@ -196,7 +202,7 @@ export class Wildlife {
         }
         if (a.state !== 'walk') a.wait = 1;
       }
-    } else if (this.move(a, a.tx, a.ty, K.walk, 3.5, dt) !== false) { a.state = 'graze'; a.wait = (a.kind === 'deer' ? 3 : 1.5) + r() * (a.kind === 'deer' ? 6 : 4); }
+    } else if (this.move(a, a.tx, a.ty, K.walk, 3.5, dt) !== false) { a.state = 'graze'; a.wait = (K.big ? 3 : 1.5) + r() * (K.big ? 6 : 4); }
   }
   // Run for the best cover: trees further from the danger than from me, the deeper the better.
   bolt(a, fx, fy) {
@@ -218,7 +224,7 @@ export class Wildlife {
   // alone) is restocked only by a wanderer walking in from the forest beyond the map edge, one every WILD.migrate seconds.
   breed() {
     const now = this.sim.time, r = this.rand;
-    for (const bank of [0, 1]) for (const kind of ['deer', 'rabbit']) {
+    for (const bank of [0, 1]) for (const kind of KINDS[bank]) {
       if (now < this.birthAt[bank][kind]) continue;
       const K = WILD[kind], n = this.count(bank, kind);
       this.birthAt[bank][kind] = now + 10;
@@ -227,14 +233,14 @@ export class Wildlife {
       if (n >= this.capacity(bank, kind)) continue;
       if (adults.length >= 2 && !lone) {
         const mums = adults.filter(a => !a.male && a.state !== 'flee' && this.cover[idx(a.x | 0, a.y | 0)] <= 1); if (!mums.length) continue;
-        const m = mums[(r() * mums.length) | 0], y = this.addPrey(kind, bank, m.x, m.y, m.dir, m.hx, m.hy, 0, kind === 'deer' && r() < 0.4, 1 + r() * 2);
+        const m = mums[(r() * mums.length) | 0], y = this.addPrey(kind, bank, m.x, m.y, m.dir, m.hx, m.hy, 0, !!K.males && r() < 0.4, 1 + r() * 2);
         y.mother = m.id; this.birthAt[bank][kind] = now + K.breed * (0.8 + r() * 0.4);
       } else if (lone) {
         if (now - (this.loneAt[bank][kind] ??= now) < WILD.migrate) continue; // word of an empty wood takes a while to travel
         const edge = this.trees[bank].filter(i => { const x = i % W, y = (i / W) | 0; return y === 0 || y === H - 1 || x === 0 || x === W - 1; }); if (!edge.length) continue;
         const c = edge[(r() * edge.length) | 0], cx = c % W, cy = (c / W) | 0, x = cx === 0 ? 0.35 : cx === W - 1 ? W - 0.35 : cx + 0.5, y = cy === 0 ? 0.35 : cy === H - 1 ? H - 0.35 : cy + 0.5;
         if (!this.pass(x, y, bank)) continue;
-        const a = this.addPrey(kind, bank, x, y, cy === 0 ? 0 : Math.PI, x, y, K.grow, kind === 'deer' && r() < 0.5, 0.5);
+        const a = this.addPrey(kind, bank, x, y, cy === 0 ? 0 : Math.PI, x, y, K.grow, !!K.males && r() < 0.5, 0.5);
         this.rehome(a); this.loneAt[bank][kind] = now;
       }
     }
@@ -370,7 +376,7 @@ export class Wildlife {
   // When the larder is low a town sends a worker out with a bow. The hunter stalks one animal on their own bank,
   // shoots from outside the distance at which it would bolt, butchers the carcass where it fell, and carries what
   // one back can hold to a cooking spit in town. A town hunts only while its hunting lodge stands finished (sim.hasLodge). Neutral creeps, soldiers and farm animals are never quarry: the
-  // only things an arrow here can touch are the deer and rabbits in this.prey.
+  // only things an arrow here can touch are the deer, beetles and rabbits in this.prey.
   larder(S) { return HUNT.larder + HUNT.perHead * S.food; }
   // Game a hunter can get at: on ground joined to the roads, or under a tree right beside such ground. Deeper in, it is safe.
   exposed(a) {
@@ -385,7 +391,7 @@ export class Wildlife {
     let best = null, bd = 1e9;
     for (const c of this.carcasses) if (c.bank === s && c.meat > 0 && !taken.has(c) && this.exposed(c) && !this.raid(s, c.x, c.y, 7)) { const d = Math.hypot(c.x - from.x, c.y - from.y) - 20; if (d < bd) { bd = d; best = c; } }
     if (best) return best;
-    for (const a of this.prey) if (a.bank === s && a.age >= WILD[a.kind].grow && !taken.has(a) && this.exposed(a) && !this.raid(s, a.x, a.y, 7)) { const d = Math.hypot(a.x - from.x, a.y - from.y) - (a.kind === 'deer' ? 4 : 0); if (d < bd) { bd = d; best = a; } }
+    for (const a of this.prey) if (a.bank === s && a.age >= WILD[a.kind].grow && !taken.has(a) && this.exposed(a) && !this.raid(s, a.x, a.y, 7)) { const d = Math.hypot(a.x - from.x, a.y - from.y) - (WILD[a.kind].big ? 4 : 0); if (d < bd) { bd = d; best = a; } }
     return best;
   }
   assignHunters(S, workers) {
