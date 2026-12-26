@@ -1461,22 +1461,50 @@ const tests = {
     for(const seed of [2,6,7]){
       // A real spectator game invests in the town before the decisive siege. Its full army develops later
       // than the old 900-second ordinary-game horizon; exercise the actual public Watch configuration.
-      const g=new GameSim({seed,human:-1}),types=[new Set(),new Set()],could=[new Set(),new Set()],waves=[0,0],peak=[0,0],peakW=[0,0],last=[0,0],seen=[0,0];
+      const g=new GameSim({seed,human:-1}),types=[new Set(),new Set()],could=[new Set(),new Set()],waves=[0,0],peak=[0,0],peakW=[0,0],last=[0,0],seen=[0,0],openSince=[0,0],openSeconds=[0,0],cappedSeconds=[0,0],capRun=[0,0],longCapRun=[0,0],lastAction=[0,0],progress=[[],[]];
       const recruit=g.recruit.bind(g);g.recruit=(s,b,t,queue)=>{const S=g.sides[s],before=RESOURCES.map(k=>S[k]),c=g.unitCost(s,t),ok=recruit(s,b,t,queue);
         if(ok){assert.ok(b.done&&g.streetReady(b));for(let k=0;k<RESOURCES.length;k++)assert.ok(Math.abs(before[k]-S[RESOURCES[k]]-(c[RESOURCES[k]]||0))<1e-7,'real paid troop');}return ok;};
       for(let i=0;i<2100*20&&g.winner<0;i++){
-        g.step();for(const e of g.events)if(e.type==='wave'){waves[e.s]++;assert.ok(e.n>0,'an empty wave');}g.events.length=0;
+        g.step();for(const e of g.events){
+          if(e.type==='wave'){waves[e.s]++;lastAction[e.s]=g.time;assert.ok(e.n>0,'an empty wave');}
+          if(e.type==='death'&&(e.s===0||e.s===1)&&SOLDIERS.includes(e.unit))lastAction[e.s]=g.time;
+        }g.events.length=0;
         if(i%20)continue;
         for(const s of [0,1]){const c=g.census(s);assert.ok(c.army<=RULES.armyCap);assert.ok(c.workers<=wcap(g,s));for(const t of SOLDIERS)assert.ok(c.roles[t]<=ARMY_CAPS[t]);
           for(const h of Object.keys(HEROES))assert.ok(g.units.filter(u=>u.s===s&&u.type===h&&u.hp>0).length+g.buildings.filter(b=>b.s===s&&b.train===h).length<=1,'two '+h);
           for(const t of SOLDIERS){if(g.units.some(u=>u.s===s&&u.type===t&&u.hp>0))types[s].add(t);if(g.roleOpen(s,t))could[s].add(t);}peak[s]=Math.max(peak[s],c.army);peakW[s]=Math.max(peakW[s],c.workers);
-          if(g.sides[s].recruited>seen[s]){seen[s]=g.sides[s].recruited;last[s]=g.time;}}
+          if(g.sides[s].recruited>seen[s]){
+            seen[s]=g.sides[s].recruited;last[s]=g.time;openSince[s]=g.time;openSeconds[s]=0;cappedSeconds[s]=0;capRun[s]=0;longCapRun[s]=0;
+          }
+          // Count a second as cap-blocked only when the *actual rules* rule out
+          // every standing permitted ordinary class solely for body/class caps.
+          // A missing barracks, no wages, no food, a busy trainer or an AI
+          // resource reservation is not an army-cap exemption.
+          const standing=SOLDIERS.filter(t=>g.roleOpen(s,t));
+          const capOnly=c.army===RULES.armyCap||standing.length>0&&standing.every(t=>['army full','class full','held for missing classes'].includes(g.armyBlock(s,t,c)));
+          if(capOnly){openSince[s]=g.time;cappedSeconds[s]++;capRun[s]++;longCapRun[s]=Math.max(longCapRun[s],capRun[s]);}
+          else{openSeconds[s]++;capRun[s]=0;}
+          // Actual campaigning must continue even when nobody can be recruited.
+          // Moving ordinary marchers/returners are sampled each second, not
+          // inferred from a standing army or from an old wave counter.
+          progress[s].push(g.units.some(u=>u.s===s&&u.hp>0&&SOLDIERS.includes(u.type)&&['march','return'].includes(u.state)&&Math.hypot(u.x-u.px,u.y-u.py)>.002));
+          if(progress[s].length>180)progress[s].shift();
+        }
       }
       // A side still standing at the end fielded at least three classes and kept recruiting (a loser whose workforce was
       // wiped out early may never build more than its barracks); if the match lasted eight minutes it kept sending waves.
       for(const s of [0,1]){if(g.winner!==1-s)assert.ok(types[s].size>=3,`seed ${seed} side ${s}: only ${[...types[s]]} of ${[...could[s]]}`);classes.push(types[s].size);
         if(g.time>=480&&g.winner!==1-s)assert.ok(waves[s]>=3,`seed ${seed} side ${s}: ${waves[s]} waves by ${g.time|0}s`);
-        assert.ok(peak[s]>=3,'armies never formed');if(g.winner!==1-s)assert.ok(g.time-last[s]<180,`seed ${seed} side ${s} stopped recruiting at ${last[s]|0}s`);}
+        assert.ok(peak[s]>=3,'armies never formed');
+        if(g.winner!==1-s){
+          // A newly opened vacancy at the end of a long fully capped siege
+          // is not a recruitment failure. Only real cap-blocked observations
+          // excuse elapsed time; the remaining opportunity budget stays <180s.
+          const recent=g.time-last[s]<180;
+          const capped=longCapRun[s]>0&&cappedSeconds[s]>0&&openSeconds[s]<180&&g.time-openSince[s]<180&&
+            (g.time-lastAction[s]<180||progress[s].filter(Boolean).length>=10);
+          assert.ok(recent||capped,`seed ${seed} side ${s} stopped recruiting at ${last[s]|0}s (${openSeconds[s]}s open, ${cappedSeconds[s]}s cap-blocked, ${longCapRun[s]}s longest cap)`);
+        }}
       report.push(`${seed}:${g.winner<0?'draw':'GE'[g.winner]}@${g.time|0}s army ${peak} workers ${peakW} classes ${types.map(t=>t.size)} of ${could.map(t=>t.size)}`);
     }
     if(process.env.VERBOSE)console.log(report.join('\n'));
