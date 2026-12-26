@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim, WEAR, PAVE, SOLDIERS, MINING, TOWN_LOTS, DEFEND, WATCH } from '../src/sim.js';
 const Sim0 = Sim;
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, LABELS, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
-import { W, H, MID, REAR, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge } from '../src/map.js';
+import { W, H, MID, REAR, idx, inside, COURT, courtCells, LANES, BRIDGES, bridgeOpen, OPEN_LANES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge } from '../src/map.js';
 import { WILD, HUNT, SPIT, KINDS, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
 import { SOCIAL, FIGHTERS } from '../src/social.js';
@@ -129,18 +129,25 @@ const tests = {
         const door = g.door(b);
         reachable(Math.floor(door.x), Math.floor(door.y), b.type);
         if (b.w > 1) for (let k = 0; k < TOWN.apron; k++) {
-          for (let col = Math.floor((b.w - 1) / 2); col <= Math.floor(b.w / 2); col++)
-            reachable(b.x + col, b.y + b.h + k, b.type);
+          const north=door.y<b.y, y=north?b.y-1-k:b.y+b.h+k;
+          // Harbor buildings face land rather than sea, and only their marked central door is an actual access point.
+          if (north || b.s===1&&g.layout.evilGraph) { if(k===0)reachable(Math.floor(door.x), y, b.type); }
+          else for (let col = Math.floor((b.w - 1) / 2); col <= Math.floor(b.w / 2); col++)
+            reachable(b.x + col, y, b.type);
         }
       }
       for (const S of g.sides) {
         const setback = S.s ? W - S.keep.x - S.keep.w : S.keep.x;
         assert.ok(setback >= REAR + 4 && setback <= REAR + 6);
+        let meadow=0;
         for (let col = 5; col < REAR; col++) for (let dy = -3; dy <= 3; dy++) {
-          reachable(S.s ? W - 1 - col : col, Math.floor(S.court.axis) + dy, 'rear meadow');
+          const x=S.s?W-1-col:col,y=Math.floor(S.court.axis)+dy;
+          if(g.open(x,y)){reachable(x,y,'rear meadow');meadow++;}
         }
+        assert.ok(meadow>=(REAR-5)*7*.90,'broad connected rear meadow '+meadow);
       }
-      for (const [x, y] of [...LANES.flat(), ...BRIDGES]) reachable(Math.floor(x), Math.floor(y), 'road');
+      for (const [x, y] of [...OPEN_LANES.flatMap(i=>LANES[i]), ...BRIDGES.filter((_,i)=>bridgeOpen(i))]) reachable(Math.floor(x), Math.floor(y), 'open road');
+      for(const [x,y] of BRIDGES.filter((_,i)=>!bridgeOpen(i)))assert.equal(g.map.cells[idx(Math.floor(x),Math.floor(y))],WATER,'ruined bridge stays closed');
       for (const c of CAMPS) reachable(Math.floor(c.x), Math.floor(c.y), 'camp');
     }
   },
@@ -156,6 +163,11 @@ const tests = {
     assert.equal(g.techState(0,'m2'),'locked','wizards wait for a finished music hall');assert.equal(g.buyTech(0,'m2'),false);
     S.built.add('musichall'); // the hall finished once: the wizard line opens, and stays open if it falls
     for(let pass=0;pass<3;pass++) for(const id of TECH_IDS) if(g.techState(0,id)==='ready') assert.ok(g.buyTech(0,id));
+    for(const [research,building] of [['n1','fishery'],['n2','dock'],['n3','shipyard'],['n4','navy']]){
+      assert.equal(g.techState(0,research),'locked',research+' requires its finished harbor prerequisite');
+      S.built.add(building);
+      assert.equal(g.techState(0,research),'ready');assert.ok(g.buyTech(0,research));
+    }
     assert.equal(S.tech.size,TECH_IDS.length-1,'everything but the forfeited field arm');
   },
   'every combat class requires its own paid production building'() {
@@ -212,7 +224,7 @@ const tests = {
     for (const s of seen) for (const t of Object.keys(UNITS).filter(t=>UNITS[t].building&&!HEROES[t])) assert.ok(s.has(t), t);
   },
   'neutral camps pay rewards only on death, and only to a hero'(){
-    const g=new Sim({seed:4,human:0});assert.equal(g.camps.length,4);assert.equal(g.units.filter(u=>u.s===2).length,10);
+    const g=new Sim({seed:4,human:0});assert.equal(g.camps.length,CAMPS.length);assert.equal(g.units.filter(u=>u.s===2).length,CAMPS.reduce((n,c)=>n+(c.type==='troll'?2:3),0));
     const c=g.units.find(u=>u.type==='bandit'); const before=g.sides[0].gold,gems=g.sides[0].gems;
     g.hurt(c,c.hp+1,0);g.reap();assert.equal(c.hp,c.max);assert.equal(g.sides[0].gold,before); // not hero-origin: no wound, no reward
     g.hurt(c,c.hp-1,0,1,true);g.reap();assert.equal(g.sides[0].gold,before);assert.ok(g.units.includes(c)); // wounded pays nothing
@@ -267,7 +279,7 @@ const tests = {
     // 20 swordsmen and 8 archers arrive at the fortress in one column. Deterministic: no random draws are involved.
     const g=new Sim({seed:5}),foe=g.sides[1],K=foe.keep;g.units=g.units.filter(u=>u.s!==1);foe.gold=0;g.sides[0].gold=0;g.waveAt=1e9;
     const army=[];for(let i=0;i<28;i++){const type=i<20?'melee':'ranged',b=g.buildings.find(b=>b.s===0&&b.type===UNITS[type].building)||g.place(0,UNITS[type].building,0,true),u=g.spawn(0,type,b);
-      Object.assign(u,{x:W-21-(i>>1)*.45,y:18.5+(i&1?.4:-.4),cd:0,jit:((i*7)%5-2)*.1,jit2:((i*3)%5-2)*.1,look:(i%3)*.1,state:'march',lane:1,step:LANES[1].length-1});army.push(u);} // two abreast on the road's last straight
+      Object.assign(u,{x:K.x-3.5-(i>>1)*.45,y:foe.court.axis+(i&1?.4:-.4),cd:0,jit:((i*7)%5-2)*.1,jit2:((i*3)%5-2)*.1,look:(i%3)*.1,state:'march',lane:1,step:LANES[1].length-1});army.push(u);} // two abreast on the road's last straight
     const hp=K.hp;for(let i=0;i<15*20;i++){g.step();g.events.length=0;}
     const live=army.filter(u=>u.hp>0),fighting=live.filter(u=>u.target&&g.dist(u,u.target)<=g.range(u)),melee=fighting.filter(u=>u.type==='melee'&&u.target===K);
     const sides=new Set(melee.map(u=>u.x<K.x?'W':u.x>K.x+K.w?'E':u.y<K.y?'N':'S'));
@@ -279,15 +291,16 @@ const tests = {
   'soldiers never freeze on a target they cannot reach, and walk out of sealed pockets'(){
     // The cause of the stationary piles: an enemy in sight but walled off by forest. Seal one in beside the middle road.
     const g=new Sim({seed:3});g.waveAt=1e9;g.sides[1].gold=0;g.sides[0].gold=0;
-    for(let y=14;y<=16;y++)for(let x=21;x<=23;x++)g.map.cells[idx(x,y)]=x===22&&y===15?0:2;g.changed();
-    const bait=g.units.find(u=>u.s===1&&u.type==='worker');bait.x=22.5;bait.y=15.5;bait.hp=bait.max=1e6; // workers are never rescued, so it stays put
-    assert.notEqual(g.regionAt(22.5,15.5),(g.region(),g.mainRegion));
-    const b=g.place(0,'barracks',0,true),army=[];for(let i=0;i<10;i++){const u=g.spawn(0,'melee',b);Object.assign(u,{x:17-i*.5,y:18.5,state:'march',lane:1,step:1,look:(i%3)*.1});army.push(u);}
+    const bx=66,by=Math.floor(H/2)-4,roadY=H/2-1.2;
+    for(let y=by-1;y<=by+1;y++)for(let x=bx-1;x<=bx+1;x++)g.map.cells[idx(x,y)]=x===bx&&y===by?OPEN:TREE;g.changed();
+    const bait=g.units.find(u=>u.s===1&&u.type==='worker');bait.x=bx+.5;bait.y=by+.5;bait.hp=bait.max=1e6; // workers are never rescued, so it stays put
+    assert.notEqual(g.regionAt(bx+.5,by+.5),(g.region(),g.mainRegion));
+    const b=g.place(0,'barracks',0,true),army=[];for(let i=0;i<10;i++){const u=g.spawn(0,'melee',b);Object.assign(u,{x:60-i*.5,y:roadY,state:'march',lane:1,step:3,look:(i%3)*.1});army.push(u);}
     assert.equal(g.reachable(army[0],bait),false);
     for(let i=0;i<14*20;i++){g.step();g.events.length=0;assert.ok(army.every(u=>u.target!==bait),'locked onto an unreachable enemy');}
-    assert.ok(army.every(u=>u.x>30),'column should be past the pocket: '+army.map(u=>u.x.toFixed(0)));
+    assert.ok(army.every(u=>u.x>70),'column should be past the pocket: '+army.map(u=>u.x.toFixed(0)));
     // A soldier shoved into the pocket climbs back out rather than being stranded.
-    bait.hp=0;g.reap();const lost=g.spawn(0,'melee',b);lost.x=22.5;lost.y=15.5;lost.state='march';lost.step=1;
+    bait.hp=0;g.reap();const lost=g.spawn(0,'melee',b);lost.x=bx+.5;lost.y=by+.5;lost.state='march';lost.step=3;
     for(let i=0;i<6*20;i++){g.step();g.events.length=0;}assert.equal(g.regionAt(lost.x,lost.y),g.mainRegion,'still stranded');assert.ok(g.open(lost.x|0,lost.y|0));
   },
   'a soldier who cannot make progress gives the target up and picks another'(){
@@ -300,12 +313,12 @@ const tests = {
   },
   'a soldier wedged behind comrades standing and fighting files around them instead of shoving on the spot'(){
     // Seed 3's 26s stall: a champion pressed between two archers firing from their slots, every way downhill held.
-    const dx=W-64,P=[[40.10+dx,6.95],[39.60+dx,7.69]]; // on the top road at the edge of Evil's town, measured from the east edge
+    const anchor=new Sim({seed:3}).sides[1].court,dx=anchor.face-12.5-39.45,dy=anchor.axis-6.97,P=[[40.10+dx,6.95+dy],[39.60+dx,7.69+dy]]; // empty forecourt of the current map
     for(const [type,from] of [['champion','barracks'],['heavy','stable'],['melee','barracks']]){
       const g=new Sim({seed:3});g.waveAt=1e9;const own=k=>g.place(0,k,0,true)||g.buildings.find(b=>b.s===0&&b.type===k);
       const line=P.map(([x,y])=>Object.assign(g.spawn(0,'ranged',own('range')),{x,y,anchor:true}));
-      const u=g.spawn(0,type==='champion'?'melee':type,own(from));Object.assign(u,{type,r:UNITS[type].r,x:39.45+dx,y:6.97,state:'march',still:0,lx:null});
-      const f=g.fieldTo({x:46+dx,y:8});let past=-1;
+      const u=g.spawn(0,type==='champion'?'melee':type,own(from));Object.assign(u,{type,r:UNITS[type].r,x:39.45+dx,y:6.97+dy,state:'march',still:0,lx:null});
+      const f=g.fieldTo({x:46+dx,y:8+dy});let past=-1;
       for(let i=0;i<5*20&&past<0;i++){
         if(i%6===0){if(u.lx==null||Math.hypot(u.x-u.lx,u.y-u.ly)>.35){u.lx=u.x;u.ly=u.y;u.still=0;}else u.still+=.3;} // as stepUnit's look
         g.time+=.05;g.walk(u,f,.05);g.separate();line.forEach((a,k)=>{a.x=P[k][0];a.y=P[k][1];a.anchor=true;}); // the line holds its slots
@@ -314,8 +327,8 @@ const tests = {
       assert.ok(past>=0,`${type} still wedged at ${u.x.toFixed(2)},${u.y.toFixed(2)}`);assert.ok(past<4,`${type} took ${past}s to get round the line`);
     }
     // Walking freely, nobody detours: the way round is only for a soldier who has got nowhere.
-    const g=new Sim({seed:3}),u=g.spawn(0,'melee',g.place(0,'barracks',0,true));Object.assign(u,{x:39.45+dx,y:6.97,state:'march',still:0});
-    for(let i=0;i<20;i++){g.time+=.05;g.walk(u,g.fieldTo({x:46+dx,y:8}),.05);}assert.equal(u.round,undefined);assert.ok(u.x>40.5+dx);
+    const g=new Sim({seed:3}),u=g.spawn(0,'melee',g.place(0,'barracks',0,true));Object.assign(u,{x:39.45+dx,y:6.97+dy,state:'march',still:0});
+    for(let i=0;i<20;i++){g.time+=.05;g.walk(u,g.fieldTo({x:46+dx,y:8+dy}),.05);}assert.equal(u.round,undefined);assert.ok(u.x>40.5+dx);
   },
   'seeded battles keep moving: no stalled piles in three full matches'(){
     let longMatches=0;
