@@ -577,6 +577,10 @@ export class Sim {
       // Time since u last got anywhere: shuffling on the spot counts as standing still.
       if (u.lx == null || Math.hypot(u.x - u.lx, u.y - u.ly) > 0.35) { u.lx = u.x; u.ly = u.y; u.still = 0; } else u.still = (u.still || 0) + 0.3;
       u.lost = this.regionAt(u.x, u.y) !== this.mainRegion;
+      if (HEROES[u.type] && u.state === 'guard') { // out after a rival and badly hurt: break off and go home to recover
+        if (u.hunt && u.hp < u.max * 0.4) { u.rest = u.flee = true; u.hunt = null; }
+        else if (u.flee && (u.hp >= u.max * 0.9 || Math.hypot(u.x - this.cx(S.keep), u.y - this.cy(S.keep)) < 13)) u.flee = false;
+      }
       u.target = this.findTarget(u);
     }
     if (u.lost && this.rescue(u, dt)) return;
@@ -621,7 +625,9 @@ export class Sim {
         if (u.hp < u.max * 0.4) u.rest = true; else if (u.hp >= u.max * 0.9) u.rest = false;
         if (!u.target && this.heroMeal(u, dt)) return;
         const c = !u.rest && this.huntCamp(u);
-        if (c) { if (Math.hypot(c.x - u.x, c.y - u.y) > 1.5) this.approach(u, { x: c.x, y: c.y, r: 0 }, dt); return; }
+        if (c) { u.hunt = null; if (Math.hypot(c.x - u.x, c.y - u.y) > 1.5) this.approach(u, { x: c.x, y: c.y, r: 0 }, dt); return; }
+        const h = u.hunt = u.rest ? null : this.huntRival(u); // no camp left: look for the enemy's hero instead
+        if (h) { if (h.t || Math.hypot(h.x - u.x, h.y - u.y) > 0.6) this.approach(u, h.t || h, dt); else u.dir = u.s ? -1.5708 : 1.5708; return; }
       }
       if (this.social.act(u, dt)) return; // talking, duelling or mourning: the ranks can wait
       return this.drillStep(u, dt);
@@ -745,6 +751,25 @@ export class Sim {
     for (const c of this.camps) if (!c.cleared && (c.x < W / 2) === !u.s && this.regionAt(c.x, c.y) === this.mainRegion) { const d = Math.hypot(c.x - u.x, c.y - u.y); if (d < bd) { bd = d; best = c; } }
     return best;
   }
+  // Under side s's guns: inside its town (the same radius its guards defend) or within reach of one of its finished towers.
+  covered(s, x, y) { return this.buildings.some(b => b.s === s && b.done && b.hp > 0 && (b.type === 'tower' || b.type === 'keep') && Math.hypot(this.cx(b) - x, this.cy(b) - y) < (b.type === 'keep' ? 15 : 8)); }
+  // With no camp left to hunt on their own bank, a healthy hero goes after a living enemy hero. Returns { t } for a
+  // rival worth walking to: reachable, outside the enemy town and the reach of its towers, with at most two soldiers and no
+  // second hero beside them. When every rival is still under cover the hero waits in the open at their own end of the
+  // middle bridge (returns that spot), where two such heroes find each other; not while enemy soldiers are about.
+  // Null (drill as usual) when the enemy has no hero, the town is threatened or this hero is not fit for it. The fight
+  // itself is ordinary combat: once the rival is in sight findTarget picks them like any other enemy.
+  huntRival(u) {
+    const foe = 1 - u.s, K = this.sides[u.s].keep, army = this.units.filter(e => e.s === foe && e.hp > 0 && e.type !== 'worker'), rivals = army.filter(e => HEROES[e.type]);
+    if (!rivals.length || (!u.hunt && u.hp < u.max * 0.6)) return null;
+    if (army.some(e => Math.hypot(e.x - this.cx(K), e.y - this.cy(K)) < 15)) return null; // the town comes first
+    const beside = (x, y, r, not) => army.reduce((n, e) => n + (e !== not && Math.hypot(e.x - x, e.y - y) < r ? (HEROES[e.type] ? 3 : 1) : 0), 0);
+    let best = null, bd = 1e9;
+    for (const e of rivals) { const d = Math.hypot(e.x - u.x, e.y - u.y); if (d < bd && !this.covered(foe, e.x, e.y) && beside(e.x, e.y, 6, e) <= 2 && this.reachable(u, e)) { bd = d; best = e; } }
+    if (best) return { t: best };
+    const x = W / 2 + (u.s ? 3.2 : -3.2), y = H / 2;
+    return army.some(e => !HEROES[e.type] && Math.hypot(e.x - x, e.y - y) < 12) ? null : { x, y, r: 0 };
+  }
   stepCreep(u,dt){
     const c=u.camp, dist=Math.hypot(u.x-c.x,u.y-c.y);
     let target=null,best=5;
@@ -775,6 +800,10 @@ export class Sim {
     for (const e of this.units) if (e.s !== u.s && e.hp > 0 && e !== not && e !== skip && e !== skip2) {
       const d = this.dist(u, e);
       if (e.s === 2 && (off || (u.state !== 'guard' && d > 2.5))) continue;
+      if (hero && u.state === 'guard' && e.s !== 2) { // out hunting a rival: fight for the town only when breaking off, and never follow anyone under the enemy's guns
+        if (u.flee && Math.hypot(e.x - this.cx(K), e.y - this.cy(K)) >= 15) continue;
+        if (u.hunt && this.covered(e.s, e.x, e.y)) continue;
+      }
       if (d < sight && !this.reachable(u, e)) continue;
       // Guards answer any threat inside their own town.
       const reach = u.state === 'guard' && Math.hypot(e.x - this.cx(K), e.y - this.cy(K)) < 15 ? 22 : sight;

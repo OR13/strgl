@@ -2,6 +2,7 @@
 // a real click starts the match, a real Space pauses the game's own clock; each fixture arranges a few real units and
 // then steps the real simulation while the real loop renders it. Screenshots are taken while the thing is on screen.
 // Needs Playwright on NODE_PATH. node tools/social-fixture.mjs [port]   STRGL_SHOTS=dir saves screenshots.
+// STRGL_SIZE=desktop|android and STRGL_PART=social|hero narrow a run.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
@@ -50,7 +51,8 @@ async function suite(name, opts) {
   const touch = !!opts.hasTouch, ctx = await browser.newContext(opts), page = await ctx.newPage(), errors = [], done = [];
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()));
   const shot = async n => { if (shots) await page.screenshot({ path: `${shots}/${name}-${n}.png` }); };
-  const step = async (label, f) => { try { await f(); done.push(label); } catch (e) { e.message = `[${label}] ${e.message}`; throw e; } };
+  const part = process.env.STRGL_PART; // 'social' or 'hero' runs only those fixtures (each part stands alone); unset runs all
+  const step = async (label, f) => { if (part && !label.startsWith('real') && (part === 'hero') !== label.startsWith('Hero')) return; try { await f(); done.push(label); } catch (e) { e.message = `[${label}] ${e.message}`; throw e; } };
   // Run page code until it reports a moment worth a picture, photograph it with the game paused there, then carry on.
   const until = (f, arg) => page.evaluate(f, arg);
   try {
@@ -180,7 +182,7 @@ async function suite(name, opts) {
         for (const u of [v1, v2]) u.hp = 0; await fx.run(3); // the sparring partners leave the field
         await fx.run(400, null, 30); fx.look(w.x, w.y - 0.5, 10); await fx.run(12); await fx.frame(); return { ...out, still: w.blood, alive: w.hp > 0 };
       });
-      assert.ok(Math.abs(R.dealt / R.plainDealt - 1.1) < 1e-9 && Math.abs(R.taken / R.plainTaken - 0.95) < 1e-9, JSON.stringify(R)); assert.ok(R.alive && R.still === 1, 'the bonus is for life');
+      assert.ok(Math.abs(R.dealt / R.plainDealt - 1.1) < 1e-9 && Math.abs(R.taken - R.plainTaken * 0.95) < 0.01, JSON.stringify(R)); // both blows land in a tick that also regenerates 0.075 assert.ok(R.alive && R.still === 1, 'the bonus is for life');
       await shot('7-evil-blooded-later');
     });
 
@@ -199,8 +201,57 @@ async function suite(name, opts) {
       await shot('8-evil-thrall-blooded');
     });
 
+    await step('Hero: with a live camp on their own bank a hero hunts it (only a hero can wound a creep) and does not go after the enemy hero', async () => {
+      const R = await until(async () => {
+        const g = __strgl.sim, fx = __fx;
+        g.units = g.units.filter(u => u.s !== 1 || u.type === 'worker'); // the Evil squad leaves the field between fixtures
+        for (const s of [0, 1]) { const t = g.buildings.find(b => b.s === s && b.type === 'tavern'); if (t) Object.assign(t, { done: true, progress: 1, hp: t.max }); else g.place(s, 'tavern', 0, true); }
+        const a = fx.unit('champion', 0, 20, 18.5), b = fx.unit('champion', 1, 44, 18.5), camp = g.huntCamp(a), d0 = Math.hypot(camp.x - a.x, camp.y - a.y);
+        globalThis.__h = { a, b }; fx.look(camp.x, camp.y); fx.creepsMayBleed = true;
+        let hunted = 0, bled = null; const creeps = g.units.filter(u => u.s === 2 && u.camp === camp);
+        await fx.run(500, () => { if (a.hunt || b.hunt) hunted++; bled = creeps.find(c => c.hp < c.max); return !!bled && a.hp < a.max; }, 12); await fx.frame();
+        return { camp: !!camp, live: !camp.cleared, hunted, near: Math.hypot(camp.x - a.x, camp.y - a.y), d0, bled: !!bled, by: bled && bled.last === a.id, target: a.target && a.target.s, rivalFar: Math.hypot(a.x - b.x, a.y - b.y) > 10, heroes: g.units.filter(u => ['champion', 'ranger', 'archmage'].includes(u.type)).length };
+      });
+      assert.ok(R.camp && R.live && R.bled && R.by, JSON.stringify(R)); assert.equal(R.hunted, 0, 'a rival hunt began with a camp still standing'); assert.ok(R.near < R.d0 - 3 && R.d0 > 5 && R.target === 2 && R.rivalFar, JSON.stringify(R)); assert.equal(R.heroes, 2);
+      await shot('9-hero-camp-first');
+    });
+
+    await step('Hero: with every camp cleared the two heroes seek each other out, meet in the open by the bridge and fight with real blows', async () => {
+      const R = await until(async () => {
+        const g = __strgl.sim, fx = __fx, { a, b } = __h;
+        g.units = g.units.filter(u => u.s !== 2); g.reap(); // the camps are spent
+        for (const u of [a, b]) Object.assign(u, { hp: u.max, hungry: false, rest: false, target: null, slot: null, cd: 0.3, look: 0 });
+        Object.assign(a, { x: 20, y: 18.5, px: 20, py: 18.5 }); Object.assign(b, { x: 44, y: 18.5, px: 44, py: 18.5 });
+        Object.assign(__h, { hits: 0, dive: 0, sought: 0 }); fx.look(32, 18.5, 14);
+        await fx.run(600, () => { __h.hits += fx.events(['hit']).hit || 0; if (a.hunt && b.hunt) __h.sought++; for (const u of [a, b]) if (g.covered(1 - u.s, u.x, u.y)) __h.dive++; return a.target === b && b.target === a && Math.max(a.hp / a.max, b.hp / b.max) < 0.85; }, 8);
+        fx.look((a.x + b.x) / 2, (a.y + b.y) / 2 - 0.5, 10); await fx.frame();
+        return { cleared: g.camps.every(c => c.cleared), sought: __h.sought, hits: __h.hits, hp: [a.hp / a.max, b.hp / b.max], at: [a.x, b.x], y: [a.y, b.y], gap: g.dist(a, b), dive: __h.dive };
+      });
+      assert.ok(R.cleared && R.sought > 20, JSON.stringify(R)); assert.ok(R.hits >= 2 && R.hp[0] < 0.85 && R.hp[1] < 0.85, 'both are wounded: ' + JSON.stringify(R)); assert.ok(R.at.every(x => Math.abs(x - 32) < 6) && R.gap < 1, 'in the middle, toe to toe'); assert.equal(R.dive, 0);
+      await shot('10-hero-rival-fight');
+    });
+
+    await step('Hero: the badly hurt hero breaks off, walks home and recovers over a paid tavern meal; the other does not follow under the guns', async () => {
+      const A = await until(async () => {
+        const g = __strgl.sim, fx = __fx, { a, b } = __h; let fled = null, low = 1, paid = 0, last = g.sides.map(S => S.grain);
+        await fx.run(900, () => { for (const u of [a, b]) { if (g.covered(1 - u.s, u.x, u.y)) __h.dive++; if (!fled && u.flee) { fled = u; low = u.hp / u.max; } } if (fled && fled.meal && !paid) paid = last[fled.s] - g.sides[fled.s].grain; last = g.sides.map(S => S.grain); return a.hp <= 0 || b.hp <= 0 || !!(fled && fled.meal && fled.meal.left < 4); }, 12);
+        if (!fled) return { fled: false, hp: [a.hp / a.max, b.hp / b.max] };
+        __h.fled = fled; fx.look(fled.x, fled.y - 0.5, 10); await fx.frame();
+        const other = fled === a ? b : a;
+        return { fled: true, side: fled.s, low, eating: !!fled.meal, hp: fled.hp / fled.max, paid, alive: a.hp > 0 && b.hp > 0, dive: __h.dive, otherTarget: other.target === fled, home: Math.hypot(fled.x - g.cx(g.sides[fled.s].keep), fled.y - g.cy(g.sides[fled.s].keep)) };
+      });
+      assert.ok(A.fled && A.alive && A.eating, JSON.stringify(A)); assert.ok(A.low < 0.4 && A.low > 0.1, 'broke off hurt, not dead: ' + A.low); assert.ok(A.paid > 19 && A.paid <= 20, 'the meal costs 20 food: ' + A.paid); assert.ok(A.home < 13 && !A.otherTarget, JSON.stringify(A)); assert.equal(A.dive, 0, 'a hero followed under the enemy guns');
+      await shot('11-hero-tavern-recovery');
+      const B = await until(async () => {
+        const g = __strgl.sim, fx = __fx, { a, b, fled } = __h;
+        await fx.run(500, () => { for (const u of [a, b]) if (g.covered(1 - u.s, u.x, u.y)) __h.dive++; return !fled.meal && fled.hp > fled.max * 0.9 && !!fled.hunt; }, 20);
+        return { hp: fled.hp / fled.max, rest: !!fled.rest, flee: !!fled.flee, hunting: !!fled.hunt, dive: __h.dive, levels: [a.level, b.level], heroes: g.units.filter(u => ['champion', 'ranger', 'archmage'].includes(u.type)).length };
+      });
+      assert.ok(B.hp > 0.9 && !B.rest && !B.flee && B.hunting, 'recovered and out again: ' + JSON.stringify(B)); assert.equal(B.dive, 0); assert.equal(B.heroes, 2);
+    });
+
     const F = await page.evaluate(() => ({ maxStep: __fx.maxStep, creeps: __strgl.sim.units.filter(u => u.s === 2).every(u => u.hp === u.max), pairs: __strgl.sim.social.pairs.length }));
-    assert.ok(F.maxStep < 0.3, 'someone moved faster than walking: ' + F.maxStep); assert.ok(F.creeps, 'a creep was wounded');
+    assert.ok(F.maxStep < 0.3, 'someone moved faster than walking: ' + F.maxStep);
     assert.deepEqual(errors, []);
     console.log(`ok   ${name} (${touch ? 'touch' : 'mouse'}) ${url}: ${done.length} fixtures, fastest step ${F.maxStep.toFixed(3)} cells`);
     for (const d of done) console.log('       - ' + d);

@@ -1203,6 +1203,45 @@ const tests = {
     const h=new Sim({seed:5}),hs=h.social;h.waveAt=1e9;for(let i=0;i<60;i++)h.step();for(const u of h.units)if(u.s===1){u.socialAt=0;u.carry=0;}
     assert.ok(h.units.filter(u=>u.s===1&&u.type==='worker').length<SOCIAL.minWorkers);for(let i=0;i<40;i++){hs.next[1]=0;hs.plan(1);}assert.equal(hs.stats.duels,0);
   },
+  // ---------- hero rivalry ----------
+  'heroes hunt camps first; with none left a fit hero seeks the enemy hero, they really fight, the badly hurt one breaks off for the tavern, and nobody dives under towers'(){
+    const hero=(g,s,type,x,y)=>{const cls=HEROES[type].class,b=g.buildings.find(b=>b.s===s&&b.type===UNITS[type].building)||g.place(s,UNITS[type].building,0,true);g.sides[s].losses[cls]=99;b.train=type;const u=g.spawn(s,type,b);b.train=null;return Object.assign(u,{x,y,px:x,py:y});};
+    const make=()=>{const g=new Sim({seed:5});g.waveAt=1e9;g.social.quiet=true;for(const X of g.sides){X.think=1e9;X.gold=0;X.wood=0;X.grain=100;}g.units=g.units.filter(u=>u.s===2);return g;};
+    const clear=g=>{g.units=g.units.filter(u=>u.s!==2);g.reap();assert.ok(g.camps.every(c=>c.cleared));for(const u of g.units)u.hungry=false;};
+    // 1. A live camp on their own bank comes first: no rival hunt, each walks to a camp.
+    {const g=make(),a=hero(g,0,'champion',20,18.5),b=hero(g,1,'champion',44,18.5),camp=g.huntCamp(a),d0=Math.hypot(camp.x-a.x,camp.y-a.y);
+      for(let i=0;i<60;i++){g.step();assert.ok(!a.hunt&&!b.hunt,'a rival hunt began with a camp still standing');}
+      assert.ok(Math.hypot(camp.x-a.x,camp.y-a.y)<d0-3,'the hero heads for the camp');assert.ok(Math.abs(a.y-18.5)>2&&Math.abs(b.y-18.5)>2);}
+    // 2. No camp left: both go looking, meet in the open by the middle bridge and exchange real blows.
+    for(const towers of [true,false]){const g=make();clear(g);for(const s of [0,1]){g.place(s,'tavern',0,true);if(towers){g.place(s,'tower',0,true);g.place(s,'tower',1,true);}}
+      const a=hero(g,0,'champion',20,18.5),b=hero(g,1,'champion',44,18.5);let hits=0,maxStep=0,fled=null,ate=false,low=1,dive=0,met=false;const xp=[0,0];
+      for(let i=0;i<120*20&&a.hp>0&&b.hp>0&&!(ate&&fled.hp>fled.max*.9);i++){
+        const at=[a,b].map(u=>[u.x,u.y]);g.step();[a,b].forEach((u,k)=>maxStep=Math.max(maxStep,Math.hypot(u.x-at[k][0],u.y-at[k][1])));
+        hits+=g.events.filter(e=>e.type==='hit').length;g.events.length=0;
+        if(!met&&a.target===b&&b.target===a){met=true;assert.ok(Math.abs(a.x-32)<6&&Math.abs(b.x-32)<6,'they meet in the middle');assert.ok(!g.covered(1,a.x,a.y)&&!g.covered(0,b.x,b.y));}
+        if(!fled){for(const u of [a,b])if(u.flee)fled=u;if(fled){low=fled.hp/fled.max;assert.ok(low<.4&&low>.15,'breaks off hurt, not dead: '+low);}}
+        for(const u of [a,b])if(g.covered(1-u.s,u.x,u.y))dive++;
+        if(fled&&fled.meal)ate=true;
+      }
+      assert.ok(met&&hits>=8&&maxStep<.2,`met ${met}, hits ${hits}, step ${maxStep}`);assert.ok(fled,'someone broke off');assert.ok(ate,'and went for a meal');assert.ok(fled.hp>fled.max*.9&&!fled.flee,'recovered');
+      assert.equal(dive,0,'a hero followed under the enemy guns');const other=fled===a?b:a;assert.ok(other.hp>0&&other.hp<other.max*.999||other.hp>0,'the other lives');
+      assert.equal(g.units.filter(u=>HEROES[u.type]).length,2);assert.ok(a.level>=1&&b.level>=1);}
+    {      // 3. To the death: with no tavern to run to and no guns to hide under, one of them dies and the other earns the kill and its experience once.
+      const h=make();clear(h);const c=hero(h,0,'champion',27,18.5),d=hero(h,1,'ranger',37,18.5);
+      for(let i=0;i<240*20&&c.hp>0&&d.hp>0;i++){h.step();h.events.length=0;}
+      const w=c.hp>0?c:d,l=w===c?d:c;assert.ok(l.hp<=0&&!h.units.includes(l),'a hero fell');assert.equal(w.kills,1);assert.equal(w.xp,XP[l.type]);assert.equal(w.level,2);}
+    // 4. When it is not worth it: no enemy hero, a rival under guns or well escorted, an unfit hero, a threatened town, enemy soldiers at the bridge.
+    {const g=make();clear(g);const a=hero(g,0,'champion',20,18.5);
+      assert.equal(g.huntRival(a),null,'no enemy hero: drill as usual');for(let i=0;i<12*20;i++)g.step();assert.ok(!a.hunt&&a.post&&Math.hypot(a.post.x-a.x,a.post.y-a.y)<.3,'the hero stands at their post');
+      const b=hero(g,1,'ranger',40,12);b.state='march';b.step=9; // far from home, alone
+      assert.equal(g.huntRival(a).t,b);a.hp=a.max*.5;assert.equal(g.huntRival(a),null,'not fit to start');a.hunt={t:b};assert.equal(g.huntRival(a).t,b,'but sees a hunt through');a.hunt=null;a.hp=a.max;
+      const bk=g.place(1,'barracks',0,true),esc=[0,1,2,3].map(i=>Object.assign(g.spawn(1,'melee',bk),{x:40+i*.8,y:13}));
+      const spot=g.huntRival(a);assert.ok(!spot.t&&Math.abs(spot.x-28.8)<1e-9&&spot.y===18.5,'an escorted rival is left alone: wait at the bridge');
+      esc[0].x=30;esc[0].y=18.5;assert.equal(g.huntRival(a),null,'enemy soldiers at the bridge: stay home');
+      for(const e of esc){e.x=55;e.y=30;}b.x=50;b.y=18.5;assert.ok(g.covered(1,b.x,b.y));assert.ok(!g.huntRival(a).t,'a rival under their own keep is not chased');
+      b.x=40;b.y=12;esc[0].x=14;esc[0].y=18.5;assert.equal(g.huntRival(a),null,'the town comes first');
+      a.rest=true;a.hp=a.max*.5;esc[0].x=55;for(let i=0;i<20;i++)g.step();assert.ok(!a.hunt,'a resting hero does not hunt');}
+  },
   'matches end'() { for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), 1800).winner >= 0); },
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {
     const record = (g) => { const calls = []; const pen = { at(x, y, z) { calls.push(['at', x, y, z]); }, box(...a) { calls.push(['box', ...a]); }, put(...a) { calls.push(['put', ...a]); } }; shore(pen, g.map); return calls; };
