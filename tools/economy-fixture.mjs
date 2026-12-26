@@ -160,8 +160,12 @@ async function suite(name, opts) {
     await step('a tower hits an enemy for 26 and never fires at a creep; ordinary soldiers still cannot wound one', async () => {
       const R = await page.evaluate(async () => {
         const g = __strgl.sim, fx = __fx; g.units = g.units.filter(u => u.s !== 0 || u.type === 'worker'); g.shots = [];
-        const tower = fx.finished(0, 'tower'), tx = g.cx(tower), ty = g.cy(tower), troll = g.units.find(u => u.s === 2 && u.type === 'troll' && u.camp.x < 32); Object.assign(troll, { x: tx + 1.5, y: ty - 1, px: tx + 1.5, py: ty - 1 });
-        const eb = fx.finished(1, 'barracks'), foe = g.spawn(1, 'melee', eb); Object.assign(foe, { x: tx + 3, y: ty + 1.5, px: tx + 3, py: ty + 1.5, state: 'guard', look: 9, cd: 9, target: null }); foe.hp = foe.max = 500;
+        const tower = fx.finished(0, 'tower'), tx = g.cx(tower), ty = g.cy(tower);
+        const { W } = await import('./src/map.js');
+        const troll = g.units.find(u => u.type === 'troll' && u.hp > 0 && u.camp.x < W / 2);
+        const [cx, cy] = g.openNear(tx + 1.5, ty - 1), [ex, ey] = g.openNear(tx + 3, ty + 1.5);
+        Object.assign(troll, { x: cx, y: cy, px: cx, py: cy, hx: cx, hy: cy });
+        const eb = fx.finished(1, 'barracks'), foe = g.spawn(1, 'melee', eb); Object.assign(foe, { x: ex, y: ey, px: ex, py: ey, state: 'guard', look: 9, cd: 9, target: null }); foe.hp = foe.max = 500;
         fx.look(tx + 1, ty, 14); const seen = { atCreep: 0, atFoe: 0, first: null }, ids = new Set(); tower.cd = 0;
         await fx.run(70, g => { foe.look = 9; foe.target = null; for (const p of g.shots) if (!ids.has(p.id)) { ids.add(p.id); if (p.t === troll) seen.atCreep++; if (p.t === foe) seen.atFoe++; } if (seen.first == null && foe.hp < foe.max) seen.first = foe.max - foe.hp; });
         await fx.frame();
