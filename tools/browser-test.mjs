@@ -244,6 +244,8 @@ async function suite(name, opts) {
 
     await step('evil player buys from the fortress, not the castle', async () => {
       await press('#menu'); await press('#sides [data-side="1"]'); await runs(0.5);
+      // Taking control preserves the old match. This fixture needs a fresh treasury and tech tree.
+      await press('#menu'); await press('#restart'); await runs(0.5);
       const first = await keepPt(1); assert.ok(visible(first), 'the evil player must start looking at their own fortress: ' + first);
       let P = await openKeep(1); assert.deepEqual([P.side, P.mode], [1, 'own']);
       await closeOverview(page, press); await tapAt(...await bring(1)); await verifyKeepRadial(page, 1); await press('.rd-opt[data-id="h1"]'); await sleep(350); await press('.rd-confirm'); await openOverview(page, press, 1);
