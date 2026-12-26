@@ -2,14 +2,14 @@
 // The palette is an old console's: pulse waves at 12.5, 25 and 50% duty, a 4-bit stepped triangle bass, 1-bit noise for
 // drums, and arpeggios where a band would have chords. No samples, no reverb; one short echo on the lead.
 // Good, "Hearthlight": D major, 4/4 at 126. A rising pulse tune over a harp-like arpeggio and a bouncing triangle bass; A A' B A''.
-// Evil, "Ashen Drum": E phrygian, 4/4 at 140. The drums lead: syncopated kick, cracking snare, hats and tom fills over a
-// grinding stepped-saw riff, with a buzzing lead that leans on the tritone; intro, verse, chorus, breakdown.
+// Evil, "Hollow Crown": E minor with a Phrygian F natural and a harmonic-minor D#, 4/4 at 116. A descending pulse motif
+// over a plucked pulse arpeggio, a stepped triangle bass and a sparse march with accented toms; A A' B A''.
 // The game (audio.js) and the offline preview (render, below) both play the same bars through the same voices.
-const SCALE = [[0, 2, 4, 5, 7, 9, 11], [0, 1, 3, 5, 7, 8, 10]];
+const SCALE = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10]];
 const hz = (th, base, d, acc = 0) => { const o = Math.floor(d / 7); return 440 * 2 ** ((base + o * 12 + SCALE[th][d - o * 7] + acc - 69) / 12); };
-// "4 - 7 - 8 . 4b -": one token per sixteenth. A number is a scale degree (b flattens it), - holds the note, . rests.
-const line = s => { const out = []; let cur; s.split(' ').forEach((k, i) => { if (k === '-') cur && cur[1]++; else if (k === '.' || !k) cur = null; else out.push(cur = [i, 1, parseInt(k), k.endsWith('b') ? -1 : 0]); }); return out; };
-const S = [60 / 126 / 4, 60 / 140 / 4]; // one sixteenth of each score, seconds
+// "4 - 7 - 8 . 4b 6#": one token per sixteenth. A number is a scale degree (b flattens it, # raises it), - holds the note, . rests.
+const line = s => { const out = []; let cur; s.split(' ').forEach((k, i) => { if (k === '-') cur && cur[1]++; else if (k === '.' || !k) cur = null; else out.push(cur = [i, 1, parseInt(k), k.endsWith('b') ? -1 : k.endsWith('#') ? 1 : 0]); }); return out; };
+const S = [60 / 126 / 4, 60 / 116 / 4]; // one sixteenth of each score, seconds
 
 // ---------- Good: 32 bars, A A' B A''; the second pass re-voices every section ----------
 const G = {
@@ -43,42 +43,50 @@ function good(n) {
   return ev;
 }
 
-// ---------- Evil: 24 bars, intro 4, verse 8, chorus 8, breakdown 4; the second pass is busier and the lead climbs an octave ----------
+// ---------- Evil: 32 bars in four 8-bar sections, a four-bar intro at the top and a coda at the end; the second pass re-voices them ----------
 const E = {
-  root: [0, 0, 0, 0, 0, 0, 1, 0, 0, 2, 1, 0, -2, -1, 0, 0, -2, -1, 1, [1, 0], 0, 0, 0, 0],
-  riff: ['0 0 . 0 . 0 7 . 0 0 . 0 . 2 1 .', '0 0 . 0 . 0 7 . 0 0 . 1 . 2 4b .', '0 . 0 0 . 7 . 0 0 . 0 7 . 6 7 .', '0 . 0 7 0 . 0 7 0 . 0 7 0 . 7 6',
-    '0 - - 0 . . 0 . 0 - - 0 . . 0 .', '0 . . 0 . . 0 . . 0 . . 1 . 0 .', '0 . 7 0 . 7 0 . 0 7 . 0 7 . 6 7', '0 - - - . . 0 - - - . . 0 . 0 .'],
-  use: [[[4, 4, 0, 1], [0, 1, 0, 2, 0, 2, 0, 1], [3, 3, 3, 3, 3, 3, 3, 3], [5, 5, 5, 7]], [[5, 5, 0, 1], [2, 1, 2, 0, 2, 0, 2, 1], [6, 6, 6, 6, 6, 6, 6, 6], [5, 5, 5, 7]]],
-  verse: ['7 - - 8 7 - 5 - 4 - - - 5 - 7 -', '9 - - 8 7 - 6 - 4 - - - . . 4 5', '8 - - 7 5 - 3 - 5 - - - 8 - 7 -', '7 - - - 4b - - - 4 - - - . . . .'],
-  chorus: ['9 - - - 7 - 9 - 11 - - - 9 - 7 -', '10 - - - 8 - 10 - 12 - - - 10 - 8 -', '11 - - - - - 9 - 7 - - - 9 - 11 -', '11 - - 10 9 - 7 - 9 - - - . . . .',
-    '9 - - - 7 - 9 - 11 - - - 12 - 11 -', '10 - - - 8 - 10 - 12 - - - 13 - 12 -', '12 - - - 10 - 8 - 10 - - - 8 - 7 -', '11b - - - - - 10 - 8 - 7 - - - . .'],
-  stab: '7 . . 7 . . 11b . . 7 . . . . . .',
-  drum: { // kick, snare and toms; then hats
-    i0: ['K.......K.....K.', 'h.h.h.h.h.h.h.h.'], i1: ['K..K....K..K..K.', 'h.h.h.hhh.h.h.H.'], i2: ['K..K..K.K..K..K.', 'h.h.h.h.h.h.h.h.'], i3: ['K..K..S.S.SSmlSS', 'h.h.h.h.........'],
-    v0: ['K..KS..K.K..S.k.', 'h.h.h.hhh.h.h.H.'], v1: ['K..KS..K.Kk.S..S', 'h.h.h.hhh.h.h.h.'], v2: ['K.kKS...KK..S.k.', 'h.hhh.h.h.hhh.H.'], v3: ['K..KS..K.KS.SsSS', 'h.h.h.h.h.......'], v7: ['K..KS.sKu.umlSSS', 'h.h.h.h.........'],
-    c0: ['K.k.S..K.Kk.S.s.', 'H.h.H.h.H.h.H.h.'], c1: ['K..KS.sK.K.KS...', 'H.h.H.h.H.h.H.hh'], c2: ['K.k.S..KK.k.S.sS', 'H.h.H.h.H.h.H.h.'], c3: ['K..KS.s.KK.sS.SS', 'H.h.H.h.H.h.h...'], c7: ['K.K.S.KKSSuumlSS', 'H.h.H.h.........'],
-    b0: ['l..l..m.l..l..u.', 'hhhhhhhhhhhhhhhh'], b1: ['l..l..m.l.l.m.uu', 'hhhhhhhhhhhhhhhh'], b2: ['K..l..m.K..l..uS', 'hhhhhhhhhhhhhhhh'], b3: ['KlmKlmKuSsSsSSSS', 'h.h.h.h.........'] },
-  beat: [['i0', 'i1', 'i2', 'i3'], ['v0', 'v1', 'v0', 'v3', 'v0', 'v2', 'v1', 'v7'], ['c0', 'c1', 'c0', 'c3', 'c0', 'c1', 'c2', 'c7'], ['b0', 'b1', 'b2', 'b3'], ['v0', 'v2', 'v0', 'v3']],
-  hit: { K: ['kick', 0, 1, 0], k: ['kick', 0, 0.6, 0], S: ['snare', 0, 1, 0], s: ['snare', 0, 0.35, 0], l: ['tom', 82, 0.9, 0], m: ['tom', 110, 0.9, 0], u: ['tom', 147, 0.9, 0], h: ['hat', 0, 0.6, 0], H: ['hat', 0, 0.8, 0.15], g: ['hat', 0, 0.28, 0] },
+  root: [0, 0, 5, 4, 0, 5, 2, 6, 0, 5, 4, 0, 5, 6, 0, 0, 5, 6, 4, 4, 0, 5, 2, 6, 0, 5, 4, 0, 0, 5, 4, 0], // E minor: i VI III VII, with v and a Phrygian F in the tune
+  tune: ['. . . . . . . . . . . . . . . .',
+    '7 - 6 - 4 - 2 - 0 - - - . . . .', '7 - 6 - 4 - 2 - 0 - - - 2 - 4 -', '6 - 1b - 4 - 3 - 0 - - - . . . .', // the descending opening motif
+    '0 - - - 3 - 4 - 4 - - - 3 - 2 -', '4 - - - 6 - 4 - 2 - - - 0 - - -', '7 - 6 - 4 - 2 - 4 - - - 2 - 4 -', '6 - - - 4 - 2 - 0 - - - . . . .',
+    '0 - 2 - 3 - 4 - 4 - 3 - 2 - 0 -', '4 - - - 5 - 4 - 3 - - - 2 - - -', '6# - - - 4 - 3 - 2 - - - 4 - - -', '0 - - - - - 2 - 4 - - - . . . .',
+    '9 - - - 8 - 7 - 7 - - - 5 - - -', '10 - - - 9 - 8 - 7 - - - 5 - - -', '11 - - - 10 - 9 - 8 - - - 7 - - -', '11 - - 10 9 - 7 - 7 - - - . . . .',
+    '12 - - - 11 - 9 - 9 - - - 7 - - -', '12 - - - 11 - 10 - 9 - - - 7 - - -', '11 - - - 10 - 9 - 8 - 3# - 6# - - -', '6# - - - 4 - 3 - 2 - - - 0 - - -',
+    '0 - - - 3 - 4 - 4 - - - 6 - 4 -', '4 - - - 6 - 4 - 2 - - - 0 - - -', '7 - 6 - 4 - 2 - 4 - - - 6 - 7 -', '8 - - - 7 - 6 - 4 - - - . . . .',
+    '0 - 2 - 3 - 4 - 6 - 4 - 3 - 2 -', '4 - - - 5 - 4 - 3 - - - 2 - - -', '6# - - - 4 - 3 - 2 - - - 0 - - -', '0 - - - - - 2 - 4 - - - . . . .',
+    '7 - 6 - 4 - 2 - 0 - - - . . . .', '7 - 6 - 4 - 2 - 0 - - - 2 - 4 -', '6# - - - 4 - 3 - 2 - - - 0 - - -', '0 - - - - - - - . . . . . . . .'],
+  arp: { a: [0, null, 4, null, 7, null, 4, null, 0, null, 4, null, 7, null, 9, null], b: [0, null, null, 4, null, null, 7, null, null, 4, null, null, 0, null, 7, null],
+    c: [0, null, 4, null, 7, null, 9, null, 11, null, 9, null, 7, null, 4, null], d: [7, null, 4, null, 2, null, 0, null, 4, null, 2, null, 0, null, 6, null] },
+  bass: ['0 - - - . . 0 - . . 4 - . . 0 -', '0 - - - 4 - - - 0 - - - 4 - 0 -', '0 - 0 - 4 - 7 - 0 - 4 - 7 - 4 -', '0 - - - . . 4 - . . 7 - . . 4 -'],
+  drum: { // kick and snare, then hats; L/M are accented toms
+    none: ['................', '................'], soft: ['K.......K.......', '....h.......h...'],
+    march: ['K...S...K...S...', 'h.h.h.h.h.h.h.h.'], march2: ['K...S...K..lS...', 'h.h.h.h.h.h.h.h.'],
+    tom: ['K...S...K..L.M..', 'h.h.h.h.h.h.h...'], fill: ['K...S...K.S.LMS.', 'h.h.h.h.........'],
+    end: ['K...S...K...S...', 'h.h.h.h.........'] },
+  // per pass and section: lead duty (from, to), lead shift, harmony shift, arpeggio and its shift, bass, whether the drums open up
+  plan: [[[[1, 1], 0, 0, 'b', 0, 0, 0], [[1, 2], 0, 0, 'a', 0, 0, 0], [[2, 2], 0, 0, 'c', 0, 1, 1], [[1, 1], 0, -2, 'd', 0, 2, 0]],
+    [[[1, 2], 0, 0, 'b', 2, 0, 0], [[2, 2], 0, -2, 'a', 0, 1, 1], [[1, 2], 0, 0, 'c', 2, 2, 1], [[1, 2], 0, -2, 'd', 0, 3, 0]]],
+  hit: { K: ['kick', 0, 1, 0], S: ['snare', 0, 1, 0], l: ['tom', 82, 0.9, 0], m: ['tom', 110, 0.9, 0], u: ['tom', 147, 0.9, 0], L: ['tom', 82, 1.15, 0], M: ['tom', 110, 1.15, 0], U: ['tom', 147, 1.15, 0], h: ['hat', 0, 0.6, 0], H: ['hat', 0, 0.8, 0.15] },
 };
 function evil(n) {
-  const k = n % 24, pass = Math.floor(n / 24) & 1, sec = k < 4 ? 0 : k < 12 ? 1 : k < 20 ? 2 : 3, j = k - [0, 4, 12, 20][sec], s = S[1], ev = [], r = [].concat(E.root[k]), at = i => r[i < 8 ? 0 : r.length - 1];
-  const lead = (row, base, v, duty, cut = 0.9) => { for (const [i, len, d, a] of line(row)) ev.push([i * s, 'buzz', hz(1, base, d, a), v, len * s * cut, duty]); };
-  for (const [i, len, d, a] of line(E.riff[E.use[pass][sec][j]])) ev.push([i * s, 'grind', hz(1, 40, at(i) + d, a), i % 4 ? 0.8 : 1, len * s * 0.8]);
-  if (sec === 1 && (pass || j > 3)) lead(E.verse[j & 3], pass && j > 3 ? 64 : 52, pass && j > 3 ? 0.8 : 1, pass ? j > 3 ? [0, 1] : [2, 2] : [1, 1]);
-  if (sec === 2) {
-    lead(E.chorus[j], pass ? 64 : 52, pass ? 0.75 : 1, pass ? [0, 0] : [1, 2]); if (pass) lead(E.chorus[j], 52, 0.5, [2, 2]);
-    for (const i of [0, 3, 6, 10, 12]) ev.push([i * s, 'whirl', hz(1, 64, at(i)), 1, s * 1.6, [0, 2, 4].map(o => hz(1, 64, at(i) + o + (pass ? 2 : 0)))]); // a chord as one fast arpeggio
+  const k = n % 32, pass = (n >> 5) & 1, sec = k >> 3, j = k & 7, s = S[1], ev = [], r = [].concat(E.root[k]), at = i => r[i < 8 ? 0 : r.length - 1];
+  const [duty, shift, harm, arp, up, bass, open] = E.plan[pass][sec], s0 = sec === 0, s1 = sec === 1, s2 = sec === 2;
+  const bk = s0 ? (pass ? (j < 2 ? 'soft' : j < 4 ? 'march' : j < 7 ? 'march2' : 'fill') : j < 1 ? 'none' : j < 2 ? 'soft' : j < 3 ? 'march' : 'fill')
+    : s1 ? (j === 7 ? 'fill' : j === 3 || j === 6 ? 'march2' : 'march')
+      : s2 ? (j === 7 ? 'fill' : j === 1 || j === 5 ? 'tom' : 'march2') : (j === 7 ? 'end' : j === 3 || j === 5 ? 'march2' : 'march');
+  for (const [i, len, d, a] of line(E.tune[k])) {
+    ev.push([i * s, 'lead', hz(1, 52, d + shift, a), 1, len * s * 0.92, duty]);
+    if (harm && len > 1) ev.push([i * s, 'lead', hz(1, 52, d + harm, a), 0.45, len * s * 0.88, [0, 0]]); // a sparse third under the tune
   }
-  if (sec === 3 && (pass || j & 1)) lead(E.stab, pass ? 64 : 52, 0.8, [0, 0], 0.7);
-  E.drum[E.beat[pass && !sec ? 4 : sec][j]].forEach((row, hats) => [...(pass && hats ? row.replace(/\.(?=.*[hH])/g, 'g') : row)].forEach((c, i, all) => {
+  E.arp[arp].forEach((o, i) => { if (o != null) ev.push([i * s, 'chime', hz(1, 52, at(i) + o + up), i % 4 ? 0.7 : 1, s * 1.7, pass]); });
+  for (const [i, len, d] of line(E.bass[bass])) ev.push([i * s, 'tri', hz(1, 40, at(i) + d), 1, len * s * 0.9]);
+  E.drum[bk].forEach((row, hats) => [...row].forEach((c, i) => {
     const h = E.hit[c]; if (!h) return;
-    const roll = c === 'S' && (all[i - 1] === 'S' || all[i + 1] === 'S') ? 0.6 + 0.4 * i / 15 : 1; // a run of snares swells into the next bar
-    ev.push([i * s, h[0], h[1], h[2] * roll * (hats && i % 4 === 0 ? 1.3 : 1), h[3]]);
+    ev.push([i * s, h[0], h[1], h[2] * (hats && i % 4 === 0 ? 1.3 : 1) * (c === 'K' && open && i % 8 === 0 ? 1.15 : 1), h[3]]);
   }));
   return ev;
 }
-export const BAR = [16 * S[0], 16 * S[1]], BARS = [64, 48]; // seconds in a bar; bars before a score repeats exactly
+export const BAR = [16 * S[0], 16 * S[1]], BARS = [64, 64]; // seconds in a bar; bars before a score repeats exactly
 export const DRUMS = ['thump', 'brush', 'tap', 'kick', 'snare', 'tom', 'hat']; // voices without a pitch in the scale
 export const bar = (th, n) => (th ? evil(n) : good(n)).sort((a, b) => a[0] - b[0]); // [seconds into the bar, voice, hz, loudness, length, voice setting]
 
@@ -118,18 +126,6 @@ const VOICE = {
   },
   hat(d, t, f, v, len) { hiss(d, 0, t, t + len + 0.05, filt(d, 'highpass', 7500, 0.7, env(d, d.air, t, [[0.001, v * 0.09], [len + 0.035, v * 0.0002, 1]]))); }, // closed, or open when it has a length
   tom(d, t, f, v) { drop(osc(d, 'triangle', f, t, t + 0.25, step(d, d.stair, env(d, d.mid, t, [[0.002, v * 0.3], [0.22, v * 0.0004, 1]]))), t, f * 1.7, f, 0.1); },
-  grind(d, t, f, v, len) { // bass riff: a saw crushed onto eight levels with a pulse on top, biting down onto each note
-    const g = env(d, d.mid, t, [[0.003, v * 0.2], [len, v * 0.155], [len + 0.02, 0]]), top = d.ac.createGain(); top.gain.value = 0.45; top.connect(g);
-    for (const o of [osc(d, 'sawtooth', f, t, t + len + 0.03, step(d, d.crush, g)), osc(d, d.waves[1], f, t, t + len + 0.03, top)]) drop(o, t, f * 1.04, f, 0.03);
-  },
-  buzz(d, t, f, v, len, duty) { // Evil's lead: a hard-edged pulse that scoops up into the note, with a wide late vibrato
-    const g = env(d, d.right, t, [[0.002, v * 0.19], [0.05, v * 0.14], [len, v * 0.115], [len + 0.02, 0]]), os = pulse(d, t, t + len + 0.03, f, len > 0.2 ? duty : [duty[0], duty[0]], g);
-    g.connect(d.echo); for (const o of os) drop(o, t, f * 0.944, f, 0.03); if (len > 0.4) wobble(d, os, t, t + len + 0.03, f, 6.5, 0.01, 0.15);
-  },
-  whirl(d, t, f, v, len, chord) { // three notes on one channel, changed fifty times a second
-    const o = osc(d, d.waves[0], f, t, t + len + 0.02, env(d, d.left, t, [[0.002, v * 0.11], [len, v * 0.08], [len + 0.015, 0]]));
-    for (let i = 0; i * 0.02 < len; i++) o.frequency.setValueAtTime(chord[i % chord.length], t + i * 0.02);
-  },
 };
 export const note = (d, t, e) => VOICE[e[1]](d, t, e[2], e[3], e[4], e[5]);
 
@@ -142,14 +138,14 @@ export function rig(ac, to) { // one per audio context: master level, the pulse 
   const wave = duty => { const N = 64, re = new Float32Array(N), im = new Float32Array(N); for (let k = 1; k < N; k++) { re[k] = Math.sin(2 * Math.PI * k * duty) / k; im[k] = (1 - Math.cos(2 * Math.PI * k * duty)) / k; } return ac.createPeriodicWave(re, im); };
   const steps = n => Float32Array.from({ length: 2048 }, (_, i) => (Math.min(n - 1, Math.floor(i / 2048 * n)) + 0.5) / n * 2 - 1);
   out.gain.value = LEVEL; out.connect(to);
-  return { ac, out, bits, waves: [0.125, 0.25, 0.5].map(wave), stair: steps(16), crush: steps(8) };
+  return { ac, out, bits, waves: [0.125, 0.25, 0.5].map(wave), stair: steps(16) };
 }
 export function deck(R, th) { // one playing score: its channels, its echo and one fader over all of it, so a fade ends in true silence
   const { ac } = R, fade = ac.createGain(), air = filt(R, 'lowpass', 10000, 0.5, fade), mid = filt(R, 'lowpass', 6500, 0.5, fade), echo = ac.createDelay(1), back = ac.createGain(), tail = ac.createGain(), live = new Set(), all = [fade, air, mid, echo, back, tail];
   const pan = v => { const p = ac.createStereoPanner ? ac.createStereoPanner() : ac.createGain(); if (p.pan) p.pan.value = v; p.connect(mid); all.push(p); return p; };
   const left = pan(-0.4), right = pan(0.4); // the tune on one side, its harmony and its echo on the other; bass and drums in the middle
   fade.gain.value = 0; fade.connect(R.out); echo.delayTime.value = 3 * S[th]; back.gain.value = 0.3; tail.gain.value = 0.3; echo.connect(tail).connect(th ? left : right); echo.connect(back).connect(echo);
-  return { ac, th, mid, air, left, right, echo, fade, live, bits: R.bits, waves: R.waves, stair: R.stair, crush: R.crush, lv: [0, 0, 0, 0], n: 0,
+  return { ac, th, mid, air, left, right, echo, fade, live, bits: R.bits, waves: R.waves, stair: R.stair, lv: [0, 0, 0, 0], n: 0,
     track(s) { live.add(s); s.onended = () => live.delete(s); },
     kill() { for (const s of live) { s.onended = null; try { s.stop(); } catch { /* never started */ } } live.clear(); for (const x of all) x.disconnect(); } };
 }
