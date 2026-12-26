@@ -146,14 +146,14 @@ async function suite(name, opts) {
     await look(H.cx, H.cy, 11);
     assert.ok(await advance(60, `(h=>h&&h.target&&h.target.s===2&&g.dist(h,h.target)<=g.range(h)&&h.swing>0)(g.units.find(u=>u.id===${H.hero}))`), 'the hero never reached the camp'); await shot('hero-hunt');
     const R = await page.evaluate(H => { // step by hand to the meal, watching every stride
-      const g = __strgl.sim, S = g.sides[0], hero = g.units.find(u => u.id === H.hero), ev = { level: [], meal: 0 }; g.events.length = 0; let jump = 0, grain = S.grain, cleared = -1, towers = 0;
-      for (let i = 0; i < 150 * 20 && !hero.meal && hero.hp > 0; i++) { const x = hero.x, y = hero.y; grain = S.grain; g.step(); jump = Math.max(jump, Math.hypot(hero.x - x, hero.y - y)); if (cleared < 0 && g.camps[H.camp].cleared) { cleared = g.time; if (!g.mealDue(hero)) hero.hp = Math.min(hero.hp, hero.max * .39); }
+      const g = __strgl.sim, S = g.sides[0], hero = g.units.find(u => u.id === H.hero), ev = { level: [], meal: 0 }; g.events.length = 0; const paidBalance=()=>S.grain+S.econ.spoiled-S.econ.subsistence-S.econ.harvestDelivered; let jump = 0, grain = paidBalance(), cleared = -1, towers = 0;
+      for (let i = 0; i < 150 * 20 && !hero.meal && hero.hp > 0; i++) { const x = hero.x, y = hero.y; grain = paidBalance(); g.step(); jump = Math.max(jump, Math.hypot(hero.x - x, hero.y - y)); if (cleared < 0 && g.camps[H.camp].cleared) { cleared = g.time; if (!g.mealDue(hero)) hero.hp = Math.min(hero.hp, hero.max * .39); }
         for (const e of g.events) { if (e.type === 'level' && e.s === 0) ev.level.push(e.level); if (e.type === 'meal' && e.first) ev.meal++; } g.events.length = 0; }
-      return { meal: !!hero.meal, jump, paid: grain - S.grain, cleared, level: hero.level, xp: hero.xp, kills: hero.kills, ev, atTavern: hero.meal ? g.dist(hero, hero.meal.at) : -1, hp: hero.hp / hero.max };
+      return { meal: !!hero.meal, jump, paid: grain - paidBalance(), cleared, level: hero.level, xp: hero.xp, kills: hero.kills, ev, atTavern: hero.meal ? g.dist(hero, hero.meal.at) : -1, hp: hero.hp / hero.max };
     }, H);
     assert.ok(R.cleared > 0, 'the camp was never cleared'); assert.ok(R.kills >= 2 && R.level >= 2 && R.xp > 0, 'no experience from real kills: ' + JSON.stringify(R));
     assert.deepEqual(R.ev.level, [...Array(R.level - 1)].map((_, i) => i + 2), 'each level is announced exactly once'); assert.equal(R.ev.meal, 1, 'one meal, announced once: ' + JSON.stringify(R));
-    assert.ok(R.meal && R.atTavern <= 0.6, 'the hero never sat down at the tavern: ' + JSON.stringify(R)); assert.ok(R.jump < 0.3, 'the hero teleported ' + R.jump); assert.ok(R.paid > 15 && R.paid <= 20, 'the meal was not paid for in food: ' + R.paid);
+    assert.ok(R.meal && R.atTavern <= 0.6, 'the hero never sat down at the tavern: ' + JSON.stringify(R)); assert.ok(R.jump < 0.3, 'the hero teleported ' + R.jump); assert.ok(Math.abs(R.paid-20)<1e-8, 'the meal was not paid for in food: ' + R.paid);
     await look(H.tx, H.ty + 0.5, 8); await advance(1.5); await shot('hero-meal');
     const hp = R.hp; assert.ok(await advance(10, `!g.units.find(u=>u.id===${H.hero}).meal`), 'the meal never ended');
     const E = await page.evaluate(H => { const g = __strgl.sim, h = g.units.find(u => u.id === H.hero); return { hp: h.hp / h.max, cool: h.mealAt - g.time, due: g.mealDue(h), meals: h.meals }; }, H);

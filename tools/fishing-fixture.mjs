@@ -29,7 +29,7 @@ async function exercise(name, opts, s) {
     g.assignJobs(S,g.units.filter(a=>a.s===s&&a.type==='worker'));
     const u=g.staff(b); if(!u)throw new Error('fishery unstaffed');
     Object.assign(S,{gold:900,wood:900});
-    globalThis.__fishFixture={b,u,g0:S.grain,s,phases:new Set(),maxStep:0};
+    globalThis.__fishFixture={b,u,g0:S.grain,rot0:S.econ.spoiled,s,phases:new Set(),maxStep:0};
     v.auto=false; v.setZoom(9); v.aim(g.cx(b),g.cy(b),true);
     return {b:b.id,u:u.id,haul:JOBS.fishery.haul};
   },s); assert.ok(init.u&&init.b);
@@ -43,14 +43,14 @@ async function exercise(name, opts, s) {
       if(g.wild.fish.length+g.wild.fishDue.length!==WILD.fish)throw new Error('fish stock not conserved');
       if(S.econ.caught!==S.econ.landed+(u.cargo?.n||0)+S.econ.fishLost)throw new Error('catch ledger mismatch');
       const hit=phase==='landed'?S.econ.landed>0:u.fishing?.phase===phase;
-      if(hit){v.setZoom(9); v.aim(u.x,u.y,true);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return {hit:true,x:u.x,y:u.y,phase:u.fishing?.phase,cargo:u.cargo?.n||0,landed:S.econ.landed,food:S.econ.fishFood,grain:S.grain-F.g0,phases:[...F.phases],maxStep:F.maxStep};}
+      if(hit){v.setZoom(9); v.aim(u.x,u.y,true);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return {hit:true,x:u.x,y:u.y,phase:u.fishing?.phase,cargo:u.cargo?.n||0,landed:S.econ.landed,food:S.econ.fishFood,grain:S.grain-F.g0,spoiled:S.econ.spoiled-F.rot0,phases:[...F.phases],maxStep:F.maxStep};}
       if(i%30===29)await new Promise(r=>requestAnimationFrame(r));
     }
     return {hit:false,phase:u.fishing?.phase,landed:S.econ.landed,phases:[...F.phases]};
   },{phase,max});
   const reel=await next('reel',3000);assert.ok(reel.hit,JSON.stringify(reel)); await shot('reeling');
   const back=await next('back',4000);assert.ok(back.hit&&back.cargo>0,JSON.stringify(back)); await shot('carrying');
-  const delivered=await next('landed',3200);assert.ok(delivered.hit&&delivered.landed>0,JSON.stringify(delivered)); assert.equal(delivered.food,delivered.landed*5); assert.ok(Math.abs(delivered.grain-delivered.food)<1e-9, "food credited exactly once");
+  const delivered=await next('landed',3200);assert.ok(delivered.hit&&delivered.landed>0,JSON.stringify(delivered)); assert.equal(delivered.food,delivered.landed*5); assert.ok(Math.abs(delivered.grain-delivered.food+delivered.spoiled)<1e-9, "food credited exactly once");
   assert.ok(delivered.maxStep<.3&&delivered.phases.includes('out')&&delivered.phases.includes('reel')&&delivered.phases.includes('back'),JSON.stringify(delivered));
   await page.evaluate(()=>{const g=__strgl.sim,v=__strgl.view,b=__fishFixture.b;v.setZoom(14);v.aim(g.cx(b),g.cy(b),true);});
   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
