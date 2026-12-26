@@ -951,14 +951,33 @@ export function treeTop(k, blight) { const s = 0.85 + k * 0.4; return s * (bligh
 // Trees blend from summer green to blasted snags as x crosses the river.
 export function drawTree(p, x, z, ry, k, blight, y) {
   p.at(x, y, z, ry, 0.85 + k * 0.4);
+  const side = k % 0.22 < 0.11 ? -1 : 1, twist = Math.sin(ry * 2.17);
   if (blight < 0.5) {
-    const c = [['#2c6e34', '#3d8a3c'], ['#377a2e', '#54963e'], ['#1f5a35', '#2f7a42']][(k * 97 | 0) % 3];
-    p.box(0, 0.25, 0, 0.2, 0.5, 0.2, '#5d3c26');
-    if (k > 0.45) p.put('cone', 0, 0.85, 0, 1.15, 0.9, 1.15, c[0]).put('cone', 0, 1.35, 0, 0.9, 0.85, 0.9, c[1]).put('cone', 0, 1.8, 0, 0.55, 0.7, 0.55, c[1]);
-    else p.put('blob', 0, 1.0, 0, 1.2, 1.15, 1.2, c[0]).put('blob', 0.12, 1.4, 0.08, 0.8, 0.7, 0.8, c[1]);
+    const c = [['#24552c', '#478c3e'], ['#315f28', '#5a963f'], ['#1d4c32', '#327a45']][(k * 97 | 0) % 3];
+    if (k > 0.45) {
+      // Three uneven, stepped shelves, not a stack of centred identical cones.
+      p.box(0, 0.28, 0, 0.17, 0.56, 0.17, '#493426');
+      p.put('cone', twist * 0.05, 0.82, 0, 1.04, 0.86, 1.04, c[0], 0, 0.12)
+        .put('cone', -side * 0.1 - twist * 0.02, 1.31, side * 0.035, 0.82, 0.78, 0.78, c[1], 0, -0.16)
+        .put('cone', side * 0.13 + twist * 0.04, 1.75, -side * 0.04, 0.48, 0.7, 0.52, c[1], 0, 0.24);
+    } else {
+      // A dark, broad core and an off-centre angular crown make lopsided deciduous silhouettes.
+      p.box(0, 0.34, 0, 0.24, 0.68, 0.22, '#6a4830', 0, 0, side * 0.06);
+      p.put('blob', -side * 0.06, 0.95, 0, 1.02, 1.0, 1.08, c[0], twist * 0.06, side * 0.18, -side * 0.08)
+        .put('blob', side * 0.22, 1.37, side * 0.12, 0.76, 0.7, 0.72, c[1], -twist * 0.12, -side * 0.22, side * 0.1);
+    }
   } else if (k > 0.4) {
-    p.box(0, 0.55, 0, 0.2, 1.1, 0.2, '#3a2a2a').box(0.2, 1.15, 0, 0.12, 0.7, 0.12, '#3a2a2a', 0, 0, -0.6).box(-0.18, 1.05, 0.05, 0.1, 0.6, 0.1, '#453232', 0.2, 0, 0.7).box(0.05, 1.35, -0.1, 0.1, 0.6, 0.1, '#453232', -0.4);
-    if (k > 0.72) p.put('blob', 0.05, 1.5, 0, 0.9, 0.6, 0.9, '#5e2a2c');
-  } else p.box(0, 0.25, 0, 0.18, 0.5, 0.18, '#2e2224').put('cone', 0, 0.85, 0, 1.0, 1.0, 1.0, '#4a2a34').put('cone', 0, 1.45, 0, 0.7, 0.9, 0.7, '#63343a');
+    // Crooked charcoal snags: each branch leaves the trunk at a different angle and depth.
+    p.box(0, 0.55, 0, 0.18, 1.1, 0.18, '#292329', twist * 0.08, 0, side * 0.1)
+      .box(side * 0.18, 1.12, 0, 0.11, 0.68, 0.11, '#30262b', twist * 0.2, 0, -side * 0.65)
+      .box(-side * 0.18, 0.98, 0.05, 0.09, 0.55, 0.09, '#3a2b30', -0.3, 0, side * 0.75)
+      .box(side * 0.05, 1.35, -0.08, 0.08, 0.56, 0.08, '#30262b', -0.4, 0, twist * 0.25);
+    if (k > 0.72) p.put('blob', side * 0.18, 1.62, 0.02, 0.6, 0.28, 0.48, ['#682632', '#762c39', '#57252e'][(k * 97 | 0) % 3], twist * 0.06, side * 0.2);
+  } else {
+    // Burnt, irregular crimson conifers retain the old two-piece cost and overall mass.
+    p.box(0, 0.28, 0, 0.16, 0.56, 0.16, '#272126', 0, 0, side * 0.07)
+      .put('cone', -side * 0.06, 0.79, 0, 0.88, 0.82, 0.94, ['#38262d', '#412831', '#35262c'][(k * 97 | 0) % 3], 0, side * 0.16)
+      .put('cone', side * 0.12, 1.41, 0, 0.58, 0.9, 0.62, ['#773044', '#68283a', '#823442'][(k * 97 | 0) % 3], 0, -side * 0.2);
+  }
 }
 export { TEAM, GOOD };
