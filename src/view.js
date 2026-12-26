@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawMountain, drawTree, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
+import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawMine, drawMountain, drawTree, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
 import { drawMountainGoats } from './mountain-goats.js';
 import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
@@ -10,6 +10,7 @@ import { dress } from './dress.js';
 import { shore } from './shore.js';
 import * as WX from './weather.js';
 import { WEAR } from './sim.js';
+import { NAVAL } from './naval.js';
 
 // The stone street mask is the simulation's: the civic squares from the start, then only tiles a worker has
 // finished laying (sim.street, sim.streetLog). sync() copies just the tiles laid since the last look into the small
@@ -68,7 +69,7 @@ const BEYOND = '#0c1a16'; // the clear colour; the backdrop (mountains, wood and
 export const FIXED_CAP = 28000; // instances per fixed batch (trees, bridges, crags, ground dress): room for the whole valley, checked in tools/test.mjs
 // The backdrop: lattice step and reach past the map on every side, enough for a portrait phone's far view.
 export const BACK = { step: 3, x: 150, z: 240 };
-export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : b.type === 'home' ? 1.3 : 2.4; // drawn height of each building, for picking and markers
+export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : b.type === 'home' ? 1.3 : b.type==='dock'?1.62:b.type==='shipyard'?2.15:b.type==='navy'?2.35:2.4; // drawn height of each building, for picking and markers
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
 // Screen-relative impact locality, independent of pan and zoom. No shake beyond the central 55% of view radius.
@@ -779,12 +780,12 @@ export class View {
   // zoom is the view's height in world units. The widest fits the whole battlefield, both towns and the wild belt
   // between them, on any screen: by its width on a portrait or ordinary landscape screen, by its depth on a very wide
   // one. What then shows past the forest border is the plain dark wood of the background, never more geometry.
-  farZoom() { return Math.max((H + FIT) * Math.sin(PITCH) + 2 * KEEP_TOP * Math.cos(PITCH), (W + FIT) * this.lh / this.lw); }
+  farZoom() { return Math.max((H + NAVAL.offshore + FIT) * Math.sin(PITCH) + 2 * KEEP_TOP * Math.cos(PITCH), (W + FIT) * this.lh / this.lw); }
   setZoom(z) { this.zoom = Math.max(NEAR, Math.min(z, this.farZoom())); this.pan(0, 0); }
   // Move by world units; clamps so the view never leaves the forest border, and centres an axis the view outgrows.
   pan(dx, dy) {
     const hw = this.zoom * this.lw / this.lh / 2, hh = this.zoom / 2 / Math.sin(PITCH), c = (v, a, b) => a > b ? (a + b) / 2 : Math.max(a, Math.min(b, v));
-    this.goal.x = c(this.goal.x + dx, hw - 2, W + 2 - hw); this.goal.y = c(this.goal.y + dy, hh - 2, H + 2 - hh);
+    this.goal.x = c(this.goal.x + dx, hw - 2, W + 2 - hw); this.goal.y = c(this.goal.y + dy, hh - 2, H + NAVAL.offshore + 2 - hh);
   }
   // Points the camera at (x, y) on the ground, snapped to whole texels so pixels do not crawl; the view's half extents.
   frame(x, y) {
@@ -917,6 +918,10 @@ export class View {
     switch (e.type) {
       case 'hit': hot(1); this.burst(3, e.x, 0.8, e.y, 2, { c: e.wood ? '#cba56b' : '#fff0a0', life: 0.3, size: 0.09 }); if (e.duel) this.burst(4, e.x, 0.9, e.y, 1.4, { c: '#e2553a', k: 'glow', life: 0.28, size: 0.07 }); break; // a duel blow: a brief puff of red sparks, nothing more
       case 'shoot': hot(0.4); break;
+      case 'broadside': hot(4);this.impact(e,.07);this.burst(7,e.x,.16,e.y,1.7,{c:'#f4ad62',life:.45,size:.14});this.light(e.x,.5,e.y,'#f4ad62',16,.25);break;
+      case 'shipHit': hot(3);this.impact(e,.06);this.burst(9,e.x,.05,e.y,1.6,{c:'#b4d6df',life:.5,size:.11});break;
+      case 'shipSink': hot(6);this.impact(e,.13);this.burst(22,e.x,.10,e.y,2.6,{c:'#a3b7b6',life:1,size:.2});break;
+      case 'launch': if(e.ship)this.burst(9,e.x,-.12,e.y,.9,{c:'#95c5cf',life:.7,size:.10});break;
       case 'slam': this.impact(e,0.12); this.burst(12, e.x, 0.2, e.y, 3, { c: e.s ? '#f58a4c' : '#fff0a0', k: 'glow', life: 0.4 }); this.light(e.x, 1, e.y, e.s ? '#ff7a30' : '#ffe9a0', 9, 0.3); break;
       case 'boom': { hot(2); this.impact(e,e.big ? 0.22 : 0.05); const P = FX[e.s];
         if (!P) { this.burst(e.big ? 26 : 12, e.x, 0.4, e.y, e.big ? 5 : 3, { c: '#ff8a2a', k: 'glow', life: 0.45, size: e.big ? 0.26 : 0.18 }); this.burst(6, e.x, 0.5, e.y, 1.2, { c: '#443a38', g: -1, life: 1, size: 0.28 }); this.light(e.x, 1.2, e.y, '#ff7a30', e.big ? 60 : 24, 0.4); break; }
@@ -1090,6 +1095,16 @@ export class View {
     if (sim.wild) {
       drawWildlife(this, sim.wild, p, alpha, dt, t, lamps);
       drawMountainGoats(p, sim.wild.mountainGoats, alpha, (x,z) => groundY(sim.map.terrain,x,z));
+    }
+    // Naval hulls sail independently of land units and can be inspected in the extended coastal view.
+    if(sim.naval){
+      for(const a of sim.naval.ships){
+        const x=lerp(a.px,a.x,alpha),z=lerp(a.py,a.y,alpha),goal=Math.PI/2-a.dir;
+        let turn=goal-(a.face??=goal);turn=Math.atan2(Math.sin(turn),Math.cos(turn));a.face+=turn*Math.min(1,dt*8);
+        drawShip(p,{...a,x,y:z},t,night);
+        if(a.hp>0&&a.hp<a.max*.995)this.bar(x,.95,z,1.15,a.hp/a.max,a.s);
+      }
+      for(const q of sim.naval.shots){const total=Math.max(.01,Math.hypot(q.tx-q.x,q.ty-q.y)/9),f=1-Math.max(0,Math.min(1,q.left/total));p.at(lerp(q.x,q.tx,f),.12+Math.sin(f*Math.PI)*.6,lerp(q.y,q.ty,f)).put('blob',0,0,0,.10,.10,.10,'#322e34');}
     }
     // Units
     for (const u of sim.units) {

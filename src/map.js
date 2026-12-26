@@ -269,7 +269,9 @@ function makeTownLayout(seed) {
     if (!layout) throw new Error('no town layout for seed ' + seed + ' side ' + s);
     // From the band onto the map, still in Good's orientation.
     // Open the old forest margin behind the keep onto the rear meadow.
-    layout.groves = layout.groves.filter(i => i % W > 2 || Math.abs(Math.floor(i / W) + 0.5 - layout.axis) > 3);
+    // The former rear margin is no longer a town boundary. Remove its straight tree wall on both sides;
+    // new countryside is planted from the same organic rear forest field, with scattered copses farther out.
+    layout.groves = layout.groves.filter(i => i % W > 3);
     const toMapCell = i => i + TY * W + REAR;
     for (const t in layout.plots) layout.plots[t] = layout.plots[t].map(([x, y]) => [west(x), y + TY]);
     layout.mine = [west(layout.mine[0]), layout.mine[1] + TY]; layout.axis += TY; layout.face += REAR;
