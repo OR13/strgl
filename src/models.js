@@ -697,9 +697,9 @@ export function drawWall(p,b,base=0){
     if(!damage&&g>.72)p.box(0,1.12*g,0,.24,.16*g,.25,color);
   }else{
     p.put('blob',0,.055*g,0,.42,.11*g,.42,shade)
-      .box(0,.52*g,0,.25,1.04*g,.25,color)
-      .put('cone',0,1.105*g,0,.27,.24*g,.27,edge);
-    if(g>.66)p.box(0,.56*g,0,.29,.065*g,.29,shade);
+      .box(0,.69*g,0,.28,1.38*g,.28,color)
+      .put('cone',0,1.51*g,0,.27,.26*g,.27,edge);
+    if(g>.66)p.box(0,.70*g,0,.31,.072*g,.31,'#795146');
   }
   for(const [bit,dx,dz] of [[1,1,0],[2,-1,0],[4,0,1],[8,0,-1]]){
     if(!(mask&bit))continue;
@@ -714,14 +714,17 @@ export function drawWall(p,b,base=0){
       if(g>.69&&!chipped)p.box(dx*.37,1.065*g,dz*.37,dx?.21:.22,.22*g,dx?.22:.21,color);
       if(g>.39)p.box(dx*.24,.36*g,dz*.24,dx?.054:.27,.075*g,dx?.27:.054,shade);
     }else{
-      beam(.25,.10,.31,.20,shade);
-      beam(.25,.48,.25,.12,shade); // lashed timber rail joins adjacent cell
-      for(const [j,u]of [[0,.19],[1,.40]]){
-        const q=(seed+(bit*7)+(j*11))%3,hh=(.76+q*.075)-(damage&&j===1?.21:0);
-        p.box(dx*u,hh*.5*g,dz*u,dx?.22:.19,hh*g,dx?.19:.22,palette[q]);
-        if(g>.24)p.put('cone',dx*u,(hh+.105)*g,dz*u,.18,.21*g,.18,edge);
+      beam(.25,.075,.32,.15,shade);
+      // Closely spaced, taller irregular uprights now form the defensive
+      // silhouette. A single low lash stays behind the timber, not a
+      // dominant horizontal fence rail. Ends still meet only real links.
+      for(const [j,u]of [[0,.18],[1,.39]]){
+        const q=(seed+(bit*7)+(j*11))%3,hh=(1.23+q*.13)-(damage&&j===1?.35:0),
+          log=palette[q],w=dx?.24:.23,d=dx?.23:.24;
+        p.box(dx*u,hh*.5*g,dz*u,w,hh*g,d,log);
+        if(g>.24)p.put('cone',dx*u,(hh+.12)*g,dz*u,.225,.24*g,.225,edge);
       }
-      if(g>.57)p.box(x,.57*g,z,dx?.49:.28,.07*g,dx?.28:.49,'#8a6347');
+      if(g>.57)p.box(x,.43*g,z,dx?.49:.26,.065*g,dx?.26:.49,shade);
     }
   }
   // Visible incomplete framing still occupies only the paid cell. No false
