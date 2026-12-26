@@ -28,9 +28,9 @@ for(let seed=1;seed<=60;seed++){
     forestry++;
   }
   for(const c of g.camps)assert.ok(reachable(idx(c.x|0,c.y|0)),'camp reachable '+seed);
-  assert.equal(g.camps.filter(c=>c.southern).length,2);
+  assert.equal(g.camps.filter(c=>c.southern).length,4);
   assert.ok(g.camps.filter(c=>c.southern).every(c=>!ruinZone(c.x,c.y)),'camps outside ruin water');
   assert.equal(bridgeOpen(3),false);
   assert.ok(!M.bridge.some((v,i)=>v&&M.ruin[i]),'ruin never reopened');
 }
-console.log('60 maps: '+tracks+' mining track cells, 120 forestry sites and 120 southern camps reachable. All 2x2 apertures, future building footprints and remaining crossings valid.');
+console.log('60 maps: '+tracks+' mining track cells, 120 forestry sites and 240 southern camps reachable. All 2x2 apertures, future building footprints and remaining crossings valid.');

@@ -182,6 +182,10 @@ export const CAMPS = [{ x: west(42), y: TY + 11.5, type: 'bandit' }, { x: west(4
 CAMPS.push(...CAMPS.map(c => ({ x: W - c.x, y: H - c.y, type: c.type })));
 const southernCampY=H-YT-3;
 for(const side of [-1,1])CAMPS.push({x:riverX(southernCampY)+side*14,y:southernCampY,type:'bandit',southern:true});
+// A second, stronger pair of camps lies in the woodland above each low road, between its town and the
+// bandits watching the fallen crossing. Their centers sit off the marching lane and away from the sea.
+const lowTrollY=H-YT-10;
+for(const side of [-1,1])CAMPS.push({x:side<0?west(46.5):east(46.5),y:lowTrollY,type:'troll',southern:true});
 
 export function distToLane(x, y) {
   let best = 1e9;
@@ -594,7 +598,8 @@ export function makeMap(seed) {
   for (const c of CAMPS) clear(Math.floor(c.x) - 1, Math.floor(c.y) - 1, 3, 3);
   // A trail from each camp to the middle road, so no camp is sealed in by forest.
   for (const c of CAMPS) {
-    const destination=c.southern?Math.floor(H-YT):H>>1;
+    if(c.southern)continue; // their actual trails are carved toward the low road after the ruined crossing is marked
+    const destination=H>>1;
     for(let y=Math.min(c.y|0,destination);y<=Math.max(c.y|0,destination);y++)clear(c.x|0,y,1,1);
   }
   // A small ruined watchpost at the north/south forest seam. A stable seeded search keeps its smoke out of the
@@ -628,11 +633,14 @@ export function makeMap(seed) {
     if(!carve(cells,[closed],i=>seen[i]===1,islandEdge))throw new Error('Isolated island clearing, seed '+seed);
   }
   markRuin(layout, cells, bridge, lane, ruin);
-  // The two abandoned low-road camps are reachable from each bank without reopening the bridge.
+  // All four southern camps connect to their own low road; use the actual dry trail instead of a vertical
+  // rectangle, and never cross the ruined bridge or the central sanctuary.
+  layout.campTrails=[];
   for(const c of CAMPS.filter(c=>c.southern)){
-    const start=idx(Math.floor(c.x),Math.floor(c.y)),blocked=new Set();
-    for(let i=0;i<cells.length;i++)if(cells[i]===ROCK||ruin[i]||(i%W<MID)!==(c.x<MID))blocked.add(i);
-    if(cells[start]===WATER||cells[start]===ROCK||!carve(cells,[start],i=>lane[i]<1.5&&!bridge[i],blocked))throw new Error('Southern camp unreachable '+seed);
+    const start=idx(Math.floor(c.x),Math.floor(c.y)),blocked=new Set(),track=new Set();
+    for(let i=0;i<cells.length;i++)if(cells[i]===ROCK||ruin[i]||island[i]||(i%W<MID)!==(c.x<MID))blocked.add(i);
+    if(cells[start]===WATER||cells[start]===ROCK||!carve(cells,[start],i=>!bridge[i]&&distToLane(i%W+.5,(i/W|0)+.5)<1.5&&laneDist(LANES[2],i%W+.5,(i/W|0)+.5)<1.5,blocked,track))throw new Error('Southern camp unreachable '+seed);
+    layout.campTrails.push({x:c.x,y:c.y,type:c.type,cells:[...track]});
   }
   allocateResources(seed, layout, cells, lane, terrain);
   allocateHarbors(seed, layout, cells, lane, terrain);
@@ -831,7 +839,7 @@ function laneDist(L, x, y) {
 // Where each road, seen from Good's bank, first meets the river's outer bank: its bridge approach.
 const APPROACH = [YT, H / 2, H - YT].map(y => riverX(y) - bankHalf(y));
 function placeTowers(seed, layout, cells, lane, terrain) {
-  const mineTrack=new Set(layout.mineTracks.flat()), placed = [], mines = [layout.mine, layout.gemMine, layout.stoneMine].flat().map(([x, y]) => [x + 1, y + 1]);
+  const mineTrack=new Set(layout.mineTracks.flat()),campTrack=new Set(layout.campTrails.flatMap(t=>t.cells)), placed = [], mines = [layout.mine, layout.gemMine, layout.stoneMine].flat().map(([x, y]) => [x + 1, y + 1]);
   const near = (x, y, r, kind) => { for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (inside(x + i, y + j) && cells[idx(x + i, y + j)] === kind) return true; return false; };
   for (const side of [0, 1]) {
     const r = rng(sideSeed(seed, side) * 389 + 53), plots = [];
@@ -842,7 +850,7 @@ function placeTowers(seed, layout, cells, lane, terrain) {
         let best=null,score=Infinity;
         for(let y=H-20;y<H-2;y++)for(let x=1;x<W-1;x++){
           const cx=x+.5,cy=y+.5,i=idx(x,y),coast=terrain.shoreY(cx)-cy;
-          if((cx<MID)!==(side===0)||coast<1.0||coast>3.5||cells[i]===WATER||cells[i]===ROCK||blocked.has(i)||track.has(i)||mineTrack.has(i)||lane[i]<1.3||riverDist(cx,cy)<4||placed.some(([px,py])=>Math.hypot(px-x,py-y)<4.8))continue;
+          if((cx<MID)!==(side===0)||coast<1.0||coast>3.5||cells[i]===WATER||cells[i]===ROCK||blocked.has(i)||track.has(i)||mineTrack.has(i)||campTrack.has(i)||lane[i]<1.3||riverDist(cx,cy)<4||placed.some(([px,py])=>Math.hypot(px-x,py-y)<4.8))continue;
           const d=Math.hypot(cx-(h.dock[0]+1.5),cy-(h.dock[1]+1));
           if(d>22||d<3.5)continue;
           const sc=d+Math.abs(coast-1.8)*1.3+r()*.8;
@@ -858,9 +866,9 @@ function placeTowers(seed, layout, cells, lane, terrain) {
       let best = null, bs = 1e9;
       for (let gy = 2; gy < H - 3; gy++) for (let gx = TOWN.edge + 3; gx < MID - 6; gx++) {
         const x = side ? W - 1 - gx : gx, y = side ? H - 1 - gy : gy, i = idx(x, y), cx = x + 0.5, cy = y + 0.5, own = laneDist(road, cx, cy);
-        if (own < 2.3 || own > 3.4 || lane[i] < 2.3 || cells[i] === WATER || cells[i] === ROCK || mineTrack.has(i)) continue;
+        if (own < 2.3 || own > 3.4 || lane[i] < 2.3 || cells[i] === WATER || cells[i] === ROCK || mineTrack.has(i)||campTrack.has(i)) continue;
         if (riverDist(cx, cy) < 4 || standEdge(cx, cy) < 3) continue;
-        if (CAMPS.some(c => Math.hypot(c.x - cx, c.y - cy) < 5.5 || (Math.abs(c.x - cx) < 2.5 && cy > Math.min(c.y, H / 2) - 1 && cy < Math.max(c.y, H / 2) + 1))) continue;
+        if (CAMPS.some(c => Math.hypot(c.x - cx, c.y - cy) < 5.5 || (!c.southern&&Math.abs(c.x - cx) < 2.5 && cy > Math.min(c.y, H / 2) - 1 && cy < Math.max(c.y, H / 2) + 1))) continue;
         if (mines.some(([mx, my]) => Math.hypot(mx - cx, my - cy) < 4.5) || placed.some(([px, py]) => Math.hypot(px - x, py - y) < 4)) continue;
         if (near(x, y, 3, ROCK) || near(x, y, 2, WATER) || harborNear(layout,cx,cy,x,y)) continue;
         const v = Math.abs(gx - target) + r() * 2;

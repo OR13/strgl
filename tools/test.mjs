@@ -225,7 +225,7 @@ const tests = {
     for (const s of seen) for (const t of Object.keys(UNITS).filter(t=>UNITS[t].building&&!HEROES[t])) assert.ok(s.has(t), t);
   },
   'neutral camps pay rewards only on death, and only to a hero'(){
-    const g=new Sim({seed:4,human:0});assert.equal(CAMPS.length,6);assert.equal(g.camps.length,CAMPS.length);assert.equal(g.units.filter(u=>u.s===2).length,CAMPS.reduce((n,c)=>n+(c.type==='troll'?2:3),0));
+    const g=new Sim({seed:4,human:0});assert.equal(CAMPS.length,8);assert.equal(g.camps.length,CAMPS.length);assert.equal(g.units.filter(u=>u.s===2).length,CAMPS.reduce((n,c)=>n+(c.type==='troll'?2:3),0));
     const c=g.units.find(u=>u.type==='bandit'); const before=g.sides[0].gold,gems=g.sides[0].gems;
     g.hurt(c,c.hp+1,0);g.reap();assert.equal(c.hp,c.max);assert.equal(g.sides[0].gold,before); // not hero-origin: no wound, no reward
     g.hurt(c,c.hp-1,0,1,true);g.reap();assert.equal(g.sides[0].gold,before);assert.ok(g.units.includes(c)); // wounded pays nothing
@@ -272,8 +272,8 @@ const tests = {
     const g=new Sim({seed:3,human:0}),S=g.sides[0];g.waveAt=1e9;g.sides[1].gold=0;S.losses.melee=99;
     const b=g.place(0,'barracks',0,true);b.train='champion';const hero=g.spawn(0,'champion',b);b.train=null;
     const gold=S.gold,mine=g.camps.filter(c=>c.x<W/2);let paid=0,seen=new Set();
-    for(let i=0;i<420*20&&!mine.every(c=>c.cleared);i++){g.step();for(const e of g.events)if(e.type==='death'&&e.s===2){paid+=e.unit==='troll'?35:18;}g.events.length=0;if(hero.hp>0&&hero.rest)seen.add('rest');assert.ok(hero.hp>0,'hero died hunting at '+g.time);}
-    assert.ok(mine.every(c=>c.cleared),'hero did not clear all camps on their bank in 420s: '+mine.map(c=>c.cleared));assert.equal(paid,6*18+2*35);
+    for(let i=0;i<570*20&&!mine.every(c=>c.cleared);i++){g.step();for(const e of g.events)if(e.type==='death'&&e.s===2){paid+=e.unit==='troll'?35:18;}g.events.length=0;if(hero.hp>0&&hero.rest)seen.add('rest');assert.ok(hero.hp>0,'hero died hunting at '+g.time);}
+    assert.ok(mine.every(c=>c.cleared),'hero did not clear all camps on their bank in 570s: '+mine.map(c=>c.cleared));assert.equal(paid,6*18+4*35);
     assert.ok(g.camps.filter(c=>c.x>W/2).every(c=>!c.cleared),'a hero must not cross the river to hunt');
   },
   'a marching crowd surrounds its target and everyone gets to fight'(){
