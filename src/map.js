@@ -75,17 +75,19 @@ function pitApproach(court, streets) {
 // ---------- the river ----------
 // riverX: the stream's middle; riverHalf: its half width where it runs as one stream.
 export const RIVER = { amp: 3.5, k: 0.1 };
-export const riverX = y => MID + RIVER.amp * Math.sin((y - H / 2) * RIVER.k);
+export const riverX = y => MID + RIVER.amp * Math.sin((y - H / 2) * RIVER.k) - 16*(1-smooth(-3,9,y)) - 22*(1-smooth(-85,-3,y));
 export const riverHalf = 4.5;
-// The mountain tarn is the river's physical source. Its lobe closes before the
-// north map edge; an irregular inlet and an outlet merge into the same channel.
-export const ALPINE_SOURCE = 1.5;
-export const alpineWaterLevel = y => 2.8*(1-smooth(10,17,y));
+// A high alpine loch continues north-west beyond the visible mountains. A series of three short rocky drops
+// carries its outlet into the gorge and then into the normal river before the high bridge.
+export const ALPINE_SOURCE = -240;
+export const ALPINE_LEVELS = [[7.3,9.4,6.3],[10.6,12.35,3.45],[13.5,16.4,1.95]];
+export const alpineWaterLevel = y => ALPINE_LEVELS.reduce((h,[start,end,drop])=>h+drop*(1-smooth(start,end,y)),0);
 const alpineWidth = y => {
-  if (y <= ALPINE_SOURCE) return 0;
-  const u = (y - 8.6) / (y < 8.6 ? 7.1 : 7.8);
-  const tarn = Math.abs(u) < 1 ? 11.2 * Math.sqrt(1-u*u) * (1+.065*Math.sin(y*.92)+.035*Math.cos(y*1.83)) : 0;
-  return Math.max(tarn, riverHalf * smooth(7.5, 15.5, y));
+  const wide=24 + 15*(1-smooth(-70,-3,y));
+  const ripple=1+.065*Math.sin(y*.46)+.035*Math.sin(y*1.19);
+  const lake=4.5+(wide-4.5)*(1-smooth(-2,7.7,y));
+  const gorge=(1-smooth(7.5,16.5,y))*(.65+.72*Math.sin(y*1.27));
+  return Math.max(riverHalf,lake*ripple+gorge);
 };
 // The central island: ISLAND.half wide either side of the stream's middle at its broadest, ISLAND.len rows north and
 // south of the valley's middle, with an open channel of at least ISLAND.channel cells on each side.
@@ -116,7 +118,7 @@ const segDist = (x, y, [ax, ay, bx, by]) => {
 };
 export const poolDist = (x, y) => { let d = Infinity; for (const P of POOLS) d = Math.min(d, segDist(x, y, P) - P[4]); return d; };
 // Signed distance to the river's edge: positive on dry ground (the island included), negative in the stream.
-export const riverDist = (x, y) => { if(y<=ALPINE_SOURCE)return Math.hypot(x-riverX(ALPINE_SOURCE),y-ALPINE_SOURCE); const o = Math.abs(x - riverX(y)), ih = isleHalf(y); return Math.max(o - bankHalf(y), ih > 0 ? ih - o : -Infinity); };
+export const riverDist = (x, y) => { const o = Math.abs(x - riverX(y)), ih = isleHalf(y); return Math.max(o - bankHalf(y), ih > 0 ? ih - o : -Infinity); };
 // The same, with the island's backwaters as water too: what the banks, reeds and wet ground follow.
 export const shoreDist = (x, y) => Math.min(riverDist(x, y), poolDist(x, y));
 export const onIsland = (x, y) => Math.abs(x - riverX(y)) < isleHalf(y);

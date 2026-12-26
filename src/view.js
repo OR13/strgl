@@ -4,7 +4,7 @@ import { Pixelizer } from './post.js';
 import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawMine, drawMountain, drawTree, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
 import { drawMountainGoats } from './mountain-goats.js';
-import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
+import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, ALPINE_LEVELS, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
 import { GOOD, EVIL, RULES } from './data.js';
 import { dress } from './dress.js';
 import { shore } from './shore.js';
@@ -63,7 +63,7 @@ export const WEAR_TOP = 246;
 export function wearTexels(w, px) { for (let i = 0; i < px.length; i++) px[i] = Math.min(WEAR_TOP, w[i] * 255); return px; }
 
 const PITCH = 0.92, PAD = 9, DAY = 210, KEEP_TOP = 4.4; // keep roofline in world units, for picking
-const FIT = 6, NEAR = 9; // widest view: the whole valley with FIT/2 of border either way, clear of the HUD; closest: NEAR tiles tall
+const FIT = 6, NEAR = 9, NORTH_VIEW=20; // widest view: the whole valley with FIT/2 of border either way, clear of the HUD; closest: NEAR tiles tall
 const CAM = 400; // the camera stands this far back along its line of sight, so the far scenery never meets its near or far plane
 const BEYOND = '#0c1a16'; // the clear colour; the backdrop (mountains, wood and sea) covers it at every zoom and pan
 export const FIXED_CAP = 28000; // instances per fixed batch (trees, bridges, crags, ground dress): room for the whole valley, checked in tools/test.mjs
@@ -84,7 +84,7 @@ export function impactWeight(look, zoom, aspect, x, z) {
 export function groundY(T, x, z) {
   const d = shoreDist(x, z), carve = -0.9 * (1 - smooth(-0.7, 0.35, d)), sea = -T.seaDepth(x, z);
   const arena = 0.14 * smooth(0, 0.5, ISLE.len + 0.25 - Math.hypot(x - ISLE.x, z - ISLE.y));
-  const tarnLift = alpineWaterLevel(z)*(1-smooth(0,3,d));
+  const tarnLift = alpineWaterLevel(z)*(1-smooth(2.5,12,d));
   return Math.min(carve, sea) + T.mountain(x, z) + arena + tarnLift;
 }
 // Where the river reaches the open sea, down its middle.
@@ -136,6 +136,44 @@ function waterSurface(T) {
   geo.setAttribute('aEdge', new THREE.Float32BufferAttribute(edges, 2));
   geo.setIndex(indices);
   return geo;
+}
+// A translucent animated whitewater sheet lies over the real raised water mesh. Its per-vertex slope is
+// derived from the physical drops, so the froth travels over the cliffs and gathers at each plunge pool.
+export function waterfallGeometry() {
+  const vertices=[],crest=[],indices=[],cols=24,rows=112,z0=6.6,z1=17.25;
+  for(let j=0;j<=rows;j++){
+    const z=z0+(z1-z0)*j/rows, slope=Math.abs(alpineWaterLevel(z+.06)-alpineWaterLevel(z-.06))/.12;
+    const pool=ALPINE_LEVELS.reduce((p,[,end])=>Math.max(p,Math.exp(-(((z-end-.35)/.65)**2))),0);
+    for(let i=0;i<=cols;i++){
+      const u=i/cols*2-1,x=riverX(z)+u*bankHalf(z)*.89;
+      vertices.push(x,alpineWaterLevel(z)-.235,z);crest.push(u,Math.min(1,slope*.39),pool);
+      if(j&&i){const k=j*(cols+1)+i;indices.push(k-cols-2,k-1,k-cols-1,k-1,k,k-cols-1);}
+    }
+  }
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+  geo.setAttribute('rapids',new THREE.Float32BufferAttribute(crest,3));geo.setIndex(indices);return geo;
+}
+function waterfallMaterial(uniforms){
+  return new THREE.ShaderMaterial({side:THREE.DoubleSide,transparent:true,depthWrite:false,uniforms,
+    vertexShader:`attribute vec3 rapids; varying vec3 vRapid; varying vec3 vFall; void main(){vRapid=rapids;vFall=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`uniform float flow,flash; uniform vec3 sun; varying vec3 vRapid; varying vec3 vFall;
+      float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+      void main(){
+        vec2 q=floor(vFall.xz*12.)/12.;float u=floor(vRapid.x*20.)/20.;
+        float strength=vRapid.y,pool=vRapid.z;
+        float braid=u+.035*sin(q.y*2.5+u*6.)+.022*sin(q.y*6.2-u*21.);
+        float ribbon=sin(braid*31.+sin(q.y*5.-flow*3.8)*.95)+.51*sin(braid*79.+q.y*3.1-flow*4.1);
+        float froth=sin(q.y*23.-flow*12.+sin(u*23.)*2.)+hash(floor(q*10.))*1.35;
+        float white=smoothstep(.1,.9,ribbon*.49+froth*.32+strength*.37);
+        float broken=hash(floor(vec2(u*36.,q.y*25.-flow*16.)));
+        float banks=1.-smoothstep(.72,.99,abs(vRapid.x));
+        float fade=smoothstep(6.6,7.7,q.y)*(1.-smoothstep(16.3,17.25,q.y));
+        float brokenEdge=1.-smoothstep(.72,.99,abs(vRapid.x)+.10*sin(q.y*9.+u*21.));
+        float opacity=fade*banks*brokenEdge*clamp(strength*(.38+.53*white)+pool*(.24+.46*broken)+.08*white,0.,.92);
+        vec3 blue=vec3(.13,.50,.65),foam=vec3(.73,.91,.92);
+        vec3 col=mix(blue,foam,clamp(white*.78+pool*.28+strength*.23,0.,1.));
+        gl_FragColor=vec4(col*sun+vec3(.3,.42,.6)*flash*.22,opacity);
+      }`});
 }
 // The backdrop past the detailed ground: the mountains climbing on to the north, the wild wood east and west, the shore
 // and the sea floor south. One lattice of BACK.step, vertex coloured, with a hole for the detailed ground; its innermost
@@ -291,7 +329,7 @@ export class View {
 
   load(sim) {
     this.sim = sim; this.bits = []; this.flashes = []; this.heat = []; this.sway = []; this.fx = [];
-    if (this.ground) { this.scene.remove(this.ground, this.water, this.backdrop); this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose(); this.water?.geometry.dispose(); this.water?.material.dispose(); this.backdrop?.geometry.dispose(); this.backdrop?.material.dispose(); }
+    if (this.ground) { this.scene.remove(this.ground, this.water, this.backdrop, this.waterfall); this.waterfall?.geometry.dispose(); this.waterfall?.material.dispose(); this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose(); this.water?.geometry.dispose(); this.water?.material.dispose(); this.backdrop?.geometry.dispose(); this.backdrop?.material.dispose(); }
     this.weather = new WX.Weather(rng(sim.map.seed + WX.WEATHER_SEED)); this.weather.mix = this.weatherOpts.enabled ? 1 : 0;
     const T = WX.riverTable(riverX, -PAD, H + PAD * 2);
     for (let i = 0; i < T.n; i++) {
@@ -630,8 +668,9 @@ export class View {
       }`;
     this.water = new THREE.Mesh(waterSurface(T), new THREE.ShaderMaterial({
       side: THREE.DoubleSide, uniforms: this.waterU, vertexShader: 'attribute vec2 aEdge; varying vec2 edge; varying vec3 p; void main(){ edge = aEdge; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader:waterFrag }));
+    this.waterfall=new THREE.Mesh(waterfallGeometry(),waterfallMaterial(this.waterU));this.waterfall.renderOrder=2;
     this.backdrop=new THREE.Mesh(backdropGeometry(T),new THREE.MeshLambertMaterial({vertexColors:true})); this.backdrop.receiveShadow=true;
-    this.scene.add(this.ground, this.water,this.backdrop);
+    this.scene.add(this.ground, this.water,this.backdrop,this.waterfall);
   }
   // Trees and bridges only change when lumber is felled.
   plant() {
@@ -822,6 +861,22 @@ export class View {
       }
     }
     dress(p, map, { plotMask: () => reserved });
+    // Water-carved rocky shoulders closely follow the cascades; embedded ledges and scree have real elevations.
+    const fallsDice=rng(map.seed*7297+61);
+    for(let z=7.25;z<15.9;z+=.48)for(const side of [-1,1]){
+      const x=riverX(z)+side*(bankHalf(z)+.17+fallsDice()*.9),y=groundY(map.terrain,x,z);
+      if(distToLane(x,z)<2.5)continue;
+      p.at(x,y-.12,z,fallsDice()*6.28);
+      p.put('blob',0,.13,0,.49+fallsDice()*.55,.36+fallsDice()*.58,.52+fallsDice()*.38,fallsDice()<.4?'#777d76':'#555d5e');
+      if(fallsDice()>.55)p.put('blob',side*.3,.07,-.23,.34,.25,.37,'#92918a');
+    }
+    // Uneven rock shelves intrude into the sides of the falls without blocking the water's channel.
+    for(const [a,b] of ALPINE_LEVELS)for(const side of [-1,1]){
+      const z=a+.17+(b-a)*.24+fallsDice()*.35,x=riverX(z)+side*bankHalf(z)*(.82+fallsDice()*.14);
+      const y=alpineWaterLevel(z)-.52;
+      p.at(x,y,z,fallsDice()*6.28);p.put('blob',0,.18,0,.85+fallsDice()*.58,.72,.67+fallsDice()*.5,'#696c65');
+      p.put('blob',side*.37,.31,.12,.56,.46,.73,'#858780');
+    }
     for (const m of this.sim.layout.mountains ?? []) drawMountain(p, m.x - 1, m.y - 1, m.height, m.seed, m.x >= MID ? 1 : 0);
     shore(p, this.sim.map);
     // Each forecourt is marked out: banner poles at its mouth and by the gate, low stones along its edges.
@@ -875,7 +930,7 @@ export class View {
   // Move by world units; clamps so the view never leaves the forest border, and centres an axis the view outgrows.
   pan(dx, dy) {
     const hw = this.zoom * this.lw / this.lh / 2, hh = this.zoom / 2 / Math.sin(PITCH), c = (v, a, b) => a > b ? (a + b) / 2 : Math.max(a, Math.min(b, v));
-    this.goal.x = c(this.goal.x + dx, hw - 2, W + 2 - hw); this.goal.y = c(this.goal.y + dy, hh - 2, H + NAVAL.offshore + 2 - hh);
+    this.goal.x = c(this.goal.x + dx, hw - 2, W + 2 - hw); this.goal.y = c(this.goal.y + dy, hh - NORTH_VIEW, H + NAVAL.offshore + 2 - hh);
   }
   // Points the camera at (x, y) on the ground, snapped to whole texels so pixels do not crawl; the view's half extents.
   frame(x, y) {
