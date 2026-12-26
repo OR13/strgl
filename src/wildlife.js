@@ -306,7 +306,7 @@ export class Wildlife {
   // ---------- hunting ----------
   // When the larder is low a town sends a worker out with a bow. The hunter stalks one animal on their own bank,
   // shoots from outside the distance at which it would bolt, butchers the carcass where it fell, and carries what
-  // one back can hold to a cooking spit in town. Neutral creeps, soldiers and farm animals are never quarry: the
+  // one back can hold to a cooking spit in town. A town hunts only while its hunting lodge stands finished (sim.hasLodge). Neutral creeps, soldiers and farm animals are never quarry: the
   // only things an arrow here can touch are the deer and rabbits in this.prey.
   larder(S) { return HUNT.larder + HUNT.perHead * S.food; }
   // Game a hunter can get at: on ground joined to the roads, or under a tree right beside such ground. Deeper in, it is safe.
@@ -327,7 +327,7 @@ export class Wildlife {
   }
   assignHunters(S, workers) {
     const sim = this.sim, now = sim.time;
-    if (!this.hunting || S.grain >= this.larder(S) || now < (S.huntAt || 0)) return;
+    if (!this.hunting || !sim.hasLodge(S.s) || S.grain >= this.larder(S) || now < (S.huntAt || 0)) return; // no finished, standing lodge: no hunt
     const out = workers.filter(w => w.state === 'hunt'), mine = this.spits.filter(p => p.s === S.s);
     if (out.length >= (workers.length >= HUNT.second && S.grain < HUNT.hungry ? 2 : workers.length >= HUNT.first ? 1 : 0)) return;
     if (mine.reduce((n, p) => n + p.raw, 0) + out.reduce((n, w) => n + (w.meat || 0) + HUNT.carry, 0) > SPIT.cap * Math.max(1, mine.length)) return; // the spits are loaded: nothing more could be cooked
@@ -346,6 +346,10 @@ export class Wildlife {
       u.state = 'hunt'; u.hunt = { phase: 'haul', quarry: null, carcass: null, spit: null, until: now, aim: 0, lost: 0, work: 0, stuck: 0 };
     }
     const h = u.hunt; if (!h) return this.done(u);
+    // The lodge has fallen: the hunt is off. Nothing more is shot or butchered; meat already on a back still goes to
+    // the fire, and a carcass left lying waits for a rebuilt lodge or spoils into the ledger as lost.
+    const lodge = sim.hasLodge(u.s);
+    if (!lodge && h.phase !== 'haul') return this.done(u);
     if (h.phase === 'stalk') {
       const p = h.quarry, again = () => { const t = now < h.until && !this.raid(u.s, u.x, u.y, 5) && this.game(u.s, u, new Set(sim.units.filter(w => w !== u && w.s === u.s && w.state === 'hunt' && w.hunt).map(w => w.hunt.quarry || w.hunt.carcass))); if (!t) return this.done(u, true); h.lost = 0; h.aim = 0; if (t.meat != null) { h.phase = 'fetch'; h.carcass = t; h.quarry = null; } else h.quarry = t; return true; };
       if (!p || p.gone || now > h.until || ((this.tick + u.id) % 10 === 0 && this.raid(u.s, u.x, u.y, 5))) return again();
@@ -383,7 +387,7 @@ export class Wildlife {
     if (give > 0) sim.emit('spitted', { x: sp.x, y: sp.y });
     if (u.meat > 1e-9) return true;
     u.meat = 0;
-    if (h.carcass && !h.carcass.gone && h.carcass.meat > 0) { h.phase = 'fetch'; h.work = 0; return true; } // more left on the carcass than one load
+    if (lodge && h.carcass && !h.carcass.gone && h.carcass.meat > 0) { h.phase = 'fetch'; h.work = 0; return true; } // more left on the carcass than one load
     return this.done(u);
   }
   stepArrows(dt) {
@@ -391,7 +395,7 @@ export class Wildlife {
       if ((a.age += dt) < a.life) continue;
       a.dead = true; const p = a.prey;
       for (const o of this.prey) if (o !== p && Math.hypot(o.x - a.tx, o.y - a.ty) < 3) o.fright = { x: a.x0, y: a.y0 }; // the rest of the herd scatters
-      if (p.gone || Math.hypot(p.x - a.tx, p.y - a.ty) > HUNT.hit) { if (!p.gone) p.fright = { x: a.x0, y: a.y0 }; this.sim.emit('thud', { x: a.tx, y: a.ty }); continue; } // it had moved: a miss
+      if (p.gone || !this.sim.hasLodge(a.s) || Math.hypot(p.x - a.tx, p.y - a.ty) > HUNT.hit) { if (!p.gone) p.fright = { x: a.x0, y: a.y0 }; this.sim.emit('thud', { x: a.tx, y: a.ty }); continue; } // it had moved: a miss
       if (--p.hp > 0) { p.fright = { x: a.x0, y: a.y0 }; this.sim.emit('struck', { x: p.x, y: p.y }); continue; }
       p.gone = true; this.prey = this.prey.filter(o => o !== p);
       const c = { id: this.nextId++, kind: p.kind, bank: p.bank, male: p.male, x: p.x, y: p.y, dir: p.dir, meat: WILD[p.kind].meat, full: WILD[p.kind].meat, age: 0, s: a.s, gone: false };

@@ -45,7 +45,7 @@ export class Sim {
   }
   tavern(s){return this.buildings.find(b=>b.s===s&&b.type==='tavern'&&b.done&&b.hp>0)||null;}
   // The side's finished, standing hunting lodge, or null: not while it is a building site, not once it has fallen.
-  // hasLodge() is the one predicate anything that needs a lodge should ask. Nothing in this file asks it yet.
+  // hasLodge() is the one predicate anything that needs a lodge asks: wildlife.js sends no hunter out without it.
   lodge(s){return this.buildings.find(b=>b.s===s&&b.type==='lodge'&&b.done&&b.hp>0)||null;}
   hasLodge(s){return !!this.lodge(s);}
   // The doorstep: the middle of the open cell in front of a building's entrance, for the types that declare one.
@@ -94,7 +94,9 @@ export class Sim {
     return true;
   }
   makePlan() {
-    const roots=TECH_IDS.filter(k=>!TECH[k].req.length).map(k=>[k,k==='l1'?9:this.rand()+(['h1','m2','t1'].includes(k)?.4:0)]).sort((a,b)=>a[1]-b[1]).map(a=>a[0]);
+    // The lodge is worth most while a young town is short of food, so it is every plan's first step (no dice rolled for it).
+    const roots=TECH_IDS.filter(k=>!TECH[k].req.length&&k!=='l1').map(k=>[k,this.rand()+(['h1','m2','t1'].includes(k)?.4:0)]).sort((a,b)=>a[1]-b[1]).map(a=>a[0]);
+    roots.unshift('l1');
     return [...roots,...TECH_IDS.filter(k=>!roots.includes(k))];
   }
   aiTech(s) {
@@ -402,7 +404,7 @@ export class Sim {
   // not by dice: empty-handed first, then the newest.
   waveWorkers(s, soldiers) {
     const town = this.units.filter(u => u.s === s && u.type === 'worker' && u.hp > 0 && u.state !== 'march');
-    const free = town.filter(w => w.state === 'gather' || w.state === 'idle').sort((a, b) => (a.carry ? 1 : 0) - (b.carry ? 1 : 0) || b.id - a.id);
+    const free = town.filter(w => (w.state === 'gather' || w.state === 'idle') && !w.meat).sort((a, b) => (a.carry ? 1 : 0) - (b.carry ? 1 : 0) || b.id - a.id);
     const n = Math.min(WORKFORCE.waveMax, Math.floor(town.length * WORKFORCE.waveShare), town.length - WORKFORCE.min, Math.floor(soldiers / WORKFORCE.perSoldiers), free.length);
     return free.slice(0, Math.max(0, n));
   }
@@ -931,6 +933,7 @@ export class Sim {
     for (let guard = 0; dead.length && guard < 4; guard++) { // corpse explosions may chain
       for (const u of dead) {
         u.gone = true;
+        if (u.meat > 0 && this.wild) { this.wild.ledger[u.s].lost += u.meat; u.meat = 0; } // a hunter cut down on the way home: the meat is lost, and counted
         if(u.s===2){
           if(u.by===0||u.by===1){this.sides[u.by].gold+=u.type==='troll'?35:18;this.sides[u.by].gems+=u.type==='troll'?1:.35;}
         }else{

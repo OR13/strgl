@@ -62,7 +62,7 @@ export const BUILDINGS = {
   tavern: {w:2,h:2,hp:420,gold:80,wood:70,time:14,food:0},
   // door: the cell in front of the entrance, measured in cells from the footprint's top-left corner. Every model faces south.
   lodge: {w:2,h:2,hp:430,gold:65,wood:80,time:13,food:0,door:[.5,2.5]},
-  tower: {w:1,h:1,hp:420,gold:80,wood:60,time:12,food:0,dmg:18,cd:1.1,range:6.5},
+  tower: {w:1,h:1,hp:520,gold:80,wood:60,time:12,food:0,dmg:26,cd:1.1,range:6.5},
 };
 const unitNames = {worker:'Worker',melee:'Swordsman',pike:'Pikeman',ranged:'Archer',caster:'Cleric',wizard:'Wizard',heavy:'Cavalry'};
 const buildingNames = {farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',lodge:'Hunting lodge',tower:'Watchtower'};
