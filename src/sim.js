@@ -888,6 +888,7 @@ export class Sim {
     for (const S of this.sides) this.planDrill(S, dt);
     this.social.step(dt); this.stepChallenge(); this.stepDuel(); this.planWatch();
     for (const S of this.sides) this.planDefense(S);
+    this.planMarch();
     // Alternate update order so neither side always strikes first.
     const n = this.units.length, flip = (this.time / R.tick | 0) & 1;
     for (let k = 0; k < n; k++) { const u = this.units[flip ? n - 1 - k : k]; u.px = u.x; u.py = u.y; if (u.hp > 0) this.stepUnit(u, dt); }
@@ -1219,9 +1220,73 @@ export class Sim {
     }
     if (this.duel.truce) { const q = k >= L.length ? [this.cx(foe.keep), this.cy(foe.keep)] : L[u.s ? L.length - 1 - k : k]; if (this.covered(foe.s, q[0], q[1])) { u.still = 0; return; } } // the isle truce: the wave halts short of the enemy's guns, and marches on when it ends
     if (k >= L.length) return this.approach(u, foe.keep, dt);
-    const p = L[u.s ? L.length - 1 - k : k];
-    if (Math.hypot(p[0] - u.x, p[1] - u.y) < 2 || u.still > 2.4) { u.step++; u.still = 0; return; } // a blocked waypoint is skipped, not waited on
+    const p = L[u.s ? L.length - 1 - k : k],dTo=Math.hypot(p[0]-u.x,p[1]-u.y);
+    const prev=k>0?L[u.s?L.length-k:k-1]:null;
+    // A flank can pass the plane of a corner without touching its exact center. Do not turn the column back.
+    const passed=prev&&dTo<4.5&&(u.x-p[0])*(p[0]-prev[0])+(u.y-p[1])*(p[1]-prev[1])>0;
+    if (dTo < 2 || passed || u.still > 2.4) { u.step++; u.still = 0; return; } // a blocked waypoint is skipped, not waited on
+    const f=u.marchForm;
+    if(f&&f.until>=this.time&&!this.duel.truce&&!u.defend){
+      if(f.leader===u)dt*=f.pace;
+      else if(f.leader.hp>0&&!f.leader.target&&!f.leader.watch&&f.leader.state==='march'){
+        const x=f.leader.x+f.dx,y=f.leader.y+f.dy,d=Math.hypot(x-u.x,y-u.y);
+        // Only steer locally into a slot on real walkable ground; at a bend, obstruction or wider gap use
+        // the usual waypoint field. Never invent a path across a river, nor wait for a leader unable to move.
+        if(d<5&&this.open(x|0,y|0)&&this.clearLine(u,x,y)&&u.still<1.2){
+          if(d>.08)this.steer(u,x,y,dt);else u.dir=f.leader.dir;
+          if(d<.2)u.still=0;
+          return;
+        }
+      }
+    }
     this.walk(u, this.fieldTo({ x: p[0], y: p[1] }), dt, true);
+  }
+  // Moving waves dress into class rows, not a rigid collision object. Reuse the existing lane field for
+  // the lead soldier, and only local steering for nearby followers. No dynamic per-slot path fields.
+  planMarch() {
+    if(this.time<(this.marchPlanAt||0))return;
+    this.marchPlanAt=this.time+.25;
+    const groups=new Map();
+    for(const u of this.units){
+      u.marchForm=null;
+      if(u.s>1||u.hp<=0||u.state!=='march'||u.type==='worker'||u.type==='bard'||u.summon||u.wave==null||u.watch||u.defend||u.patrolAt!=null||u.lost)continue;
+      const key=u.s+':'+u.wave+':'+u.lane;
+      if(!groups.has(key))groups.set(key,[]);
+      groups.get(key).push(u);
+    }
+    if(this.duel.truce)return;
+    for(const a of groups.values()){
+      if(a.length<3||a.some(u=>u.target&&u.target.hp>0))continue;
+      const sortKey=u=>HEROES[u.type]?-1:DRILL_ORDER.indexOf(u.type);
+      a.sort((u,v)=>sortKey(u)-sortKey(v)||u.id-v.id);
+      const front=a.filter(u=>sortKey(u)===sortKey(a[0])),lead=front[(front.length-1)>>1];
+      if(a.some(u=>Math.hypot(u.x-lead.x,u.y-lead.y)>13)||lead.still>1.2)continue;
+      const lane=LANES[lead.lane];if(!lane||lead.step>=lane.length)continue;
+      const p=lane[lead.s?lane.length-1-lead.step:lead.step],dx=p[0]-lead.x,dy=p[1]-lead.y,len=Math.hypot(dx,dy);
+      if(len<.5)continue;
+      const fx=dx/len,fy=dy/len,lx=-fy,ly=fx;
+      const open=(x,y)=>this.open(x|0,y|0);
+      // The row compresses to single file wherever its shoulders would otherwise be in trees, water or walls.
+      const files=[-1.2,1.2].every(d=>open(lead.x+lx*d,lead.y+ly*d)&&open(lead.x+fx*1.4+lx*d,lead.y+fy*1.4+ly*d))?3:1;
+      const ranked=[lead,...a.filter(u=>u!==lead)],slots=[];let back=0;
+      for(let i=0;i<ranked.length;){
+        const type=sortKey(ranked[i]);let j=i+1;while(j<ranked.length&&sortKey(ranked[j])===type)j++;
+        const sp=ranked[i].type==='heavy'?1.15:.9;
+        while(i<j){
+          const n=Math.min(files,j-i);
+          // Keep the walking leader in the central front position, others staggered on each flank.
+          const offsets=i===0?[0,-sp,sp]:n===1?[0]:n===2?[-sp*.5,sp*.5]:[-sp,0,sp];
+          for(let k=0;k<n;k++){const u=ranked[i+k],d=offsets[k],ox=-back*fx+lx*d,oy=-back*fy+ly*d;if(u!==lead&&open(lead.x+ox,lead.y+oy)&&Math.hypot(u.x-lead.x-ox,u.y-lead.y-oy)<5&&Math.abs(u.step-lead.step)<=1)slots.push({u,dx:ox,dy:oy});}
+          i+=n;back+=sp+.18;
+        }
+        back+=.12;
+      }
+      if(slots.length<2)continue;
+      const until=this.time+.3;
+      const pace=Math.min(1,Math.max(.65,Math.min(...a.map(u=>this.speed(u)))/this.speed(lead)*(slots.length<a.length-1?.8:.9)));
+      lead.marchForm={leader:lead,pace,until,files};
+      for(const f of slots)f.u.marchForm={leader:lead,dx:f.dx,dy:f.dy,until};
+    }
   }
   // ---------- musicians ----------
   speed(u) { return UNITS[u.type].speed * (u.haste > this.time ? MUSIC.haste : 1) * (u.chill > this.time ? GOD.shards.chill : 1); } // a drummer's beat quickens the step; blizzard shards chill it

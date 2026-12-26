@@ -429,6 +429,50 @@ const tests = {
     const g=new Sim({seed:3}),u=g.spawn(0,'melee',g.place(0,'barracks',0,true));Object.assign(u,{x:39.45+dx,y:6.97+dy,state:'march',still:0});
     for(let i=0;i<20;i++){g.time+=.05;g.walk(u,g.fieldTo({x:46+dx,y:8+dy}),.05);}assert.equal(u.round,undefined);assert.ok(u.x>40.5+dx);
   },
+  'marching waves keep class ranks on open routes, compress at a narrow bridge and break for real combat'(){
+    for(const s of [0,1])for(const narrow of [false,true]){
+      const g=quiet(3,s);g.units=[];g.duel.nextChallenge=1e9;
+      const C=BRIDGES[0],sign=s?-1:1,pos=[C[0]-sign*(C[2]/2+7),C[1]],types=['melee','melee','melee','ranged','ranged','caster'];
+      // Test normal real bridge and a deliberately one-cell-wide version of the same crossing.
+      if(narrow){for(let x=Math.ceil(C[0]-C[2]/2);x<=Math.floor(C[0]+C[2]/2);x++)for(const d of [-1,1])g.map.cells[idx(x,(C[1]|0)+d)]=ROCK;g.changed();}
+      const army=types.map((t,i)=>{
+        const kind=UNITS[t].building,b=g.standing(s,kind)||g.place(s,kind,0,true),u=g.spawn(s,t,b);
+        const x=pos[0]-sign*Math.floor(i/3)*1.1,y=pos[1]+(i%3-1)*.9,p=g.open(x|0,y|0)?[x,y]:g.openNear(x,y);
+        return Object.assign(u,{x:p[0],y:p[1],state:'march',wave:1,lane:0,step:s?5:6,look:0,still:0});
+      });
+      let formed=0,dressed=0,compressed=0,overlap=0,steps=0,coherent=0,coherenceN=0;
+      const tick=()=>{g.time+=.05;g.planMarch();for(const u of army)if(u.hp>0){
+        const x=u.x,y=u.y;g.stepUnit(u,.05);assert.ok(Math.hypot(u.x-x,u.y-y)<=g.speed(u)*.05+1e-7,'ordinary movement, not a teleport');
+        assert.ok(g.open(u.x|0,u.y|0),'a marcher left open ground '+JSON.stringify({s,narrow,x:u.x,y:u.y,type:u.type,time:g.time}));
+      }g.separate();g.stepShots(.05);};
+      const total=(narrow?42:28)*20;
+      for(let i=0;i<total;i++){
+        tick();steps++;const f=army.filter(u=>u.marchForm),l=f.find(u=>u.marchForm.leader===u);
+        if(l&&f.length>=3){
+          formed++;if(l.marchForm.files===1)compressed++;
+          const err=f.filter(u=>u!==l).reduce((a,u)=>a+Math.hypot(u.x-l.x-u.marchForm.dx,u.y-l.y-u.marchForm.dy),0)/(f.length-1);
+          if(err<.65)dressed++;
+        }
+        for(let j=0;j<army.length;j++)for(let k=j+1;k<army.length;k++)if(Math.hypot(army[j].x-army[k].x,army[j].y-army[k].y)<.2)overlap++;
+        if(!narrow&&i%20===0&&Math.abs(army[1].x-C[0])<C[2]/2){coherenceN++;
+          if(Math.min(...army.slice(0,3).map(u=>u.x*sign))>Math.max(...army.slice(3).map(u=>u.x*sign))-.25)coherent++;}
+      }
+      assert.ok(formed>steps*.5&&dressed>steps*.4,'kept moving ranks instead of isolated marchers');
+      if(narrow)assert.ok(compressed>20,'used a narrower file on restricted deck');
+      else assert.ok(coherenceN>2&&coherent>=coherenceN*.7,'frontline precedes rear classes across normal bridge');
+      assert.ok(overlap<steps*.03,'no persistent pile');
+      assert.ok(army.every(u=>(u.x-C[0])*sign>C[2]/2+6),'all soldiers streamed across and continued');
+      assert.ok(Math.max(...army.map(u=>Math.hypot(u.x-army[1].x,u.y-army[1].y)))<8,'reformed after the crossing');
+      if(!narrow){
+        const b=g.place(1-s,'barracks',0,true),enemy=g.spawn(1-s,'melee',b),lead=army[1],hp=enemy.hp;
+        const near=g.openNear(lead.x+sign*1.5,lead.y);
+        Object.assign(enemy,{x:near[0],y:near[1],state:'guard',hp:hp,max:hp});
+        let broke=false;
+        for(let i=0;i<20*5&&enemy.hp>=hp;i++){tick();broke||=army.some(u=>u.target===enemy&&!u.marchForm);}
+        assert.ok(enemy.hp<hp&&broke,'the formation disperses to attack a real enemy');
+      }
+    }
+  },
   'seeded battles keep moving: no stalled piles in three full matches'(){
     let longMatches=0;
     for(const seed of [3,13,7,11,2,5,10]){
