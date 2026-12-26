@@ -2684,12 +2684,16 @@ const tests = {
     // 2. No camp left: both walk to the duel isle unaided, keep their fight for it, and fight it out there: nobody breaks
     // off or mends mid-fight, one falls, and that real kill is exactly one duel win. Nobody dives under the enemy guns.
     for(const towers of [true,false]){const g=make();clear(g);for(const s of [0,1]){g.place(s,'tavern',0,true);if(towers){g.place(s,'tower',0,true);g.place(s,'tower',1,true);}}
-      const [a,b]=[0,1].map(s=>hero(g,s,'champion',...g.openNear(...LANES[1][s?LANES[1].length-1:0])));feastAudience(g);let hits=0,maxStep=0,dive=0,fought=false,early=0;
+      const [a,b]=[0,1].map(s=>hero(g,s,'champion',...g.openNear(...LANES[1][s?LANES[1].length-1:0])));feastAudience(g);
+      // These isolated combat fixtures remove every worker and zero all materials. Provide a finite
+      // initial wood stock exclusively for the now-mandatory actual island cook fires (no food grant).
+      const wood=32;for(const S of g.sides)S.wood=wood;
+      let hits=0,maxStep=0,dive=0,fought=false,early=0;
       for(let i=0;i<(94+DUEL_RITUAL.max+95+120)*20&&a.hp>0&&b.hp>0;i++){
         const at=[a,b].map(u=>[u.x,u.y]),hp=[a.hp,b.hp],was=g.duel.phase;g.step();[a,b].forEach((u,k)=>{if(u.hp>0)maxStep=Math.max(maxStep,Math.hypot(u.x-at[k][0],u.y-at[k][1]));});
         hits+=g.events.filter(e=>e.type==='hit').length;g.events.length=0;
         if(was!=='fight'&&g.duel.phase!=='fight'&&(a.hp<hp[0]||b.hp<hp[1]))early++; // blows before both stand on the islet
-        if(g.duel.phase==='fight'){fought=true;for(const u of [a,b]){assert.ok(!u.flee&&g.duel.seat[u.s]===u&&g.sealed(u),'nobody breaks off or yields the seat mid-fight');}
+        if(g.duel.phase==='fight'){if(!fought){assert.ok(g.duel.challenge.consumers.every((c,s)=>c.size>=3&&c.has([a,b][s].id)));for(const [s,L] of g.wild.islandLedger.entries()){assert.ok(L.killed>0&&L.delivered>0&&L.cooked>=3&&L.eaten>=3);assert.ok(L.wood>0&&Math.abs(wood-g.sides[s].wood-L.wood)<1e-7,'all fuel physically paid');}}fought=true;for(const u of [a,b]){assert.ok(!u.flee&&g.duel.seat[u.s]===u&&g.sealed(u),'nobody breaks off or yields the seat mid-fight');}
           if(was==='fight')assert.ok(a.hp<=hp[0]+1e-9&&b.hp<=hp[1]+1e-9,'no mending mid-fight');}
         for(const u of [a,b])if(u.hp>0&&g.covered(1-u.s,u.x,u.y))dive++;
       }
@@ -2712,10 +2716,11 @@ const tests = {
       assert.ok(met&&hits>=8,`met ${met}, hits ${hits}`);assert.ok(fled,'someone broke off');assert.ok(ate,'and went for a meal');assert.ok(fled.hp>fled.max*.9&&!fled.flee,'recovered');
       assert.equal(dive,0,'a hero followed under the enemy guns');assert.ok((fled===a?b:a).hp>0,'the other lives');assert.ok(g.sides.every(S=>S.duelWins===0),'no duel win off the isle');}
     {      // 3. To the death: with no tavern to run to and no guns to hide under, one of them dies and the other earns the kill and its experience once.
-      const h=make();clear(h);h.duel.nextChallenge=1e9;const bx=riverX(LANES[0][5][1]),by=LANES[0][5][1];const c=hero(h,0,'champion',...h.openNear(bx-5,by)),d=hero(h,1,'ranger',...h.openNear(bx+5,by));c.hunt={t:d};d.hunt={t:c};
+      const h=make();clear(h);h.duel.nextChallenge=1e9;h.duel.cooldown=1e9; // isolate ordinary combat on the northern bridge, not a sanctioned arena challenge
+      const bx=riverX(LANES[0][5][1]),by=LANES[0][5][1];const c=hero(h,0,'champion',...h.openNear(bx-5,by)),d=hero(h,1,'ranger',...h.openNear(bx+5,by));c.hunt={t:d};d.hunt={t:c};
       for(let i=0;i<240*20&&c.hp>0&&d.hp>0;i++){h.step();h.events.length=0;}
-      const w=c.hp>0?c:d,l=w===c?d:c;assert.ok(l.hp<=0&&!h.units.includes(l),'a hero fell');assert.equal(w.kills,1);assert.equal(w.xp,XP[l.type]);assert.equal(w.level,2);
-      assert.equal(h.sides[w.s].duelWins+h.sides[l.s].duelWins<=1,true,'at most the one duel win');}
+      const w=c.hp>0?c:d,l=w===c?d:c;assert.ok(l.hp<=0&&!h.units.includes(l),'a hero fell '+JSON.stringify({t:h.time,phase:h.duel.phase,stage:h.duel.challenge?.ritual?.stage,units:[c,d].map(u=>[u.s,u.type,u.hp,u.x,u.y,u.state,u.rest,u.flee,u.target?.id,u.watch]),challenge:h.duel.challenge?.consumers?.map(c=>c.size)}));assert.equal(w.kills,1);assert.equal(w.xp,XP[l.type]);assert.equal(w.level,2);
+      assert.equal(h.sides[w.s].duelWins+h.sides[l.s].duelWins,0,'ordinary combat awards no sanctioned duel win');}
     // 4. When it is not worth it: no enemy hero, a rival under guns or well escorted, an unfit hero, a threatened town, enemy soldiers at the bridge.
     {const g=make();clear(g);const a=hero(g,0,'champion',...g.openNear(...LANES[1][0]));
       assert.equal(g.huntRival(a),null,'no enemy hero: drill as usual');for(let i=0;i<12*20;i++)g.step();assert.ok(!a.hunt&&a.post&&Math.hypot(a.post.x-a.x,a.post.y-a.y)<.3,'the hero stands at their post');
