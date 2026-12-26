@@ -72,7 +72,7 @@ const BEYOND = '#0c1a16'; // the clear colour; the backdrop (mountains, wood and
 export const FIXED_CAP = 28000; // instances per fixed batch (trees, bridges, crags, ground dress): room for the whole valley, checked in tools/test.mjs
 // The backdrop: lattice step and reach past the map on every side, enough for a portrait phone's far view.
 export const BACK = { step: 3, x: 150, z: 240 };
-export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : b.type === 'home' ? homeRoofHeight(b) : b.type==='dock'?1.62:b.type==='shipyard'?2.15:b.type==='navy'?2.35:b.type==='forestry'?1.91:b.type==='mill'?3.42:2.4; // drawn height of each building, for picking and markers
+export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : b.type === 'home' ? homeRoofHeight(b) : b.type==='dock'?1.62:b.type==='shipyard'?2.15:b.type==='navy'?2.35:b.type==='forestry'?1.91:b.type==='mill'?(b.s?3.72:3.42):2.4; // drawn height of each building, for picking and markers
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
 // Screen-relative impact locality, independent of pan and zoom. No shake beyond the central 55% of view radius.

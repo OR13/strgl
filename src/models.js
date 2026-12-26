@@ -670,9 +670,8 @@ export function drawBuilding(p, b, t, night) {
       }
       break;
     }
-    case 'range':
-    case 'pikehall':
     case 'mill': {
+      if(s){drawEvilVerticalMill(p,b,t,door,window_);break;}
       // A full countryside mill and loading barn. Adult doorway and four large animated lattice sails
       // share one axle; Good uses ash timber and ivory canvas, Evil's round grinder uses torn hides and iron.
       const light=s?'#59413b':'#c5b699',dark=s?'#382d30':'#8d8679',beam=s?'#38292a':'#64492d',cap=s?'#8b4030':'#46637e',trim=s?'#4c2e2c':'#2b486f';
@@ -700,6 +699,8 @@ export function drawBuilding(p, b, t, night) {
       for(const [px,pz,k]of [[1.12,.51,.37],[.86,.68,.34],[-1.10,.58,.30]])p.put('blob',px,k*.50,pz,k,k,k*.8,s?'#80684b':'#c3a46c');
       p.put('drum',1.13,.25,-.57,.28,.46,.27,beam).put('drum',1.13,.18,-.57,.30,.055,.29,dark);break;
     }
+    case 'range':
+    case 'pikehall':
     case 'forge':
     case 'armory':
     case 'guild':
@@ -1382,6 +1383,58 @@ function home(p,b,t,lit,win) {
   else p.box(0,ridge-.08,.06,.16,.04,.038,'#d8c5a0',0,0,side*.16);
   const fx=side*(width*.5-.12),fz=Math.min(depth*.5-.09,front+.02);
   p.put('blob',fx,.09,fz,.14,.12,.13,'#5d5866').glow(fx,.18+Math.sin(t*7+b.id)*.018,fz,.06,.05,.05,'#ff6a1c');
+}
+
+// The Evil rural mill is a wind-driven vertical-axis grinder, not a horizontal windmill
+// wearing a red roof. An exposed spindle turns three curved hide sweeps between fixed timber
+// trestles; the lower stone millhouse still faces the real southern loading doorway.
+function drawEvilVerticalMill(p,b,t,door,window_){
+  const stone='#60504a',base='#393237',beam='#4b332a',oak='#8b6747',iron='#71665c',cloth=['#93654b','#6b473b','#825343'];
+  const cx=-.48,cz=-.06;
+  // Heavy drum-shaped foundation and squat working chamber, squared off at the loading entrance.
+  p.put('drum',0,.08,0,2.86,.14,1.87,base)
+    .put('drum',cx,.60,cz,1.57,1.02,1.63,stone)
+    .put('drum',cx,.23,cz,1.68,.16,1.74,base)
+    .put('drum',cx,1.13,cz,1.72,.16,1.79,iron);
+  for(let n=0;n<6;n++){const a=n*Math.PI/3;p.box(cx+.72*Math.cos(a),.46,cz+.72*Math.sin(a),.18,.24,.16,'#756259',0,-a);}
+  // Attached dark board shed with a steep low, split-corrugated roof and a full-height adult door.
+  p.box(.65,.58,.03,1.48,1.08,1.55,beam).box(.56,.76,.79,1.49,.72,.12,'#685045');
+  for(let j=0;j<7;j++)p.box(.03+j*.19,.60,.87,.045,.77,.045,oak);
+  for(const x of [.12,1.18])p.box(x,.60,.83,.085,1.12,.085,iron);
+  for(let j=0;j<5;j++)p.box(.66,1.18+(j+.5)*.09,.03,1.57,.105,1.65-j*.24,j%2?'#634137':'#523035');
+  p.box(.66,1.68,.03,1.53,.075,.12,'#8b5945');
+  p.box(0,.13,.83,.73,.16,.29,iron);door(0,.88,.57,1.0);window_(.83,.79,.86,.24,.24);
+  // The shaft and dark iron bearing are clear above the grinding chamber. Fixed uprights and
+  // diagonal braces stand outside its full swept radius, supporting a plain cross-beam, no roof.
+  for(const [dx,dz]of [[-.76,-.72],[.76,-.72],[-.76,.72],[.76,.72]]){
+    const x=cx+dx,z=cz+dz;
+    p.box(x,2.30,z,.10,2.18,.095,beam).box(x,1.32,z,.17,.26,.15,iron).box(x,3.38,z,.13,.12,.13,oak);
+    p.box(x+dx*-.17,1.60,z,.085,.70,.085,oak,0,0,Math.sign(dx)*-.45);
+  }
+  for(const j of [-1,1])p.box(cx,3.38,cz+j*.72,1.62,.13,.12,beam).box(cx+j*.76,3.38,cz,.12,.13,1.55,beam);
+  p.box(cx,3.47,cz,1.54,.13,.11,oak).put('drum',cx,3.47,cz,.32,.16,.32,iron);
+  p.put('drum',cx,2.31,cz,.16,2.38,.16,'#a08a67').put('drum',cx,1.31,cz,.29,.15,.29,iron).put('drum',cx,3.57,cz,.18,.20,.18,iron);
+  // Three wind-catching curved vertical blades, rotating as a single rotor about world Y.
+  // Each blade traces a quarter arc with three individual weathered hide/wood segments; unlike flat radial
+  // spokes, its asymmetric curved face has visible scoop depth. Their ribs and end arms share the same joint.
+  p.bend(cx,0,cz,0,t*.85+b.id*.21);
+  for(let n=0;n<3;n++){
+    const a=n*2*Math.PI/3,pts=[[.16,.68],[.38,.51],[.59,.20],[.73,-.15]].map(([r,ang])=>[Math.cos(a+ang)*r,Math.sin(a+ang)*r]);
+    for(let j=0;j<3;j++){
+      const [x0,z0]=pts[j],[x1,z1]=pts[j+1],mx=(x0+x1)/2,mz=(z0+z1)/2,d=Math.hypot(x1-x0,z1-z0),yaw=Math.atan2(z0-z1,x1-x0),c=cloth[(n+j)%cloth.length];
+      p.box(mx,2.30,mz,d+.025,1.7,.055,c,0,yaw)
+        .box(mx,1.48,mz,d+.026,.075,.075,beam,0,yaw)
+        .box(mx,3.12,mz,d+.026,.075,.075,beam,0,yaw)
+        .box(mx,2.34,mz,d+.022,.06,.071,n===1?'#9f6350':oak,0,yaw);
+      // Simple seam rivet/wood rib at each join makes the curve legible in pixel art.
+      p.box(x1,2.30,z1,.062,1.74,.065,beam);
+    }
+    for(const h of [1.39,3.20])p.box(Math.cos(a)*.36,h,Math.sin(a)*.36,.74,.085,.075,oak,0,-a);
+  }
+  p.flat();
+  // Stones, buckets and real-looking sacks beside the loading door, all inside the real plot.
+  p.put('drum',1.15,.26,-.57,.30,.49,.29,beam).put('drum',1.15,.46,-.57,.32,.065,.31,iron);
+  for(const [x,z,k]of [[1.13,.54,.31],[.84,.66,.34],[-1.17,.58,.27]])p.put('blob',x,k*.48,z,k,k,k*.83,'#8e7150');
 }
 
 // Low street dressing beside a finished building's side walls, never before its door and never taller than a
