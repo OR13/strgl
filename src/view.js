@@ -234,9 +234,11 @@ export class View {
           turf = 128;
         }
         const px = x - (courts[1].face - PIT.offset), py = y - courts[1].axis;
-        if (Math.abs(px) < PIT.radius && px*px + py*py < PIT.radius*PIT.radius &&
-            !pavement[idx(Math.floor(x), Math.floor(y))]) {
-          c = mix(sand[1], clay[0], .42 + .14 * broadNoise + .18 * q);
+        // The pit's earth is a true circular surface, independent of the square pathfinding tiles around it.
+        const pitD = Math.abs(px) < PIT.radius && Math.abs(py) < PIT.radius ? Math.hypot(px, py) : Infinity;
+        if (pitD < PIT.radius) {
+          c = mix(sand[1], clay[0], .48 + .12 * broadNoise + .12 * q);
+          c = mix(c, peat[1], smooth(PIT.radius - .85, PIT.radius, pitD)*.24);
           turf = 128;
         }
         const offset = (j * gw + i) * 4;
@@ -266,7 +268,11 @@ export class View {
           if (wuv.x > 0. && wuv.x < 1. && wuv.y > 0. && wuv.y < 1. && vWear.y > -.2) {
             float n = fract(sin(dot(floor(vWear.xz * 8.), vec2(12.9898, 78.233))) * 43758.5453);
             float e = step(.5, smoothstep(-2.5, 3.5, vWear.x - (${MID.toFixed(1)} + 3. * sin((vWear.z - ${(H / 2).toFixed(1)}) * .27))) + (n - .5) * .5);
-            if (texture2D(streetMap, wuv).r > .5) {
+            float pitD = distance(vWear.xz, vec2(${(courts[1].face-PIT.offset).toFixed(3)}, ${courts[1].axis.toFixed(3)}));
+            float pitEdge = ${(PIT.radius-.38).toFixed(3)} + .035 * sin(vWear.x*23. + vWear.z*17.);
+            if (pitD < pitEdge) { // round earthen floor, not the square corner pixels of the logical paving mask
+              diffuseColor.rgb *= .92 + .08 * n;
+            } else if (texture2D(streetMap, wuv).r > .5 || pitD < ${(PIT.radius+.06).toFixed(3)}) {
               // Hand-set slabs: stagger, irregular width, chipped corners, mottled wear and darker mortar.
               vec2 q = vWear.xz * vec2(1.85, 2.35);
               float row = floor(q.y);
