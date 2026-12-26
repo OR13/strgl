@@ -1148,8 +1148,10 @@ const tests = {
     const g=new Sim({seed:5}),w=g.wild,L=w.ledger,c=g.map.cells,phases=[new Set(),new Set()],M=g.plotMask(),was=new Map(),spitsSeen=new Set();let prev=null,arrows=0;
     const meat=s=>{const hs=g.units.filter(u=>u.s===s&&u.meat>0);return w.carcasses.filter(k=>k.s===s).reduce((n,k)=>n+k.meat,0)+hs.reduce((n,u)=>n+u.meat,0)+w.spits.filter(p=>p.s===s).reduce((n,p)=>n+p.raw,0);};
     assert.equal(g.sides[0].grain<w.larder(g.sides[0]),true,'a new town should want food');const lodgeAt=[0,0],paidFor=[null,null];
-    for(let i=0;i<200*20&&!(L[0].cooked>=12&&L[1].cooked>=8&&phases[0].size===3);i++){
-      const before={prey:w.prey.map(a=>a),grain:g.sides.map(S=>S.grain),wood:g.sides.map(S=>S.wood),cooked:L.map(l=>l.cooked),killed:L.map(l=>l.killed),spits:w.spits.length,farms:g.sides.map(S=>g.buildings.filter(b=>b.s===S.s&&b.type==='farm'&&b.done&&b.hp>0).length*(g.active(S.s,'t1')?1.5:1.2)*.05)};
+    // A width-scaled travel budget: the actual 84-wide seed-5 Good hunter walks the second 12-meat load
+    // home at 200–220s, with all meat conserved; retain the same cooked targets and every per-tick invariant.
+    for(let i=0;i<Math.ceil(200*W/64)*20&&!(L[0].cooked>=12&&L[1].cooked>=8&&phases[0].size===3);i++){
+      const before={prey:w.prey.map(a=>a),grain:g.sides.map(S=>S.grain),wood:g.sides.map(S=>S.wood),cooked:L.map(l=>l.cooked),fish:g.sides.map(S=>S.econ.fishFood),killed:L.map(l=>l.killed),spits:w.spits.length,farms:g.sides.map(S=>g.buildings.filter(b=>b.s===S.s&&b.type==='farm'&&b.done&&b.hp>0).length*(g.active(S.s,'t1')?1.5:1.2)*.05)};
       g.step();g.events.length=0;
       for(const S of g.sides){const s=S.s,l=L[s];
         // No lodge, no hunt: until a researched, paid-for lodge stands finished nobody stalks, shoots, butchers or cooks.
@@ -1158,8 +1160,8 @@ const tests = {
         // Every scrap is accounted for: killed = lying + carried + on the spit + cooked + lost.
         assert.ok(Math.abs(l.killed-(meat(s)+l.cooked+l.lost))<1e-6,`side ${s} meat does not add up: ${JSON.stringify(l)} vs ${meat(s)}`);
         assert.ok(l.cooked<=l.delivered+1e-9&&l.delivered<=l.butchered+1e-9&&l.butchered<=l.killed+1e-9);
-        // Food only ever rises by what the farms grew and what was cooked this tick.
-        assert.ok(S.grain-before.grain[s]<=before.farms[s]+(l.cooked-before.cooked[s])+1e-9,'food from nowhere');
+        // Food only ever rises by what the farms grew, cooked meat and actual fish landed this tick.
+        assert.ok(S.grain-before.grain[s]<=before.farms[s]+(l.cooked-before.cooked[s])+(S.econ.fishFood-before.fish[s])+1e-9,'food from nowhere');
         assert.ok(l.cooked-before.cooked[s]<=SPIT.rate*.05*SPIT.max+1e-9,'meat cooked faster than a fire cooks');
         if(l.killed>before.killed[s]){const dead=before.prey.filter(a=>!w.prey.includes(a));assert.equal(dead.length,1);assert.equal(l.killed-before.killed[s],WILD[dead[0].kind].meat);assert.equal(dead[0].bank,s,'poached across the river');assert.ok(dead[0].age>=WILD[dead[0].kind].grow,'shot a fawn');
           const k=w.carcasses.find(k=>k.x===dead[0].x&&k.y===dead[0].y);assert.ok(k&&k.meat===WILD[dead[0].kind].meat,'the carcass is not where the animal fell');}
