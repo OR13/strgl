@@ -2347,9 +2347,14 @@ export class Sim {
     if (u.state !== 'gather') return;
     if (this.takeCover(u, S, dt)) return;
     if (this.social.act(u, dt)) return;
-    if (u.carry) {
-      if (this.dist(u, S.keep) > 0.35) return this.approach(u, S.keep, dt);
-      S[u.carryKind] += u.carry * S.rate; u.carry = 0; return;
+    if(u.carry){
+      const mine=this.mineOf(S,u.carryKind);
+      if(mine){
+        const rear=this.rearGate(S);
+        if(Math.hypot(u.x-rear.x,u.y-rear.y)>.35)return this.approach(u,rear,dt);
+        this.emit('mineDelivery',{s:u.s,kind:u.carryKind,x:rear.x,y:rear.y});
+      }else if(this.dist(u,S.keep)>.35)return this.approach(u,S.keep,dt);
+      S[u.carryKind]+=u.carry*S.rate;u.carry=0;return;
     }
     const haul = (this.active(u.s,'t1') ? 1.35 : 1) * this.upK(u.s, 'mill') * this.social.labour(u);
     const M = this.mineOf(S, u.kind);
@@ -2386,10 +2391,20 @@ export class Sim {
     } else if (u.refuge && site && gap(site[0], site[1]) < WORKER_COVER) u.cover = this.time + 2; // in cover, and the raiders are still at the work
     else if (!(u.cover > this.time)) { u.refuge = null; return false; }
     const R = u.refuge; if (!R || R.hp <= 0) { u.cover = 0; u.refuge = null; return false; }
+    if(R===S.keep&&u.carry&&this.mineOf(S,u.carryKind)){
+      const rear=this.rearGate(S);
+      if(gap(rear.x,rear.y)>WORKER_COVER){
+        if(Math.hypot(u.x-rear.x,u.y-rear.y)>.35){this.approach(u,rear,dt);return true;}
+        S[u.carryKind]+=u.carry*S.rate;u.carry=0;u.timer=0;return true;
+      }
+      // The rear entrance is threatened. Shelter without pretending a carried load was delivered.
+      if(this.dist(u,R)>.35)this.approach(u,R,dt);u.timer=0;return true;
+    }
     if (this.dist(u, R) > 0.35) { this.approach(u, R, dt); return true; }
     if (R === S.keep && u.carry) { S[u.carryKind] += u.carry * S.rate; u.carry = 0; }
     u.timer = 0; return true;
   }
+  rearGate(S){const K=S.keep;return {x:S.s?K.x+K.w+.5:K.x-.5,y:K.y+K.h*.5,r:0};}
   mineOf(S, kind) { return kind === 'gold' ? S.mine : kind === 'gems' ? S.gemMine : kind === 'stone' ? S.stoneMine : null; } // the site a gatherer of this kind works
   work(u, t, dt) {
     u.dir = Math.atan2(this.cx(t) - u.x, this.cy(t) - u.y);
