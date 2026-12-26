@@ -61,7 +61,7 @@ const TEAM = [{ main: '#2f6fe0', dark: '#1b3f92', trim: '#f2c84b' }, { main: '#d
 const SKIN = ['#e8b588', '#7f9c4a'], STEEL = '#c3c9d6', IRON = '#5d5866', WOOD = '#7a4e2c';
 
 // ---------- units ----------
-export function drawUnit(p, u, x, y, z, dir, t) {
+export function drawUnit(p, u, x, y, z, dir, t, alpha = 1) {
   p.flash = u.flash > 0 ? 0.45 : 0;
   if(u.s===2){
     const troll=u.type==='troll', k=troll?1.5:1, w=u.moving?Math.sin(t*10+u.id)*.4:0, skin=troll?'#73854c':'#bd9874';
@@ -96,13 +96,20 @@ export function drawUnit(p, u, x, y, z, dir, t) {
       else if(u.state==='hunt'&&u.hunt&&u.hunt.phase==='stalk') p.box(0,-.28,.5,.05,.74,.05,'#5a3a22').box(0,-.28,.44,.02,.68,.02,'#efe6cf'); // a hunter's bow
       else if(!(u.state==='job'&&u.fishing&&u.fishing.spot&&(u.fishing.phase==='wait'||u.fishing.phase==='reel'))) p.box(0,-.28,.48,.07,.30,.10,STEEL);
       else { // the fisher at the shore: rod up from the hands, the line down to the float on the real water spot (sim.fishingSpot)
-        const F = u.fishing, reel = F.phase === 'reel', d = Math.hypot(F.spot.hx - x, F.spot.hy - z) / big, bob = reel ? Math.sin(t * 17 + u.id) * .05 : Math.sin(t * 2.6 + u.id) * .025;
-        const tipY = reel ? 1.62 : 1.5, tipZ = reel ? .86 : .99, fy = -.27 + bob, dz = d - tipZ, dy = fy - tipY, L = Math.hypot(dz, dy);
+        const F = u.fishing, reel = F.phase === 'reel', fish = reel && F.fish;
+        // Match the rendered fish's interpolation while reeling, and the actual cast float while waiting.
+        // Inverse of the unit's yaw places the endpoint on the water, not just straight ahead of its smoothed facing.
+        const tx = fish ? fish.px + (fish.x - fish.px) * alpha : F.spot.hx;
+        const tz = fish ? fish.py + (fish.y - fish.py) * alpha : F.spot.hy;
+        const fx = ((tx - x) * Math.cos(dir) - (tz - z) * Math.sin(dir)) / big;
+        const fz = ((tx - x) * Math.sin(dir) + (tz - z) * Math.cos(dir)) / big;
+        const fy = (-.3 + (fish ? .03 + Math.abs(Math.sin(t * 13 + fish.id)) * .05 : .025 + Math.sin(t * 2.6 + u.id) * .018) - y - bob) / big;
+        const tipY = reel ? 1.62 : 1.5, tipZ = reel ? .86 : .99, dz = fz - tipZ, dx = fx - .28, dy = fy - tipY, L = Math.hypot(dx, dy, dz);
         p.flat().box(.28, (tipY + .6) / 2, (tipZ + .11) / 2, .035, .035, Math.hypot(tipY - .6, tipZ - .11), s ? '#2b2430' : '#c9a070', -Math.atan2(tipY - .6, tipZ - .11));
         if (s) p.box(.28, tipY, tipZ, .05, .05, .05, '#d8cfae'); // a bone tip on the black rod
-        p.box(.28, (tipY + fy) / 2, (tipZ + d) / 2, .012, .012, L, '#e9e6dc', Math.atan2(-dy, dz));
-        if (!reel) p.put('blob', .28, fy, d, .09, .07, .09, '#f6f4ea').put('blob', .28, fy + .04, d, .07, .05, .07, s ? '#8a1414' : '#d23a2a');
-        if (s) p.glow(.28, fy + .07, d, .04, .04, .04, '#ff5a1a');
+        p.box((.28 + fx) / 2, (tipY + fy) / 2, (tipZ + fz) / 2, .012, .012, L, '#e9e6dc', Math.atan2(-dy, Math.hypot(dx, dz)), Math.atan2(dx, dz));
+        if (!reel) p.put('blob', fx, fy, fz, .09, .07, .09, '#f6f4ea').put('blob', fx, fy + .04, fz, .07, .05, .07, s ? '#8a1414' : '#d23a2a');
+        if (s) p.glow(fx, fy + .07, fz, .04, .04, .04, '#ff5a1a');
       }
       if (u.meat) p.flat().box(0, .64, -.27, .34, .26, .2, '#8f3422').box(0, .7, -.3, .2, .1, .12, '#c8694a').box(.2, .66, -.27, .12, .07, .07, '#efe6cf'); // a haunch for the spit
       if (u.cargo) { // a staffed worker's load: the flour sack on the back, a loaf held out in front

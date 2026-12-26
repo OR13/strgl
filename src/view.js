@@ -556,7 +556,7 @@ export class View {
     for (const u of sim.units) {
       const x = lerp(u.px, u.x, alpha), z = lerp(u.py, u.y, alpha), i = idx(Math.max(0, Math.min(W - 1, x | 0)), Math.max(0, Math.min(H - 1, z | 0)));
       let turn = u.dir - (u.face ??= u.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); u.face += turn * Math.min(1, dt * 12);
-      const y = sim.map.bridge[i] ? 0.14 : 0; drawUnit(p, u, x, y, z, u.face, t);
+      const y = sim.map.bridge[i] ? 0.14 : 0; drawUnit(p, u, x, y, z, u.face, t, alpha);
       if (u.hp < u.max * 0.995 || ['champion','ranger','archmage'].includes(u.type)) this.bar(x, y + (['champion','ranger','archmage'].includes(u.type) ? u.type === 'archmage' ? 1.98 : 1.7 : u.type === 'heavy' ? 2.2 : 1.65), z, u.type === 'champion' ? 1.4 : 0.8, u.hp / u.max, u.s);
       if (u.ward > sim.time) { const k = Math.min(1, (u.ward - sim.time) / 0.5); p.at(x, y + 0.07, z); for (let i = 0; i < 6; i++) { const a = t * 1.4 + i * 1.0472; p.put('glow', Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42, 0.16 * k, 0.04, 0.05, i & 1 ? FX[0].main : FX[0].alt, 0, -a - 1.5708, 0); } } // a Good ward: a slow gold and blue circle at the feet
       if (u.curse > sim.time) { const h = y + (u.type === 'heavy' ? 1.85 : u.type === 'archmage' ? 1.5 : 1.3), k = Math.min(1, (u.curse - sim.time) / 0.5); p.at(x, h, z); for (let i = 0; i < 3; i++) { const a = -t * 2.2 + i * 2.0944; p.put('glow', Math.cos(a) * 0.24, Math.sin(t * 3 + i) * 0.04, Math.sin(a) * 0.24, 0.07 * k, 0.07 * k, 0.07 * k, i ? FX[1].main : FX[1].core); } } // an Evil curse: motes circling the head
