@@ -505,7 +505,7 @@ const FX = [{ core: '#fff8dc', main: '#ffd75a', alt: '#7cc4ff', deep: '#3f8cff',
 const MAX_FX = 40; // rings, beams and pillars alive at once
 // Only effects whose event coordinates denote land actors/contact, not boats,
 // roofs, airborne wildlife, or render-generated particles with absolute Y.
-const LAND_FX_EVENTS = new Set(['hit','slam','boom','heal','drain','sig','power','shard','raise','unrisen','rise','grace','death','level','wallDown']);
+const LAND_FX_EVENTS = new Set(['hit','slam','boom','heal','drain','sig','power','shard','raise','unrisen','rise','grace','death','level','wallDown','wallRetired']);
 
 // Every tree on the battlefield and in its forest border, from the match's own dice. Returns, for each tree on the map,
 // where its top really is.
@@ -2391,6 +2391,7 @@ export class View {
         if (e.spots[0]) this.light(e.spots[0][0], 3, e.spots[0][1], '#fff0b0', 60, 1); break;
       case 'death': hot(1); this.burst(9, e.x, 0.6, e.y, 2.2, { c: e.s ? '#7a9a3a' : '#bd3427', life: 0.7 }); this.burst(4, e.x, 0.6, e.y, 1.6, { c: e.s ? '#8f2320' : '#2a5bb4', life: 0.9, size: 0.18 }); break;
       case 'razed': hot(8); this.impact(e,0.35); this.burst(40, e.x, 0.8, e.y, 4.5, { c: '#7c7a8a', life: 1.2, size: 0.3 }); this.burst(20, e.x, 0.8, e.y, 3, { c: '#ff8a2a', k: 'glow', life: 0.8, size: 0.24 }); this.burst(16, e.x, 0.6, e.y, 1.5, { c: '#3a3646', g: -1.2, life: 2.2, size: 0.45 }); this.light(e.x, 2, e.y, '#ff8a40', 90, 0.8); break;
+      case 'wallRetired': this.burst(6,e.x,.28,e.y,1.1,{c:e.s?'#71543d':'#a29d8d',life:.5,size:.13});break;
       case 'wallDown': this.impact(e,.12);this.burst(8,e.x,.40,e.y,1.6,{c:e.s?'#71543d':'#a29d8d',life:.6,size:.15});this.burst(4,e.x,.2,e.y,1.0,{c:e.s?'#544539':'#9b917c',life:.9,size:.08});break;
       case 'repair': this.burst(5,e.x,.6,e.y,1.5,{c:'#ffd184',life:.35,size:.075}); this.burst(3,e.x,.4,e.y,.9,{c:'#b89b71',life:.45,size:.09}); break;
       case 'paved': this.burst(6, e.x, 0.15, e.y, 1.2, { c: '#b8ae9c', life: 0.5, size: 0.08 }); break; // a street tile set

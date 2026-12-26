@@ -937,6 +937,7 @@ const tests = {
     farm.hp=0;g.reap();check();assert.equal(g.buildings.includes(farm),false);
     const before=S.grain;g.farmProduce(S,30);assert.equal(S.grain,before,'destroyed farm cannot supply food');
   },
+  async 'growing towns dismantle obsolete walls on foot, spend once and rebuild farther forward'(){await import('./wall-expansion-test.mjs');},
   async 'town walls are paid worker-built, keep every gate open, withstand and rebuild after real attacks'(){await import('./town-wall-test.mjs');},
   'mining in a full battle: stone rises only on a real stone delivery at the keep and falls only by a laid tile or a paid wall order; never negative; the workforce cap holds'(){
     const g=new Sim({seed:6});let hauls=[0,0],gemHauls=0;

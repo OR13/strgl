@@ -165,7 +165,7 @@ export const unique = type => !REPEATABLE.includes(type) && type !== 'home' && t
 // to `most`; `gap`: seconds after one is ordered before the next may be. Where one stands is chosen when it is ordered
 // (Sim.homeSite), from the town as it actually stands: never on a reserved plot, street, road, doorstep or mine mouth.
 // Defensive sections are paid civic works, not recruit/research buildings or future plots.
-export const WALL = Object.freeze({w:1,h:1,hp:220,food:0,gold:4,wood:8,stone:5,time:4.5,warm:120,gap:15,rebuild:30,most:24,spare:{gold:45,wood:38,stone:8}});
+export const WALL = Object.freeze({w:1,h:1,hp:220,food:0,gold:4,wood:8,stone:5,time:2.5,warm:120,gap:10,rebuild:30,most:24,retireSecs:2.5,moveDelay:30,moveAge:40,advance:2,forward:6,spare:{gold:45,wood:38,stone:8}});
 export const HOMES = { w: 2, h: 1, hp: 180, gold: 8, wood: 12, time: 6, food: 0, most: 12, every: 1, gap: 22, warm: 25, near: 6, approach: 4, spare: { gold: 20, wood: 18 } };
 export const FARM_YIELD = { base:.70, mill:.875 }; // each pasture supplies less; a completed mill still boosts production by 25%
 export const BUILDINGS = {

@@ -28,7 +28,7 @@ for(let seed=1;seed<=20;seed++){
       const n=g.homeReach(s).n,bal=wallet(S);const b=g.orderWall(s,site);
       assert.ok(b&&!b.done&&b.progress===0);assert.ok(g.events.some(e=>e.type==='wallOrdered'&&e.s===s&&e.id===b.id&&e.cell===site.c));debit(bal,S,WALL);assert.ok(!g.open(b.x,b.y)&&g.block[site.c]===b.id);
       const after=wallet(S);assert.equal(g.orderWall(s),null);assert.deepEqual(wallet(S),after);
-      assert.equal(g.homeReach(s).n,n-1,'no reachable cell lost except actual footprint');assert.ok(!paths.has(site.c)&&!g.plotMask()[site.c]&&!g.homeBan()[site.c]&&g.map.lane[site.c]>=2.8);
+      assert.equal(g.homeReach(s).n,n-1,'no reachable cell lost except actual footprint');assert.ok(!paths.has(site.c)&&!g.plotMask()[site.c]&&!g.homeBan(true)[site.c]&&g.map.lane[site.c]>=2.8);
       const worker=work(g,s,b);debit(after,S,{});
       assert.equal(g.census(s).cap,cap);assert.equal(g.homeAllowance(s),allow);assert.ok(!BUILDINGS.wall&&PLOTS.wall===undefined);
       const actual=g.walls(s);if(actual.some(a=>a!==b&&Math.abs(a.x-b.x)+Math.abs(a.y-b.y)===1))adjacent++;

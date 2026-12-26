@@ -762,14 +762,14 @@ export class Sim {
   wallLimit(s){return Math.min(WALL.most,6+2*this.homeAllowance(s));}
   wallClear(s,c){
     const x=c%W,y=(c/W)|0,M=this.map;
-    if(!inside(x,y)||!this.open(x,y)||this.homeBan()[c]||this.plotMask()[c]||this.street[c]||this.streetPlan[c]||this.streetParent[c]>=0||this.square[c]||this.tread[c]||this.paved[c]||M.bridge[c]||M.isle[c]||M.lane[c]<2.8||this.saplings.has(c))return false;
+    if(!inside(x,y)||!this.open(x,y)||this.homeBan(true)[c]||this.plotMask()[c]||this.street[c]||this.streetPlan[c]||this.streetParent[c]>=0||this.square[c]||this.tread[c]||this.paved[c]||M.bridge[c]||M.isle[c]||M.lane[c]<2.8||this.saplings.has(c))return false;
     if((x<MID)!==(s===GOOD))return false;
     if(this.layout.gateStalls?.[s]?.some(a=>a.front===c||a.cell===c))return false;
     // Actual houses keep their door and one-cell approach; other lot rings are already reserved.
     if(this.buildings.some(b=>b.s===s&&b.type==='home'&&x>=b.x-1&&x<=b.x+b.w&&y>=b.y-1&&y<=b.y+b.h+1))return false;
     const occupied=a=>a.hp!==0&&Math.abs(a.x-x-.5)<.85&&Math.abs(a.y-y-.5)<.85;
     if([this.units,this.animals,this.civ.kids,this.pets.list,this.wild?.prey||[]].some(list=>list.some(occupied)))return false;
-    return !(this.sides[s].wallLost?.get(c)>this.time);
+    return !this.sides[s].wallRetired?.has(c)&&!(this.sides[s].wallLost?.get(c)>this.time);
   }
   // A local bypass among all actual cardinal neighbours proves this block cannot cut the live walk graph.
   // A second exact reach check separately proves future reserved hall footprints do not create a trap.
@@ -789,20 +789,25 @@ export class Sim {
     if(ns.some(n=>!seen.has(n)))return false;
     return this.homeReach(s,[c]).n===before.n-1;
   }
-  wallSite(s){
-    const S=this.sides[s],K=S.keep,C=S.court,dir=C.dir,wall=this.walls(s),cx=this.cx(K),cy=this.cy(K);
+  wallFrontier(s){
+    const S=this.sides[s],cx=this.cx(S.keep),dir=S.court.dir;
     const halls=this.buildings.filter(b=>b.s===s&&b.hp>0&&b.done&&!['wall','farm','lodge','forestry','mill','tower','dock','shipyard','navy'].includes(b.type));
-    if(halls.length<2)return null;
-    // Follow the perimeter of the actual settled cluster, not a fixed map-edge rectangle.
-    const front=Math.max(...halls.map(b=>(this.cx(b)-cx)*dir+b.w*.5)),cands=[];
-    for(let y=Math.max(1,Math.floor(cy-20));y<Math.min(H-1,cy+20);y++)for(let x=Math.max(1,Math.floor(cx-25));x<Math.min(W-1,cx+25);x++){
-      const c=idx(x,y),f=(x+.5-cx)*dir;if(f<front-3||f>front+12||!this.wallClear(s,c))continue;
+    return {halls,front:Math.max(...halls.map(b=>(this.cx(b)-cx)*dir+b.w*.5))};
+  }
+  wallSite(s,minForward=-Infinity){
+    const S=this.sides[s],K=S.keep,C=S.court,dir=C.dir,wall=this.walls(s),cx=this.cx(K),cy=this.cy(K);
+    const {halls,front}=this.wallFrontier(s);if(halls.length<2)return null;
+    // Follow the actual settled edge; the separate small wall-only reserve
+    // allows the outer defensive line ahead of a fully occupied civic fringe.
+    const cands=[],moving=Number.isFinite(minForward);
+    for(let y=Math.max(1,Math.floor(cy-20));y<Math.min(H-1,cy+20);y++)for(let x=Math.max(1,Math.floor(cx-32));x<Math.min(W-1,cx+32);x++){
+      const c=idx(x,y),f=(x+.5-cx)*dir;if(f<Math.max(front-3,minForward)||f>front+12||!this.wallClear(s,c))continue;
       const dist=Math.min(...halls.map(b=>Math.hypot(Math.max(0,Math.abs(x+.5-this.cx(b))-b.w*.5),Math.max(0,Math.abs(y+.5-this.cy(b))-b.h*.5))));
       if(dist<2||dist>10)continue;
       const beside=wall.filter(b=>Math.abs(b.x-x)+Math.abs(b.y-y)===1),line=beside.find(b=>b.x===x);
       // Grow contiguous forward-facing shoulders first, then a short return along the town edge.
       const axis=line?1:beside.length?0:1;
-      const score=(S.wallLost?.has(c)?-30:0)+(line?-20:beside.length?-16:0)+Math.abs(f-front-5)*1.3+Math.abs(dist-4)*.8+Math.abs(y+.5-C.axis)*.17;
+      const score=(moving?0:S.wallLost?.has(c)?-30:0)+(line?(moving?-6:-20):beside.length?(moving?-4:-16):0)+Math.abs(f-front-5)*1.3+Math.abs(dist-4)*.8+Math.abs(y+.5-C.axis)*.17;
       cands.push({c,x,y,axis,score});
     }
     cands.sort((a,b)=>a.score-b.score||a.c-b.c);
@@ -813,17 +818,69 @@ export class Sim {
   orderWall(s,site=null){
     const S=this.sides[s],walls=this.walls(s);if(this.winner>=0||this.time<WALL.warm||this.time<(S.wallAt||0)||walls.length>=this.wallLimit(s)||walls.some(b=>!b.done)||!canPay(S,WALL))return null;
     const a=site||this.wallSite(s);if(!a||!this.wallSafe(s,a.c)||!pay(S,WALL))return null;
-    const max=this.buildingHp(s,'wall'),b={id:this.nextId++,s,type:'wall',slot:a.c,x:a.c%W,y:(a.c/W)|0,w:1,h:1,wallAxis:a.axis===0?0:1,hp:max*.1,max,done:false,progress:0,train:null,timer:0,cd:0,flash:0,alarm:-99};
+    return this.#openPaidWall(S,a);
+  }
+  // Only reached after the actual resource debit: normal order or completed relocation.
+  #openPaidWall(S,a){
+    const s=S.s,max=this.buildingHp(s,'wall'),b={id:this.nextId++,s,type:'wall',slot:a.c,x:a.c%W,y:(a.c/W)|0,w:1,h:1,wallAxis:a.axis===0?0:1,wallFrontAt:this.wallFrontier(s).front,hp:max*.1,max,done:false,progress:0,train:null,timer:0,cd:0,flash:0,alarm:-99};
     this.block[a.c]=b.id;this.clearStump(a.c);this.buildings.push(b);this.linkWalls(s);this.changed();S.wallLost?.delete(a.c);S.wallAt=this.time+WALL.gap;this.emit('wallOrdered',{s,id:b.id,cell:a.c,x:b.x+.5,y:b.y+.5});return b;
   }
+  wallSpare(S){return Object.keys(WALL.spare).every(k=>S[k]>=WALL[k]+WALL.spare[k]);}
+  wallQuiet(S,b,a){
+    if(this.duel.truce||this.urgentRepair(S.keep)||b.hp<b.max-.01||this.time-b.alarm<10||this.buildings.some(z=>z.s===S.s&&z.hp>0&&this.time-z.alarm<8))return false;
+    const x=a.c%W+.5,y=(a.c/W|0)+.5;
+    return !this.units.some(u=>u.s===1-S.s&&u.hp>0&&(u.type!=='worker'||u.state==='march')&&!this.apart(null,u)&&
+      (Math.hypot(u.x-this.cx(S.keep),u.y-this.cy(S.keep))<14||Math.hypot(u.x-this.cx(b),u.y-this.cy(b))<12||Math.hypot(u.x-x,u.y-y)<12));
+  }
+  wallMoveIdea(S){
+    const walls=this.walls(S.s);if(walls.length<3||walls.length>this.wallLimit(S.s)||walls.some(b=>!b.done))return null;
+    const front=this.wallFrontier(S.s).front,forward=b=>(this.cx(b)-this.cx(S.keep))*S.court.dir;
+    const old=walls.filter(b=>b.hp>=b.max-.01&&this.time-b.alarm>=10&&this.time-(b.wallBuiltAt??this.time)>=WALL.moveAge&&front-(b.wallFrontAt??front)>=WALL.advance&&forward(b)+.5<=front)
+      .sort((a,b)=>forward(a)-forward(b)||a.id-b.id)[0];
+    if(!old)return null;
+    const site=this.wallSite(S.s,Math.max(front+1,forward(old)+3));
+    return site&&this.wallQuiet(S,old,site)?{old,site}:null;
+  }
+  cancelWallMove(u){if(u.wallMove){u.wallMove=null;u.timer=0;}}
+  // Existing build crew walks to the obsolete section and takes it apart.
+  // A stopped/raided crew has not removed a single block or spent anything;
+  // all conditions, including the FINAL open graph, are checked again.
+  stepWallMove(u,dt){
+    const S=this.sides[u.s],m=u.wallMove,b=m.old,a=m.site,cell=idx(b.x,b.y),front=this.wallFrontier(S.s).front;
+    const f=(this.cx(b)-this.cx(S.keep))*S.court.dir,newF=(a.c%W+.5-this.cx(S.keep))*S.court.dir,walls=this.walls(S.s);
+    if(u.site!==b||b.hp<=0||!b.done||this.block[cell]!==b.id||front-(b.wallFrontAt??front)<WALL.advance||f+.5>front||newF<f+3||newF<front+1||walls.length<3||walls.length>this.wallLimit(S.s)||walls.some(z=>!z.done)||!this.wallSpare(S)||!this.wallQuiet(S,b,a)||this.takeCover(u,S,dt)){this.resumeGather(u);return;}
+    if(this.dist(u,b)>.35){u.timer=0;return this.approach(u,b,dt);}
+    u.dir=Math.atan2(this.cx(b)-u.x,this.cy(b)-u.y);
+    if(u.cd<=0){u.cd=.45;u.swing=.35;this.emit('tap',{s:u.s,x:u.x,y:u.y});}
+    if((u.timer+=dt)<WALL.retireSecs)return;
+    // Pure synchronous probe: after retiring the old block, the replacement
+    // must still preserve all existing and future paths. No transient impact
+    // on simulation/nav caches or any irreversible work before this passes.
+    this.block[cell]=0;let safe;try{safe=this.wallSafe(S.s,a.c);}finally{this.block[cell]=b.id;}
+    if(!safe||this.winner>=0||!pay(S,WALL)){this.resumeGather(u);return;}
+    this.block[cell]=0;b.hp=0;b.gone=true;this.buildings=this.buildings.filter(z=>z!==b);
+    (S.wallRetired??=new Set()).add(cell);S.wallLost?.delete(cell);S.wallMoveAt=this.time+WALL.moveDelay;
+    this.emit('wallRetired',{s:S.s,id:b.id,cell,x:this.cx(b),y:this.cy(b),newCell:a.c,front,worker:u.id});
+    // Exactly one real paid new section and one topology revision, not an
+    // enemy raze or cooldown rebuild. The same worker first raises it.
+    const next=this.#openPaidWall(S,a);this.cancelWallMove(u);u.site=next;u.timer=0;
+  }
+
   assignWall(S,workers,blds,guard){
-    const open=this.walls(S.s).find(b=>!b.done),crew=workers.find(w=>w.state==='build'&&w.site===open);
+    const open=this.walls(S.s).find(b=>!b.done),crew=workers.find(w=>w.state==='build'&&w.site===open),moving=workers.find(w=>w.state==='build'&&w.wallMove&&w.site===w.wallMove.old);
     const critical=guard||S.wants||S.accessPending||this.buildings.some(b=>b.s===S.s&&b.type!=='wall'&&!b.done&&b.hp>0);
+    if(moving){if(critical||this.urgentRepair(S.keep)||workers.filter(w=>w.state==='gather'||w.state==='idle').length<2)this.resumeGather(moving);return;}
     if(crew){if(this.urgentRepair(S.keep)||workers.filter(w=>w.state==='gather'||w.state==='idle').length<2)this.resumeGather(crew);return;}
     if(critical&&!open)return;
     const free=workers.filter(w=>w.state==='gather'&&!w.carry&&!w.meat&&!w.cargo&&!w.errand&&!w.social&&!(w.cover>this.time)&&!w.care);
     if(free.length<(open?3:4))return;
-    if(!open&&(this.time<Math.max(WALL.warm,S.wallAt||0)||!Object.keys(WALL.spare).every(k=>S[k]>=WALL[k]+WALL.spare[k])))return;
+    if(!open&&(this.time<Math.max(WALL.warm,S.wallAt||0)||!this.wallSpare(S)))return;
+    if(workers.some(w=>w.state==='repair'&&w.site?.type==='wall'))return;
+    if(!open&&this.time>=(S.wallMoveAt||0)){
+      S.wallMoveAt=this.time+WALL.gap;
+      const move=this.wallMoveIdea(S);
+      if(move){const w=free.sort((p,q)=>this.dist(p,move.old)-this.dist(q,move.old)||p.id-q.id)[0];w.state='build';w.site=move.old;w.timer=0;w.tree=null;w.hunt=null;w.wallMove=move;return;}
+    }
     const b=open||this.orderWall(S.s);if(!b){S.wallAt=this.time+WALL.gap;return;}
     const w=free.sort((a,z)=>this.dist(a,b)-this.dist(z,b)||a.id-z.id)[0];w.state='build';w.site=b;w.timer=0;w.tree=null;w.hunt=null;
   }
@@ -833,9 +890,10 @@ export class Sim {
   // with the ring of street round it, the door and the three cells before it, each mine with two cells round it, the
   // forecourt and one cell round it, every planned street tile, the roads, the camps, the river, bridges and isle, and
   // anything outside the town's own clearing (TOWN.edge from its own map edge).
-  homeBan() {
-    if (this.homeBanMask) return this.homeBanMask;
-    const ban = this.homeBanMask = new Uint8Array(W * H), M = this.map;
+  homeBan(forWalls=false) {
+    const key=forWalls?'wallBanMask':'homeBanMask',edge=TOWN.edge+(forWalls?WALL.forward:0);
+    if(this[key])return this[key];
+    const ban=this[key]=new Uint8Array(W*H),M=this.map;
     const mark = (x, y, w, h, r = 0) => { for (let j = -r; j < h + r; j++) for (let i = -r; i < w + r; i++) if (inside(x + i, y + j)) ban[idx(x + i, y + j)] = 1; };
     for (const s of [0, 1]) for (const [t, pts] of Object.entries(this.layout.plots[s])) for (const [x, y] of pts) {
       const d = BUILDINGS[t], o = this.door({ type: t, x, y, w: d.w, h: d.h }), dx = Math.floor(o.x), dy = Math.floor(o.y);
@@ -847,7 +905,7 @@ export class Sim {
     for (let c = 0; c < W * H; c++) if (this.square[c] || this.streetParent[c] >= 0) ban[c] = 1;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const c = idx(x, y);
-      if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1 || (x >= TOWN.edge && x < W - TOWN.edge) || M.lane[c] < 2.6 || M.bridge[c] || M.isle[c] || M.cells[c] === WATER) ban[c] = 1;
+      if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1 || (x >= edge && x < W - edge) || M.lane[c] < 2.6 || M.bridge[c] || M.isle[c] || M.cells[c] === WATER) ban[c] = 1;
       else if (CAMPS.some(k => Math.hypot(k.x - x - 0.5, k.y - y - 0.5) < 5)) ban[c] = 1;
     }
     return ban;
@@ -969,7 +1027,7 @@ export class Sim {
     for(let i=0;i<at.access.length-1;i++){
       const c=at.access[i];this.streetParent[c]=at.access[i+1];if(!this.layout.streets.includes(c))this.layout.streets.push(c);
     }
-    this.homeBanMask=null;
+    this.homeBanMask=this.wallBanMask=null;
     this.buildings.push(b); this.changed();const door=this.door(b);this.orderStreetAccess(b,idx(door.x|0,door.y|0));
     return b;
   }
@@ -2356,7 +2414,7 @@ export class Sim {
       }
     }
   }
-  resumeGather(u){u.state=u.kind?'gather':'idle';u.site=null;u.timer=0;u.paveCell=null;}
+  resumeGather(u){this.cancelWallMove(u);u.state=u.kind?'gather':'idle';u.site=null;u.timer=0;u.paveCell=null;}
   repairBuilding(u,dt) {
     const S=this.sides[u.s],b=u.site;
     if(!b||b.s!==u.s||!b.done||b.hp<=0||b.hp>=b.max){this.resumeGather(u);return;}
@@ -3045,6 +3103,7 @@ export class Sim {
 
   stepWorker(u, dt) {
     const S = this.sides[u.s];
+    if(u.wallMove&&(u.state!=='build'||u.site!==u.wallMove.old))this.cancelWallMove(u);
     if(u.care&&u.state!=='gather'){u.care=null;u.anchor=false;} // a real job, site, repair or campaign always wins
     if (u.feastWorker&&u.watch)return this.watchStep(u,dt);
     if (u.state === 'march') return this.stepFollower(u, dt);
@@ -3054,6 +3113,7 @@ export class Sim {
     if(u.state==='repair') { if(u.site?.type==='wall'&&this.takeCover(u,S,dt))return; return this.repairBuilding(u,dt); }
     if (u.state === 'pave') return this.stepPave(u, dt);
     if (u.state === 'build') {
+      if(u.wallMove)return this.stepWallMove(u,dt);
       const b = u.site;
       if (!b || b.hp <= 0 || b.done) { u.state = u.kind ? 'gather' : 'idle'; u.site = null;u.pierWork=null; return; }
       if(b.type==='wall'&&this.takeCover(u,S,dt))return;
@@ -3066,7 +3126,7 @@ export class Sim {
       const g = Math.max(0,Math.min(dt / SPEC(b.type).time,limit-b.progress));
       b.progress += g; b.hp = Math.min(b.max, b.hp + b.max * 0.9 * g);
       if (u.cd <= 0) { u.cd = 0.7; u.swing = 0.35; this.emit('tap', { x: u.x, y: u.y }); }
-      if (b.progress >= 1&&ready) { b.accessWaiting=false;b.done = true; if(b.type!=='wall')this.sides[b.s].built.add(b.type); this.planStreet(b); this.emit('built', { s: b.s, building: b.type, x: this.cx(b), y: this.cy(b) }); }
+      if (b.progress >= 1&&ready) { b.accessWaiting=false;b.done = true; if(b.type==='wall')b.wallBuiltAt=this.time;else this.sides[b.s].built.add(b.type); this.planStreet(b); this.emit('built', { s: b.s, building: b.type, x: this.cx(b), y: this.cy(b) }); }
       else if(!ready&&b.progress>=limit)this.resumeGather(u);
       return;
     }
