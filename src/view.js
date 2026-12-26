@@ -7,12 +7,26 @@ import { W, H, TREE, idx, rng, distToLane, riverX, riverHalf, LANES } from './ma
 import { GOOD, RULES } from './data.js';
 import { dress } from './dress.js';
 import { shore } from './shore.js';
+import * as WX from './weather.js';
 
 const PITCH = 0.92, PAD = 9, DAY = 210, KEEP_TOP = 4.4; // keep roofline in world units, for picking
 export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : 2.4; // drawn height of each building, for picking and markers
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
 const blightAt = (x, y) => smooth(-2.5, 3.5, x - riverX(y));
+const DUSK = new THREE.Color(1, 0.5, 0.25), COOL_SUN = new THREE.Color('#9db4d8'), COOL_HEMI = new THREE.Color('#8da6d1'), FLASH_TINT = new THREE.Color(0.76, 0.86, 1), STORM_WATER = new THREE.Color(0.62, 0.7, 0.8);
+// One static quad for every rain streak or splash, x across and y along; each instance places itself in the shader.
+function quadPool(y0, n, attrs) {
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute([-0.5, y0, 0, 0.5, y0, 0, -0.5, y0 + 1, 0, 0.5, y0 + 1, 0], 3)); g.setIndex([0, 1, 2, 2, 1, 3]);
+  const r = rng(WX.WEATHER_SEED + 1); // the pool's fixed layout; each match shifts it by the weather's seedPhase
+  for (const [name, k] of attrs) g.setAttribute(name, new THREE.InstancedBufferAttribute(Float32Array.from({ length: n * k }, r), k));
+  g.instanceCount = 0; return g;
+}
+function weatherMesh(geo, uniforms, vertexShader, fragmentShader) {
+  const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, transparent: true, depthWrite: false }));
+  m.frustumCulled = false; m.visible = false; m.raycast = () => {}; return m;
+}
 
 export class View {
   constructor(canvas) {
@@ -33,11 +47,37 @@ export class View {
     this.look = { x: W / 2, y: H / 2 }; this.goal = { x: W / 2, y: H / 2 }; this.zoom = 21; this.auto = true;
     this.ray = new THREE.Raycaster(); this.box = new THREE.Box3(); this.v3 = new THREE.Vector3(); this.cue = false; this.cues = new Set(); // cues: ids of the player's buildings with an upgrade to buy now
     this.pixel = 3; this.bits = []; this.flashes = []; this.heat = []; this.shake = 0; this.t = 0; this.nextCut = 0; this.sway = [];
+    this.initWeather();
+  }
+  // ---------- weather (cosmetic only: its own dice, never the sim's; see weather.js) ----------
+  initWeather() {
+    let calm = false; try { const q = matchMedia('(prefers-reduced-motion: reduce)'); calm = q.matches; q.addEventListener?.('change', e => { this.weatherOpts.reducedMotion = e.matches; }); } catch { /* no matchMedia: full motion */ }
+    this.weatherOpts = { enabled: true, reducedFlashes: false, reducedMotion: calm };
+    this.wL = {}; this.swayT = 0; this.caps = { rain: WX.CAPS.rain[0], splash: WX.CAPS.splash[0] };
+    this.wU = { uWet: { value: 0 }, uRain: { value: 0 }, uLightning: { value: 0 }, uTime: { value: 0 }, uSway: { value: new THREE.Vector2() }, uSwayT: { value: 0 } };
+    const v2 = () => ({ value: new THREE.Vector2() }), f = v => ({ value: v });
+    this.rainU = { uLook: v2(), uBox: v2(), uDrift: v2(), uWind: v2(), uRes: v2(), uClock: f(0), uLen: f(0.6), uCot: f(1 / Math.tan(PITCH)),
+      uColDay: f(new THREE.Color('#b8cceb')), uColNight: f(new THREE.Color('#7ea8d8')), uNight: f(0), uAlpha: f(0) };
+    this.rain = weatherMesh(quadPool(0, WX.CAPS.rain[0], [['aSeed', 4], ['aMisc', 1]]), this.rainU, WX.RAIN_VERT, WX.RAIN_FRAG);
+    this.riverTex = new THREE.DataTexture(new Uint8Array(64 * 4), 64, 1); this.riverTex.magFilter = this.riverTex.minFilter = THREE.NearestFilter;
+    this.splashU = { uLook: v2(), uBox: v2(), uRiverX: v2(), uRiverZ: f(new THREE.Vector2(-PAD, H + PAD * 2)), uClock: f(0), uSeedPhase: f(0), uRain: f(0), uSwell: f(0),
+      uHalf: f(riverHalf), uPitch: f(Math.sin(PITCH)), uTexel: f(0.07), uRiver: f(this.riverTex), uColGround: f(new THREE.Color('#9fb4d4')), uColWater: f(new THREE.Color('#aadcf8')), uAlpha: f(0) };
+    this.splash = weatherMesh(quadPool(-0.5, WX.CAPS.splash[0], [['aSeed', 4]]), this.splashU, WX.SPLASH_VERT, WX.SPLASH_FRAG);
+    this.scene.add(this.rain, this.splash);
+    const lit = this.fixed.box.m.material; // shared by every fixed batch that is lit: trees and bridges only
+    lit.onBeforeCompile = s => {
+      Object.assign(s.uniforms, { uSway: this.wU.uSway, uSwayT: this.wU.uSwayT });
+      s.vertexShader = WX.SWAY_DECL + s.vertexShader.replace('#include <project_vertex>', THREE.ShaderChunk.project_vertex.replace('mvPosition = modelViewMatrix', WX.SWAY_MAIN + 'mvPosition = modelViewMatrix'));
+    };
+    lit.customProgramCacheKey = () => 'strgl-sway';
   }
 
   load(sim) {
     this.sim = sim; this.bits = []; this.flashes = []; this.heat = []; this.sway = [];
-    if (this.ground) { this.scene.remove(this.ground, this.water); this.ground.geometry.dispose(); this.ground.material.map.dispose(); }
+    if (this.ground) { this.scene.remove(this.ground, this.water); this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose(); }
+    this.weather = new WX.Weather(rng(sim.map.seed + WX.WEATHER_SEED)); this.weather.mix = this.weatherOpts.enabled ? 1 : 0;
+    const T = WX.riverTable(riverX, -PAD, H + PAD * 2); this.riverTex.image.data.set(T.data); this.riverTex.needsUpdate = true; this.splashU.uRiverX.value.set(T.min, T.range);
+    this.splashU.uSeedPhase.value = this.weather.seedPhase;
     this.makeGround(); this.plant();
   }
 
@@ -62,20 +102,24 @@ export class View {
     g.putImageData(im, 0, 0);
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = 4;
     const geo = new THREE.PlaneGeometry(W + PAD * 2, H + PAD * 2, (W + PAD * 2) * 2, (H + PAD * 2) * 2); geo.rotateX(-Math.PI / 2); geo.translate(W / 2, 0, H / 2);
-    const P = geo.attributes.position;
+    const P = geo.attributes.position, shore = new Float32Array(P.count);
     for (let i = 0; i < P.count; i++) {
-      const x = P.getX(i), z = P.getZ(i), d = Math.abs(x - riverX(z)) - riverHalf;
+      const x = P.getX(i), z = P.getZ(i), d = Math.abs(x - riverX(z)) - riverHalf; shore[i] = d;
       P.setY(i, -0.9 * (1 - smooth(-0.7, 0.35, d)) + (d > 1.5 && distToLane(x, z) > 3 ? n(x, z) * 0.05 : 0));
     }
-    geo.computeVertexNormals();
-    this.ground = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: tex })); this.ground.receiveShadow = true;
-    this.waterU ||= { t: { value: 0 }, sun: { value: new THREE.Color() } };
+    geo.computeVertexNormals(); geo.setAttribute('aShore', new THREE.BufferAttribute(shore, 1));
+    const mat = new THREE.MeshLambertMaterial({ map: tex });
+    mat.onBeforeCompile = s => { // wet ground and puddles; the uniforms are shared, so a reload keeps them
+      Object.assign(s.uniforms, { uWet: this.wU.uWet, uRain: this.wU.uRain, uLightning: this.wU.uLightning, uTime: this.wU.uTime });
+      s.vertexShader = WX.GROUND_VERT_DECL + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WX.GROUND_VERT_MAIN);
+      s.fragmentShader = WX.GROUND_FRAG_DECL + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + WX.GROUND_FRAG_MAIN);
+    };
+    mat.customProgramCacheKey = () => 'strgl-wet-ground';
+    this.ground = new THREE.Mesh(geo, mat); this.ground.receiveShadow = true;
+    this.waterU ||= { sun: { value: new THREE.Color() }, flow: { value: 0 }, rain: { value: 0 }, flash: { value: 0 }, wind: { value: new THREE.Vector2() } };
     this.water ||= new THREE.Mesh(new THREE.PlaneGeometry(14, H + PAD * 2).rotateX(-Math.PI / 2).translate(W / 2, -0.3, H / 2), new THREE.ShaderMaterial({
       uniforms: this.waterU, vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: `varying vec3 p; uniform float t; uniform vec3 sun; void main(){
-        vec2 q = floor(p.xz * 6.) / 6.; float a = sin(q.x * 3. + sin(q.y * 1.6 + t * .7) * 1.5) + sin(q.y * 3.4 - t * 1.6 + sin(q.x * 2.) * 1.2);
-        vec3 c = mix(vec3(.018,.075,.25), vec3(.035,.16,.42), smoothstep(-1.2, 1., a)); c = mix(c, vec3(.3,.58,.85), step(1.72, a));
-        gl_FragColor = vec4(c * sun, 1.); }` }));
+      fragmentShader: WX.WATER_FRAG }));
     this.scene.add(this.ground, this.water);
   }
   // Trees and bridges only change when lumber is felled.
@@ -104,6 +148,7 @@ export class View {
     const dpr = window.devicePixelRatio || 1, px = this.pixel ? Math.max(1, Math.round(this.pixel * dpr)) : 1;
     const lw = Math.max(2, Math.ceil(w * dpr / px)), lh = Math.max(2, Math.ceil(h * dpr / px));
     this.r.setPixelRatio(1); this.r.setSize(lw, lh, false); this.pix.setSize(lw, lh); this.lw = lw; this.lh = lh;
+    const small = +(Math.min(w, h) <= 520 || this.pixel >= 4); this.caps.rain = WX.CAPS.rain[small]; this.caps.splash = WX.CAPS.splash[small]; this.rainU.uRes.value.set(lw, lh);
     this.canvas.style.width = lw * px / dpr + 'px'; this.canvas.style.height = lh * px / dpr + 'px';
     const u = this.pix.post.uniforms; u.usePal.value = u.outline.value = this.pixel ? 1 : 0;
     this.setZoom(this.zoom);
@@ -215,10 +260,14 @@ export class View {
     // Sunrise to moonlight and back.
     const ph = ((sim.time + 30) % DAY) / DAY, day = smooth(0, 0.08, ph) * (1 - smooth(0.62, 0.74, ph)), dusk = Math.max(smooth(0.5, 0.64, ph) * (1 - smooth(0.68, 0.76, ph)), smooth(0.96, 1, ph) + 1 - smooth(0, 0.1, ph)), night = 1 - day;
     this.night = night;
-    const sc = this.sun.color.setRGB(lerp(0.36, 1, day), lerp(0.5, 0.93, day), lerp(1, 0.78, day)); sc.lerp(new THREE.Color(1, 0.5, 0.25), dusk * 0.5);
-    this.sun.intensity = lerp(2.5, 3.5, day);
-    this.hemi.intensity = lerp(1.5, 1.5, day); this.hemi.color.setRGB(lerp(0.3, 0.72, day), lerp(0.4, 0.82, day), 1);
-    this.waterU.t.value = t; this.waterU.sun.value.setRGB(lerp(0.4, 1, day), lerp(0.45, 1, day), lerp(0.7, 1, day));
+    const w = this.weather.step(dt, this.weatherOpts), fx = w.fx, L = WX.lightFactors(fx, day, this.wL);
+    const sc = this.sun.color.setRGB(lerp(0.36, 1, day), lerp(0.5, 0.93, day), lerp(1, 0.78, day)); sc.lerp(DUSK, dusk * 0.5).lerp(COOL_SUN, L.cool).lerp(FLASH_TINT, L.flashTint);
+    this.sun.intensity = lerp(2.5, 3.5, day) * L.sun + L.flashSun;
+    this.hemi.intensity = lerp(1.5, 1.5, day) * L.hemi + L.flashHemi; this.hemi.color.setRGB(lerp(0.3, 0.72, day), lerp(0.4, 0.82, day), 1).lerp(COOL_HEMI, L.cool);
+    const WU = this.waterU; WU.sun.value.setRGB(lerp(0.4, 1, day), lerp(0.45, 1, day), lerp(0.7, 1, day)).lerp(STORM_WATER, L.cool).multiplyScalar(lerp(1, L.sun, 0.7));
+    WU.flow.value = w.wavePhase; WU.rain.value = fx.rain; WU.flash.value = fx.flash; WU.wind.value.set(fx.windX, fx.windZ); this.water.position.y = fx.swell * 0.03; // at most 0.03, far below the bridge decks
+    const U = this.wU; U.uWet.value = fx.wet; U.uRain.value = fx.rain; U.uLightning.value = fx.flash; U.uTime.value = w.splashClock;
+    this.swayT += dt * fx.flow * 2; U.uSwayT.value = this.swayT; U.uSway.value.set(fx.windX, fx.windZ).multiplyScalar(0.07);
 
     // Camera, snapped to whole texels so pixels do not crawl.
     this.director();
@@ -232,6 +281,17 @@ export class View {
     if (S.right !== reach) { S.left = S.bottom = -reach; S.right = S.top = reach; S.near = 1; S.far = 110; S.updateProjectionMatrix(); }
     this.sun.target.position.set(Math.round(lx / st) * st, 0, Math.round(lz / st) * st);
     this.sun.position.set(this.sun.target.position.x + Math.sin(az) * 30, 38, this.sun.target.position.z + 16);
+    // Rain and splashes: at most two extra draws, and none at all while it is dry.
+    const box = [2 * hw + 6, this.zoom / sp + 8], rn = WX.rainCount(this.caps.rain, fx.rain);
+    this.rain.visible = rn > 0; this.splash.visible = fx.rain > 0.12;
+    if (this.rain.visible) {
+      const R = this.rainU; this.rain.geometry.instanceCount = rn; R.uLook.value.set(lx, lz); R.uBox.value.set(...box); R.uWind.value.set(fx.windX, fx.windZ);
+      R.uDrift.value.set(w.driftX + w.seedPhase * 7, w.driftZ + w.seedPhase * 3); R.uClock.value = w.rainClock + w.seedPhase; R.uNight.value = night; R.uAlpha.value = lerp(0.38, 0.32, night) * (0.6 + 0.4 * fx.rain);
+    }
+    if (this.splash.visible) {
+      const Q = this.splashU; this.splash.geometry.instanceCount = this.caps.splash; Q.uLook.value.set(lx, lz); Q.uBox.value.set(box[0] - 6, box[1] - 8);
+      Q.uClock.value = w.splashClock; Q.uRain.value = fx.rain; Q.uSwell.value = fx.swell; Q.uTexel.value = tx; Q.uAlpha.value = lerp(0.5, 0.4, night) * fx.rain;
+    }
 
     const lamps = this.flashes.map(f => ({ ...f, power: f.power * (1 - f.age / f.life) }));
     // Buildings
@@ -239,9 +299,9 @@ export class View {
     for (const b of sim.buildings) {
       drawBuilding(p, b, t, night);
       const bx = b.x + b.w / 2, bz = b.y + b.h / 2, f = b.hp / b.max;
-      if (b.done && f < 0.55 && Math.random() < dt * 14 * (1 - f)) { const o = { x: bx + (Math.random() - 0.5) * b.w * 0.7, y: 1 + Math.random(), z: bz + 0.3 }; this.bit({ ...o, vy: 1.4, life: 0.6, c: '#ff8a2a', k: 'glow', size: 0.2 }); this.bit({ ...o, vy: 1.1, life: 1.6, c: '#3a3646', size: 0.3 }); }
-      if (b.done && b.type === 'farm' && Math.random() < dt * 1.2) this.bit({ x: bx + 0.5, y: 1.9, z: bz - 0.5, vy: 0.7, vx: 0.25, life: 1.8, c: '#a5a5b1', size: 0.16 });
-      if (b.done && b.type === 'tavern' && Math.random() < dt * 2.2) this.bit({ x: bx + 0.45, y: 2.2, z: bz - 0.5, vy: 0.75, vx: 0.2, life: 1.9, c: '#b3aeb8', size: 0.17 });
+      if (b.done && f < 0.55 && Math.random() < dt * 14 * (1 - f)) { const o = { x: bx + (Math.random() - 0.5) * b.w * 0.7, y: 1 + Math.random(), z: bz + 0.3 }; this.bit({ ...o, vy: 1.4, life: 0.6, c: '#ff8a2a', k: 'glow', size: 0.2 }); this.bit({ ...o, vy: 1.1, life: 1.6, c: '#3a3646', size: 0.3, wind: 1 }); }
+      if (b.done && b.type === 'farm' && Math.random() < dt * 1.2) this.bit({ x: bx + 0.5, y: 1.9, z: bz - 0.5, vy: 0.7, vx: 0.25 * (1 - fx.wind), life: 1.8, c: '#a5a5b1', size: 0.16, wind: 1 });
+      if (b.done && b.type === 'tavern' && Math.random() < dt * 2.2) this.bit({ x: bx + 0.45, y: 2.2, z: bz - 0.5, vy: 0.75, vx: 0.2 * (1 - fx.wind), life: 1.9, c: '#b3aeb8', size: 0.17, wind: 1 });
       if (b.done && b.type === 'tavern' && night > 0.3) lamps.push({ x: bx - 0.3, y: 1, z: bz + 1.2, c: '#ffb860', power: 2 + night * 7 });
       if (b.done && f < 0.999) this.bar(bx, b.type === 'keep' ? 4.6 : b.type === 'tower' ? 3.5 : 2.6, bz, b.w * 0.8, f, b.s);
       if (this.cues.has(b.id) && b.s === this.me) { // an upgrade here can be bought now: a small outlined exclamation mark above the roof
@@ -300,7 +360,7 @@ export class View {
     for (const f of sim.fires) { if (Math.random() < dt * 26) { const a = Math.random() * 6.28, q = Math.random() * f.r; this.bit({ x: f.x + Math.cos(a) * q, y: 0.1, z: f.y + Math.sin(a) * q, vy: 1.3, life: 0.5, c: Math.random() < 0.4 ? '#ffc23a' : '#ff6a1c', k: 'glow', size: 0.17 }); } lamps.push({ x: f.x, y: 0.6, z: f.y, c: '#ff6a20', power: 5 }); }
     // Particles
     for (const b of this.bits) {
-      b.age += dt; b.vy -= b.g * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; if (b.y < 0.05) { b.y = 0.05; b.vy = 0; b.vx *= 0.8; b.vz *= 0.8; }
+      b.age += dt; b.vy -= b.g * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; if (b.wind) { b.x += fx.windX * 0.9 * dt; b.z += fx.windZ * 0.9 * dt; } if (b.y < 0.05) { b.y = 0.05; b.vy = 0; b.vx *= 0.8; b.vz *= 0.8; } // only smoke drifts
       const s = b.size * (1 - 0.7 * b.age / b.life); p.at(b.x, b.y, b.z);
       if (b.heart) p.at(b.x, b.y, b.z, 0, 1, -PITCH).put(b.k, -s * 0.55, s * 0.5, 0, s * 1.1, s * 1.1, s, b.c).put(b.k, s * 0.55, s * 0.5, 0, s * 1.1, s * 1.1, s, b.c).put(b.k, 0, 0, 0, s * 2.2, s, s, b.c).put(b.k, 0, -s * 0.8, 0, s * 1.1, s * 0.8, s, b.c);
       else if (b.bang) p.at(b.x, b.y, b.z, 0, 1, -PITCH).put(b.k, 0, s * 1.3, 0, s, s * 2.6, s, b.c).put(b.k, 0, -s * 0.9, 0, s, s, s, b.c);

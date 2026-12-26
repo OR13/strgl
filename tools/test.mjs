@@ -10,6 +10,7 @@ import { SOCIAL } from '../src/social.js';
 import { PETS } from '../src/pets.js';
 import { CIV } from '../src/civilians.js';
 import { readFileSync, readdirSync } from 'node:fs';
+import * as WX from '../src/weather.js';
 
 const run = (g, secs) => { for (let i = 0; i < secs * 20 && g.winner < 0; i++) { g.step(); g.events.length = 0; } return g; };
 const tests = {
@@ -1356,6 +1357,58 @@ const tests = {
         assert.ok(Math.abs(x - riverX(z)) - riverHalf >= -0.25, 'shore props never reach deep water');
       }
     }
+  },
+  'weather is seeded, repeatable and never touches the match'() {
+    const src = readFileSync(new URL('../src/weather.js', import.meta.url), 'utf8'), view = readFileSync(new URL('../src/view.js', import.meta.url), 'utf8');
+    assert.ok(!/^\s*import\b/m.test(src) && !/Math\.random|document|window/.test(src), 'weather.js is pure and rolls only its own dice');
+    assert.ok(view.includes('rng(sim.map.seed + WX.WEATHER_SEED)') && !/seed \+ 901\b/.test(view), 'view seeds the weather from its own offset');
+    for (const [f, k] of readdirSync(new URL('../src', import.meta.url)).flatMap(f => [...readFileSync(new URL('../src/' + f, import.meta.url), 'utf8').matchAll(/seed \+ (\d+)/g)].map(m => [f, +m[1]]))) assert.notEqual(k, WX.WEATHER_SEED, f);
+    const sim = readFileSync(new URL('../src/sim.js', import.meta.url), 'utf8'); assert.ok(!/weather/i.test(sim), 'the simulation knows nothing of the weather');
+    const play = (seed, o) => { const w = new WX.Weather(rng(seed + WX.WEATHER_SEED)), sig = []; for (let i = 0; i < 600 * 60; i++) { w.step(1 / 60, o); if (i % 600 === 0) sig.push(w.sig()); } return sig.join('|'); };
+    assert.equal(play(7), play(7)); assert.notEqual(play(7), play(8));
+    const a = run(new Sim({ seed: 9 }), 120), b = new Sim({ seed: 9 }), w = new WX.Weather(rng(9 + WX.WEATHER_SEED));
+    for (let i = 0; i < 120 * 20 && b.winner < 0; i++) { w.step(0.05); b.step(); b.events.length = 0; }
+    assert.equal(JSON.stringify([a.units.map(u => [u.x, u.y, u.hp]), a.sides.map(s => s.gold)]), JSON.stringify([b.units.map(u => [u.x, u.y, u.hp]), b.sides.map(s => s.gold)]));
+  },
+  'weather opens calm, storms rarely and flashes softly'() {
+    let storms = 0, flashes = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const w = new WX.Weather(rng(seed + WX.WEATHER_SEED)), seen = [w.state], at = [];
+      assert.ok(['clear', 'breezy'].includes(w.state) && w.until >= WX.CALM_GRACE && w.wetness === 0);
+      for (let i = 0; i < 1800 * 20; i++) {
+        const was = w.state; w.step(0.05);
+        if (w.state !== was) seen.push(w.state);
+        if (w.justFlashed) { assert.equal(w.state, 'storm', 'lightning only in a storm'); at.push(w.time); }
+        assert.ok(w.flash >= 0 && w.flash <= 1 && w.fx.swell * 0.03 <= 0.03 && w.wetness <= 1);
+      }
+      for (let i = 1; i < seen.length; i++) assert.ok(!(seen[i] === 'storm' && seen[i - 1] === 'storm'), 'no storm follows a storm');
+      for (let i = 1; i < at.length; i++) if (at[i] - at[i - 1] < WX.FLASH_GAP[0]) assert.fail(`flashes ${at[i] - at[i - 1]}s apart, seed ${seed}`);
+      for (const t of at) assert.ok(at.filter(u => u >= t && u < t + 60).length <= 3, 'at most three flashes a minute');
+      storms += seen.filter(s => s === 'storm').length; flashes += at.length;
+    }
+    assert.ok(storms > 0 && flashes > 0, 'storms do happen');
+    let peak = 0, falls = false; for (let t = 0; t <= WX.FLASH_LEN + 0.1; t += 0.005) { const v = WX.flashPulse(t); if (v < peak - 1e-9) falls = true; else if (falls && v > peak + 1e-9) assert.fail('a second flicker'); peak = falls ? v : Math.max(peak, v); }
+    assert.equal(WX.flashPulse(0), 0); assert.equal(WX.flashPulse(WX.FLASH_LEN), 0);
+  },
+  'weather survives frame spikes and its switches keep the same sky'() {
+    const pair = () => [new WX.Weather(rng(3 + WX.WEATHER_SEED)), new WX.Weather(rng(3 + WX.WEATHER_SEED))];
+    let [a, b] = pair(); a.step(5); b.step(0.1); assert.equal(a.sig(), b.sig(), 'a long frame is clamped');
+    [a, b] = pair(); const c = new WX.Weather(rng(3 + WX.WEATHER_SEED)); let lit = 0;
+    for (let i = 0; i < 3000 * 20; i++) { a.step(0.05); b.step(0.05, { reducedFlashes: true }); c.step(0.05, { enabled: false }); assert.equal(b.flash, 0); lit = Math.max(lit, a.flash); }
+    assert.ok(lit > 0.5); assert.equal(a.flashCount, b.flashCount); assert.equal(a.state, c.state); assert.equal(a.until, c.until);
+    for (const [k, v] of Object.entries(c.fx)) assert.ok(v === (k === 'dim' ? 1 : 0), `switched off, nothing is drawn: ${k}`);
+    const d = new WX.Weather(rng(3 + WX.WEATHER_SEED)); let last = 0; for (let i = 0; i < 2000; i++) { d.step(0.05, { reducedMotion: true }); assert.equal(d.flash, 0); assert.ok(d.wavePhase > last); last = d.wavePhase; }
+  },
+  'weather light, rain and river tables stay in bounds'() {
+    const L = WX.lightFactors({ dim: WX.STATES.storm.cloudDim, flash: 1 }, 0, {});
+    assert.ok(L.sun >= 0.85 && L.hemi >= 0.84 && L.flashSun <= 0.3 && L.cool <= 0.35, 'a night storm stays readable and its flash soft');
+    const D = WX.lightFactors({ dim: 1, flash: 0 }, 1, {}); assert.ok(D.sun === 1 && D.hemi === 1 && D.cool === 0 && D.flashSun === 0, 'clear sky leaves the light alone');
+    assert.equal(WX.rainCount(WX.CAPS.rain[0], 0), 0); assert.equal(WX.rainCount(WX.CAPS.rain[0], 1), WX.CAPS.rain[0]); assert.ok(WX.CAPS.rain[0] <= 260 && WX.CAPS.splash[0] <= 48, 'sparse pools');
+    const T = WX.riverTable(riverX, -9, H + 18);
+    for (let i = 0; i < T.n; i++) { const z = -9 + (i + 0.5) / T.n * (H + 18), v = T.min + (T.data[i * 4] * 256 + T.data[i * 4 + 1]) / 65535 * T.range; assert.ok(Math.abs(v - riverX(z)) < 1e-3); }
+    const view = readFileSync(new URL('../src/view.js', import.meta.url), 'utf8');
+    assert.ok(/depthWrite: false/.test(view) && /m\.raycast = \(\) => \{\}/.test(view) && /this\.rain\.visible = rn > 0/.test(view), 'rain draws nothing while dry and is never picked');
+    for (const k of ['RAIN_VERT', 'RAIN_FRAG', 'SPLASH_VERT', 'SPLASH_FRAG', 'WATER_FRAG', 'GROUND_FRAG_MAIN']) { const g = WX[k]; assert.equal(g.split('{').length, g.split('}').length, k); assert.equal(g.split('(').length, g.split(')').length, k); }
   },
   'every asset url is versioned'() {
     const at = f => new URL('../' + f, import.meta.url), html = readFileSync(at('index.html'), 'utf8'), v = JSON.parse(readFileSync(at('package.json'), 'utf8')).version;

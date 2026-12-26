@@ -218,6 +218,13 @@ for (const [id, key, label] of [['#mute', 'on', 'Sound'], ['#music', 'music', 'M
   const b = $(id), show = () => { b.classList.toggle('on', sound[key]); b.setAttribute('aria-pressed', sound[key]); b.textContent = `${label} ${sound[key] ? 'on' : 'off'}`; };
   b.onclick = () => { set(key, !sound[key]); show(); }; show();
 }
+// Weather is cosmetic and on by default; lightning flashes can be switched off on their own. Both are remembered here.
+const wpref = k => { try { return localStorage.getItem('strgl.' + k) !== '0'; } catch { return true; } };
+for (const [id, key, label, on, apply] of [['#weather', 'weather', 'Weather', wpref('weather'), v => { view.weatherOpts.enabled = v; }], ['#flashes', 'flashes', 'Flashes', wpref('flashes'), v => { view.weatherOpts.reducedFlashes = !v; }]]) {
+  const b = $(id); let v = on;
+  const show = () => { apply(v); b.classList.toggle('on', v); b.setAttribute('aria-pressed', v); b.textContent = `${label} ${v ? 'on' : 'off'}`; };
+  b.onclick = () => { v = !v; try { localStorage.setItem('strgl.' + key, v ? 1 : 0); } catch { /* private mode: the choice lasts for this visit */ } show(); }; show();
+}
 $('#menu').onclick = () => openMenu('Paused. The towns run themselves; tap a building to choose what it learns.');
 const pickDiff = b => { rate = +b.dataset.rate; $$('#diff button').forEach(x => x.setAttribute('aria-checked', x === b)); };
 $$('#diff button').forEach(b => b.onclick = () => pickDiff(b)); pickDiff($('#diff [data-rate="1"]'));
