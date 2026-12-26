@@ -175,7 +175,7 @@ export const BUILDINGS = {
   temple: {w:2,h:2,hp:480,gold:65,wood:45,time:10,food:0},
   academy: {w:2,h:2,hp:490,gold:105,wood:75,gems:1,time:16,food:0},
   stable: {w:3,h:2,hp:560,gold:110,wood:90,time:14,food:0},
-  mill: {w:2,h:2,hp:360,gold:55,wood:45,time:10,food:0},
+  mill: {w:3,h:2,hp:360,gold:55,wood:45,time:10,food:0},
   forge: {w:2,h:2,hp:420,gold:70,wood:45,time:12,food:0},
   armory: {w:2,h:2,hp:440,gold:70,wood:55,time:12,food:0},
   guild: {w:2,h:2,hp:450,gold:85,wood:60,gems:1,time:14,food:0},

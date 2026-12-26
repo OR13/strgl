@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent } from './models.js';
+import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawFarmCrop, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent } from './models.js';
 import { islandScorch } from './habitat.js';
 export { islandScorch } from './habitat.js';
 import { drawCoastalWildlife } from './coastal-view.js';
@@ -72,7 +72,7 @@ const BEYOND = '#0c1a16'; // the clear colour; the backdrop (mountains, wood and
 export const FIXED_CAP = 28000; // instances per fixed batch (trees, bridges, crags, ground dress): room for the whole valley, checked in tools/test.mjs
 // The backdrop: lattice step and reach past the map on every side, enough for a portrait phone's far view.
 export const BACK = { step: 3, x: 150, z: 240 };
-export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : b.type === 'home' ? homeRoofHeight(b) : b.type==='dock'?1.62:b.type==='shipyard'?2.15:b.type==='navy'?2.35:b.type==='forestry'?1.91:2.4; // drawn height of each building, for picking and markers
+export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : b.type === 'home' ? homeRoofHeight(b) : b.type==='dock'?1.62:b.type==='shipyard'?2.15:b.type==='navy'?2.35:b.type==='forestry'?1.91:b.type==='mill'?3.42:2.4; // drawn height of each building, for picking and markers
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
 // Screen-relative impact locality, independent of pan and zoom. No shake beyond the central 55% of view radius.
@@ -1923,6 +1923,8 @@ export class View {
         p.at(b.x+b.w*.5,-.025,b.y+b.h*.5).box(0,0,0,b.w*.95,.12,b.h*.95,wood);
       }
       drawBuilding(p, b, t, night);
+      if(b.done&&b.type==='farm')for(const i of sim.layout.farmCrops?.[b.s]?.[b.slot]||[]){const x=i%W+.5,z=(i/W|0)+.5;drawFarmCrop(p,x,groundY(sim.map.terrain,x,z),z,b.s,(sim.map.seed+Math.imul(b.slot+1,29))>>>0);}
+
       const bx = b.x + b.w / 2, bz = b.y + b.h / 2, f = b.hp / b.max;
       if (b.done && f < 0.55 && Math.random() < dt * 14 * (1 - f)) { const o = { x: bx + (Math.random() - 0.5) * b.w * 0.7, y: 1 + Math.random(), z: bz + 0.3 }; this.bit({ ...o, vy: 1.4, life: 0.6, c: '#ff8a2a', k: 'glow', size: 0.2 }); this.bit({ ...o, vy: 1.1, life: 1.6, c: '#3a3646', size: 0.3, wind: 1 }); }
       if(b.done && b.type==='forestry' && b.s===EVIL && Math.random()<dt*2.6) {
@@ -1932,7 +1934,7 @@ export class View {
       if (b.done && b.type === 'tavern' && Math.random() < dt * 2.2) this.bit({ x: bx + 0.45, y: 2.2, z: bz - 0.5, vy: 0.75, vx: 0.2 * (1 - fx.wind), life: 1.9, c: '#b3aeb8', size: 0.17, wind: 1 });
       if (b.done && b.type === 'home' && Math.random() < dt * 0.55) { const [x,y,z]=homeVent(b); this.bit({ x: bx+x, y, z: bz+z, vy: 0.6, vx: 0.2 * (1 - fx.wind), life: 1.5, c: b.s ? '#6e6672' : '#b3aeb8', size: 0.095, wind: 1 }); } // chimney or smoke hole
       if (b.done && b.type === 'tavern' && night > 0.3) lamps.push({ x: bx - 0.3, y: 1, z: bz + 1.2, c: '#ffb860', power: 2 + night * 7 });
-      if (b.done && f < 0.999) this.bar(bx, b.type === 'keep' ? 4.6 : b.type === 'tower' ? 3.5 : b.type === 'home' ? roofOf(b)+.18 : 2.6, bz, b.w * 0.8, f, b.s);
+      if (b.done && f < 0.999) this.bar(bx, b.type === 'keep' ? 4.6 : b.type === 'tower' ? 3.5 : ['home','mill'].includes(b.type) ? roofOf(b)+.18 : 2.6, bz, b.w * 0.8, f, b.s);
       if (this.cues.has(b.id) && b.s === this.me) { // an upgrade here can be bought now: a small outlined exclamation mark above the roof
         const y = roofOf(b) + 1.1 + Math.sin(t * 3) * 0.08;
         p.at(bx, y, bz).box(0, 0.32, 0, 0.3, 0.62, 0.14, '#17141f').box(0, -0.12, 0, 0.3, 0.26, 0.14, '#17141f')

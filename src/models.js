@@ -472,7 +472,7 @@ export function drawBuilding(p, b, t, night) {
   }
   p.at(x,0,z);
   // Art is drawn for a nominal footprint (2×2, keeps 3×3, barracks/stable 3×2, towers 1×1); scale safely onto the real w×h.
-  const nom = b.type==='home'?[b.w,b.h]:b.type === 'keep' ? [3, 3] : (['barracks', 'stable', 'dock', 'shipyard'].includes(b.type)) ? [3, 2] : (b.type === 'tower' || b.type === 'home') ? [1, 1] : [2, 2];
+  const nom = b.type==='home'?[b.w,b.h]:b.type === 'keep' ? [3, 3] : (['barracks', 'stable', 'dock', 'shipyard','mill'].includes(b.type)) ? [3, 2] : (b.type === 'tower' || b.type === 'home') ? [1, 1] : [2, 2];
   if (b.w !== nom[0] || b.h !== nom[1]) p.span(b.w / nom[0], b.h / nom[1]);
   const window_ = (wx, wy, wz, w = 0.2, h = 0.28) => lit ? p.glow(wx, wy, wz, w, h, 0.06, win) : p.box(wx, wy, wz, w, h, 0.06, '#26283a');
   const door = (dx,dz,w=.5,h=.65) => {
@@ -655,7 +655,34 @@ export function drawBuilding(p, b, t, night) {
     }
     case 'range':
     case 'pikehall':
-    case 'mill':
+    case 'mill': {
+      // A full countryside mill and loading barn. Adult doorway and four large animated lattice sails
+      // share one axle; Good uses ash timber and ivory canvas, Evil's round grinder uses torn hides and iron.
+      const light=s?'#59413b':'#c5b699',dark=s?'#382d30':'#8d8679',beam=s?'#38292a':'#64492d',cap=s?'#8b4030':'#46637e',trim=s?'#4c2e2c':'#2b486f';
+      p.put('drum',-.28,.08,0,2.8,.14,1.84,dark);
+      p.put('drum',-.42,.78,-.2,1.59,1.38,1.37,light).put('drum',-.42,.22,-.2,1.76,.2,1.53,dark);
+      for(const h of [.48,1.22])p.put('drum',-.42,h,-.2,1.64,.09,1.41,dark);
+      p.put('drum',-.42,1.71,-.2,1.43,.77,1.28,s?'#5a3e35':'#aa885c');
+      for(const px of [-.98,.10])p.box(px,1.69,.27,.09,.73,.11,beam);
+      p.put('drum',-.42,2.16,-.2,1.66,.17,1.47,trim).put('cone',-.42,2.53,-.2,1.61,.71,1.42,cap);
+      p.put('cone',-.42,2.90,-.2,.73,.42,.68,trim);
+      if(s){horn(p,-.94,2.39,-.14,.14,.62,.44,'#d6c3a1');horn(p,.1,2.39,-.14,.14,.62,-.44,'#d6c3a1');}
+      // A low timber store extends to the real southern loading doorway.
+      if(s){p.put('drum',.61,.57,.1,1.43,1.05,1.48,'#664a3c');hideCap(.61,1.11,.1,1.57,.61,1.63,'#795140','#493333');}
+      else{p.box(.59,.62,.03,1.4,1.10,1.52,light);gable(.59,1.18,.03,1.52,.55,1.65,cap,trim);}
+      p.box(.49,.12,.79,1.48,.16,.32,dark);door(0,.85,.55,.98);window_(.88,.8,.82,.28,.27);
+      p.box(-.42,2.02,.52,.23,.21,.22,beam).put('drum',-.42,2.02,.67,.3,.11,.3,s?'#895e4a':'#a17f53',Math.PI/2);
+      for(let i=0;i<4;i++){
+        const a=t*.62+i*Math.PI/2,sx=-.42+Math.sin(a)*.63,sy=2.02+Math.cos(a)*.63;
+        p.box(sx,sy,.71,.075,1.23,.075,beam,0,0,-a);
+        for(const pos of [.34,.63,.89]){
+          const x=-.42+Math.sin(a)*pos,y=2.02+Math.cos(a)*pos;
+          p.box(x,y,.75,.33,.13,.065,beam,0,0,-a).box(x+Math.cos(a)*.036,y-Math.sin(a)*.036,.79,.255,.16,.035,s?(pos>.7?'#9a5940':'#754138'):'#e9dbb9',0,0,-a);
+        }
+      }
+      for(const [px,pz,k]of [[1.12,.51,.37],[.86,.68,.34],[-1.10,.58,.30]])p.put('blob',px,k*.50,pz,k,k,k*.8,s?'#80684b':'#c3a46c');
+      p.put('drum',1.13,.25,-.57,.28,.46,.27,beam).put('drum',1.13,.18,-.57,.30,.055,.29,dark);break;
+    }
     case 'forge':
     case 'armory':
     case 'guild':
@@ -663,7 +690,7 @@ export function drawBuilding(p, b, t, night) {
       const kind=b.type;
       const GOOD=s===0;
       // Foundation meets the terrain; style follows the building (round bases for round halls, packed earth for the range).
-      if(kind==='mill'||kind==='guild'||kind==='academy') p.put('drum',0,.07,0,2.0,.14,2.0,STONE2[s]);
+      if(kind==='guild'||kind==='academy') p.put('drum',0,.07,0,2.0,.14,2.0,STONE2[s]);
       else if(s && kind==='range') p.put('drum',0,.06,0,1.98,.12,1.98,'#534039');
       else if(kind==='range') p.box(0,.06,0,1.94,.12,1.94,GOOD?'#8a7a58':'#3a2e30');
       else p.box(0,.07,0,1.94,.14,1.94,STONE2[s]);
@@ -735,25 +762,6 @@ export function drawBuilding(p, b, t, night) {
           p.box(.45,.55,-.7,.6,.06,.06,WOOD);
           for(let i=0;i<(b.rack||0);i++)GOOD?p.box(.3+i*.28,.45,-.66,.05,.6,.05,'#b0793e').box(.33+i*.28,.45,-.62,.012,.56,.012,'#d8cfae'):p.box(.3+i*.28,.42,-.66,.07,.07,.5,'#3a2c28',Math.PI/2).glow(.3+i*.28,.68,-.66,.06,.06,.06,'#ff5a2a');
         }
-      }
-      if(kind==='mill'){
-        // banded stone tower, timber sail loft and a two-tier cap; the original sails and grain sacks remain
-        const roof=GOOD?['#46637e','#2d455f']:['#702a24','#431b1d'], lean=GOOD?0:-.08;
-        p.put('drum',0,.18,0,1.32,.2,1.32,STONE2[s]);
-        p.put('drum',0,.72,0,1.18,1.12,1.18,STONE[s]);
-        p.put('drum',0,1.52,0,1.1,.52,1.1,GOOD?'#a17e52':'#4b3938');
-        p.put('drum',0,1.25,0,1.24,.12,1.24,GOOD?BEAM[0]:IRON);
-        for(const px of [-.34,.34]) p.box(px,1.52,.48,.07,.52,.07,BEAM[s]);
-        p.box(.5,1.52,0,.07,.52,.1,BEAM[s]);
-        p.put('drum',lean,1.83,0,1.4,.12,1.4,GOOD?BEAM[0]:IRON);
-        p.put('cone',lean,2.04,0,1.38,.4,1.38,roof[0]);
-        p.put('cone',lean,2.27,0,.78,.36,.78,roof[1]);
-        door(0,.6,.38,.58); window_(0,1.52,.56,.22,.24);
-        p.box(0,1.9,.64,.16,.16,.18,GOOD?WOOD:IRON);
-        for(let i=0;i<4;i++){const a=t*.9+i*Math.PI/2,sx=Math.sin(a)*.42,sy=1.9+Math.cos(a)*.42;p.box(sx,sy,.65,.045,.84,.045,GOOD?WOOD:IRON,0,0,-a);p.box(sx,sy,.7,.13,.8,.06,GOOD?'#e8e2cf':'#c9b28a',0,0,-a);}
-        p.put('blob',.6,.35,.55,.44,.4,.44,GOOD?'#a8895c':'#7d6a4a');
-        p.put('blob',.35,.3,.72,.36,.32,.36,GOOD?'#a8895c':'#7d6a4a');
-        if(s){ horn(p,-.38,2.32,0,.08,.5,.55); horn(p,.12,2.32,0,.08,.5,-.55); p.put('drum',0,1.74,0,1.24,.08,1.24,'#8a1414'); } // the original tusks seat into the offset cap and crimson collar
       }
       if(kind==='forge'){
         // low hall + tall stone chimney, glowing furnace, brick stacks, anvil
@@ -1223,7 +1231,7 @@ export function drawBuilding(p, b, t, night) {
     }
   }
   if (b.type === 'home') home(p, b, t, lit, win);
-  if (b.w > 1 && !['keep', 'farm', 'dock', 'shipyard', 'navy', 'forestry','home'].includes(b.type)) streetProps(p.at(x, 0, z), b, t);
+  if (b.w > 1 && !['keep', 'farm', 'dock', 'shipyard', 'navy', 'forestry','home','mill'].includes(b.type)) streetProps(p.at(x, 0, z), b, t);
   p.flash = 0;
 }
 
@@ -1328,6 +1336,24 @@ function streetProps(p, b, t) {
       const f = 1 + Math.sin(t * 8 + b.id) * .2;
       p.put('drum', x, .18, z, .3, .3, .3, '#3a3236').put('drum', x, .34, z, .36, .05, .36, '#5d5866').glow(x, .42 * f, z, .2, .16 * f, .2, '#ff6a1c');
     } else for (const dz of [-.28, .28]) p.put('cone', x, .24, z + dz, .08, .48, .08, '#e3d9b8', dz * .5, 0, side * .2).put('blob', x, .5, z + dz, .1, .09, .1, '#d8cdb0');
+  }
+}
+
+// Low edible cultivation beds in real pasture cells. The fields share the actual animal roaming area;
+// their rooted crops are sufficiently short to remain traversable and carry no extra economy yield.
+export function drawFarmCrop(p,x,y,z,side,seed){
+  const row=((seed>>>4)&1)?1:0,ry=row*Math.PI/2,leaf=seed%3===0;
+  p.at(x,y+.025,z,ry);
+  for(let j=-1;j<=1;j++){
+    const dz=j*.27;
+    p.put('blob',0,.018,dz,.88,.075,.218,side?'#4d3835':'#8b633a');
+    for(let i=-1;i<=1;i++){
+      const dx=i*.28+Math.sin(seed+i*31+j*13)*.035,h=.15+.06*Math.sin(seed+i*11+j*17);
+      if(side){
+        p.put('blob',dx,h*.72,dz,.13,h*.85,.13,'#a38b71').put('blob',dx,h+.034,dz,.24,.10,.22,(seed+i+j)%3===0?'#765347':'#8d724d');
+      }else if(leaf){p.put('blob',dx,.10,dz,.22,.19,.20,'#547d39').put('blob',dx+.035,.14,dz,.13,.11,.12,'#90aa49');}
+      else{p.box(dx,h*.53,dz,.035,h,.035,'#896c36').put('blob',dx,h+.025,dz,.094,.13,.076,(seed+j)%2?'#c9a852':'#dbc165');}
+    }
   }
 }
 

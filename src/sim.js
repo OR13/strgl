@@ -96,12 +96,12 @@ export const PAVE = { secs: 3, beat: 0.6, keep: 3, giveUp: 25, rest: 12, stone: 
 // stoneWant: stock below which a town with streets waiting sends a quarryman; stonePlenty: stock at which quarrymen go
 // back to gold and wood. gemsLow: a spare hand mines gems while the stock is below this.
 export const MINING = { gold: { work: 2, load: 22 }, gems: { work: 3, load: 1.25, least: 1, most: 2 }, stone: { work: 2.4, load: 11, least: 10, most: 14 }, stoneWant: 8, stonePlenty: 30, gemsLow: 6 };
-const STREETLESS = new Set(['keep', 'farm', 'lodge', 'tower', 'dock','shipyard','navy']); // towers stand out on the roads, farms and the lodge at the forest edge; homes extend the same paid civic street tree
+const STREETLESS = new Set(['keep', 'farm', 'lodge', 'mill', 'tower', 'dock','shipyard','navy']); // mills and farms are rural; homes extend the paid civic street tree
 // A building's numbers: a hall's or trade's from BUILDINGS, a small home's from HOMES (not a hall, so not in BUILDINGS).
 export const SPEC = type => BUILDINGS[type] || (type === 'home' ? HOMES : null);
 // The town's halls and trades: every one has a lot fronting the streets. Lots of one footprint are interchangeable, and a
 // purchased hall takes the free one nearest the drill square (see claimLot).
-export const TOWN_LOTS = ['barracks', 'range', 'stable', 'tavern', 'fishery', 'pikehall', 'mill', 'bakery', 'orchard', 'temple', 'academy', 'forge', 'armory', 'guild', 'market', 'musichall'];
+export const TOWN_LOTS = ['barracks', 'range', 'stable', 'tavern', 'fishery', 'pikehall', 'bakery', 'orchard', 'temple', 'academy', 'forge', 'armory', 'guild', 'market', 'musichall'];
 // Between drills a soldier has business in town: first their own hall, then the places their trade takes them.
 const HAUNTS = { bard: ['musichall', 'tavern', 'keep'], melee: ['barracks', 'forge', 'armory', 'tavern', 'farm', 'keep'], pike: ['pikehall', 'forge', 'armory', 'tavern', 'farm', 'tower'], ranged: ['range', 'mill', 'tavern', 'farm', 'tower', 'keep'],
   caster: ['temple', 'guild', 'farm', 'tavern', 'keep'], wizard: ['academy', 'guild', 'tavern', 'mill', 'keep'], heavy: ['stable', 'forge', 'farm', 'tavern', 'armory'], hero: ['keep', 'tavern', 'tower', 'forge'] };
@@ -683,7 +683,7 @@ export class Sim {
     }
     for (const S of this.sides) for (const m of [S.mine, S.gemMine, S.stoneMine]) mark(m.x, m.y, m.w, m.h, 2);
     for (const C of this.layout.court) for (const c of courtCells(C)) mark(c % W, (c / W) | 0, 1, 1, 1);
-    for (const c of [...this.layout.streets,...(this.layout.evilGraph?.floorCells||[]),...(this.layout.mineTracks||[]).flat(),...(this.layout.forestryTracks||[]).flat(),...(this.layout.harbor||[]).flatMap(h=>h.track||[]),...(this.layout.campTrails||[]).flatMap(t=>t.cells||[]),...(this.layout.farmPastures||[]).flat(2)]) ban[c] = 1;
+    for (const c of [...this.layout.streets,...(this.layout.evilGraph?.floorCells||[]),...(this.layout.mineTracks||[]).flat(),...(this.layout.forestryTracks||[]).flat(),...(this.layout.millTracks||[]).flat(),...(this.layout.harbor||[]).flatMap(h=>h.track||[]),...(this.layout.campTrails||[]).flatMap(t=>t.cells||[]),...(this.layout.farmPastures||[]).flat(2)]) ban[c] = 1;
     for (let c = 0; c < W * H; c++) if (this.square[c] || this.streetParent[c] >= 0) ban[c] = 1;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const c = idx(x, y);
@@ -2370,7 +2370,7 @@ export class Sim {
   planStreets() {
     this.street = new Uint8Array(W * H); this.streetPlan = new Uint8Array(W * H); this.streetParent = new Int32Array(W * H).fill(-1);
     this.streetLog = []; this.streetRev = 0;
-    const planned = new Set(this.layout.streets), q = []; this.square = new Uint8Array(W * H);
+    const planned = new Set(this.layout.streets), ruralTrack=new Set((this.layout.millTracks||[]).flat().filter(i=>!planned.has(i))), q = []; this.square = new Uint8Array(W * H);
     for (const court of this.layout.court) for (const cell of courtCells(court)) {
       const u = (cell % W + .5 - court.face) * court.dir;
       if (u >= 0 && u < GARDEN.depth) continue; // the castle garden is not a free plaza
@@ -2402,7 +2402,7 @@ export class Sim {
     const connect=(S,start,gate=false)=>{
       const K=S.keep,C=S.court,kx=K.x+K.w/2,ky=K.y+K.h/2;
       const allowed=i=>{
-        if(reserved[i]||this.map.cells[i]!==OPEN||(i!==start&&gardenDirt(S,i)))return false;
+        if(reserved[i]||this.map.cells[i]!==OPEN||ruralTrack.has(i)||(i!==start&&gardenDirt(S,i)))return false;
         const x=i%W+.5,y=(i/W|0)+.5,dx=(x-kx)*C.dir,dy=Math.abs(y-ky);
         if(gate&&dx<-.65)return false; // rear gate and countryside stay earthen
         return true;

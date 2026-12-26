@@ -176,6 +176,10 @@ const RUIN_ZONE = { x: 3, y: 4 }; // past each end of the fallen span, and eithe
 export const ruinZone = (x, y) => { for (const k of RUINED) { const [bx, by, span] = BRIDGES[k]; if (Math.abs(y - by) < RUIN_ZONE.y && Math.abs(x - bx) < span / 2 + RUIN_ZONE.x) return true; } return false; };
 
 // How many of each building a town may ever raise. Where they stand is decided per match by makeLayout.
+// Keep the former compact mill's civic planning reservation while building the initial town graph.
+// It becomes a free street-front infill parcel once the actual mill is sited in the countryside.
+// This preserves established seeded hall lots instead of shifting the whole town for one rural workshop.
+const civicSpec=type=>type==='mill'?{...BUILDINGS.mill,w:2,h:2}:BUILDINGS[type];
 const SLOTS = { keep: 1, barracks: 1, stable: 1, temple: 1, pikehall: 1, range: 1, academy: 1, mill: 1, forge: 1, armory: 1, guild: 1, tavern: 1, lodge: 1, musichall: 1, bakery: 1, orchard: 1, market: 1, fishery: 1, farm: 8, forestry:1, tower: 6, dock:1, shipyard:1, navy:1 };
 export const PLOTS = Object.fromEntries(Object.entries(SLOTS).map(([t, n]) => [t, Array.from({ length: n }, (_, i) => i)]));
 // Neutral camps stand in the wild forest between each town and the river; Evil's are Good's turned half a circle.
@@ -357,7 +361,7 @@ function makeTownLayout(seed) {
     layout.groves = layout.groves.map(toMapCell); layout.streets = layout.streets.map(toMapCell);
     out.push(layout);
   }
-  const [A, B] = out, turn = ([x, y], w, h) => [W - x - w, H - y - h], dim = t => BUILDINGS[t];
+  const [A, B] = out, turn = ([x, y], w, h) => [W - x - w, H - y - h], dim = t => civicSpec(t);
   const evil = {}; for (const t in B.plots) evil[t] = B.plots[t].map(p => turn(p, dim(t).w, dim(t).h));
   const evilCourt = { face: W - B.face, axis: H - B.axis, dir: -1 };
   const evilStreets = B.streets.map(i => idx(W - 1 - i % W, H - 1 - Math.floor(i / W)));
@@ -373,7 +377,7 @@ const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, 
 function tryLayout(r, ground, LD, south, otherColumn) {
   const H = TH, inside = (x, y) => x >= 0 && y >= 0 && x < W && y < TH; // the band, not the map
   const occ = new Uint8Array(W * H), sites = [], plots = {}; // occ: 1 building, 2 forecourt, 3 copse, 4 doorstep, 5 paved street
-  const dim = type => BUILDINGS[type] || { w: 2, h: 2 };
+  const dim = type => civicSpec(type) || { w: 2, h: 2 };
   // The doorstep: the cells straight out from the middle of the door wall, kept clear for TOWN.apron cells.
   const apron = (x, y, w, h) => { const out = [], cols = w & 1 ? [x + (w >> 1)] : [x + (w >> 1) - 1, x + (w >> 1)]; for (let k = 0; k < TOWN.apron; k++) for (const c of cols) out.push([c, south ? y + h + k : y - 1 - k]); return out; };
   const put = (type, x, y) => {
@@ -669,6 +673,9 @@ export function makeMap(seed) {
   planEvilGraph(seed,layout,cells,lane,terrain);
   placeForestry(seed,layout,cells,lane,terrain);
   placeFarmPastures(seed,layout,cells,lane,terrain);
+  // The compact civic reservation is now free for street-front cottages; no civic mill remains.
+  for(const plots of layout.plots)delete plots.mill;
+  placeRuralMills(seed,layout,cells,lane,terrain);
   placeLandscapeBoulders(seed,layout,cells,lane,terrain,bridge,ruin,island);
   return { cells, bridge, ruin, isle, island, lane, seed, layout, terrain, openLanes: OPEN_LANES };
 }
@@ -682,7 +689,7 @@ function planEvilGraph(seed,layout,cells,lane,terrain) {
   const world=(x,y)=>x>=minX&&x<=maxX&&y>=minY&&y<=maxY&&inside(x,y);
   const copy=new Uint8Array(cells), occupied=new Set(), reserve=new Set(), roads=new Set(), floorCells=new Set(), pits=[], edges=[], next={...plots}, rng0=rng(seed*8563+19);
   const mark=(x,y,w,h,set,gap=0)=>{for(let dy=-gap;dy<h+gap;dy++)for(let dx=-gap;dx<w+gap;dx++)if(inside(x+dx,y+dy))set.add(idx(x+dx,y+dy));};
-  for(const [t,a] of Object.entries(plots))if(!moving.has(t))for(const [x,y]of a){const b=BUILDINGS[t];mark(x,y,b.w,b.h,occupied);mark(x,y,b.w,b.h,reserve,1);}
+  for(const [t,a] of Object.entries(plots))if(!moving.has(t))for(const [x,y]of a){const b=civicSpec(t);mark(x,y,b.w,b.h,occupied);mark(x,y,b.w,b.h,reserve,1);}
   for(const m of [layout.mine[s],layout.gemMine[s],layout.stoneMine[s]])mark(m[0],m[1],2,2,reserve,2);
   for(const i of layout.mineTracks[s])reserve.add(i);
   const portTrack=new Set(layout.harbor[s].track);for(const i of portTrack)reserve.add(i);
@@ -755,7 +762,7 @@ function planEvilGraph(seed,layout,cells,lane,terrain) {
   // Streets branch to real doors. Cluster the big halls first, then the smaller huts/trades; the pig farms come
   // last on outer pit-side ground, not in the paved circles.
   for(const t of moving){
-    const b=BUILDINGS[t],a=[];
+    const b=civicSpec(t),a=[];
     for(let n=0;n<plots[t].length;n++){
       let best=null,score=Infinity,siteR=rng(seed*1771+t.length*3751+n*17);
       for(let y=minY+1;y<maxY-b.h;y++)for(let x=minX+1;x<maxX-b.w;x++){
@@ -803,7 +810,7 @@ function placeForestry(seed,layout,cells,lane,terrain){
     const blocked=new Set(),reserved=new Set(layout.mineTracks[side]),street=new Set(layout.streets.filter(i=>(i%W<MID)===(side===0)));
     const mark=(x,y,w,h,rad,set)=>{for(let dy=-rad;dy<h+rad;dy++)for(let dx=-rad;dx<w+rad;dx++)if(inside(x+dx,y+dy))set.add(idx(x+dx,y+dy));};
     for(const [t,pts]of Object.entries(layout.plots[side]))for(const [x,y] of pts){
-      const b=BUILDINGS[t];if(!b)continue;
+      const b=civicSpec(t);if(!b)continue;
       mark(x,y,b.w,b.h,0,blocked);mark(x,y,b.w,b.h,1,reserved);
       const d=b.door||[b.w/2,b.h+.5],north=d[1]<0;
       // Keep both centre columns of a wide building's complete apron free, not just its exact door cell.
@@ -852,7 +859,7 @@ function placeFarmPastures(seed,layout,cells,lane,terrain){
   const mark=(x,y,w,h,pad,set)=>{for(let dy=-pad;dy<h+pad;dy++)for(let dx=-pad;dx<w+pad;dx++)if(inside(x+dx,y+dy))set.add(idx(x+dx,y+dy));};
   const dirs=DIRS8.slice(0,4);
   for(const [s,p]of layout.plots.entries())for(const [t,points]of Object.entries(p))if(t!=='farm')for(const [x,y]of points){
-    const b=BUILDINGS[t],d=b.door||[b.w/2,b.h+.5];
+    const b=civicSpec(t),d=b.door||[b.w/2,b.h+.5];
     mark(x,y,b.w,b.h,0,footprint);mark(x,y,b.w,b.h,1,reserve);
     const cols=b.w%2?[Math.floor(d[0])]:[Math.floor(d[0])-1,Math.floor(d[0])];
     for(const col of cols)for(let n=0;n<TOWN.apron;n++)mark(x+Math.max(0,col),Math.floor(y+d[1])+(d[1]<0?-n:n),1,1,0,reserve);
@@ -917,6 +924,62 @@ function placeFarmPastures(seed,layout,cells,lane,terrain){
   layout.groves=layout.groves.filter(i=>cells[i]===TREE);
 }
 
+// After real independent pastures and all civic/harbour/mining sites are allocated, find a roomy
+// rural mill with a true 3x2 footprint and a dirt approach. Its location is never in the civic lot pool.
+function placeRuralMills(seed,layout,cells,lane,terrain){
+  layout.millTracks=[[],[]];layout.farmCrops=[[],[]];
+  const d=BUILDINGS.mill,blocked=new Set(),reserved=new Set(),streets=new Set(layout.streets);
+  const mark=(x,y,w,h,pad,set)=>{for(let j=-pad;j<h+pad;j++)for(let i=-pad;i<w+pad;i++)if(inside(x+i,y+j))set.add(idx(x+i,y+j));};
+  for(const p of layout.plots)for(const [t,a]of Object.entries(p))for(const [x,y]of a){const b=BUILDINGS[t],door=b.door||[b.w/2,b.h+.5];mark(x,y,b.w,b.h,0,blocked);mark(x,y,b.w,b.h,1,reserved);mark(x+Math.floor(door[0]),y+Math.floor(door[1]),1,2,1,reserved);}
+  for(const m of [layout.mine,layout.gemMine,layout.stoneMine].flat()){mark(m[0],m[1],2,2,0,blocked);mark(m[0],m[1],2,2,2,reserved);}
+  const pasture=new Set(layout.farmPastures.flat(2));
+  for(const i of [...streets,...layout.court.flatMap(c=>[...reserveCells(c)]),...layout.mineTracks.flat(),...layout.forestryTracks.flat(),...layout.harbor.flatMap(h=>h.track),...layout.campTrails.flatMap(t=>t.cells),...(layout.evilGraph?.floorCells||[]),...pasture])reserved.add(i);
+  for(const c of CAMPS)mark(c.x|0,c.y|0,1,1,5,reserved);
+  const region=(map,start,B)=>{const seen=new Uint8Array(W*H),q=[start];seen[start]=1;for(let n=0;n<q.length;n++){const i=q[n],x=i%W,y=i/W|0;for(const [dx,dy]of DIRS8.slice(0,4)){const nx=x+dx,ny=y+dy,j=idx(nx,ny);if(!inside(nx,ny)||seen[j]||B.has(j)||map[j]!==OPEN)continue;seen[j]=1;q.push(j);}}return seen;};
+  for(const side of [0,1]){
+    const r=rng(seed*19391+side*881+44),K=layout.plots[side].keep[0],kx=K[0]+1.5,ky=K[1]+1.5,C=layout.court[side],root=idx(Math.floor(C.face+C.dir*.5),Math.floor(C.axis));
+    const before=region(cells,root,blocked),rural=[];
+    for(let y=9;y<H-11;y++)for(let rear=5;rear<TOWN.edge-4;rear++){
+      const x=side?W-rear-d.w:rear,cx=x+d.w/2,cy=y+d.h/2,dist=Math.hypot(cx-kx,cy-ky);
+      if(dist<8||terrain.mountain(cx,cy)>.14||terrain.beach(cx,cy)||shoreDist(cx,cy)<4||lane[idx(x,y)]<3)continue;
+      let ok=true,trees=0;const foot=[];
+      for(let j=-1;j<=d.h+1;j++)for(let i=-1;i<=d.w;i++){
+        const a=x+i,b=y+j,k=idx(a,b);if(!inside(a,b)||reserved.has(k)||blocked.has(k)||cells[k]===ROCK||cells[k]===WATER||lane[k]<2.1||terrain.mountain(a+.5,b+.5)>.20)ok=false;
+        if(cells[k]===TREE)trees++;if(i>=0&&i<d.w&&j>=0&&j<d.h)foot.push(k);
+      }
+      if(!ok)continue;
+      let streetDist=Infinity;for(let j=-4;j<=d.h+4;j++)for(let i=-4;i<=d.w+4;i++)if(streets.has(idx(x+i,y+j)))streetDist=Math.min(streetDist,Math.hypot(i-d.w/2,j-d.h/2));
+      if(streetDist<4)continue;
+      const farms=layout.plots[side].farm,near=Math.min(...farms.map(([fx,fy])=>Math.hypot(cx-fx-1,cy-fy-1))),f0=Math.hypot(cx-farms[0][0]-1,cy-farms[0][1]-1);
+      rural.push({x,y,foot,q:Math.abs(near-6)*1.7+Math.abs(f0-10)*.35+dist*.25+trees*.09+r()*2});
+    }
+    rural.sort((a,b)=>a.q-b.q);
+    let found=false;
+    for(const {x,y,foot}of rural){
+      const trial=new Uint8Array(cells),B=new Set([...blocked,...foot]),avoid=new Set([...B,...pasture]),track=new Set(),door=idx(x+Math.floor(d.w/2),y+d.h);
+      for(let j=-1;j<=d.h+1;j++)for(let i=-1;i<=d.w;i++)if(trial[idx(x+i,y+j)]===TREE)trial[idx(x+i,y+j)]=OPEN;
+      for(let i=0;i<cells.length;i++)if(cells[i]===WATER||cells[i]===ROCK||(i%W<MID)!==(side===0))avoid.add(i);
+      if(!carve(trial,[door],i=>before[i]&&!pasture.has(i),avoid,track))continue;
+      const after=region(trial,root,B);if(!after[door])continue;
+      const newFoot=new Set(foot);let valid=true;for(let i=0;i<before.length;i++)if(before[i]&&!after[i]&&!newFoot.has(i)){valid=false;break;}
+      if(!valid)continue;
+      layout.plots[side].mill=[[x,y]];layout.millTracks[side]=[...track];cells.set(trial);for(const i of foot)blocked.add(i);mark(x,y,d.w,d.h,1,reserved);found=true;break;
+    }
+    if(!found)throw new Error('No rural resource mill seed '+seed+' side '+side);
+    for(const [slot,p]of layout.farmPastures[side].entries()){
+      const [fx,fy]=layout.plots[side].farm[slot],set=new Set(p),beds=[];
+      // A modest patch of low crops beside or behind each animal shelter, never blocking the front door.
+      for(const i of p){const x=i%W,y=i/W|0;for(const [w,h]of [[2,2],[3,1],[1,3]]){
+        const cells0=[];let ok=true;for(let j=0;j<h;j++)for(let k=0;k<w;k++){const xx=x+k,yy=y+j,c=idx(xx,yy);if(!set.has(c)||blocked.has(c)||cells[c]!==OPEN||(yy>=fy+2&&Math.abs(xx-fx-1)<=1))ok=false;cells0.push(c);}
+        if(ok&&Math.hypot(x+w/2-fx-1,y+h/2-fy-1)<4.4)beds.push({cells:cells0,q:Math.abs(Math.hypot(x+w/2-fx-1,y+h/2-fy-1)-2.5)+r()*.8+(w*h===4?0:.75),w,h});
+      }}
+      beds.sort((a,b)=>a.q-b.q);if(!beds.length)throw new Error('No crop bed '+seed+' '+side+' '+slot);
+      layout.farmCrops[side][slot]=beds[0].cells;
+    }
+  }
+  layout.groves=layout.groves.filter(i=>cells[i]===TREE);
+}
+
 // Varied grounded erratics and moraine clusters. Main rocks fit entirely inside existing rock terrain or
 // a locally verified new solid patch in a distant woodland glade. Every route and all future footprints
 // are reserved before placement; a new obstruction may never disconnect adjacent walkable ground.
@@ -928,7 +991,7 @@ function placeLandscapeBoulders(seed,layout,cells,lane,terrain,bridge,ruin,islan
     const d=b.door||[b.w/2,b.h+.5];mark(x+Math.floor(d[0]),y+Math.floor(d[1]),1,2,1,reserved);
   }
   for(const p of [layout.mine,layout.gemMine,layout.stoneMine].flat())mark(p[0],p[1],2,2,3,reserved);
-  const paths=[...layout.streets,...layout.court.flatMap(c=>[...reserveCells(c)]),...layout.mineTracks.flat(),...layout.forestryTracks.flat(),...layout.harbor.flatMap(h=>h.track),...layout.campTrails.flatMap(t=>t.cells),...(layout.evilGraph?.floorCells||[])];
+  const paths=[...layout.streets,...layout.court.flatMap(c=>[...reserveCells(c)]),...layout.mineTracks.flat(),...layout.forestryTracks.flat(),...(layout.millTracks||[]).flat(),...layout.harbor.flatMap(h=>h.track),...layout.campTrails.flatMap(t=>t.cells),...(layout.evilGraph?.floorCells||[])];
   for(const i of paths)mark(i%W,i/W|0,1,1,1,reserved);
   for(const i of layout.farmPastures.flat(2))reserved[i]=1;
   for(const c of CAMPS)mark(c.x|0,c.y|0,1,1,4,reserved);
@@ -1314,7 +1377,7 @@ function allocateResources(seed, layout, cells, lane, terrain) {
     // Reserve the town's building lots; the rear mining tracks cannot tunnel
     // through a future building, or cross the other mine mouths.
     for(const [type,plots] of Object.entries(layout.plots[side])) for(const [x,y] of plots) {
-      const b=BUILDINGS[type]; if(!b)continue;
+      const b=civicSpec(type); if(!b)continue;
       for(let dy=0;dy<b.h;dy++)for(let dx=0;dx<b.w;dx++)blocked.add(idx(x+dx,y+dy));
     }
     const K=layout.plots[side].keep[0],gate=idx(side?K[0]+5:K[0]-3,Math.floor(layout.court[side].axis));
@@ -1478,7 +1541,7 @@ function allocateHarbors(seed, layout, cells, lane, terrain) {
       }
       // The harbor access route may run beside town plots, never through a present or future building.
       for(const ps of layout.plots)for(const [type,spots] of Object.entries(ps)){
-        const d=BUILDINGS[type];if(!d)continue;for(const [px,py]of spots)for(let dy=0;dy<d.h;dy++)for(let dx=0;dx<d.w;dx++)blocked.add(idx(px+dx,py+dy));
+        const d=civicSpec(type);if(!d)continue;for(const [px,py]of spots)for(let dy=0;dy<d.h;dy++)for(let dx=0;dx<d.w;dx++)blocked.add(idx(px+dx,py+dy));
       }
       for(const [px,py]of [...layout.mine,...layout.gemMine,...layout.stoneMine])for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++)blocked.add(idx(px+dx,py+dy));
       for (let dy = by0; dy <= by1; dy++) for (let dx = bx0; dx <= bx1; dx++) { const i = T(x + dx, y + dy); if (trial[i] === TREE) trial[i] = OPEN; }
