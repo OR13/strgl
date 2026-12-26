@@ -145,6 +145,15 @@ const tests = {
       const g = new Sim({ seed });
       const occupied = new Set();
       for (const S of g.sides) {
+        // An offshore dock or shipyard starts with a dry, connected landfall; the deck beyond it is
+        // still real water. The completed-town fixture below represents the result of paid construction,
+        // while offshore-piers-test.mjs independently performs every wood-funded pier/dredging step.
+        for(const type of ['dock','shipyard']){
+          const path=g.layout.harbor[S.s].piers[type],land=path[0],water=path.filter(i=>g.map.cells[i]===WATER);
+          assert.ok(path.length>=2&&g.map.cells[land]===OPEN&&water.length>=1,'real dry landfall and offshore span');
+          assert.ok(g.open(land%W,land/W|0)&&g.region()[land]===g.mainRegion,'dry construction landfall reachable before deck');
+          for(const i of water)assert.ok(!g.open(i%W,i/W|0)&&!g.pierBuilt[i],'unbuilt water cannot be walked');
+        }
         for (const [type, slots] of Object.entries(PLOTS)) for (const slot of slots) {
           if (!g.buildings.some(b => b.s === S.s && b.type === type && b.slot === slot))
             assert.ok(g.place(S.s, type, slot, true));
@@ -157,7 +166,10 @@ const tests = {
       for (const b of [...g.buildings, ...g.sides.flatMap(S => [S.mine, S.gemMine, S.stoneMine])]) {
         for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) {
           const i = idx(x, y);
-          assert.ok(inside(x, y) && !occupied.has(i) && g.map.cells[i] === OPEN);
+          const offshore=b.type==='dock'||b.type==='shipyard';
+          assert.ok(inside(x, y) && !occupied.has(i), `${b.type||b.kind} overlapping plot at ${x},${y}, seed ${seed}`);
+          assert.equal(g.map.cells[i],offshore?WATER:OPEN,`${b.type||b.kind} terrain at ${x},${y}, seed ${seed}`);
+          if(offshore)assert.ok(g.map.terrain.sea(x+.5,y+.5),'port footprint genuinely offshore');
           assert.equal(g.block[i], b.id);
           occupied.add(i);
         }
@@ -167,10 +179,18 @@ const tests = {
         }
         const door = g.door(b);
         reachable(Math.floor(door.x), Math.floor(door.y), b.type);
+        if(b.type==='dock'||b.type==='shipyard'){
+          const harbor=g.layout.harbor[b.s],path=harbor.piers[b.type],channel=harbor.channels[b.type];
+          assert.ok(path.includes(idx(door.x|0,door.y|0))&&channel.length>=2);
+          for(const i of path){reachable(i%W,i/W|0,b.type+' completed pier');if(g.map.cells[i]===WATER)assert.equal(g.pierBuilt[i],1,'deck covers water without turning it to dirt');}
+          for(const i of channel)assert.equal(g.dredged[i],1,'completed fixture includes cleared berth');
+          continue;
+        }
         if (b.w > 1) for (let k = 0; k < TOWN.apron; k++) {
           const north=door.y<b.y, y=north?b.y-1-k:b.y+b.h+k;
-          // Harbor buildings face land rather than sea, and only their marked central door is an actual access point.
+          // Preserve the actual marked doorway and the full apron where the hall uses the original civic grid.
           if (north || b.s===1&&g.layout.evilGraph) { if(k===0)reachable(Math.floor(door.x), y, b.type); }
+          else if(BUILDINGS[b.type].door)reachable(Math.floor(door.x), y, b.type+' explicit door apron');
           else for (let col = Math.floor((b.w - 1) / 2); col <= Math.floor(b.w / 2); col++)
             reachable(b.x + col, y, b.type);
         }
@@ -178,12 +198,23 @@ const tests = {
       for (const S of g.sides) {
         const setback = S.s ? W - S.keep.x - S.keep.w : S.keep.x;
         assert.ok(setback >= REAR + 4 && setback <= REAR + 6);
-        let meadow=0;
+        let meadow=0,geology=0,ruralWork=0;
+        const boulders=new Set(g.layout.boulderClusters.flatMap(b=>b.cells));
+        const mouths=[S.mine,S.gemMine,S.stoneMine];
         for (let col = 5; col < REAR; col++) for (let dy = -3; dy <= 3; dy++) {
-          const x=S.s?W-1-col:col,y=Math.floor(S.court.axis)+dy;
-          if(g.open(x,y)){reachable(x,y,'rear meadow');meadow++;}
+          const x=S.s?W-1-col:col,y=Math.floor(S.court.axis)+dy,i=idx(x,y),T=g.map.terrain;
+          if(g.open(x,y)){reachable(x,y,'rear meadow');meadow++;continue;}
+          // The expanded rear flank is no longer an empty rectangular lawn: mills/farms and the
+          // mountain itself intentionally occupy part of it. Every other meadow cell must remain open.
+          const b=g.buildings.find(b=>b.id===g.block[i]);
+          if((b&&['farm','mill'].includes(b.type))||mouths.some(m=>m.id===g.block[i])){ruralWork++;continue;}
+          assert.equal(g.map.cells[i],ROCK,`unexpected rear meadow obstruction at ${x},${y}, seed ${seed}`);
+          assert.ok(T.flank(x+.5,y+.5)>.55||T.mountain(x+.5,y+.5)>.15||boulders.has(i)||mouths.some(m=>x>=m.x&&x<m.x+m.w&&y===m.y-1),'actual mountain rock, mine face or grounded boulder, not an arbitrary blocker');
+          geology++;
         }
-        assert.ok(meadow>=(REAR-5)*7*.90,'broad connected rear meadow '+meadow);
+        const area=(REAR-5)*7;
+        assert.equal(meadow+geology+ruralWork,area,'every cell is a reachable meadow, documented rock or real rural footprint');
+        assert.ok(meadow>=area*.75,'broad connected countryside retained despite rocky toes and rural work '+meadow);
       }
       for (const [x, y] of [...OPEN_LANES.flatMap(i=>LANES[i]), ...BRIDGES.filter((_,i)=>bridgeOpen(i))]) reachable(Math.floor(x), Math.floor(y), 'open road');
       for(const [x,y] of BRIDGES.filter((_,i)=>!bridgeOpen(i)))assert.equal(g.map.cells[idx(Math.floor(x),Math.floor(y))],WATER,'ruined bridge stays closed');
@@ -556,7 +587,8 @@ const tests = {
         const rect=(t,i)=>{const [x,y]=g.plot(s,t,i);return {type:t,x,y,w:BUILDINGS[t].w,h:BUILDINGS[t].h};},tree=b=>{let m=1e9;for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++)m=Math.min(m,FD[idx(b.x+i,b.y+j)]);return m;};
         for(const t in PLOTS)if(!['tower','dock','shipyard','navy','forestry'].includes(t))PLOTS[t].forEach((_,i)=>{ // towers stand out on the roads: tested on their own
           const b=rect(t,i),d=g.door(b),dx=d.x|0,dy=d.y|0,k=net(dx,dy)?0:steps.get(idx(dx,dy));
-          if(['farm','lodge','keep'].includes(t))assert.ok(c[idx(dx,dy)]===OPEN&&g.region()[idx(dx,dy)]===g.mainRegion,`countryside ${t} has a reachable dirt approach`);else assert.ok(Number.isFinite(g.streetSteps(idx(dx,dy))),`the ${t} door must join the actual street tree, seed ${seed} side ${s}`);
+          if(['farm','lodge','keep','mill'].includes(t))assert.ok(c[idx(dx,dy)]===OPEN&&g.region()[idx(dx,dy)]===g.mainRegion,`countryside ${t} has a reachable dirt approach`);else assert.ok(Number.isFinite(g.streetSteps(idx(dx,dy))),`the ${t} door must join the actual street tree, seed ${seed} side ${s}`);
+          if(t==='mill'){assert.ok(L.millTracks[s].includes(idx(dx,dy))&&!Number.isFinite(g.streetSteps(idx(dx,dy)))&&!g.street[idx(dx,dy)],'rural mill remains on its reserved dirt approach');}
           if(!['farm','lodge','tower','keep','orchard','mill'].includes(t)){stat.doors++;if(st.has(idx(dx,dy))||onCourt(dx,dy))stat.near++;stat.hall.push(tree(b));}
           if(t==='farm'){stat.farm.push(tree(b));stat.farms++;let off=1e9;for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++){const u=(b.x+i+.5-C.face)*C.dir,v=Math.abs(b.y+j+.5-C.axis);off=Math.min(off,Math.hypot(Math.max(0,-u,u-COURT.depth),Math.max(0,v-COURT.half)));}if(off<2)stat.farmCourt++;}
           if(t==='lodge'){stat.lodge.push(tree(b));lodgeSpots.add(s+':'+b.x+','+b.y);}
@@ -580,7 +612,7 @@ const tests = {
         const columns=new Set(),rows=new Set();
         const [bx,by]=plots.barracks[0],front=by+BUILDINGS.barracks.h;
         for(const [type,points] of Object.entries(plots)){
-          if(['keep','farm','lodge','tower','dock','shipyard','navy','forestry'].includes(type))continue;
+          if(['keep','farm','lodge','mill','tower','dock','shipyard','navy','forestry'].includes(type))continue;
           const {w,h}=BUILDINGS[type];
           for(const [x,y] of points){
             columns.add((x+w)%4); rows.add((y+h)%4);
