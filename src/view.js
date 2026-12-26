@@ -2321,9 +2321,9 @@ export class View {
     if(!good)this.burst(4,x,lift-.05,z,.6,{c:P.smoke,g:-.6,life:.8,size:.13});
     this.light(x,lift+.3,z,good?P.alt:P.main,8,.65);
   }
-  marks(s, spots=[]) { // a ward (Good) or a curse (Evil) settling on each soldier
+  marks(s, spots=[], hero=false) { // a ward (Good) or a curse (Evil) settling on each soldier
     const P = FX[s]; if (!P) return;
-    for (const [x, y] of spots.slice(0, 8)) { this.sigil(x,y,.46,s===GOOD?P.alt:P.main,s===GOOD?P.main:P.alt,.58,{sides:s===GOOD?4:3,broken:s===EVIL}); this.burst(3, x, s === GOOD ? 0.4 : 1.2, y, 0.6, { c: s === GOOD ? P.main : P.alt, k: 'glow', g: s === GOOD ? -2.5 : 2, life: 0.6, size: 0.07 }); }
+    for (const [x, y] of spots.slice(0, 8)) { if(hero)this.ring(x,y,.15,.5,s===GOOD?P.alt:P.main,.55,{y:.1,grounded:true});else this.sigil(x,y,.46,s===GOOD?P.alt:P.main,s===GOOD?P.main:P.alt,.58,{sides:s===GOOD?4:3,broken:s===EVIL}); this.burst(3, x, s === GOOD ? 0.4 : 1.2, y, 0.6, { c: s === GOOD ? P.main : P.alt, k: 'glow', g: s === GOOD ? -2.5 : 2, life: 0.6, size: 0.07 }); }
   }
   drawShapes(p, dt) {
     for (const f of this.fx) {
@@ -2342,7 +2342,7 @@ export class View {
       if (f.k === 'ring') {
         const r = calm?f.r1:lerp(f.r0, f.r1, 1 - (1 - k) * (1 - k)), n = Math.max(10, Math.min(28, Math.round(r * 9)));
         p.at(f.x, f.y, f.z);
-        for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + (f.spin || 0) * f.age, dx=Math.cos(a)*r,dz=Math.sin(a)*r; p.put('glow',dx,this.unitGroundSampler?this.fxLift(f.x+dx,f.z+dz):0,dz, 6.2832 * r / n * 0.62, 0.05 + 0.06 * fade, 0.09 * fade + 0.02, f.c, 0, -a - 1.5708, 0); }
+        for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + (f.spin || 0) * f.age, dx=Math.cos(a)*r,dz=Math.sin(a)*r; p.put('glow',dx,f.grounded&&this.sim?.map?.terrain?Math.max(0,groundY(this.sim.map.terrain,f.x+dx,f.z+dz)):this.unitGroundSampler?this.fxLift(f.x+dx,f.z+dz):0,dz, 6.2832 * r / n * 0.62, 0.05 + 0.06 * fade, 0.09 * fade + 0.02, f.c, 0, -a - 1.5708, 0); }
       } else if(f.k==='sigil'){
         // Already sampled on the actual analytic ground (or an absolute roof lift).
         // Future meadow relief belongs in groundY itself; do not add fxLift again.
@@ -2444,7 +2444,10 @@ export class View {
         this.rune(e.x,e.y,e.r+.35,good?P.alt:P.main,good?P.main:P.alt,.72,good?'crown':'claw');
       }
     } else if (e.unit === 'champion') { // Aegis (Good): a golden shockwave and a blue dome; Soul rend (Evil): a crimson tear and flying shards
-      this.ring(e.x,e.y,.3,e.r+.3,P.main,.46);this.sigil(e.x,e.y,e.r,good?P.alt:P.deep,good?P.main:P.alt,.62,{sides:good?4:3,broken:!good,at:.06});
+      // Return to the expanding circular shockwaves. Sample the actual arena surface
+      // once per segment, so the low rings remain visible on its raised stone.
+      this.ring(e.x,e.y,.3,e.r+.4,good?P.main:P.alt,.45,{grounded:true});
+      this.ring(e.x,e.y,.2,e.r,good?P.alt:P.main,.6,{at:.06,spin:good?.8:-1.5,grounded:true});
       if (good) { this.burst(16, e.x, 0.3, e.y, 2.2, { c: P.main, k: 'glow', g: -2, life: 0.8, size: 0.1 }); this.ring(e.x, e.y, 0.6, 0.6, P.alt, 0.5, { y: 1.3, at: 0.1 }); }
       else { this.burst(14, e.x, 0.3, e.y, 3.2, { c: P.smoke, g: 6, life: 0.6, size: 0.14 }); this.burst(10, e.x, 0.5, e.y, 2.4, { c: P.alt, k: 'glow', g: 3, life: 0.5, size: 0.09 }); }
       this.light(e.x, 1.4, e.y, good ? '#ffe08a' : P.main, 32, 0.5); this.impact(e,0.07);
@@ -2454,7 +2457,7 @@ export class View {
       this.light(e.x, 1.2, e.y, good ? '#fff0b0' : FX[1].alt, 20, 0.35);
     }
     for (const [x, y] of (e.hits||[]).slice(0, 8)) this.burst(4, x, 0.8, y, 1.4, { c: good ? P.core : P.alt, k: 'glow', life: 0.4, size: 0.09 });
-    this.marks(e.s, good ? e.wards : e.hits);
+    this.marks(e.s, good ? e.wards : e.hits, true);
   }
   impact(e, strength) { if(this.weatherOpts?.reducedMotion)return;const weight=impactWeight(this.look,this.zoom,this.lw/this.lh,e.x,e.y); if(weight>0) this.shake=Math.max(this.shake,strength*weight); }
   onEvent(e) {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {Sim} from '../src/sim.js';
 import {View} from '../src/view.js';
+import {groundY} from '../src/ground.js';
 import {GOD_POWER_IDS,GOD_POWERS,TECH,RESOURCES,UPGRADES,HEROES,UNITS} from '../src/data.js';
 import {researchStyle} from '../src/hud.js';
 
@@ -66,9 +67,36 @@ for(const type of Object.keys(HEROES))for(const s of [0,1]){
  sigKinds[type+':'+s]=v.fx.map(f=>[f.k,f.sides,f.c]);
  if(type==='ranger')assert.ok(v.fx.some(f=>f.k==='beam'));
  else if(type==='archmage')assert.ok(v.fx.some(f=>f.k==='rune'&&f.pattern===(s?'claw':'crown')));
- else assert.ok(v.fx.some(f=>f.k==='sigil'&&f.sides===(s?3:4)));
+ else assert.ok(v.fx.filter(f=>f.k==='ring'&&f.grounded&&f.r1>=2).length===2&&!v.fx.some(f=>f.k==='sigil'),'hero shockwaves and recipient marks are circular');
 }
 for(const type of Object.keys(HEROES))assert.notDeepEqual(sigKinds[type+':0'],sigKinds[type+':1']);
+// The natural founding champion duel was the reported square-on-stone animation.
+const duel=new Sim({seed:7});
+let duelSigs=[];
+for(let i=0;i<180*20&&!duelSigs.length;i++){
+ duel.step();if(duel.duel.phase==='fight'){
+   const es=duel.events.filter(e=>e.type==='sig'&&e.unit==='champion');
+   if(es.some(e=>e.s===0)&&es.some(e=>e.s===1))duelSigs=es;
+ }duel.events.length=0;
+}
+assert.equal(duelSigs.length,2,'both founding champions really used their signatures in an actual duel');
+for(const calm of [false,true]){
+ const v=make(duel,calm),prior=snapshot(duel);
+ for(const e of duelSigs)v.onEvent(e);
+ assert.equal(v.fx.filter(f=>f.grounded&&f.r1>=2).length,4);
+ assert.ok(v.fx.every(f=>f.k==='ring'),'no square or triangular combat glyphs');
+ assert.equal(v.fx.filter(f=>f.grounded&&f.r1===.5).length,2,'real hit and ward recipient rings');
+ assert.equal(snapshot(duel),prior,'no change to actual duel damage or state');
+ // Draw only the new grounded shockwaves, then check each segment's world height and radial locus.
+ const rings=v.fx.filter(f=>f.grounded);v.fx=rings;v.look={x:duelSigs[0].x,y:duelSigs[0].y};
+ let origin,commands=0;
+ v.drawShapes({at(x,y,z){origin=[x,y,z];return this;},put(k,dx,dy,dz){
+   assert.equal(k,'glow');const [x,y,z]=origin;
+   assert.ok(Math.abs(dy-Math.max(0,groundY(duel.map.terrain,x+dx,z+dz)))<1e-9,'ring follows actual stone surface once');
+   assert.ok(Math.hypot(dx,dz)>.1);commands++;return this;
+ }},.23);
+ assert.ok(commands>40&&commands<=rings.length*28,'bounded visible circular segments');
+}
 // Direct overlap stress: same event geometry still bounded, expires even when offscreen,
 // and reduced flashes/motion lower output without changing cast semantics.
 const v=make(g,true),events=GOD_POWER_IDS.map(id=>({type:'power',id,s:GOD_POWERS[id].side,x:40,y:40,r:2.5,spots:[[41,40],[40,41],[39,40]]}));
