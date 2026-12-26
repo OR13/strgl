@@ -1,7 +1,7 @@
 // Shared rules and technology graph. Resource prices are separate from building
 // construction and individual training costs. Both factions use the same rules.
 export const GOOD = 0, EVIL = 1;
-export const RULES = { tick: 1 / 20, waveFirst: 50, waveEvery: 45, startGold: 300, startWood: 180, startFood: 28, startGems: 4, escalateAt: 540, escalateRate: 0.006, armyCap: 24 }; // armyCap: population a town's ordinary soldiers may fill (heroes and workers are not counted)
+export const RULES = { tick: 1 / 20, waveFirst: 50, waveEvery: 45, startGold: 300, startWood: 180, startFood: 28, startGems: 4, escalateAt: 540, escalateRate: 0.006, armyCap: 14 }; // armyCap: ordinary soldiers a town may have alive or in training, counted in bodies (heroes and workers are not counted)
 // Repair consumes materials in proportion to restored hit points. Masonry
 // increases labor efficiency, never repairs buildings on its own.
 export const REPAIR = { hpPerSecond: 13, goldPerHp: .06, woodPerHp: .045, startGold: 5, startWood: 4, maxCrew: 2 };
@@ -11,8 +11,15 @@ export const REPAIR = { hpPerSecond: 13, goldPerHp: .06, woodPerHp: .045, startG
 export const RECRUIT = { every: 6, stepPct: 10, maxPct: 250 };
 export const recruitPct = recruited => Math.min(RECRUIT.maxPct, 100 + RECRUIT.stepPct * Math.floor(Math.max(0, recruited || 0) / RECRUIT.every));
 // The workforce: the keep trains up to `target`; a town below `min` holds back a worker's price and bed before any
-// soldier. A share of the workers at work walks out with every wave, never taking the town below `min`.
-export const WORKFORCE = { target: 11, min: 6, waveShare: 0.2, waveMax: 2, perSoldiers: 3 };
+// soldier. A share of the workers at work walks out with every wave, never taking the town below `min`. `target` is a
+// hard cap on every living worker, at work or marching, plus the one in training at the keep.
+export const WORKFORCE = { target: 10, min: 6, waveShare: 0.2, waveMax: 2, perSoldiers: 3 };
+// A diverse army: no ordinary class may have more than ARMY_CAPS[type] bodies alive or in training, so no one class can
+// fill the RULES.armyCap bodies even when it is the only one a town can train. The caps add up to more than armyCap, so a
+// town that can train everything still chooses; while a class the town can train right now has nobody at all, the last
+// free places are held for it (one each). A class the town cannot train (no finished building, or one roleAllowed()
+// forbids) holds nothing back. Heroes (one of each kind) and workers (WORKFORCE.target) are counted separately.
+export const ARMY_CAPS = { melee: 4, pike: 3, ranged: 3, caster: 2, wizard: 2, heavy: 2 };
 export const RESOURCES = ['gold','wood','grain','gems'];
 export const LABELS = { gold: 'Gold', wood: 'Wood', grain: 'Food', gems: 'Gems' };
 export const canPay = (s,c) => RESOURCES.every(k => s[k] >= (c[k] || 0));

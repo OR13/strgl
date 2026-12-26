@@ -133,7 +133,7 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 #heroes p, #recruit p { font-size: 15px; color: var(--dim); margin-bottom: 4px; }
 #heroes h3, #recruit h3 { font: 400 20px/1 Jersey; color: #f4d88a; margin-bottom: 4px; }
 #recruit-list { list-style: none; margin: 0 0 4px; padding: 0; } #recruit-list li { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-top: 1px solid var(--st-2); font-size: 16px; }
-#recruit-list b { font-weight: 400; color: var(--text); } #recruit-list span { color: var(--gold); text-align: right; } #recruit-list li.none b, #recruit-list li.none span { color: var(--dim); } #recruit-list li.short span { color: #ff8d7a; } #recruit-rules b { font-weight: 400; color: var(--gold); }
+#recruit-list b { font-weight: 400; color: var(--text); } #recruit-list span { color: var(--gold); text-align: right; } #recruit-list li.none b, #recruit-list li.none span { color: var(--dim); } #recruit-list li.short span { color: #ff8d7a; } #recruit-list em.count { font-style: normal; color: var(--dim); margin-left: auto; } #recruit-list li.full em.count { color: #ff8d7a; } #recruit-rules b { font-weight: 400; color: var(--gold); }
 .hero { display: grid; grid-template-columns: 30px 1fr; gap: 1px 8px; padding: 5px 0; border-top: 1px solid var(--st-2); } .hero canvas { width: 30px; height: 30px; grid-row: span 3; background: var(--deep); }
 .hero b { font-weight: 400; font-size: 20px; color: var(--text); } .hero span { color: var(--dim); font-size: 16px; } .hero em { font-style: normal; color: var(--gold); } .hero.live em { color: #9fe08a; }
 

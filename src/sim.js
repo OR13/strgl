@@ -1,5 +1,5 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE } from './data.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS } from './data.js';
 import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
 import { Wildlife } from './wildlife.js';
 
@@ -103,7 +103,13 @@ export class Sim {
   aiTech(s) {
     const S=this.sides[s];
     if (!this.completed(s,'barracks') || S.wants || this.buildings.some(b=>b.s===s&&!b.done)) return;
-    for (const id of S.plan) {
+    // With the class caps a town's army can only be as big as the classes it can train. While those caps add up to less
+    // than the army cap, research that raises a new training building moves up, behind the plan's opening step only (a
+    // locked one is simply skipped).
+    const trains=id=>TECH[id].building&&SOLDIERS.some(t=>UNITS[t].building===TECH[id].building&&this.roleAllowed(s,t));
+    const room=SOLDIERS.filter(t=>this.roleAllowed(s,t)&&(UNITS[t].building==='barracks'||TECH_IDS.some(id=>TECH[id].building===UNITS[t].building&&S.tech.has(id)))).reduce((n,t)=>n+ARMY_CAPS[t],0);
+    const rest=S.plan.slice(1),plan=room<R.armyCap?[S.plan[0],...rest.filter(trains),...rest.filter(id=>!trains(id))]:S.plan;
+    for (const id of plan) {
       const st=this.techState(s,id); if(st==='ready') { this.buyTech(s,id); return; } if(st==='saving') return;
     }
   }
@@ -314,15 +320,34 @@ export class Sim {
     const up = (v, d, per = 1) => v ? Math.ceil(v * pct * d * per / 10000 - 1e-9) / per : 0; // rounded up: whole gold, wood and food, tenths of a gem
     return { gold: up(u.gold, drill), wood: up(u.wood, drill), grain: up(u.grain, 100), gems: up(u.gems, 100, 10) };
   }
-  // Head count as it stands this instant: population used and housed, the ordinary soldiers' share, workers at work in town.
+  // Head count as it stands this instant: population used and housed; ordinary soldiers in bodies (army) and per class
+  // (roles), alive or in training; workers at work in town (town) and all of them, marching or in training (workers).
   census(s) {
-    let food = 0, cap = 0, army = 0, town = 0;
-    for (const u of this.units) if (u.s === s && u.hp > 0) { const f = UNITS[u.type].food; food += f; if (u.type === 'worker') { if (u.state !== 'march') town++; } else if (!HEROES[u.type]) army += f; }
-    for (const b of this.buildings) if (b.s === s && b.hp > 0) { if (b.done) cap += BUILDINGS[b.type].food; if (b.train) { const f = UNITS[b.train].food; food += f; if (b.train !== 'worker' && !HEROES[b.train]) army += f; } }
-    return { food, cap, army, town };
+    let food = 0, cap = 0, army = 0, town = 0, workers = 0; const roles = {}; for (const t of SOLDIERS) roles[t] = 0;
+    const count = type => { if (type === 'worker') workers++; else if (!HEROES[type]) { army++; roles[type]++; } };
+    for (const u of this.units) if (u.s === s && u.hp > 0) { food += UNITS[u.type].food; count(u.type); if (u.type === 'worker' && u.state !== 'march') town++; }
+    for (const b of this.buildings) if (b.s === s && b.hp > 0) { if (b.done) cap += BUILDINGS[b.type].food; if (b.train) { food += UNITS[b.train].food; count(b.train); } }
+    return { food, cap, army, town, workers, roles };
   }
-  // The one way anyone enters training: a finished, idle building of the right kind, room to house them, the army cap,
-  // and the full current price, debited here. Returns false, charging nothing, when any of that fails.
+  // Integration point for research that restricts classes (e.g. tier branches): return false and the class can be neither
+  // trained nor have places held for it. Every class is allowed by default.
+  roleAllowed(s, type) { return true; }
+  // A class this side could train right now: allowed, with a finished, standing building of its kind.
+  roleOpen(s, type) { return !!ARMY_CAPS[type] && this.roleAllowed(s, type) && this.completed(s, UNITS[type].building); }
+  // Why an ordinary soldier of this class may not join the army now, or null if the army has room: the body cap, the
+  // class cap, or places held for open classes that have nobody. Counts the living and those in training.
+  armyBlock(s, type, n = this.census(s)) {
+    if (!this.roleAllowed(s, type)) return 'not allowed';
+    if (n.army >= R.armyCap) return 'army full';
+    if (n.roles[type] >= ARMY_CAPS[type]) return 'class full';
+    if (!n.roles[type]) return null; // a missing class may always take a free place
+    const held = SOLDIERS.filter(t => t !== type && !n.roles[t] && this.roleOpen(s, t)).length;
+    if (n.army + 1 + held > R.armyCap) return 'held for missing classes';
+    return null;
+  }
+  // The one way anyone enters training: a finished, idle building of the right kind, room to house them, the army and
+  // class caps (workers: the workforce cap), and the full current price, debited here. Returns false, charging nothing,
+  // when any of that fails.
   recruit(s, b, type) {
     const S = this.sides[s], u = UNITS[type];
     if (this.winner >= 0 || !u || !u.building || !b || b.s !== s || b.hp <= 0 || !b.done || b.train || b.type !== u.building) return false;
@@ -330,7 +355,8 @@ export class Sim {
     const c = this.unitCost(s, type), n = this.census(s), troop = type !== 'worker';
     const short = troop ? Math.max(0, WORKFORCE.min - n.town) : 0; // a town short of hands keeps a bed and a wage back for one
     if (n.food + u.food + short > n.cap) return false;
-    if (troop && !HEROES[type] && n.army + u.food > R.armyCap) return false;
+    if (!troop && n.workers >= WORKFORCE.target) return false;
+    if (troop && !HEROES[type] && this.armyBlock(s, type, n)) return false;
     if (short && (S.gold - c.gold < UNITS.worker.gold || S.grain - c.grain < UNITS.worker.grain)) return false;
     if (!pay(S, c)) return false;
     S.food = n.food + u.food; S.cap = n.cap; b.train = type; b.timer = u.time * (troop && this.active(s, 'h3') ? 0.65 : 1);
@@ -466,14 +492,15 @@ export class Sim {
     const reserve = S.wants || (planned ? TECH[planned].cost : S.tech.size<TECH_IDS.length ? {gold:70,wood:35} : {});
     const spare = (c,type) => canPay(S,c) && (type==='worker' || HEROES[type] || this.time<40 || (S.gold-(reserve.gold||0)>=c.gold && S.wood-(reserve.wood||0)>=c.wood));
     const start = (b, type) => spare(this.unitCost(s, type), type) && this.recruit(s, b, type); // the AI only decides when; recruit() holds the rules and takes the money
-    const n = t => mine.filter(u => u.type === t).length;
-    for (const b of blds) if (b.done && !b.train) {
-      if (b.type === 'keep') { if (workers.length < WORKFORCE.target) start(b,'worker'); } // workers lost on campaign are replaced at the usual price
+    // Emptiest class first (share of its cap), so a missing or thin role is filled before a strong one grows.
+    const roles = this.census(s).roles, fill = b => { const t = SOLDIERS.find(t => UNITS[t].building === b.type); return t ? roles[t] / ARMY_CAPS[t] : -1; };
+    for (const b of blds.filter(b => b.done && !b.train).sort((p, q) => fill(p) - fill(q))) {
+      if (b.type === 'keep') { if (this.census(s).workers < WORKFORCE.target) start(b,'worker'); } // workers lost on campaign are replaced at the usual price
       else {
         const hero=Object.keys(HEROES).find(t=>UNITS[t].building===b.type&&this.heroAvailable(s,t));
         if(hero&&start(b,hero)) continue;
         const type=SOLDIERS.find(t=>UNITS[t].building===b.type);
-        if (type && (type!=='caster' || n(type)<4) && (type!=='wizard'||n(type)<4)) start(b,type);
+        if (type) start(b,type);
       }
     }
     S.siteOpen = siteOpen;

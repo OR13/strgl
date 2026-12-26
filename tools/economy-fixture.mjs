@@ -98,23 +98,23 @@ async function suite(name, opts) {
         return out;
       });
       assert.match(R.rules, /Every 6 soldiers or heroes a town recruits raise the price of the next by 10%, up to \+150%\. 13 recruited so far: prices are at \+20%, next rise in 5\./);
-      assert.match(R.notes, /Army 0\/24/); assert.match(R.notes, /One of each building per town, except farms and watchtowers/);
+      assert.match(R.notes, /Army 0\/14/); assert.match(R.notes, /One of each building per town, except farms and watchtowers/);
       assert.deepEqual(R.rows.map(r => r.cost), R.actual, 'a shown price differs from the real one');
       const row = t => R.rows.find(r => r.type === t);
-      assert.deepEqual(row('worker').cost, { gold: 35, wood: 0, grain: 3, gems: 0 }); assert.match(row('worker').text, /Peasant 35 gold · 3 food/);
-      assert.deepEqual(row('melee').cost, { gold: 51, wood: 0, grain: 6, gems: 0 }); assert.match(row('melee').text, /Swordsman 51 gold · 6 food$/); assert.equal(row('melee').none, false);
+      assert.deepEqual(row('worker').cost, { gold: 35, wood: 0, grain: 3, gems: 0 }); assert.match(row('worker').text, /Peasant \d+\/10 35 gold · 3 food/);
+      assert.deepEqual(row('melee').cost, { gold: 51, wood: 0, grain: 6, gems: 0 }); assert.match(row('melee').text, /Swordsman 0\/4 51 gold · 6 food$/); assert.equal(row('melee').none, false);
       assert.equal(row('heavy').none, true); assert.match(row('heavy').text, /no stable/);
       assert.ok(R.hero.includes(`${R.heroCost.gold} gold`), 'hero price is not the current one: ' + R.hero); assert.equal(R.heroCost.gold, 138);
       assert.equal(R.ok, true); assert.deepEqual(R.debit, { gold: 51, grain: 6 }, 'the debit is not the price shown'); assert.equal(R.recruited, 14); assert.equal(R.busy, false);
-      await page.waitForFunction(() => document.querySelector('#recruit').dataset.recruited === '14' && /Army 1\/24/.test(document.querySelector('#recruit-notes').innerText));
+      await page.waitForFunction(() => document.querySelector('#recruit').dataset.recruited === '14' && /Army 1\/14/.test(document.querySelector('#recruit-notes').innerText));
       await shot('research-prices');
       await page.keyboard.press('Escape'); assert.equal(await page.evaluate(() => __strgl.panel), -1);
     });
 
-    await step('two workers leave with a wave of twelve, keep to it, and nine stay at work', async () => {
+    await step('two workers leave with a wave of twelve, keep to it, and eight stay at work', async () => {
       const R = await page.evaluate(async () => {
         const g = __strgl.sim, S = g.sides[0], fx = __fx, b = fx.finished(0, 'barracks'); b.train = null;
-        while (g.census(0).town < 11) g.spawn(0, 'worker', S.keep);
+        while (g.census(0).workers < 10) g.spawn(0, 'worker', S.keep);
         g.runTown(S); // idle hands are sent to gather
         const army = []; for (let i = 0; i < 12; i++) { const u = g.spawn(0, 'melee', b); Object.assign(u, { x: 17 + (i % 4) * 0.9, y: 17.2 + ((i / 4) | 0) * 0.9, px: 17, py: 18, jit: 0, jit2: 0, look: 0 }); army.push(u); }
         fx.look(17, 15, 22); await fx.run(40); g.rand = () => 0.5; g.launchWave(); const ev = g.events.find(e => e.type === 'wave' && e.s === 0); g.waveAt = 1e9;
@@ -133,7 +133,7 @@ async function suite(name, opts) {
         out.near = samples>0 && close>=samples*.85; out.proximity = [close,samples]; out.stay = g.units.filter(u => u.s === 0 && u.type === 'worker' && u.state !== 'march').every(w => w.x < 25);
         return out;
       });
-      assert.ok(R.near, 'campaign workers strayed from escort: '+JSON.stringify(R)); const {proximity,...observed}=R; assert.deepEqual(observed, { ev: [12, 2, 1], hands: 2, town: 9, total: 11, alive: 2, marching: true, east: true, near: true, stay: true });
+      assert.ok(R.near, 'campaign workers strayed from escort: '+JSON.stringify(R)); const {proximity,...observed}=R; assert.deepEqual(observed, { ev: [12, 2, 1], hands: 2, town: 8, total: 10, alive: 2, marching: true, east: true, near: true, stay: true });
       await shot('wave-workers');
     });
 

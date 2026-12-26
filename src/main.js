@@ -1,6 +1,6 @@
 import { Sim, SOLDIERS } from './sim.js';
 import { View } from './view.js';
-import { TECH, TECH_IDS, HOTKEYS, FACTIONS, RULES, BUILDINGS, RESOURCES, LABELS, UNITS, HEROES, HERO_LEVELS, TAVERN, RECRUIT, WORKFORCE } from './data.js';
+import { TECH, TECH_IDS, HOTKEYS, FACTIONS, RULES, BUILDINGS, RESOURCES, LABELS, UNITS, HEROES, HERO_LEVELS, TAVERN, RECRUIT, WORKFORCE, ARMY_CAPS } from './data.js';
 import { W, H } from './map.js';
 import { icon } from './icons.js';
 import { mountHud, updateHud } from './hud.js';
@@ -77,7 +77,7 @@ function buildTree() {
   }
   // One line per class the town can train: its name and what the next one really costs (filled in by refresh()).
   const troops=$('#recruit-list'); troops.replaceChildren();
-  for(const type of ['worker',...SOLDIERS]){const li=document.createElement('li'),name=document.createElement('b'),cost=document.createElement('span');li.dataset.type=type;name.textContent=FACTIONS[s].units[type];li.append(name,cost);troops.append(li);}
+  for(const type of ['worker',...SOLDIERS]){const li=document.createElement('li'),name=document.createElement('b'),count=document.createElement('em'),cost=document.createElement('span');li.dataset.type=type;name.textContent=FACTIONS[s].units[type];count.className='count';li.append(name,count,cost);troops.append(li);}
   tip(null);
 }
 // Everything from here to choose() is research-only: selection, details, two-step purchase.
@@ -100,7 +100,7 @@ function tip(id) {
   reqs.className='reqs'; reqs.append(t.req.length?'Requires ':'No prerequisites');
   t.req.forEach((r,i)=>{const el=document.createElement('span');el.className=sim.has(s,r)?'met':'unmet';el.textContent=TECH[r].name[s];if(i)reqs.append(' + ');reqs.append(el);});
   box.append(title,details,costRow(t.cost,S,mine()&&st!=='owned'),reqs);
-  if(t.building){const b=BUILDINGS[t.building], el=document.createElement('p'), actual=sim.buildings.find(x=>x.s===s&&x.type===t.building&&x.hp>0);el.className='build-note';el.textContent=`${FACTIONS[s].buildings[t.building]}: ${actual?(actual.done?'operational':Math.floor(actual.progress*100)+'% built'):st==='owned'?'awaiting construction':'construction costs '+price(b)+' · '+b.time+'s'}`;box.append(el);}
+  if(t.building){const b=BUILDINGS[t.building], el=document.createElement('p'), actual=sim.buildings.find(x=>x.s===s&&x.type===t.building&&x.hp>0);el.className='build-note';const role=SOLDIERS.find(u=>UNITS[u].building===t.building),head=role&&sim.census(s);el.textContent=`${FACTIONS[s].buildings[t.building]}: ${actual?(actual.done?'operational':Math.floor(actual.progress*100)+'% built'):st==='owned'?'awaiting construction':'construction costs '+price(b)+' · '+b.time+'s'}${role?` · trains ${FACTIONS[s].units[role].toLowerCase()}s, at most ${ARMY_CAPS[role]} (${head.roles[role]} now), ${price(sim.unitCost(s,role))} each`:''}`;box.append(el);}
   act.id='rp-act'; act.className=st==='owned'?'owned':mine()?st:'readonly';
   act.textContent=st==='owned'?'Researched':!mine()?note:st==='ready'?'Tap again to research':st==='saving'?'Not enough resources yet':'Locked: needs '+t.req.filter(r=>!sim.has(s,r)).map(r=>TECH[r].name[s]).join(' + ');
   box.append(act);
@@ -147,10 +147,12 @@ function refresh() {
   const pctNow=sim.recruitPct(s), head=sim.census(s), toNext=RECRUIT.every-S.recruited%RECRUIT.every, wk=FACTIONS[s].units.worker.toLowerCase();
   setText($('#recruit-rules'),`Every ${RECRUIT.every} soldiers or heroes a town recruits raise the price of the next by ${RECRUIT.stepPct}%, up to +${RECRUIT.maxPct-100}%. ${S.recruited} recruited so far: prices are at +${pctNow-100}%${pctNow>=RECRUIT.maxPct?', the limit':`, next rise in ${toNext}`}. ${FACTIONS[s].units.worker}s always cost the same.`);
   $('#recruit').dataset.pct=pctNow; $('#recruit').dataset.recruited=S.recruited;
-  for(const li of $$('#recruit-list li')){const type=li.dataset.type,c=sim.unitCost(s,type),has=sim.completed(s,UNITS[type].building);
-    li.dataset.cost=JSON.stringify(c); li.classList.toggle('none',!has); li.classList.toggle('short',has&&mine()&&RESOURCES.some(k=>S[k]<c[k]));
-    setText(li.lastChild,has?price(c):`${price(c)} · no ${FACTIONS[s].buildings[UNITS[type].building].toLowerCase()}`);}
-  setText($('#recruit-notes'),`Army ${head.army}/${RULES.armyCap} · ${head.town} ${wk}s at work. Up to ${WORKFORCE.waveMax} ${wk}s march with each wave and share its dangers, never leaving fewer than ${WORKFORCE.min} at work; the lost are retrained at the price above. One of each building per town, except farms and watchtowers.`);
+  // Each class shows how many it has alive or in training against its cap (sim.census() and ARMY_CAPS, as recruit() checks them).
+  for(const li of $$('#recruit-list li')){const type=li.dataset.type,c=sim.unitCost(s,type),has=type==='worker'||sim.roleOpen(s,type),cap=type==='worker'?WORKFORCE.target:ARMY_CAPS[type],n=type==='worker'?head.workers:head.roles[type],block=type==='worker'?(n>=cap?'class full':null):sim.armyBlock(s,type,head);
+    li.dataset.cost=JSON.stringify(c); li.dataset.n=n; li.dataset.cap=cap; li.classList.toggle('none',!has); li.classList.toggle('full',has&&!!block); li.classList.toggle('short',has&&!block&&mine()&&RESOURCES.some(k=>S[k]<c[k]));
+    setText(li.querySelector('.count'),`${n}/${cap}`);
+    setText(li.lastChild,!has?`${price(c)} · no ${FACTIONS[s].buildings[UNITS[type].building].toLowerCase()}`:block&&block!=='class full'?`${price(c)} · ${block}`:price(c));}
+  setText($('#recruit-notes'),`Army ${head.army}/${RULES.armyCap} · no class may fill it: each has its own cap, and the last free places wait for any class the town can train but has none of. ${head.workers}/${WORKFORCE.target} ${wk}s, ${head.town} at work. Up to ${WORKFORCE.waveMax} ${wk}s march with each wave and share its dangers, never leaving fewer than ${WORKFORCE.min} at work; the lost are retrained at the price above. One of each building per town, except farms and watchtowers.`);
   const tav=sim.buildings.find(b=>b.s===s&&b.type==='tavern'&&b.hp>0), tn=FACTIONS[s].buildings.tavern;
   setText($('#tavern-stat'),`${tn}: ${tav?(tav.done?`open · ${Math.round(tav.hp)}/${Math.round(tav.max)} hp`:Math.floor(tav.progress*100)+'% built'):`none standing · ${price(BUILDINGS.tavern)} · ${BUILDINGS.tavern.time}s, built automatically`}. Heroes are recruited only while it stands. A meal costs ${TAVERN.food} food, takes ${TAVERN.time}s, restores ${Math.round(TAVERN.heal*TAVERN.time*100)}% health; ${TAVERN.cooldown}s between meals.`);
   setText($('#hero-rules'),`Kills earn experience, assists ${pct(HERO_LEVELS.assist)}%. Each level adds ${pct(HERO_LEVELS.hp)}% health and ${pct(HERO_LEVELS.dmg)}% damage, up to level ${L.length} (+${pct(HERO_LEVELS.hp*(L.length-1))}% / +${pct(HERO_LEVELS.dmg*(L.length-1))}%).`);

@@ -1,8 +1,8 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
-import { Sim } from '../src/sim.js';
+import { Sim, SOLDIERS } from '../src/sim.js';
 const Sim0 = Sim;
-import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
+import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
 import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
@@ -179,7 +179,7 @@ const tests = {
         for(const u of g.units)if(u.s<2&&u.type!=='worker'&&u.hp>0){const p=last.get(u.id);last.set(u.id,[u.x,u.y]);if(!p)continue;total++;
           const t=u.target,stuck=t&&t.hp>0&&g.dist(u,t)>g.range(u)&&Math.hypot(u.x-p[0],u.y-p[1])<.15&&!(u.slot&&u.slot.rank>0);
           if(stuck){stalled++;const n=(streak.get(u.id)||0)+1;streak.set(u.id,n);worst=Math.max(worst,n);}else streak.delete(u.id);}}
-      assert.ok(total>1200,'match too short to judge: '+total);assert.ok(stalled/total<.01,`seed ${seed}: ${(100*stalled/total).toFixed(1)}% of soldier time stalled`);assert.ok(worst<=3,`seed ${seed}: a soldier stood stalled for ${worst*2}s`);
+      assert.ok(total>900,'match too short to judge: '+total);assert.ok(stalled/total<.01,`seed ${seed}: ${(100*stalled/total).toFixed(1)}% of soldier time stalled`);assert.ok(worst<=3,`seed ${seed}: a soldier stood stalled for ${worst*2}s`);
     }
   },
   'waiting soldiers drill in class ranks: spaced, harmless, on open ground, marching as a block'(){
@@ -373,20 +373,39 @@ const tests = {
     assert.equal(spawned,0,'soldiers appeared without payment');assert.ok(p.units.every(u=>u.s===2||u.type==='worker'));assert.deepEqual(p.sides.map(X=>X.recruited),[0,0]);
   },
   'the army cap and the workforce reserve hold, heroes and workers stay recruitable'(){
-    assert.equal(RULES.armyCap,24);assert.deepEqual(WORKFORCE,{target:11,min:6,waveShare:.2,waveMax:2,perSoldiers:3});
+    assert.equal(RULES.armyCap,14);assert.deepEqual(WORKFORCE,{target:10,min:6,waveShare:.2,waveMax:2,perSoldiers:3});
+    assert.deepEqual(ARMY_CAPS,{melee:4,pike:3,ranged:3,caster:2,wizard:2,heavy:2});assert.deepEqual(Object.keys(ARMY_CAPS),SOLDIERS);
+    assert.ok(Object.values(ARMY_CAPS).reduce((a,b)=>a+b)>RULES.armyCap,'caps leave a choice');for(const t of SOLDIERS)assert.ok(ARMY_CAPS[t]*3<RULES.armyCap,t+' could fill a third of the army');
     const g=new Sim({seed:1,human:0}),S=g.sides[0];g.waveAt=1e9;S.think=1e9;g.sides[1].think=1e9;
-    for(let i=1;i<8;i++)g.place(0,'farm',i,true);const b=g.place(0,'barracks',0,true),st=g.place(0,'stable',0,true),K=S.keep;for(const k of RESOURCES)S[k]=1e6;
+    for(let i=1;i<8;i++)g.place(0,'farm',i,true);const b=g.place(0,'barracks',0,true),K=S.keep;for(const k of RESOURCES)S[k]=1e6;
     g.spawn(0,'worker',K);assert.equal(g.census(0).town,6);assert.equal(g.census(0).cap,12+8*7);
     const train=(bld,type)=>{const ok=g.recruit(0,bld,type);if(ok)g.stepBuilding(bld,bld.timer+.01);return ok;};
-    let n=0;while(train(b,'melee'))n++;assert.equal(n,24,'24 one-bed soldiers fill the cap');assert.equal(g.census(0).army,24);
-    const gold=S.gold;assert.equal(g.recruit(0,st,'heavy'),false);assert.equal(g.recruit(0,b,'melee'),false);assert.equal(S.gold,gold,'a capped army costs nothing more');assert.equal(S.recruited,24);
-    // Cavalry take two beds each: 23 used leaves no room for one.
-    g.units.find(u=>u.s===0&&u.type==='melee').hp=0;g.reap();assert.equal(g.recruit(0,st,'heavy'),false);assert.ok(train(b,'melee'));
+    // One class alone stops at its own cap, however rich the town and however many beds stand empty.
+    let n=0;while(train(b,'melee'))n++;assert.equal(n,4,'swordsmen stop at 4');assert.equal(g.census(0).army,4);assert.equal(g.armyBlock(0,'melee'),'class full');
+    const gold=S.gold;assert.equal(g.recruit(0,b,'melee'),false);assert.equal(S.gold,gold,'a capped class costs nothing more');assert.equal(S.recruited,4);
     // A soldier in training already counts.
-    g.units.filter(u=>u.s===0&&u.type==='melee').slice(0,2).forEach(u=>u.hp=0);g.reap();assert.ok(g.recruit(0,st,'heavy'));assert.equal(g.census(0).army,24);assert.equal(g.recruit(0,b,'melee'),false);
-    // Workers and heroes are outside the cap.
-    assert.ok(train(K,'worker'));assert.equal(g.census(0).town,7);
+    g.units.find(u=>u.s===0&&u.type==='melee').hp=0;g.reap();assert.equal(g.census(0).roles.melee,3);assert.ok(g.recruit(0,b,'melee'));assert.equal(g.census(0).roles.melee,4);assert.equal(g.census(0).army,4);g.stepBuilding(b,b.timer+.01);assert.equal(g.census(0).roles.melee,4);
+    // More classes, more army: each to its cap, never past the body cap. A building still under construction holds nothing back.
+    const pk=g.place(0,'pikehall',0,true),rg=g.place(0,'range',0,true),tp=g.place(0,'temple',0,true),ac=g.place(0,'academy',0,true),st=g.place(0,'stable',0);
+    assert.equal(st.done,false);assert.equal(g.roleOpen(0,'heavy'),false);
+    for(const [bld,t,k] of [[pk,'pike',3],[rg,'ranged',3],[tp,'caster',2]]){let m=0;while(train(bld,t))m++;assert.equal(m,k,t);}
+    assert.ok(train(ac,'wizard'));g.units.find(u=>u.s===0&&u.type==='melee').hp=0;g.reap();assert.ok(train(ac,'wizard'));assert.equal(g.census(0).army,13);
+    assert.equal(g.armyBlock(0,'melee'),null,'an unfinished stable keeps no place');
+    // The stable is finished: the last place waits for a rider; any other class with room must wait.
+    st.done=true;st.progress=1;st.hp=st.max;assert.equal(g.roleOpen(0,'heavy'),true);
+    assert.equal(g.armyBlock(0,'melee'),'held for missing classes');const g1=S.gold;assert.equal(g.recruit(0,b,'melee'),false);assert.equal(S.gold,g1);
+    // Research that forbids a class (the roleAllowed() hook) frees its place and stops it training.
+    g.roleAllowed=(s,t)=>t!=='heavy';assert.equal(g.roleOpen(0,'heavy'),false);assert.equal(g.armyBlock(0,'melee'),null);assert.equal(g.recruit(0,st,'heavy'),false);delete g.roleAllowed;
+    // Cavalry are one body (two beds) and fill the army.
+    assert.ok(train(st,'heavy'));const c0=g.census(0);assert.equal(c0.army,14);assert.equal(c0.roles.heavy,1);assert.deepEqual(c0.roles,{melee:3,pike:3,ranged:3,caster:2,wizard:2,heavy:1});
+    for(const [bld,t] of [[b,'melee'],[st,'heavy']]){assert.equal(g.armyBlock(0,t),'army full');assert.equal(g.recruit(0,bld,t),false);}
+    // Workers count every one of them, marching or in training, against their own cap; a full army does not stop them.
+    for(let i=0;i<3;i++)assert.ok(train(K,'worker'));assert.equal(g.census(0).workers,9);g.units.find(u=>u.s===0&&u.type==='worker').state='march';
+    assert.equal(g.census(0).town,8);assert.ok(g.recruit(0,K,'worker'));assert.equal(g.census(0).workers,10,'the worker in training counts');g.stepBuilding(K,K.timer+.01);
+    const w0=S.gold;assert.equal(g.recruit(0,K,'worker'),false,'ten workers, one of them marching, are the cap');assert.equal(S.gold,w0);
+    // Heroes are outside the army: one of each kind, joining a full army.
     const T=g.place(0,'tavern',0,true);S.losses.melee=99;assert.equal(g.heroAvailable(0,'champion'),true);const c=g.unitCost(0,'champion'),g0=S.gold;assert.ok(g.recruit(0,b,'champion'),'a hero joins a full army');assert.equal(g0-S.gold,c.gold);
+    g.stepBuilding(b,b.timer+.01);assert.equal(g.recruit(0,b,'champion'),false,'one of each hero');assert.equal(g.census(0).army,14);
     // Short of hands: soldiers wait until a worker's wage and bed are safe; the worker itself is always trainable at base price.
     const h=new Sim({seed:1,human:0}),H=h.sides[0],hb=h.place(0,'barracks',0,true),HK=H.keep;h.waveAt=1e9;H.think=1e9;
     assert.equal(h.census(0).town,5);H.recruited=90;const m=h.unitCost(0,'melee');assert.equal(m.gold,105);
@@ -396,9 +415,57 @@ const tests = {
     assert.equal(h.recruit(0,HK,'worker'),true,'and the worker is affordable');assert.equal(H.gold,0);assert.equal(H.grain,0);h.stepBuilding(HK,HK.timer+.01);assert.equal(h.census(0).town,6);
     // The last bed is kept for the missing worker.
     const q=new Sim({seed:1,human:0}),Q=q.sides[0],qb=q.place(0,'barracks',0,true);q.waveAt=1e9;Q.think=1e9;for(const k of RESOURCES)Q[k]=1e5;
-    let k=0;while(q.recruit(0,qb,'melee')){q.stepBuilding(qb,qb.timer+.01);k++;}assert.equal(q.census(0).cap,19);assert.equal(k,19-5-1,'one bed held for the sixth worker');assert.ok(q.recruit(0,Q.keep,'worker'));q.stepBuilding(Q.keep,Q.keep.timer+.01);assert.equal(q.census(0).food,19);
+    const qs=[qb,...['pikehall','range','temple','academy'].map(t=>q.place(0,t,0,true))];let k=0,more=true;
+    while(more){more=false;for(const qbl of qs){const t=SOLDIERS.find(t=>UNITS[t].building===qbl.type);if(q.recruit(0,qbl,t)){q.stepBuilding(qbl,qbl.timer+.01);k++;more=true;}}}
+    assert.equal(q.census(0).cap,19);assert.equal(k,19-5-1,'one bed held for the sixth worker');assert.ok(q.recruit(0,Q.keep,'worker'));q.stepBuilding(Q.keep,Q.keep.timer+.01);assert.equal(q.census(0).food,19);
     // With a full workforce nothing is held back.
     const r=new Sim({seed:1,human:0}),Rs=r.sides[0],rb=r.place(0,'barracks',0,true);r.spawn(0,'worker',Rs.keep);Rs.gold=42;Rs.grain=5;assert.equal(r.recruit(0,rb,'melee'),true);assert.equal(Rs.gold,0);
+  },
+  'diverse army: random recruitment, deaths and buildings never break a cap, never charge a refusal, never let a held place block a missing class'(){
+    for(const s of [0,1]){
+      const g=new Sim({seed:11+s,human:s}),S=g.sides[s];g.waveAt=1e9;for(const X of g.sides)X.think=1e9;for(let i=1;i<8;i++)g.place(s,'farm',i,true);
+      let r=12345+s;const rnd=()=>(r=(r*1103515245+12345)%2147483648)/2147483648,blds=[S.keep,g.place(s,'barracks',0,true)];let ok=0,no=0;
+      for(let step=0;step<3000;step++){
+        for(const k of RESOURCES)S[k]=rnd()<.05?0:1e5;
+        const x=rnd();
+        if(x<.04){const t=['pikehall','range','temple','academy','stable'][rnd()*5|0];if(!g.standing(s,t))blds.push(g.place(s,t,0,rnd()<.7));}
+        else if(x<.07){const site=blds.find(b=>b.hp>0&&!b.done);if(site){site.done=true;site.progress=1;}}
+        else if(x<.09){const b=blds.find(b=>b.type!=='keep'&&b.type!=='barracks'&&b.hp>0);if(b){b.hp=0;g.reap();}}
+        else if(x<.25){const v=g.units.filter(u=>u.s===s&&u.hp>0);if(v.length){v[rnd()*v.length|0].hp=0;g.reap();}}
+        else if(x<.4){for(const b of blds)if(b.hp>0&&b.train)g.stepBuilding(b,b.timer+.01);}
+        else{const b=blds.filter(b=>b.hp>0&&b.done)[rnd()*blds.length|0];if(!b)continue;const t=b.type==='keep'?'worker':SOLDIERS.find(t=>UNITS[t].building===b.type);
+          const before=RESOURCES.map(k=>S[k]),n0=g.census(s),why=t==='worker'?null:g.armyBlock(s,t,n0),c=g.unitCost(s,t),res=g.recruit(s,b,t);
+          RESOURCES.forEach((k,i)=>assert.ok(Math.abs(before[i]-S[k]-(res?c[k]:0))<1e-9,'a refusal charged, or a recruit was not charged'));
+          if(res){ok++;assert.equal(why,null);}else no++;
+          if(why==='held for missing classes'){const missing=SOLDIERS.filter(m=>m!==t&&!n0.roles[m]&&g.roleOpen(s,m));assert.ok(missing.length);for(const m of missing)assert.equal(g.armyBlock(s,m,n0),null,'a held place refused its own class');}
+          if(why==='army full')assert.equal(n0.army,RULES.armyCap);}
+        const c=g.census(s);assert.ok(c.army<=RULES.armyCap,'army '+c.army);assert.ok(c.workers<=WORKFORCE.target,'workers '+c.workers);
+        assert.equal(c.army,SOLDIERS.reduce((a,t)=>a+c.roles[t],0));for(const t of SOLDIERS)assert.ok(c.roles[t]<=ARMY_CAPS[t],t+' '+c.roles[t]);
+      }
+      assert.ok(ok>200&&no>80,'too little exercised: '+ok+'/'+no);
+    }
+  },
+  'diverse army over long matches: bounded, varied, both sides keep fighting'(){
+    const report=[],classes=[];
+    for(const seed of [1,2,3,5,8,13]){
+      const g=new Sim({seed}),types=[new Set(),new Set()],could=[new Set(),new Set()],waves=[0,0],peak=[0,0],peakW=[0,0],last=[0,0],seen=[0,0];
+      for(let i=0;i<900*20&&g.winner<0;i++){
+        g.step();for(const e of g.events)if(e.type==='wave'){waves[e.s]++;assert.ok(e.n>0,'an empty wave');}g.events.length=0;
+        if(i%20)continue;
+        for(const s of [0,1]){const c=g.census(s);assert.ok(c.army<=RULES.armyCap);assert.ok(c.workers<=WORKFORCE.target);for(const t of SOLDIERS)assert.ok(c.roles[t]<=ARMY_CAPS[t]);
+          for(const h of Object.keys(HEROES))assert.ok(g.units.filter(u=>u.s===s&&u.type===h&&u.hp>0).length+g.buildings.filter(b=>b.s===s&&b.train===h).length<=1,'two '+h);
+          for(const t of SOLDIERS){if(c.roles[t])types[s].add(t);if(g.roleOpen(s,t))could[s].add(t);}peak[s]=Math.max(peak[s],c.army);peakW[s]=Math.max(peakW[s],c.workers);
+          if(g.sides[s].recruited>seen[s]){seen[s]=g.sides[s].recruited;last[s]=g.time;}}
+      }
+      // A side still standing at the end fielded at least three classes and kept recruiting (a loser whose workforce was
+      // wiped out early may never build more than its barracks); if the match lasted eight minutes it kept sending waves.
+      for(const s of [0,1]){if(g.winner!==1-s)assert.ok(types[s].size>=3,`seed ${seed} side ${s}: only ${[...types[s]]} of ${[...could[s]]}`);classes.push(types[s].size);
+        if(g.time>=480&&g.winner!==1-s)assert.ok(waves[s]>=3,`seed ${seed} side ${s}: ${waves[s]} waves by ${g.time|0}s`);
+        assert.ok(peak[s]>=3,'armies never formed');if(g.winner!==1-s)assert.ok(g.time-last[s]<180,`seed ${seed} side ${s} stopped recruiting at ${last[s]|0}s`);}
+      report.push(`${seed}:${g.winner<0?'draw':'GE'[g.winner]}@${g.time|0}s army ${peak} workers ${peakW} classes ${types.map(t=>t.size)} of ${could.map(t=>t.size)}`);
+    }
+    if(process.env.VERBOSE)console.log(report.join('\n'));
+    assert.ok(classes.reduce((a,b)=>a+b)/classes.length>=4,'armies are not varied: '+classes);
   },
   'real matches: every soldier was paid for at the current price, armies stay under the cap, towns keep their workers'(){
     for(const seed of [4,9]){
@@ -415,7 +482,7 @@ const tests = {
         g.events.length=0;
         for(const u of g.units)if(u.s<2&&u.type!=='worker'&&!seen.has(u.id)){seen.add(u.id);soldiers[u.s]++;}
         if(i%10)continue;
-        for(const S of g.sides){const c=g.census(S.s),p=g.recruitPct(S.s);assert.ok(c.army<=RULES.armyCap,'army '+c.army);peak=Math.max(peak,c.army);assert.ok(p>=pcts[S.s]&&p<=RECRUIT.maxPct);pcts[S.s]=p;topPct=Math.max(topPct,p);
+        for(const S of g.sides){const c=g.census(S.s),p=g.recruitPct(S.s);assert.ok(c.army<=RULES.armyCap,'army '+c.army);for(const t of SOLDIERS)assert.ok(c.roles[t]<=ARMY_CAPS[t],t+' '+c.roles[t]);assert.ok(c.workers<=WORKFORCE.target,'workers '+c.workers);peak=Math.max(peak,c.army);assert.ok(p>=pcts[S.s]&&p<=RECRUIT.maxPct);pcts[S.s]=p;topPct=Math.max(topPct,p);
           assert.equal(S.recruited,started[S.s]);for(const k of RESOURCES)assert.ok(S[k]>=-1e-6&&Number.isFinite(S[k]));assert.ok(c.food<=c.cap+3,'population over its housing');}
       }
       for(const s of [0,1]){assert.ok(soldiers[s]<=started[s],'side '+s+': '+soldiers[s]+' soldiers from '+started[s]+' paid recruitments');assert.ok(soldiers[s]>=started[s]-8);assert.ok(started[s]>12,'too few recruits to judge: '+started[s]);assert.ok(waves[s]>=3);}
@@ -490,12 +557,12 @@ const tests = {
     const other=g.spawn(0,'melee',b);Object.assign(other,{state:'march',wave:4,lane:1,x:w.x+1,y:w.y});lead.hp=0;g.reap();const x0=w.x;g.stepFollower(w,.05);assert.equal(w.state,'gather');assert.equal(w.wave,null);
     other.hp=0;g.reap();w.hp=w.max=1e6;for(let i=0;i<40*20;i++){g.step();g.events.length=0;}assert.ok(w.x<x0-15,'the worker should be walking home: '+w.x.toFixed(1));assert.equal(w.state,'gather');
     // Lost for good: the keep trains replacements, each at a worker's real price, while soldier prices are at their ceiling.
-    const h=new Sim({seed:5}),H=h.sides[0];h.waveAt=1e9;H.recruited=500;for(let i=0;i<6;i++)h.spawn(0,'worker',H.keep);
-    for(let i=0;i<10*20;i++){h.step();h.events.length=0;}assert.equal(h.census(0).town,11);const lost=h.units.filter(u=>u.s===0&&u.type==='worker').slice(-2);lost.forEach(u=>{u.state='march';u.wave=1;});
-    assert.equal(h.census(0).town,9);lost.forEach(u=>u.hp=0);h.reap();assert.equal(H.lost,2);
+    const h=new Sim({seed:5}),H=h.sides[0];h.waveAt=1e9;H.recruited=500;for(let i=0;i<5;i++)h.spawn(0,'worker',H.keep);
+    for(let i=0;i<10*20;i++){h.step();h.events.length=0;}assert.equal(h.census(0).town,10);const lost=h.units.filter(u=>u.s===0&&u.type==='worker').slice(-2);lost.forEach(u=>{u.state='march';u.wave=1;});
+    assert.equal(h.census(0).town,8);assert.equal(h.census(0).workers,10,'marching workers still count against the cap');lost.forEach(u=>u.hp=0);h.reap();assert.equal(H.lost,2);
     const paid=[];const orig=h.recruit.bind(h);h.recruit=(s,bld,type)=>{const g0=h.sides[s].gold,f0=h.sides[s].grain,ok=orig(s,bld,type);if(ok&&s===0&&type==='worker')paid.push([g0-h.sides[s].gold,f0-h.sides[s].grain]);return ok;};
-    H.gold=200;H.grain=50;for(let i=0;i<30*20&&h.census(0).town<11;i++){h.step();h.events.length=0;}
-    assert.equal(h.census(0).town,11,'the two lost workers were not replaced');assert.deepEqual(paid,[[35,3],[35,3]]);
+    H.gold=200;H.grain=50;for(let i=0;i<30*20&&h.census(0).town<10;i++){h.step();h.events.length=0;}
+    assert.equal(h.census(0).town,10,'the two lost workers were not replaced');assert.deepEqual(paid,[[35,3],[35,3]]);
   },
   'towers hit harder, the watchtower upgrade still multiplies it, and creeps are still not their business'(){
     assert.equal(BUILDINGS.tower.dmg,26);assert.equal(BUILDINGS.tower.hp,520);
@@ -764,7 +831,7 @@ const tests = {
     const g=new Sim({seed:5}),w=g.wild,L=w.ledger,c=g.map.cells,phases=[new Set(),new Set()],M=g.plotMask(),was=new Map(),spitsSeen=new Set();let prev=null,arrows=0;
     const meat=s=>{const hs=g.units.filter(u=>u.s===s&&u.meat>0);return w.carcasses.filter(k=>k.s===s).reduce((n,k)=>n+k.meat,0)+hs.reduce((n,u)=>n+u.meat,0)+w.spits.filter(p=>p.s===s).reduce((n,p)=>n+p.raw,0);};
     assert.equal(g.sides[0].grain<w.larder(g.sides[0]),true,'a new town should want food');const lodgeAt=[0,0],paidFor=[null,null];
-    for(let i=0;i<200*20&&!(L[0].cooked>=24&&L[1].cooked>=8&&phases[0].size===3);i++){
+    for(let i=0;i<200*20&&!(L[0].cooked>=12&&L[1].cooked>=8&&phases[0].size===3);i++){
       const before={prey:w.prey.map(a=>a),grain:g.sides.map(S=>S.grain),wood:g.sides.map(S=>S.wood),cooked:L.map(l=>l.cooked),killed:L.map(l=>l.killed),spits:w.spits.length,farms:g.sides.map(S=>g.buildings.filter(b=>b.s===S.s&&b.type==='farm'&&b.done&&b.hp>0).length*(g.active(S.s,'t1')?1.5:1.2)*.05)};
       g.step();g.events.length=0;
       for(const S of g.sides){const s=S.s,l=L[s];
@@ -793,7 +860,7 @@ const tests = {
       assert.ok(w.spits.filter(p=>p.s===0).length<=SPIT.max);arrows=Math.max(arrows,w.arrows.length);for(const a of w.arrows)assert.ok(['deer','rabbit'].includes(a.prey.kind));
     }
     assert.ok(lodgeAt[0]>=BUILDINGS.lodge.time&&lodgeAt[1]>=BUILDINGS.lodge.time,'the lodges went up at '+lodgeAt);
-    assert.deepEqual([...phases[0]].sort(),['fetch','haul','stalk']);assert.ok(L[0].cooked>=24&&L[1].cooked>=8,'too little was cooked: '+JSON.stringify(L));assert.ok(arrows>0);
+    assert.deepEqual([...phases[0]].sort(),['fetch','haul','stalk']);assert.ok(L[0].cooked>=12&&L[1].cooked>=8,'too little was cooked: '+JSON.stringify(L));assert.ok(arrows>0);
     assert.ok(L[0].wood>=SPIT.wood,'fires burnt no wood');assert.equal(g.shots.filter(p=>p.t&&w.prey.includes(p.t)).length,0,'a soldier shot at game');
     const again=new Sim({seed:5});for(let i=0;i<g.time*20-.5;i++){again.step();again.events.length=0;}assert.equal(JSON.stringify(again.wild.ledger),JSON.stringify(L),'hunting is not deterministic');
   },

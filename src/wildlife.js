@@ -299,7 +299,8 @@ export class Wildlife {
     f.alt = -1;
     if (this.sim.time < f.next) return;
     const dur = 0.75, ly = f.y + f.vy * 2.2 * dur;
-    if (this.wet(f.x, f.y) && this.wet(riverX(ly) + f.off, ly) && this.wet(riverX((f.y + ly) / 2) + f.off, (f.y + ly) / 2)) { f.jump = { k: 0, dur }; f.alt = 0; this.ripple(f.x, f.y); }
+    const over = f.y + f.vy * 2.2 * (dur + 0.1); // the leap may end a tick late: that spot must be open water too
+    if (this.wet(f.x, f.y) && this.wet(riverX(ly) + f.off, ly) && this.wet(riverX(over) + f.off, over) && this.wet(riverX((f.y + ly) / 2) + f.off, (f.y + ly) / 2)) { f.jump = { k: 0, dur }; f.alt = 0; this.ripple(f.x, f.y); }
     else f.next = this.sim.time + 1; // under a bridge: wait for open water
   }
 
