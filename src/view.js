@@ -775,8 +775,7 @@ export class View {
             // Street materials fray into a lived-in dirt path away from their civic gathering node.
             // This is only a visual falloff; actual paid paving and worker tread remain in their own masks.
             float civicD = e>.5?pitD:distance(vWear.xz,vec2(${(courts[0].face+9.2).toFixed(3)},${courts[0].axis.toFixed(3)}));
-            ${(map.layout.evilGraph?.pits||[]).filter(p=>!p.main).map(p=>`if(e>.5)civicD=min(civicD,distance(vWear.xz,vec2(${p.x.toFixed(3)},${p.y.toFixed(3)}))+.8);`).join('
-')}
+            ${(map.layout.evilGraph?.pits||[]).filter(p=>!p.main).map(p=>`if(e>.5)civicD=min(civicD,distance(vWear.xz,vec2(${p.x.toFixed(3)},${p.y.toFixed(3)}))+.8);`).join('\n')}
             float civic = 1.-smoothstep(4.8,16.,civicD+.8*sin(vWear.x*.8+vWear.z*.37));
             if (pitD < pitEdge) { // round earthen floor, not the square corner pixels of the logical paving mask
               float chip = fract(sin(dot(floor(vWear.xz*14.),vec2(19.71,32.13)))*25753.5);
