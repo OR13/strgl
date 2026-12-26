@@ -1,6 +1,6 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
 import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN } from './data.js';
-import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
+import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT } from './map.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const SOLDIERS = ['melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy'];
@@ -11,7 +11,7 @@ const SPACING = 0.72; // room one soldier needs in a fighting line
 export class Sim {
   // rates: gathering multiplier per side. human: side index the player picks for, or -1.
   constructor({ seed = 1, human = -1, rates = [1, 1] } = {}) {
-    this.rand = rng(seed); this.human = human; this.map = makeMap(seed);
+    this.rand = rng(seed); this.human = human; this.map = makeMap(seed); this.layout = this.map.layout;
     this.time = 0; this.winner = -1; this.nextId = 1; this.version = 0;
     this.units = []; this.buildings = []; this.shots = []; this.fires = []; this.events = [];
     this.block = new Int32Array(W * H);             // building id per cell
@@ -22,7 +22,7 @@ export class Sim {
     this.sides = [0, 1].map(s => ({
       s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
       food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, razed: 0, spellAt: 0, think: 0.3 * s, picks: 0,
-      mine: s ? { id: -2, x: W - MINE[0] - 2, y: H - MINE[1] - 2, w: 2, h: 2 } : { id: -1, x: MINE[0], y: MINE[1], w: 2, h: 2 },
+      mine: { id: -1 - s, x: this.layout.mine[s][0], y: this.layout.mine[s][1], w: 2, h: 2 }, court: this.layout.court[s],
       plan: this.makePlan(),
     }));
     for (const S of this.sides) for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) this.block[idx(S.mine.x + x, S.mine.y + y)] = S.mine.id;
@@ -102,6 +102,7 @@ export class Sim {
     if (t.w) { const dx = Math.max(t.x - u.x, 0, u.x - t.x - t.w), dy = Math.max(t.y - u.y, 0, u.y - t.y - t.h); return Math.hypot(dx, dy) - u.r; }
     return Math.hypot(t.x - u.x, t.y - u.y) - u.r - t.r;
   }
+  door(b) { return { x: b.x + b.w / 2, y: b.y + b.h + 0.5, r: 0 }; } // every building's door is in its south wall; this is the ground just outside it
   cx(t) { return t.w ? t.x + t.w / 2 : t.x; }
   cy(t) { return t.h ? t.y + t.h / 2 : t.y; }
   open(x, y) { if (!inside(x, y)) return false; const i = idx(x, y); return this.map.cells[i] === OPEN && !this.block[i]; }
@@ -289,8 +290,7 @@ export class Sim {
     return u;
   }
   plot(s, type, i) {
-    const p = PLOTS[type][i], d = BUILDINGS[type];
-    return s ? [W - p[0] - d.w, H - p[1] - d.h] : p;
+    return this.layout.plots[s][type][i]; // this match's site for the building, already in that side's own frame
   }
   place(s, type, slot, done = false) {
     const [x, y] = this.plot(s, type, slot), d = BUILDINGS[type], max = this.buildingHp(s, type);
@@ -491,7 +491,7 @@ export class Sim {
   // Soldiers waiting for the next wave parade on the road in front of their keep: one rank per class, pikes in front,
   // then swords, archers, clerics, wizards and cavalry. The block practises arms, marches out and back, and musters at
   // the front just before the wave leaves. Everything here is ordinary movement and harmless: no damage is ever dealt.
-  butts(s) { return [[22.3, 16.9], [22.3, 20.1]].map(([x, y]) => s ? { x: W - x, y: H - y } : { x, y }); }
+  butts(s) { const C = this.sides[s].court; return [-1.6, 1.6].map(d => ({ x: C.face + C.dir * (COURT.depth - 0.6), y: C.axis + d * C.dir })); } // straw targets at the far end of the forecourt
   planDrill(S, dt) {
     const s = S.s, D = S.drill ||= { adv: 0, phase: 'dress', tt: 0, n: 0 };
     const all = this.units.filter(u => u.s === s && u.state === 'guard' && u.hp > 0 && u.type !== 'worker');
@@ -505,16 +505,17 @@ export class Sim {
       }
       back += 0.15;
     }
-    // The front rank parades between frontMin and frontMax; a deep block has less room to march.
-    const frontMax = 19.3, frontMin = Math.min(frontMax, Math.max(14.5, 10 + back)), travel = frontMax - frontMin;
+    // The block forms up on the forecourt with its rear rank just off the keep's gate, and parades a few paces out and
+    // back; a deep block has less room to march. Distances are measured from the gate toward the battlefield.
+    const C = S.court, frontMax = COURT.depth - 2.7, frontMin = Math.min(frontMax, Math.max(3.4, 1.2 + back)), travel = Math.min(3.5, frontMax - frontMin);
     const tt = D.tt = (this.time + s * 10) % 20, muster = this.waveAt - this.time < 6, goal = muster || (tt >= 5 && tt < 14) ? travel : 0;
     D.adv = clamp(D.adv + clamp(goal - D.adv, -dt, dt), 0, travel);
     D.phase = Math.abs(goal - D.adv) > 1e-6 ? 'march' : muster ? 'muster' : tt < 5 || (tt >= 10 && tt < 14) ? 'arms' : 'dress';
-    D.n = n; D.front = frontMin + D.adv;
-    const put = (u, x, y, rank) => { if (s) { x = W - x; y = H - y; } u.post = this.open(x | 0, y | 0) ? { x, y, rank, face: s ? -1.5708 : 1.5708 } : null; };
+    const gate = s ? W - C.face : C.face; D.n = n; D.front = gate + frontMin + D.adv; // as seen from Good's side of the map
+    const put = (u, fx, ly, rank) => { const x = C.face + C.dir * (fx - gate), y = C.axis + C.dir * ly; u.post = this.open(x | 0, y | 0) ? { x, y, rank, face: s ? -1.5708 : 1.5708 } : null; };
     for (const u of all) u.post = null;
-    for (const [u, lx, ly, r] of posts) put(u, D.front + lx, 18.5 + ly, r);
-    all.filter(u => HEROES[u.type]).forEach((u, i) => put(u, D.front + 1.4, 18.5 + [0, -1.5, 1.5][i % 3], -1)); // heroes command from the front
+    for (const [u, lx, ly, r] of posts) put(u, D.front + lx, ly, r);
+    all.filter(u => HEROES[u.type]).forEach((u, i) => put(u, D.front + 1.4, [0, -1.5, 1.5][i % 3], -1)); // heroes command from the front
   }
   drillStep(u, dt) {
     const p = u.post, D = this.sides[u.s].drill;
@@ -568,8 +569,8 @@ export class Sim {
     else if(dist>1.7) this.approach(u,{x:u.hx,y:u.hy,r:0},dt);
   }
   guardSpot(u) {
-    const a = (u.id * 2.4) % 6.28, r = 0.6 + (u.id % 5) * 0.55, x = 14 + Math.cos(a) * r, y = 18.5 + Math.sin(a) * r * 0.9;
-    return u.s ? { x: W - x, y: H - y } : { x, y };
+    const C = this.sides[u.s].court, a = (u.id * 2.4) % 6.28, r = 0.6 + (u.id % 5) * 0.55;
+    return { x: C.face + C.dir * 5 + Math.cos(a) * r, y: C.axis + Math.sin(a) * r * 0.9 };
   }
   // Nearest enemy worth attacking. Skips `not`, a target recently given up on, and anything u cannot get to.
   // Neutral creeps are a hero's business: other soldiers pass them by, and a resting hero leaves them alone.
@@ -770,7 +771,7 @@ export class Sim {
       for (let k = 0; k < 4; k++) {
         const nx = x + DIRS[k][0], ny = y + DIRS[k][1];
         if (!this.open(nx, ny)) continue;
-        const v = f[idx(nx, ny)] + ((i * 31 + u.id * 17) % 40);
+        const v = f[idx(nx, ny)] + ((i * 31 + u.id * 17) % 40) + 5 * Math.max(0, (x - this.cx(S.keep)) * S.court.dir); // timber behind the town before timber toward the enemy
         if (v < bd) { bd = v; best = i; }
       }
     }

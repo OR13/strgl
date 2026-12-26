@@ -185,6 +185,12 @@ export function drawBuilding(p, b, t, night) {
       }
       p.box(0, 2.4, -0.1, 1.2, 1.3, 1.1, STONE[s]).put('pyr', 0, 3.5, -0.1, 1.45, 1.1, 1.35, ROOF[s]); window_(-0.28, 2.6, 0.47); window_(0.28, 2.6, 0.47); flag(0, 3.95, -0.1);
       door(0, 1.06, 0.8, 1.0); p.box(0, 1.35, 1.1, 0.5, 0.5, 0.06, TEAM[s].main);
+      { // The gatehouse faces the battlefield and opens onto the forecourt, where the garrison drills.
+        const g = s ? -1 : 1;
+        p.box(g * 1.5, 0.8, 0, 0.7, 1.6, 1.5, STONE[s]).box(g * 1.5, 1.66, 0, 0.84, 0.14, 1.64, STONE2[s]).box(g * 1.5, 0.55, 0.76, 0.34, 1.0, 0.05, '#1a141a').box(g * 1.86, 0.5, 0, 0.05, 1.0, 0.8, '#1a141a');
+        for (const k of [-0.6, 0, 0.6]) p.box(g * 1.74, 1.84, k, 0.26, 0.24, 0.3, STONE[s]);
+        p.box(g * 1.5, 2.3, 0, 0.07, 1.1, 0.07, '#3a2c28').box(g * 1.5 + 0.2, 2.62 + Math.sin(t * 5) * 0.04, 0, 0.36, 0.3, 0.06, TEAM[s].main);
+      }
       if (s) { spikes(p, 1.9, 1.75); p.box(0, 1.6, 1.14, 0.6, 0.5, 0.2, '#e3d9b8').glow(-0.14, 1.64, 1.26, 0.13, 0.13, 0.04, '#ff5a1a').glow(0.14, 1.64, 1.26, 0.13, 0.13, 0.04, '#ff5a1a'); }
       break;
     }

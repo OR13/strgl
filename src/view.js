@@ -1,8 +1,8 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal } from './models.js';
-import { W, H, TREE, idx, rng, distToLane, riverX, riverHalf, LANES } from './map.js';
+import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal, TEAM } from './models.js';
+import { W, H, TREE, idx, rng, distToLane, riverX, riverHalf, LANES, COURT } from './map.js';
 import { GOOD, RULES } from './data.js';
 
 const PITCH = 0.92, PAD = 9, DAY = 210, KEEP_TOP = 4.4; // keep roofline in world units, for picking
@@ -45,14 +45,21 @@ export class View {
     const grass = ['#4b8038', '#558b3c', '#437534', '#639a44'].map(hex), ash = ['#54423f', '#5e4a44', '#4a3a3a', '#6b5349'].map(hex);
     const dirt = ['#a37c4e', '#96703f', '#b08a5a'].map(hex), clay = ['#7a5146', '#6d473f', '#875c4e'].map(hex), sand = ['#c4a872', '#b4965f'].map(hex);
     const n = (x, y) => Math.sin(x * 1.3 + Math.sin(y * 0.9) * 2) + Math.sin(y * 1.7 + Math.cos(x * 0.7) * 2);
+    const flag = [['#8f93a0', '#7d818f', '#6a6e7c'], ['#5a4f55', '#4d4349', '#443a41']].map(l => l.map(hex)), courts = this.sim.layout.court;
     for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
       const x = i / K - PAD + 0.5 / K, y = j / K - PAD + 0.5 / K, q = r(), wob = n(x, y) * 0.16 + (q - 0.5) * 0.3;
       const evil = blightAt(x, y) + (q - 0.5) * 0.5 > 0.5, lane = distToLane(x, y) + wob, shore = Math.abs(x - riverX(y)) - riverHalf + wob * 0.6;
-      const yard = Math.min(Math.hypot(x - 7.5, (y - 18.5) * 1.1), Math.hypot(x - W + 7.5, (y - 18.5) * 1.1)) + wob * 2;
       let set = evil ? ash : grass;
-      if (shore < 0.45) set = sand; if (lane < 0.95 || yard < 3.1) set = evil ? clay : dirt;
+      if (shore < 0.45) set = sand; if (lane < 0.95) set = evil ? clay : dirt;
       const tuft = n(x * 2.1, y * 2.3); let k = q < 0.12 ? 2 : q > 0.93 ? set.length - 1 : tuft > 0.7 ? 1 : 0;
-      const c = set[Math.min(k, set.length - 1)]; im.data.set([c[0], c[1], c[2], 255], (j * gw + i) * 4);
+      let c = set[Math.min(k, set.length - 1)];
+      // The forecourt before each keep's gate: a flagged apron at the gate, then a parade ground of beaten earth.
+      for (const C of courts) {
+        const u = (x - C.face) * C.dir, v = Math.abs(y - C.axis);
+        if (u > 0 && u < 2.3 && v < 1.55) c = flag[C.dir < 0 ? 1 : 0][(u * 2.6 % 1 < 0.13 || (y - C.axis + 9) * 2.6 % 1 < 0.13) ? 2 : ((u * 2.6 | 0) + ((y - C.axis + 9) * 2.6 | 0)) & 1];
+        else if (u > 0 && Math.max(u - COURT.depth + 1.6, v - COURT.half + 0.5) + wob * 1.6 < 0 && q > 0.2 && lane >= 0.95) c = (C.dir < 0 ? clay : dirt)[q > 0.8 ? 2 : tuft > 0.5 ? 1 : 0];
+      }
+      im.data.set([c[0], c[1], c[2], 255], (j * gw + i) * 4);
     }
     g.putImageData(im, 0, 0);
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = 4;
@@ -85,6 +92,14 @@ export class View {
       let y = L[2][1]; const x = riverX(y); p.at(x, 0, y);
       for (let i = -11; i <= 11; i++) p.box(i * 0.24, 0.08, 0, 0.25, 0.12, 2.9, i % 3 ? '#8a5d38' : '#75492c');
       for (const s of [-1, 1]) { p.box(0, 0.52, s * 1.42, 5.4, 0.1, 0.1, '#6a432b'); for (let i = -2; i <= 2; i++) p.box(i * 1.25, 0.2, s * 1.42, 0.17, 0.85, 0.17, '#5a3825'); }
+    }
+    // Each forecourt is marked out: banner poles at its mouth and by the gate, low stones along its edges.
+    for (const [s, C] of this.sim.layout.court.entries()) {
+      const at = (u, v) => p.at(C.face + C.dir * u, 0, C.axis + v), stone = s ? '#443a41' : '#8f93a0';
+      for (const v of [-1, 1]) {
+        for (const u of [3.6, 6.6, 9.6]) at(u, v * (COURT.half - 0.1)).box(0, 0.16, 0, 0.3, 0.32, 0.3, stone).box(0, 0.36, 0, 0.2, 0.1, 0.2, s ? '#5a4f55' : '#7d818f');
+        for (const u of [0.9, COURT.depth - 1.7]) { at(u, v * (u < 2 ? 1.9 : COURT.half - 0.1)).box(0, 0.12, 0, 0.36, 0.24, 0.36, stone).box(0, 1.15, 0, 0.09, 2.1, 0.09, '#3a2c28').box(C.dir * 0.03, 1.72, 0.07, 0.07, 0.8, 0.46, TEAM[s].main).box(C.dir * 0.03, 1.28, 0.07, 0.07, 0.14, 0.3, TEAM[s].trim); }
+      }
     }
     for (const b of Object.values(this.fixed)) b.flush();
   }

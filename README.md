@@ -16,7 +16,9 @@ Both sides display **food, gold, wood and gems**. Farms produce food and support
 - Chapel: clerics who heal; wizard tower: wizards with splash damage.
 - Mill, forge, armory, arcane guild: gathering, attack, armor and magic improvements. Destroying the building removes its associated effects. Workers walk to damaged friendly buildings and repair them by spending gold and wood. They prioritize the keep, return to gathering when done or short of materials, and cannot restore destroyed structures. Masonry speeds actual repair labor rather than restoring buildings for free.
 
-Soldiers waiting for the next wave drill on the road before their keep: one rank per class (pikes, swords, archers, clerics, wizards, cavalry), practising harmless attacks on a shared beat, shooting at straw butts, marching out and back as a block and mustering at the front before the wave leaves. A raid breaks the ranks at once.
+Every match lays out its own towns from the seed: the keep, mine, halls, tavern, farms and towers stand on different sites each time, inside an uneven clearing with copses left standing, a street around every building and every door reachable. Both towns get the same sites, turned half a circle, so walking distances are equal; Evil deals its halls onto them in a different order, so the towns are fair without being copies. Each keep's gatehouse faces the battlefield and opens onto a forecourt kept clear of buildings.
+
+Soldiers waiting for the next wave drill on that forecourt, directly before the gate: one rank per class (pikes, swords, archers, clerics, wizards, cavalry), practising harmless attacks on a shared beat, shooting at straw butts, marching out and back as a block and mustering at the front before the wave leaves. A raid breaks the ranks at once.
 
 Every finished farm keeps a pig and two chickens that wander near it, around buildings and trees.
 
