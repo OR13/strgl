@@ -10,7 +10,9 @@ import { drawMountainGoats } from './mountain-goats.js';
 import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, ALPINE_LEVELS, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
 import { GOOD, EVIL, RULES, TECH } from './data.js';
 import { dress } from './dress.js';
-import { groundY, boardwalkBaseY, pierBaseY, legacyUnitSupportY, unitSupportY, landActorSupportY, buildingSupportY, buildingDoorSupportY } from './ground.js';
+import { groundY, baseGroundY, meadowSupportY, meadowGroundY, setMeadowField, meadowRayPoint, boardwalkBaseY, pierBaseY, legacyUnitSupportY, unitSupportY, landActorSupportY, buildingSupportY, buildingDoorSupportY } from './ground.js';
+import { meadowRelief } from './meadow-relief.js';
+import { RELIEF_VERT_DECL, RELIEF_VERT_MAIN, RELIEF_FRAG_DECL, RELIEF_FRAG_MAIN } from './relief-cue.js';
 export { groundY } from './ground.js'; // backwards-compatible view/test export
 import { shore, shoreProfile, marshProfile, marshBank, swampCoast } from './shore.js';
 import * as WX from './weather.js';
@@ -1082,13 +1084,13 @@ export function forest(p,map,stumps,treePos,block,ruinCells) {
       const palm=palmByCell.get(i);
       if(!palm&&coastalSet.has(i)&&cells[i]===TREE){
         const t={x:cx,z:cz,h:1.95+a*.72,lean:(b<.5?-1:1)*(.20+c*.35),ry:d*6.28,seed:(seed+Math.imul(i+1,31337))>>>0,grove:true};
-        tops.set(i,drawPalm(p,t,Math.max(0,groundY(T,cx,cz))));continue;
+        tops.set(i,drawPalm(p,t,Math.max(0,meadowGroundY(T,cx,cz))));continue;
       }
-      if(palm&&cells[i]===TREE){if(treePos){const j=i*4;treePos[j]=palm.x;treePos[j+1]=palm.z;treePos[j+2]=.6;treePos[j+3]=palm.ry;}tops.set(i,drawPalm(p,palm,groundY(T,palm.x,palm.z)));continue;}
+      if(palm&&cells[i]===TREE){if(treePos){const j=i*4;treePos[j]=palm.x;treePos[j+1]=palm.z;treePos[j+2]=.6;treePos[j+3]=palm.ry;}tops.set(i,drawPalm(p,palm,meadowGroundY(T,palm.x,palm.z)));continue;}
       // Drawing depends only on a genuine chopped cell. A regrown tree supersedes the stump.
       if(stumps?.has(i)&&cells[i]===0&&!block?.[i]) {
         const island=!!map.island?.[i],mix=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
-        drawStump(p,cx,cz,d*6.28,a*.999,mix+(d-.5)*.4,Math.max(0,groundY(T,cx,cz)));
+        drawStump(p,cx,cz,d*6.28,a*.999,mix+(d-.5)*.4,Math.max(0,meadowGroundY(T,cx,cz)));
       }
     }
     const slopeCell=out||cells[cell]===3;
@@ -1128,7 +1130,7 @@ export function forest(p,map,stumps,treePos,block,ruinCells) {
       tops.set(idx(x,y),[cx-lean*h*.65*Math.cos(d*6.28),h*1.1,cz+lean*h*.65*Math.sin(d*6.28)]);
       continue;
     }
-    const treeY=cz<17&&shoreDist(cx,cz)<9?Math.max(0,groundY(T,cx,cz,hillside)):0;
+    const treeY=cz<17&&shoreDist(cx,cz)<9?Math.max(0,groundY(T,cx,cz,hillside)):meadowSupportY(T,cx,cz);
     drawTree(p, cx, cz, d * 6.28, a * 0.999, mixed + (d - 0.5) * 0.4, treeY);
     if (!out) {
       const [dx, by, dz] = treePerch(a * .999, mixed + (d - .5) * .4, d * 6.28);
@@ -1216,6 +1218,11 @@ export class View {
   }
 
   load(sim) {
+    if(this.meadowField&&this.sim)setMeadowField(this.sim.map.terrain,null);
+    this.meadowField=this.terrainContours!==false?meadowRelief(sim.map):null;
+    if(this.meadowField)setMeadowField(sim.map.terrain,this.meadowField);
+    if(this.meadowField)this.unitGroundSampler=meadowSupportY;
+    else if(this.unitGroundSampler===meadowSupportY)this.unitGroundSampler=undefined;
     this.sim = sim; this.buildingArtCache=new WeakMap(); this.pitStains=[]; this.bits = []; this.flashes = []; this.heat = []; this.sway = []; this.fx = [];
     if (this.ground) { this.scene.remove(this.ground, this.water, this.backdrop, this.iceShelf, this.waterfall, this.swash); this.iceShelf?.geometry.dispose(); this.iceShelf?.material.dispose(); this.swash?.geometry.dispose(); this.swash?.material.dispose(); this.waterfall?.geometry.dispose(); this.waterfall?.material.dispose(); this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose(); this.water?.geometry.dispose(); this.water?.material.dispose(); this.backdrop?.geometry.dispose(); this.backdrop?.material.dispose(); }
     this.weather = new WX.Weather(rng(sim.map.seed + WX.WEATHER_SEED)); this.weather.mix = this.weatherOpts.enabled ? 1 : 0;
@@ -1644,11 +1651,18 @@ export class View {
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = 4;
     const geo = new THREE.PlaneGeometry(W + PAD * 2, H + PAD * 2, (W + PAD * 2) * 2, (H + PAD * 2) * 2); geo.rotateX(-Math.PI / 2); geo.translate(W / 2, 0, H / 2);
     const P = geo.attributes.position, shore = new Float32Array(P.count);
+    const reliefCue=!!(this.terrainContourLighting!==false&&this.meadowField);
+    const reliefLift=reliefCue?new Float32Array(P.count):null;
     for (let i = 0; i < P.count; i++) {
       const x=P.getX(i), z=P.getZ(i), d=shoreDist(x,z); shore[i]=d;
-      P.setY(i,groundY(T,x,z)+((x<mineWest||x>mineEast)?mineRelief(map,x,z,faces):0)+(d>1.5&&!T.beach(x,z)&&distToLane(x,z)>3 ? n(x,z)*.035:0));
+      if(reliefLift)reliefLift[i]=this.meadowField.at(x,z);
+      P.setY(i,groundY(T,x,z)+((x<mineWest||x>mineEast)?mineRelief(map,x,z,faces):0)+(d>1.5&&!T.beach(x,z)&&distToLane(x,z)>3 ? n(x,z)*.035*(this.meadowField?.detailAt(x,z)??1):0));
     }
     geo.computeVertexNormals(); geo.setAttribute('aShore', new THREE.BufferAttribute(shore, 1));
+    if(reliefLift){
+      geo.setAttribute('aReliefLift',new THREE.BufferAttribute(reliefLift,1));
+      this.reliefU={uReliefSun:{value:new THREE.Vector2(0,1)},uReliefDay:{value:1}};
+    }else this.reliefU=null;
     // Worn ground: the sim's wear grid as a small texture, blended into the terrain in the shader. Grass is trodden
     // pale, then scuffed to bare earth pixel by pixel, then packed dark. Only the small texture is ever re-uploaded.
     const R = WEAR.res, lin = h => new THREE.Color(h);
@@ -1658,6 +1672,8 @@ export class View {
     this.pastureTex=new THREE.DataTexture(this.sim.pasture.bytes,W*PASTURE_WEAR.res,H*PASTURE_WEAR.res,THREE.RedFormat);
     this.pastureTex.magFilter=this.pastureTex.minFilter=THREE.LinearFilter;this.pastureTex.needsUpdate=true;this.pastureRev=this.sim.pasture.rev;
     const mat = new THREE.MeshLambertMaterial({ map: tex }), wearTex = this.wearTex;
+    const reliefU=this.reliefU;
+    if(reliefCue)mat.customProgramCacheKey=()=>'strgl-ground-relief-cue-v4';
     mat.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, { streetMap: { value: this.streetTex }, streetSoft:{value:this.streetSoft}, wearMap: { value: wearTex }, pastureMap:{value:this.pastureTex}, wearA: { value: [lin('#7f9a4c'), lin('#6b5349')] }, wearB: { value: [lin('#a37c4e'), lin('#7a5146')] }, wearC: { value: [lin('#8a6538'), lin('#62403a')] }, cobA: { value: [lin('#9a958a'), lin('#5b5357')] }, cobB: { value: [lin('#b3ab98'), lin('#6e6266')] }, cobM: { value: [lin('#6d6658'), lin('#3a3236')] } });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWear = (modelMatrix * vec4(transformed, 1.)).xyz;');
@@ -1791,6 +1807,11 @@ export class View {
               if(fringe>.18&&n>.92)diffuseColor.rgb=mix(diffuseColor.rgb,mix(cobA[0],cobA[1],e),fringe*.41);
             }
           } diffuseColor.a = 1.; }`);
+      if(reliefCue){
+        Object.assign(sh.uniforms,reliefU);
+        sh.vertexShader=RELIEF_VERT_DECL+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n'+RELIEF_VERT_MAIN);
+        sh.fragmentShader=RELIEF_FRAG_DECL+sh.fragmentShader.replace('} diffuseColor.a = 1.; }','} diffuseColor.a = 1.; }\n'+RELIEF_FRAG_MAIN);
+      }
       Object.assign(sh.uniforms, { uWet: this.wU.uWet, uRain: this.wU.uRain, uLightning: this.wU.uLightning, uTime: this.wU.uTime });
       sh.vertexShader = WX.GROUND_VERT_DECL + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WX.GROUND_VERT_MAIN);
       sh.fragmentShader = WX.GROUND_FRAG_DECL + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + WX.GROUND_FRAG_MAIN);
@@ -2194,7 +2215,8 @@ export class View {
         if(k%4===0){const h=.42+dice()*.3;p.box(0,h*.5,0,.09,h,.10,'#514039',.16);if(k%8===0)p.glow(0,h+.08,0,.09,.15,.09,'#e98743');}
       }
     }
-    dress(p, map, { plotMask: () => reserved }, (x,z)=>groundY(map.terrain,x,z));
+    const dressGround=(x,z)=>meadowGroundY(map.terrain,x,z);
+    dress(p, map, { plotMask: () => reserved }, dressGround,this.meadowField?(x,z)=>baseGroundY(map.terrain,x,z):dressGround);
     // Large, seed-specific moraine boulders and rooted alpine groves frame the moving water.
     const gorge=gorgeDressing(map);
     for(const b of gorge.rocks)drawGorgeBoulder(p,b);
@@ -2400,7 +2422,7 @@ export class View {
     let a=cache.get(b);
     if(!a||a.sampler!==sampler){
       const sim=this.sim,T=sim.map.terrain,base=buildingSupportY(sim,b,sampler);
-      const art=buildingArt(b,sim.map.seed,sampler?(x,z)=>sampler(T,x,z):(x,z)=>groundY(T,x,z),base);
+      const art=buildingArt(b,sim.map.seed,sampler&&!this.meadowField?(x,z)=>sampler(T,x,z):(x,z)=>meadowGroundY(T,x,z),base);
       a={sampler,base,door:buildingDoorSupportY(sim,b,sampler),art};cache.set(b,a);
     }
     return a;
@@ -2422,6 +2444,7 @@ export class View {
     }
     return best;
   }
+  landPointFromRay(){return meadowRayPoint(this.ray.ray,this.meadowField);}
   // World point to client-space pixels (the inverse of pick).
   screen(x, y, z) { const r = this.canvas.getBoundingClientRect(), v = this.v3.set(x, y, z); this.cam.updateMatrixWorld(); v.project(this.cam); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; }
   director() { // drift toward the busiest fight
@@ -2488,7 +2511,7 @@ export class View {
       if (f.k === 'ring') {
         const r = calm?f.r1:lerp(f.r0, f.r1, 1 - (1 - k) * (1 - k)), n = Math.max(10, Math.min(28, Math.round(r * 9)));
         p.at(f.x, f.lift??f.y, f.z);
-        for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + (f.spin || 0) * f.age, dx=Math.cos(a)*r,dz=Math.sin(a)*r; p.put('glow',dx,f.lift!=null?0:f.grounded&&this.sim?.map?.terrain?Math.max(0,groundY(this.sim.map.terrain,f.x+dx,f.z+dz)):this.unitGroundSampler?this.fxLift(f.x+dx,f.z+dz):0,dz, 6.2832 * r / n * 0.62, 0.05 + 0.06 * fade, 0.09 * fade + 0.02, f.c, 0, -a - 1.5708, 0); }
+        for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + (f.spin || 0) * f.age, dx=Math.cos(a)*r,dz=Math.sin(a)*r; p.put('glow',dx,f.lift!=null?0:f.grounded&&this.sim?.map?.terrain?Math.max(0,meadowGroundY(this.sim.map.terrain,f.x+dx,f.z+dz)):this.unitGroundSampler?this.fxLift(f.x+dx,f.z+dz):0,dz, 6.2832 * r / n * 0.62, 0.05 + 0.06 * fade, 0.09 * fade + 0.02, f.c, 0, -a - 1.5708, 0); }
       } else if(f.k==='sigil'){
         // Already sampled on the actual analytic ground (or an absolute roof lift).
         // Future meadow relief belongs in groundY itself; do not add fxLift again.
@@ -2496,7 +2519,7 @@ export class View {
         // Draw a few beveled straight edges rather than another circle; faction symbols still read at pixel scale.
         for(let i=0;i<n;i++){
           const a=angle+i*6.2832/n,b=angle+(i+1)*6.2832/n,x0=f.x+Math.cos(a)*r,z0=f.z+Math.sin(a)*r,x1=f.x+Math.cos(b)*r,z1=f.z+Math.sin(b)*r;
-          const x=(x0+x1)/2,z=(z0+z1)/2,h=f.lift??(this.sim?.map?.terrain?Math.max(0,groundY(this.sim.map.terrain,x,z))+.09:.09);
+          const x=(x0+x1)/2,z=(z0+z1)/2,h=f.lift??(this.sim?.map?.terrain?Math.max(0,meadowGroundY(this.sim.map.terrain,x,z))+.09:.09);
           const len=Math.hypot(x1-x0,z1-z0)*(f.broken?.59:.94),ry=Math.atan2(z0-z1,x1-x0);
           p.at(x,h,z).put('glow',0,0,0,len,.035+.035*fade,.05+.045*fade,f.c,0,ry,0);
           p.at(x0,h+.018,z0).put('glow',0,0,0,.08+.1*fade,.04,.08+.1*fade,f.core,0,angle,0);
@@ -2508,7 +2531,7 @@ export class View {
         const ice=f.pattern==='frost',gate=f.pattern==='gate',claw=f.pattern==='claw',fire=f.pattern==='ember',soul=f.pattern==='soul',crown=f.pattern==='crown';
         const n=ice?6:gate?4:claw?3:fire?8:soul?3:crown?4:4;
         const stroke=(x0,z0,x1,z1,w,c,base=true)=>{
-          const x=(x0+x1)/2,z=(z0+z1)/2,h=f.lift??(this.sim?.map?.terrain?Math.max(0,groundY(this.sim.map.terrain,x,z))+.075:.075);
+          const x=(x0+x1)/2,z=(z0+z1)/2,h=f.lift??(this.sim?.map?.terrain?Math.max(0,meadowGroundY(this.sim.map.terrain,x,z))+.075:.075);
           const len=Math.hypot(x1-x0,z1-z0),ry=Math.atan2(z0-z1,x1-x0);
           if(base)p.at(x,h,z).put('flat',0,0,0,len+.035,.034,w*1.7,f.under||'#292f32',0,ry,0);
           p.at(x,h+.028,z).put('glow',0,0,0,len,.035,w*(.46+.54*fade),c,0,ry,0);
@@ -2529,7 +2552,7 @@ export class View {
         const n=Math.min(6,f.n||5);
         for(let i=0;i<n;i++){
           const a=i*6.2832/n+.25,r=f.r*(calm?1:.7+.3*k),x=f.x+Math.cos(a)*r,z=f.z+Math.sin(a)*r;
-          const h=f.lift??(this.sim?.map?.terrain?Math.max(0,groundY(this.sim.map.terrain,x,z))+.08:.08);
+          const h=f.lift??(this.sim?.map?.terrain?Math.max(0,meadowGroundY(this.sim.map.terrain,x,z))+.08:.08);
           const tall=(.24+(i%3)*.10)*fade,s=.08+.10*fade,rise=calm?0:Math.sin(Math.PI*k)*.22;
           p.at(x,h+rise,z,a).put('cone',0,tall*.42,0,s,tall,s,f.c,0,0,(i%2?1:-1)*.22).put('glow',0,tall*.32,0,s*.42,tall*.55,s*.42,f.core);
         }
@@ -2795,6 +2818,7 @@ export class View {
     if (S.right !== reach) { S.left = S.bottom = -reach; S.right = S.top = reach; S.near = 1; S.far = 110; S.updateProjectionMatrix(); }
     this.sun.target.position.set(Math.round(lx / st) * st, 0, Math.round(lz / st) * st);
     this.sun.position.set(this.sun.target.position.x + Math.sin(az) * 30, 38, this.sun.target.position.z + 16);
+    if(this.reliefU){this.reliefU.uReliefSun.value.set(Math.sin(az)*30,16).normalize();this.reliefU.uReliefDay.value=day;}
     // Rain and splashes: at most two extra draws, and none at all while it is dry.
     const box = [Math.min(2 * hw + 6, W + PAD * 2), Math.min(this.zoom / sp + 8, H + PAD * 2)], rn = WX.rainCount(this.caps.rain, fx.rain); // rain falls on the land, not on the dark past it
     this.rain.visible = rn > 0; this.splash.visible = fx.rain > 0.12;
@@ -2819,7 +2843,7 @@ export class View {
     for(const [cell,g] of sim.saplings || []) {
       if(!this.treePos || sim.map.cells[cell]!==0 || sim.block[cell])continue;
       const j=cell*4,x=this.treePos[j],z=this.treePos[j+1],k=this.treePos[j+2],ry=this.treePos[j+3];
-      drawSapling(p,x,z,ry,k,g.s,g.duration>0?g.age/g.duration:0,Math.max(0,groundY(sim.map.terrain,x,z)));
+      drawSapling(p,x,z,ry,k,g.s,g.duration>0?g.age/g.duration:0,Math.max(0,meadowGroundY(sim.map.terrain,x,z)));
     }
     // Actual paid timber access. Pier cells remain sea in the map; only completed planks carry workers.
     // The dry boardwalk is bought piecemeal by the academy's actual builders;
@@ -2926,10 +2950,10 @@ export class View {
       p.put('flat', 0, 0, 0, 0.74, 0.5, 0.02, '#0b0a12').put('flat', 0, 0, 0.03, 0.62, 0.38, 0.02, '#f6f4ea').put('flat', -0.12, -0.28, 0, 0.16, 0.14, 0.02, '#0b0a12').put('flat', -0.12, -0.24, 0.03, 0.08, 0.1, 0.02, '#f6f4ea');
       for (let i = -1; i <= 1; i++) p.put('flat', i * 0.17, Math.sin(this.t * 8 + i) * 0.03, 0.06, 0.09, 0.09, 0.02, '#3a3646');
     }
-    if (P && P.phase === 'fight' && Math.random() < dt * 7) this.bit({ x: x + (Math.random() - 0.5) * 0.6, y: 0.1, z: z + (Math.random() - 0.5) * 0.6, vy: 0.8, life: 0.5, c: Math.random() < 0.5 ? '#8a6b4c' : '#ff3a20', size: 0.13 });
+    if (P && P.phase === 'fight' && Math.random() < dt * 7) this.bit({ x: x + (Math.random() - 0.5) * 0.6, y: 0.1, z: z + (Math.random() - 0.5) * 0.6, vy: 0.8, life: 0.5, c: Math.random() < 0.5 ? '#8a6b4c' : '#ff3a20', size: 0.13 },!!this.meadowField);
     if (u.friend) {
       const f = sim.social.bonds.get(u.id < u.friend ? u.id + ':' + u.friend : u.friend + ':' + u.id), o = f && (f[0] === u ? f[1] : f[0]);
-      if (o && Math.hypot(o.x - u.x, o.y - u.y) < 2.5 && Math.random() < dt * (P ? 1.6 : 0.35)) this.heart(x, tall - 0.2, z, 0.06);
+      if (o && Math.hypot(o.x - u.x, o.y - u.y) < 2.5 && Math.random() < dt * (P ? 1.6 : 0.35)) this.heart(x, tall - 0.2 + (this.meadowField?meadowSupportY(sim.map.terrain,x,z):0), z, 0.06);
     }
     if (u.grief > sim.time) {
       p.at(x, y + tall + 0.25 + Math.sin(this.t * 2 + u.id) * 0.04, z, 0, 1, -PITCH).put('flat', 0, 0, 0, 0.78, 0.36, 0.02, '#0b0a12').put('flat', 0, 0, 0.03, 0.66, 0.24, 0.02, '#5a566c').put('flat', -0.12, 0.14, 0.03, 0.3, 0.16, 0.02, '#5a566c').put('flat', 0.16, 0.12, 0.03, 0.22, 0.12, 0.02, '#6f6a84');
@@ -2939,7 +2963,7 @@ export class View {
     if (u.blood) {
       const big = u.type === 'heavy' ? 1.25 : u.type === 'worker' ? 0.95 : 1.15, h = u.type === 'heavy' ? 0.66 : 0.4;
       p.at(x, y, z, u.face, big).glow(0, h, 0, 0.52, 0.07, 0.4, '#ff3a20'); if (u.blood > 1) p.glow(0, h + 0.2, 0, 0.5, 0.06, 0.38, '#ffb02a');
-      if (Math.random() < dt * 2.5 * u.blood) this.bit({ x: x + (Math.random() - 0.5) * 0.4, y: 0.5, z, vy: 1.2, life: 0.7, c: '#ff3a20', k: 'glow', size: 0.07 });
+      if (Math.random() < dt * 2.5 * u.blood) this.bit({ x: x + (Math.random() - 0.5) * 0.4, y: 0.5, z, vy: 1.2, life: 0.7, c: '#ff3a20', k: 'glow', size: 0.07 },!!this.meadowField);
       const n = Math.ceil(u.blood - 1e-9); // the win tally over the head: a red mark per whole level, a smaller amber one for a half (a yield)
       for (let i = 0; i < n; i++) { const full = u.blood >= i + 1 - 1e-9, r = full ? 0.1 : 0.065; p.at(x + (i - (n - 1) / 2) * 0.26, y + tall - 0.12, z, this.t * 2 + i).glow(0, 0, 0, r, r, r, full ? '#ff3a20' : '#ffb02a'); }
     }

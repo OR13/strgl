@@ -18,7 +18,7 @@ const dressLane = (map, i, x, z) => {
   return Number.isFinite(v) && Math.abs(v - 1.95) > 1e-5 && Math.abs(v - 3) > 1e-5 && Math.abs(v - 3.2) > 1e-5 ? v : distToLane(x, z);
 };
 
-export function dress(p, map, sim, ground = () => 0) {
+export function dress(p, map, sim, ground = () => 0, placementGround=ground) {
   const { cells, seed } = map, r = rng(seed + 913), T = map.terrain;
   // ---- exclusion masks ----
   // block: all dress (plots +1, mine, camps and their trails). Tuft/moss reach is ~0.34
@@ -70,7 +70,12 @@ export function dress(p, map, sim, ground = () => 0) {
     const evil=blightAt(cx,cy)>.5,cs=evil?ROCK_E:ROCK;
     const ox=cx+(r()-.5)*.36,oz=cy+(r()-.5)*.36,n=3+(r()*3|0);
     const gx=ground(ox+.28,oz)-ground(ox-.28,oz),gz=ground(ox,oz+.28)-ground(ox,oz-.28);
-    const down=Math.atan2(-gz,-gx),angle=Math.hypot(gx,gz)>.035?down:r()*6.28;
+    const down=Math.atan2(-gz,-gx);
+    // Preserve the old seeded draw order even where a newly raised gentle
+    // meadow now gives a rock family an actual downhill direction.
+    const oldX=placementGround===ground?gx:placementGround(ox+.28,oz)-placementGround(ox-.28,oz),oldZ=placementGround===ground?gz:placementGround(ox,oz+.28)-placementGround(ox,oz-.28);
+    const oldAngle=Math.hypot(oldX,oldZ)>.035?Math.atan2(-oldZ,-oldX):r()*6.28;
+    const angle=Math.hypot(gx,gz)>.035?down:oldAngle;
     for(let i=0;i<n;i++){
       const reach=i===0?0:.12+r()*.34,a=angle+(r()-.5)*2.1;
       const x=ox+Math.cos(a)*reach,z=oz+Math.sin(a)*reach;

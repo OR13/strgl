@@ -90,8 +90,7 @@ function castAt(id, event) {
   const r = cv.getBoundingClientRect();
   view.cam.updateMatrixWorld();
   view.ray.setFromCamera({ x: 2 * (event.clientX - r.left) / r.width - 1, y: 1 - 2 * (event.clientY - r.top) / r.height }, view.cam);
-  const { origin, direction } = view.ray.ray, t = -origin.y / direction.y;
-  const x = origin.x + t * direction.x, y = origin.z + t * direction.z;
+  const {x,z:y}=view.landPointFromRay();
   if (!(x >= 0 && x < W && y >= 0 && y < H && sim.castPower(me, id, x, y))) {
     log(`${powers[id].name} · No valid target. ${powers[id].target}`, 'u');
   }

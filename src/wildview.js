@@ -238,7 +238,8 @@ export function drawWildlife(view, wild, p, alpha, dt, t, lamps) {
   for (const sp of wild.spits) drawSpit(view,p,sp,dt,t,lamps,landActorSupportY(view.sim,sp.x,sp.y,view.unitGroundSampler));
   for (const a of wild.arrows) { // the same arrow the archers loose
     const k = Math.min(1, (a.age + alpha * 0.05) / a.life), len = Math.hypot(a.tx - a.x0, a.ty - a.y0) || 1;
-    p.at(lerp(a.x0, a.tx, k), lerp(0.9, 0.35, k) + Math.sin(k * Math.PI) * 0.5, lerp(a.y0, a.ty, k), Math.atan2(a.tx - a.x0, a.ty - a.y0), 1, -Math.atan2(-0.55 + Math.cos(k * Math.PI) * Math.PI * 0.5, len));
+    const start=landActorSupportY(view.sim,a.x0,a.y0,view.unitGroundSampler),end=landActorSupportY(view.sim,a.tx,a.ty,view.unitGroundSampler);
+    p.at(lerp(a.x0, a.tx, k), lerp(0.9, 0.35, k) + lerp(start,end,k) + Math.sin(k * Math.PI) * 0.5, lerp(a.y0, a.ty, k), Math.atan2(a.tx - a.x0, a.ty - a.y0), 1, -Math.atan2(-0.55 + end-start + Math.cos(k * Math.PI) * Math.PI * 0.5, len));
     p.put('flat', 0, 0, 0, .06, .06, .55, '#e6cb95').put('flat', 0, 0, .28, .1, .1, .12, '#f6f4ea');
   }
   for (const r of wild.ripples) {
