@@ -656,13 +656,13 @@ export class View {
         float toxin=mix(inland,gulf,smoothstep(.18,.85,brackish))*dilution;
         toxin*=smoothstep(${ALPINE_SOURCE.toFixed(2)}+8.,${ALPINE_SOURCE.toFixed(2)}+25.,q.y);
         float sheen=smoothstep(.55,1.5,swirl)*smoothstep(-.2,1.2,a);
-        vec3 toxic=mix(vec3(.046,.125,.047),vec3(.18,.235,.077),smoothstep(-1.2,1.,a)) + vec3(.045,.062,.01)*sheen;
+        vec3 toxic=mix(vec3(.031,.078,.036),vec3(.115,.168,.050),smoothstep(-1.2,1.,a)) + vec3(.029,.046,.008)*sheen;
         vec3 c=mix(mix(river,sea,brackish)+vec3(.075,.058,.023)*plume,toxic,toxin*.91);
-        vec3 crestTint=mix(mix(vec3(.34,.59,.69),vec3(.40,.67,.66),brackish),vec3(.45,.57,.25),toxin);
+        vec3 crestTint=mix(mix(vec3(.34,.59,.69),vec3(.40,.67,.66),brackish),vec3(.36,.46,.20),toxin);
         c=mix(c,crestTint,clamp(crest*.8+rp*.75,0.,1.));
         float surf=1.-smoothstep(.12,.68,min(edge.x,edge.y));
         surf*=smoothstep(-.2,1.2,a)*(.70+.30*sin(local.y*2.7-flow*1.1));
-        c=mix(c,mix(vec3(.60,.76,.70),vec3(.54,.63,.27),toxin),surf*.76);
+        c=mix(c,mix(vec3(.60,.76,.70),vec3(.47,.53,.25),toxin),surf*.76);
         c+=vec3(.45,.62,.90)*flash*(.16+.35*crest);
         gl_FragColor=vec4(c*sun,1.);
       }`;
@@ -755,6 +755,16 @@ export class View {
     }
     const R=this.sim.layout.islandRuin;
     this.islandEmbers=[];
+    // Broken ceremonial gates at the two ends of the ring carry the ruined frontier
+    // into the arena architecture. Their ankle-high stones lie outside the combat floor.
+    for(const side of [-1,1]){
+      const x=ISLE.x + side*.8, z=ISLE.y + side*(ISLE.len+.22);
+      if(distToLane(x,z)<1.3 || standEdge(x,z)<.7 || !onIsland(x,z)||shoreDist(x,z)<.7)continue;
+      p.at(x,.025,z,side*.45);
+      p.box(0,.07,0,.61,.14,.49,'#57504c').box(-.17,.16,.06,.24,.19,.21,'#3f3636',0,.28,.18)
+        .box(.21,.10,-.10,.29,.14,.22,'#6e5a50',0,-.43).box(.06,.05,.21,.29,.095,.14,'#393133',0,.31);
+      this.islandEmbers.push([x,z,.40]);
+    }
     if(R){
       const rr=rng(this.sim.map.seed+9507),stone=['#77736b','#5a5953','#8e8678','#6a635f'];
       p.at(R.x,0,R.y,.12);
