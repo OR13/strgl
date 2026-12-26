@@ -10,12 +10,11 @@ function feastAudience(g){for(const S of g.sides){S.grain=Math.max(S.grain,25);c
 function awaitRitual(g){
   // Real paid feast participants are positioned at their stands for focused combat-rule fixtures.
   // The heroes themselves traverse from the arena to their assigned seats, dine and return.
-  const guests=[],hunt=g.wild?.hunting;if(g.wild)g.wild.hunting=false;
-  for(const S of g.sides){S.grain=Math.max(S.grain,25);const hero=g.duel.seat[S.s];g.packDuelMeal(hero);
+  const guests=[];
+  for(const S of g.sides){S.grain=Math.max(S.grain,25);const hero=g.duel.seat[S.s];
     const slots=g.standSlots(S.s).filter(p=>p.key!==hero.watch?.key);
-    for(let i=0;i<2;i++){const u=g.spawn(S.s,'melee',g.standing(S.s,'barracks')||g.place(S.s,'barracks',0,true)),p=slots[i];Object.assign(u,{x:p.x,y:p.y,watch:p,state:'march'});g.packDuelMeal(u);guests.push(u);}}
-  for(let i=0;i<(DUEL_RITUAL.max+160)*20&&g.duel.phase==='prepare';i++){g.time+=.05;g.stepChallenge();for(const h of g.duel.seat)if(h)g.stepUnit(h,.05);for(const u of guests)g.watchStep(u,.05);g.stepDuel();}
-  if(g.wild)g.wild.hunting=hunt;
+    for(let i=0;i<2;i++){const u=g.spawn(S.s,'melee',g.standing(S.s,'barracks')||g.place(S.s,'barracks',0,true)),p=slots[i];Object.assign(u,{x:p.x,y:p.y,watch:p,state:'march'});guests.push(u);}}
+  for(let i=0;i<(DUEL_RITUAL.max+160)*20&&g.duel.phase==='prepare';i++){g.time+=.05;g.stepChallenge();for(const h of g.duel.seat)if(h)g.stepUnit(h,.05);for(const u of guests)g.watchStep(u,.05);g.wild?.step(.05);g.stepDuel();}
 }
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, WALL, RESOURCES, LABELS, FARM_YIELD, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
 import { W, H, MID, REAR, TY, idx, inside, COURT, courtCells, LANES, BRIDGES, bridgeOpen, OPEN_LANES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge, shoreDist } from '../src/map.js';
@@ -3668,6 +3667,7 @@ const tests = {
     g.hurt(k,1e6,0);g.reap();assert.ok(!g.units.includes(k));assert.equal(g.census(1).army,army);
     assert.ok(g.events.some(e=>e.type==='death'&&e.kind==='skeleton'),'a real death, not a fade');
   },
+  async 'every duel requires new bilateral hunted, cooked and shared meals in a natural repeated match'(){await import('./mandatory-duel-feast-test.mjs');},
   async 'god powers: real earned summoned archers and raised soldiers march beyond birth and attack without disturbing the duel'(){await import('./summon-march-test.mjs');},
   'god powers: the AI casts by the same rules only once unlocked and only on a worthwhile target; the player side never auto-casts; nothing reaches the duellists'() {
     const g = quiet(4, 0), P = field(g), bar = [0, 1].map(s => hall(g, s)), S0 = g.sides[0], S1 = g.sides[1];
@@ -3966,7 +3966,7 @@ const tests = {
     }
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) assert.ok(Math.hypot(all[i].x - all[j].x, all[i].y - all[j].y) >= all[i].r + all[j].r - 0.02, 'spaced ranks, nobody overlapping');
     // The rival answers: the 1v1 is fought out while the stands look on, and its win is scored as ever.
-    b.hp = b.max; b.rest = false;g.wild.hunting=false;
+    b.hp = b.max; b.rest = false;
     for (let i = 0; i < 20 * (94+DUEL_RITUAL.max+95) && g.duel.phase !== 'fight'; i++) { g.step(); g.events.length = 0; }
     assert.equal(g.duel.phase, 'fight', JSON.stringify({ b: [b.x, b.y, b.state, b.hp / b.max, b.rest, b.flee, !!b.target, b.target?.type, b.hunt, g.isleSpot(b)], seat: g.duel.seat.map(h => h?.type) }));
     assert.equal(a.target, b); assert.equal(b.target, a);

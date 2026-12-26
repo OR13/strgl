@@ -436,41 +436,53 @@ export class Wildlife {
       const f=this.feasts[s],u=f?.u;
       if(f&&(!this.hunting||!((this.sim.duel.phase==='prepare'&&(!this.sim.duel.challenge?.ritual||this.sim.duel.challenge.ritual.stage==='feast'))||(!this.sim.duel.challenge&&this.sim.duel.phase==='fight'))||!u.watch||u.hp<=0||!this.sim.units.includes(u))){
         if(f.meat>0)this.islandLedger[s].lost+=f.meat;
-        this.feasts[s]=null;
+        if(u)u.islandHunt=null;this.feasts[s]=null;
       }
     }
+  }
+  feastPrey(a,s) {
+    return a.bank===2&&a.homeSide===s&&!a.gone&&a.age>=WILD[a.kind].grow&&this.prey.filter(p=>p.bank===2&&p.homeSide===s&&!p.gone&&p.kind===a.kind).length>2;
   }
   watchFeast(u,dt) {
     if(!this.hunting||!((this.sim.duel.phase==='prepare'&&(!this.sim.duel.challenge?.ritual||this.sim.duel.challenge.ritual.stage==='feast'))||(!this.sim.duel.challenge&&this.sim.duel.phase==='fight'))||!u.watch)return false;
     const s=u.s,L=this.islandLedger[s],S=this.sim.sides[s],d=Math.hypot(u.x-u.watch.x,u.y-u.watch.y);
-    let f=this.feasts[s],sp=this.spits.find(p=>p.island&&p.s===s);
-    // A late hunt cannot reliably butcher, carry and cook a whole animal before the ceremony deadline.
-    // Late spectators share carried provisions instead; an early active hunt still finishes normally.
-    const R=this.sim.duel.challenge?.ritual,early=!R||R.sideAt?.[s]==null||this.sim.duelFeastAge(s)<24;
-    if(!f&&early&&!this.sim.duelFeastEnough(s)&&['melee','pike','ranged'].includes(u.type)&&this.sim.time>=this.feastRetry[s]&&d<.23&&this.feastOpen(u.x|0,u.y|0,s)&&(!sp||(sp.raw<.01&&sp.ready<2))&&S.wood>=SPIT.wood) {
+    let f=this.feasts[s],sp=this.spits.find(p=>p.island&&p.s===s&&!p.gone);
+    const C=this.sim.duel.challenge,base=C?.feastBase?.[s],fresh=!!base&&L.killed>base.killed&&L.delivered>base.delivered;
+    const available=base?L.cooked-base.cooked-base.raw-(L.eaten-base.eaten):Infinity;
+    // Opening parties are often the hero and two invited workers, before any ordinary wave
+    // reaches the island. Let an actual spare villager take a bow, and keep trying until
+    // the bounded ceremony deadline rather than substituting uncooked town rations.
+    const hunter=['melee','pike','ranged'].includes(u.type)||(u.type==='worker'&&u.feastWorker);
+    // Old cooked portions can remain on a spit, but each challenge must hunt and cook new
+    // meat. Do not use an old stockpile to skip the hunt; preserve the breeding pair of
+    // each island species so future feasts can await actual offspring and maturation.
+    const need=C?!fresh||L.delivered-base.delivered<3:!sp||sp.ready<2;
+    if(!f&&need&&!this.sim.duelFeastEnough(s)&&hunter&&this.sim.time>=this.feastRetry[s]&&d<.23&&this.feastOpen(u.x|0,u.y|0,s)&&(!sp||sp.raw<.01)&&S.wood>=(sp?SPIT.fuel:SPIT.wood)) {
       this.feastRetry[s]=this.sim.time+4;
-      const target=this.prey.filter(a=>a.bank===2&&a.homeSide===s&&!a.gone&&a.age>=WILD[a.kind].grow)
+      const target=this.prey.filter(a=>this.feastPrey(a,s))
         .sort((a,b)=>Math.hypot(a.x-u.x,a.y-u.y)-Math.hypot(b.x-u.x,b.y-u.y));
       for(const a of target) {
         const path=this.feastPath(u,(x,y)=>Math.hypot(x-a.x,y-a.y)<4.1&&this.feastSight(x,y,a.x,a.y));
         if(!path)continue;
         const center=this.sim.feastCenter(s),p=sp||this.feastPath(u,(x,y)=>Math.hypot(x-center.x,y-center.y)<.01);
         if(!p)continue;
-        f=this.feasts[s]={u,prey:a,phase:'stalk',route:path.path,until:this.sim.time+32,clock:0,meat:0,site:p};
+        f=this.feasts[s]={u,prey:a,phase:'stalk',route:path.path,until:this.sim.time+40,clock:0,meat:0,site:p};u.islandHunt='stalk';
         break;
       }
     }
     if(f?.u!==u) {
       const waitingWorker=u.type!=='worker'&&this.sim.units.some(a=>a.s===s&&a.feastWorker&&!a.feastFed&&a.watch&&Math.hypot(a.x-a.watch.x,a.y-a.watch.y)<.23);
-      const C=this.sim.duel.challenge,h=this.sim.duel.seat[s],heroWaiting=h!==u&&h?.watch&&!C?.consumers?.[s]?.has(h.id)&&Math.hypot(h.x-h.watch.x,h.y-h.watch.y)<.23;
+      const h=this.sim.duel.seat[s],heroWaiting=h!==u&&h?.watch&&!C?.consumers?.[s]?.has(h.id)&&Math.hypot(h.x-h.watch.x,h.y-h.watch.y)<.23;
       const reserveHero=C&&h&&h!==u&&!C.consumers?.[s]?.has(h.id);
-      if(sp?.ready>=(reserveHero?2:1)&&d<.23&&!heroWaiting&&(!waitingWorker||u===h)&&this.sim.time>=(u.feastEat||0)) {
+      const required=reserveHero?2:1,unfed=!C||!C.consumers?.[s]?.has(u.id);
+      if(unfed&&(!C||fresh&&available>=required-1e-8)&&sp?.ready>=required&&d<.23&&!heroWaiting&&(!waitingWorker||u===h)&&this.sim.time>=(u.feastEat||0)) {
         sp.ready--; L.eaten++; u.feastEat=this.sim.time+9;
         this.sim.duelMeal(u,'hunt');
         this.sim.emit('ration',{s,x:u.x,y:u.y});
       }
       return false;
     }
+    u.islandHunt=f.phase;
     if(f.until<this.sim.time&&f.phase==='stalk'){f.phase='return';f.route=null;}
     if(f.phase==='stalk') {
       const a=f.prey;
@@ -493,7 +505,7 @@ export class Wildlife {
             // Pick another real reachable animal rather than stare at the same blocked
             // tree until the entire early hunting window has elapsed.
             (f.failedPrey||=new Set()).add(a.id);
-            const others=this.prey.filter(p=>p.bank===2&&p.homeSide===s&&!p.gone&&p.age>=WILD[p.kind].grow&&!f.failedPrey.has(p.id))
+            const others=this.prey.filter(p=>this.feastPrey(p,s)&&!f.failedPrey.has(p.id))
               .sort((p,q)=>Math.hypot(p.x-u.x,p.y-u.y)-Math.hypot(q.x-u.x,q.y-u.y)||p.id-q.id);
             for(const p of others){path=this.feastPath(u,(x,y)=>Math.hypot(x-p.x,y-p.y)<4.1&&this.feastSight(x,y,p.x,p.y));if(path){f.prey=p;break;}f.failedPrey.add(p.id);}
             if(!path){f.phase='return';f.route=null;return true;}
@@ -536,11 +548,10 @@ export class Wildlife {
       }
       return true;
     }
-    // Return on the same safe ground to the slot, retaining ownership during the excursion.
-    if(d<.25){this.feasts[s]=null;return false;}
-    f.route ||= this.feastPath(u,(x,y)=>Math.hypot(x-u.watch.x,y-u.watch.y)<.72)?.path;
-    if(this.feastWalk(u,f,dt)&&d<.95)this.sim.steer(u,u.watch.x,u.watch.y,dt);
-    return true;
+    // The haul is complete. Hand the hunter back to normal spectator pathing; it must
+    // still physically return to its seat before it can dine. A packed crowd may
+    // block the narrow hunting route, which must not keep a finished hunt active.
+    u.islandHunt=null;this.feasts[s]=null;return false;
   }
 
   // ---------- birds ----------

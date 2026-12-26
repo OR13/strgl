@@ -22,7 +22,7 @@ export const DEFEND = { every: 0.5, reach: 20, strike: 1.5, per: 2, extra: 1, mo
 // Watching a duel from the stands (planWatch). front: the front rank's distance from the stand's middle toward the
 // isle; gap: the space between files and between ranks; files: files each side of the middle one; ranks: the most a
 // stand lays out; spill: how far past the stand's own edge the rear ranks may stand when it is full.
-export const DUEL_RITUAL = { min: 40, max: 105, tauntEvery: 2, feastMin: 24, countdown: 8, diners: 1, crowd: .75, crowdHold: 75, workerMax: 2, workerInvite: 2.5 };
+export const DUEL_RITUAL = { min: 40, max: 180, tauntEvery: 2, feastMin: 24, countdown: 8, diners: 2, crowd: .75, crowdHold: 75, workerMax: 2, workerInvite: 2.5 };
 const DUEL_TAUNTS = 4; // purely abstract speech marks; no readable insults
 const DUEL_PACE = [[1.15,-1.75],[2.25,0],[1.4,1.75],[.9,.20]]; // mirrored pacing around the duellists’ own half
 export const WATCH = { front: 2.2, gap: 0.92, files: 3, ranks: 9, spill: 2.6 };
@@ -1698,19 +1698,20 @@ export class Sim {
     if(u.type==='worker'){if(u.duelRation){S.grain+=u.duelRation;this.emit('duelRationRefund',{s:u.s,unit:u.id,amount:u.duelRation});u.duelRation=0;}this.resumeGather(u);}else{u.state='guard';u.drill=null;u.post=null;}
   }
 
-  // Every meal is either finite hunted meat or a ration paid and carried from town. Distinct participants
+  // Every duel meal comes from finite freshly hunted and cooked meat. Distinct participants
   // are tracked for this challenge, never counted twice just because they eat a second helping.
-  duelMeals(C=this.duel.challenge){if(C){C.consumers||=[new Set(),new Set()];C.packed||=[[0,0,0],[0,0,0]];C.lastMeal||=[-Infinity,-Infinity];}return C;}
-  packDuelMeal(u){
-    const C=this.duelMeals(),S=this.sides[u.s],role=HEROES[u.type]?2:u.type==='worker'?1:0;
-    if(!C||u.duelPackFor===C||C.packed[u.s][role]>=(role===2?1:2))return;
-    if(u.duelRation){u.duelPackFor=C;C.packed[u.s][role]++;return;}
-    if(S.grain<17)return; // keep a real food reserve for recruits
-    S.grain--;u.duelRation=1;u.duelPackFor=C;C.packed[u.s][role]++;this.emit('duelRationPack',{s:u.s,unit:u.id,amount:1});
+  duelMeals(C=this.duel.challenge){
+    if(C){C.consumers||=[new Set(),new Set()];C.packed||=[[0,0,0],[0,0,0]];C.lastMeal||=[-Infinity,-Infinity];
+      // Freeze this challenge's hunting baseline once; no wildlife ledger means no feast can ever qualify.
+      if(C.feastBase===undefined){const L=this.wild?.islandLedger;C.feastBase=L?[0,1].map(s=>L[s]?{killed:+L[s].killed||0,delivered:+L[s].delivered||0,cooked:+L[s].cooked||0,eaten:+L[s].eaten||0,raw:this.wild.spits.filter(p=>p.island&&p.s===s&&!p.gone).reduce((sum,p)=>sum+p.raw,0)}:null):null;}}
+    return C;
   }
+  // Rations are no longer packed for duels; kept as a safe hook that only prepares meal state.
+  packDuelMeal(u){this.duelMeals();}
   duelMeal(u,source){
-    const C=this.duelMeals();if(C&&this.duel.phase==='prepare'){C.consumers[u.s].add(u.id);C.lastMeal[u.s]=this.time;}
-    if(u.feastWorker){u.feastFed=true;this.emit('duelWorkerFeast',{s:u.s,unit:u.id,x:u.x,y:u.y,source});}
+    const C=this.duelMeals(),hunt=source==='hunt';
+    if(hunt&&C&&this.duel.phase==='prepare'){C.consumers[u.s].add(u.id);C.lastMeal[u.s]=this.time;}
+    if(hunt&&u.feastWorker){u.feastFed=true;this.emit('duelWorkerFeast',{s:u.s,unit:u.id,x:u.x,y:u.y,source});}
     u.duelMealUntil=this.time+2.4;u.duelMealSource=source;
     this.emit('duelMeal',{s:u.s,unit:u.id,x:u.x,y:u.y,source});
   }
@@ -1728,7 +1729,14 @@ export class Sim {
       C.heroSeats[h.s]=p;h.watch=p;this.packDuelMeal(h);
     }
   }
-  duelFeastEnough(s){const C=this.duelMeals(),h=this.duel.seat[s];return !!(C&&h&&C.consumers[s].has(h.id)&&C.consumers[s].size>=1+DUEL_RITUAL.diners);}
+  duelFeastEnough(s){
+    const C=this.duel.challenge?this.duelMeals():null,h=this.duel.seat[s],B=C?.feastBase?.[s],L=this.wild?.islandLedger?.[s];
+    if(!C||!h||!B||!L||!C.consumers[s].has(h.id))return false;
+    // This side must have really hunted, hauled, cooked and eaten during this challenge.
+    if(!['killed','delivered','cooked','eaten'].every(k=>(+L[k]||0)>B[k]))return false;
+    let n=0;for(const id of C.consumers[s]){if(id===h.id)continue;const a=this.units.find(v=>v.id===id);if(a&&a.s===s&&a.hp>0&&!a.dead&&!a.gone)n++;}
+    return n>=DUEL_RITUAL.diners;
+  }
   duelFeastAge(s){const at=this.duel.challenge?.ritual?.sideAt?.[s];return at==null?0:this.time-at;}
   duelCountdown(){const R=this.duel.challenge?.ritual;return R?.stage==='countdown'?Math.max(0,Math.ceil((R.countAt+DUEL_RITUAL.countdown-this.time)/2)):0;}
   // A feast must finish before the heroes leave their stands. Failed attendance/food or a blocked
@@ -1759,10 +1767,7 @@ export class Sim {
         const hero=D.seat[s],{crowd,seated}=parties[s],age=this.duelFeastAge(s);
         if(R.sideAt[s]==null||age<DUEL_RITUAL.feastMin||!atStand(hero)||!this.duelFeastEnough(s)||seated.filter(u=>u!==hero&&C.consumers[s].has(u.id)).length<DUEL_RITUAL.diners)return false;
         if((age<DUEL_RITUAL.crowdHold&&seated.length<Math.ceil(crowd.length*DUEL_RITUAL.crowd))||this.time-C.lastMeal[s]<2.4)return false;
-        // A worker who made the trip carrying paid food should get a place at the feast,
-        // not be sent home just as the first few soldiers finish. Bounded by the crowd grace.
-        const workers=crowd.filter(u=>u.feastWorker);
-        if(age<DUEL_RITUAL.crowdHold&&workers.some(u=>u.duelRation)&&!workers.some(u=>C.consumers[s].has(u.id)))return false;
+        // Workers no longer carry duel rations, so there is no carried-food hold here.
         const sp=this.wild?.spits.find(p=>p.island&&p.s===s&&!p.gone);
         return !this.wild?.feasts[s]&&!(sp?.raw>.01);
       });
@@ -1918,17 +1923,7 @@ export class Sim {
     const p = u.watch, d = Math.hypot(p.x - u.x, p.y - u.y);
     if (d > 0.15) { this.approach(u, p, dt); return; }
     const C=this.duelMeals();
-    const age=this.duelFeastAge(u.s),sp=this.wild?.spits.find(v=>v.island&&v.s===u.s&&!v.gone);
-    // If there can be no hunt, eat provisions as soon as the party is seated. Otherwise
-    // give real prey, haul and cooking the usual head start on this side's own clock.
-    if(C?.ritual?.stage==='feast'&&C.ritual.sideAt?.[u.s]!=null&&this.duel.phase==='prepare'&&!C.consumers[u.s].has(u.id)){
-      const free=!this.wild?.feasts[u.s]&&!(sp?.raw>0)&&!(sp?.ready>=1),
-        noHunt=!this.wild?.hunting||(free&&(this.sides[u.s].wood<SPIT.wood||!this.wild?.prey.some(a=>a.bank===2&&a.homeSide===u.s&&!a.gone)));
-      if((age>=24||noHunt)&&(age>=65||free)){
-        const donor=u.duelRation?u:HEROES[u.type]?this.units.find(a=>a.s===u.s&&a.duelRation&&a.watch&&Math.hypot(a.x-a.watch.x,a.y-a.watch.y)<.38):null;
-        if(donor){donor.duelRation=0;this.duelMeal(u,'ration');this.emit('ration',{s:u.s,x:u.x,y:u.y});}
-      }
-    }
+    // No ration fallback: duel feast food comes only from this side's own hunt and cooking spit.
     if (d > 0.02) this.steer(u, p.x, p.y, dt * 0.5); // settling in: a last shuffle onto the spot
     const focus=C?.ritual?.stage==='feast'||this.duel.phase==='prepare'?this.feastCenter(u.s):ISLE;
     u.still = 0; u.anchor = true; u.dir = Math.atan2(focus.x - u.x, focus.y - u.y); // face the fire until the fight begins

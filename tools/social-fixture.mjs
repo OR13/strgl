@@ -252,15 +252,15 @@ async function suite(name, opts) {
           g.sides[s].grain=Math.max(100,g.sides[s].grain);
           for(let i=0;i<2;i++){const p=g.standSlots(s)[i+1];fx.unit('melee',s,p.x,p.y);}
         }
-        g.wild.hunting=false; // the separate wildlife ceremony fixture proves the real hunt ledger
+        // The ceremony requires real island hunts; no carried ration shortcut.
         if(!g.callDuel(0))throw Error('eligible heroes could not call a sanctioned duel after camps cleared');
         let hits = 0, met = false, bound = 0;
-        await fx.run(6000, () => {
+        await fx.run(7800, () => {
           if ([a, b].some(u => g.covered(1 - u.s, u.x, u.y))) throw Error('hero entered enemy cover');
           hits += fx.events(['hit']).hit || 0;
           if (g.duel.seat[0] === a && g.duel.seat[1] === b && g.duel.phase !== 'fight') bound++;
           if (g.duel.phase === 'fight' && g.sealed(a) && g.sealed(b) && a.target === b && b.target === a) {
-            if(!g.duel.challenge?.consumers?.every((diners,s)=>diners.size>=2&&diners.has([a,b][s].id)))throw Error('fight began before both real feasts');
+            if(!g.duel.challenge?.consumers?.every((diners,s)=>diners.size>=3&&diners.has([a,b][s].id)))throw Error('fight began before both real feasts');
             met = true;
             fx.look((a.x + b.x) / 2, (a.y + b.y) / 2, 10);
           }

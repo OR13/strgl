@@ -6,7 +6,7 @@ for(const seed of [1,7,19,23]){
  let called=false,fought=false;
  for(let i=0;i<20*(94+DUEL_RITUAL.max+95)&&!fought;i++){g.step();called ||= g.events.some(e=>e.type==='heroChallenge');g.events.length=0;fought=g.duel.phase==='fight';}
  assert(called,'founding champions can initiate');assert(fought,'starting heroes both walked into duel in seed '+seed);
- assert.ok(g.duel.challenge.consumers.every((c,s)=>c.size>=2&&c.has(heroes[s].id)),'real distinct diners before founding duel');
+ assert.ok(g.duel.challenge.consumers.every((c,s)=>c.size>=3&&c.has(heroes[s].id)),'real distinct diners before founding duel');
  assert.ok(g.wild.feasts.every(f=>!f)&&g.wild.spits.filter(p=>p.island).every(p=>p.raw<=.01));
  console.log('seed',seed,'first duel at',g.time.toFixed(1),'seconds, diner counts',g.duel.challenge.consumers.map(c=>c.size));
 }

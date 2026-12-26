@@ -10,11 +10,11 @@ try{for(const name of ['desktop','android']){if(process.env.STRGL_ONLY&&process.
  assert.ok(!await p.locator('#duel-countdown').isVisible());
  const arena=await p.evaluate(async()=>{
    const g=__strgl.sim,v=__strgl.view,{ISLE}=await import('./src/map.js');g.waveAt=g.time+1000;g.social.quiet=true;g.duel.nextChallenge=1e9;
-   if(g.wild)g.wild.hunting=false;const heroes=g.units.filter(u=>u.type==='champion');
+   const heroes=g.units.filter(u=>u.type==='champion');
    for(const S of g.sides){S.think=1e9;S.grain=100;const h=heroes.find(u=>u.s===S.s);Object.assign(h,{x:ISLE.x+(S.s?.45:-.45),y:ISLE.y,state:'guard',rest:false,flee:false,meal:null,hunt:null});const b=g.standing(S.s,'barracks')||g.place(S.s,'barracks',0,true);for(let i=0;i<3;i++){const u=g.spawn(S.s,'melee',b),q=g.standSlots(S.s)[i+1];Object.assign(u,{x:q.x,y:q.y,state:'guard'});}}
    if(!g.callDuel(0))throw Error('fixture challenge refused');
-   for(let i=0;i<3600&&g.duel.challenge?.ritual?.stage!=='countdown';i++){g.step();g.events.length=0;}
-   if(!g.duelCountdown()||!g.duel.challenge.consumers.every((C,s)=>C.size>=2&&C.has(heroes[s].id)))throw Error('no real completed feast countdown');
+   for(let i=0;i<5500&&g.duel.challenge?.ritual?.stage!=='countdown';i++){g.step();g.events.length=0;}
+   if(!g.duelCountdown()||!g.duel.challenge.consumers.every((C,s)=>C.size>=3&&C.has(heroes[s].id)))throw Error('no real completed feast countdown');
    v.setZoom(24);v.aim(g.cx(g.sides[0].keep),g.cy(g.sides[0].keep),true);v.auto=true;
    return {x:ISLE.x,y:ISLE.y};
  });

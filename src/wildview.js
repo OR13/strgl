@@ -195,13 +195,16 @@ export function drawCarcass(p, c, life, y=0) {
 // A cooking fire with the meat turning over it. sp.turn only advances while the fire is fed, so a spit that is out stands still.
 export function drawSpit(view, p, sp, dt, t, lamps, y=0) {
   const m = Math.min(1, sp.raw / SPIT.cap), h = sp.heat, night = view.night || 0, lick = 0.75 + 0.25 * Math.sin(t * 13 + sp.id) * Math.sin(t * 7.3 + sp.id * 2);
-  p.at(sp.x, y, sp.y);
+  p.at(sp.x, y, sp.y,0,sp.island?1.28:1); // larger shared arena cooking pits, not decorative fake fires
   for (let i = 0; i < 7; i++) { const a = i * 0.898 + sp.id; p.box(Math.cos(a) * .34, .05, Math.sin(a) * .3, .15, .1 + (i % 2) * .04, .14, i % 3 ? '#77716a' : '#5d5852', 0, a); }
   p.box(0, .06, 0, .44, .08, .09, '#3b2a20', 0, .5).box(0, .08, 0, .42, .08, .09, h > 0.3 ? '#2a1c16' : '#5a3a26', 0, -.7);
   for (const j of [-1, 1]) p.box(j * .5, .3, 0, .06, .6, .06, '#5a3a22').box(j * .5, .62, .05, .05, .12, .05, '#5a3a22', .5).box(j * .5, .62, -.05, .05, .12, .05, '#5a3a22', -.5);
   p.box(0, .58, 0, 1.22, .035, .035, '#2f2a2e').box(.64, .58, 0, .04, .16, .04, '#2f2a2e').box(.68, .5, 0, .1, .04, .04, '#5a3a22');
   if (m > 0) { const w = .22 + .4 * m; p.bend(0, .58, 0, sp.turn).put('blob', 0, 0, 0, w, .24, .24, '#8f3422').box(0, .09, 0, w * .7, .07, .13, '#c8694a').box(0, -.09, .02, w * .6, .06, .12, '#5d2416').box(w * .5, 0, .05, .12, .06, .06, '#efe6cf').box(-w * .5, 0, -.05, .1, .06, .06, '#b8552f'); p.flat(); }
   if (h > 0.04) {
+    if(sp.island){ // visible tongues around the real skewer, grounded in its paid fuel and heat
+      for(const z of [-.16,.16])p.glow(z*.3,.25+h*.13*lick,z,.16*h,.35*h*lick+.05,.16*h,'#ff8528').glow(z*.3,.19+h*.06,z,.08*h,.2*h+.04,.08*h,'#ffe071');
+    }
     p.glow(0, .14 + .1 * h * lick, 0, .3 * h, .2 * h * lick + .06, .3 * h, '#ff7a22').glow(.03, .18 + .12 * h * lick, .02, .15 * h, .26 * h * lick, .15 * h, '#ffd05a');
     if (Math.random() < dt * 5 * h) view.bit({ x: sp.x + (Math.random() - .5) * .25, y: y+.25, z: sp.y + (Math.random() - .5) * .2, vy: 1.1, life: 0.45, c: Math.random() < .5 ? '#ffc23a' : '#ff6a1c', k: 'glow', size: 0.09 });
     if (Math.random() < dt * 3.2 * h) view.bit({ x: sp.x + (Math.random() - .5) * .2, y: y+.8, z: sp.y - .1, vy: .75, vx: .22, life: 2, c: m > 0 ? '#b8b2b6' : '#8d8890', size: 0.15 });

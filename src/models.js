@@ -200,7 +200,7 @@ export function drawUnit(p, u, x, y, z, dir, t, alpha = 1, meal = 0) {
       if(!care)p.box(0,-.28,.22,.06,.06,.55,WOOD);
       if(care){/* open hands, no axe or shovel over a child */}
       else if(u.state==='repair'||u.state==='build'||u.state==='pave') p.box(0,-.28,.48,.22,.17,.18,IRON).box(0,-.28,.56,.20,.16,.04,STEEL);
-      else if(u.state==='hunt'&&u.hunt&&u.hunt.phase==='stalk') p.box(0,-.28,.5,.05,.74,.05,'#5a3a22').box(0,-.28,.44,.02,.68,.02,'#efe6cf'); // a hunter's bow
+      else if(u.islandHunt==='stalk'||u.state==='hunt'&&u.hunt&&u.hunt.phase==='stalk') p.box(0,-.28,.5,.05,.74,.05,'#5a3a22').box(0,-.28,.44,.02,.68,.02,'#efe6cf'); // a hunter's bow
       else if(!(u.state==='job'&&u.fishing&&u.fishing.spot&&(u.fishing.phase==='wait'||u.fishing.phase==='reel'))) p.box(0,-.28,.48,.07,.30,.10,STEEL);
       else { // the fisher at the shore: rod up from the hands, the line down to the float on the real water spot (sim.fishingSpot)
         const F = u.fishing, reel = F.phase === 'reel', fish = reel && F.fish;
