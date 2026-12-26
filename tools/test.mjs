@@ -1,6 +1,6 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
-import { Sim } from '../src/sim.js';
+import { Sim, WEAR } from '../src/sim.js';
 import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN } from '../src/data.js';
 import { W, H, idx, PLOTS, COURT, LANES, makeLayout } from '../src/map.js';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -257,6 +257,81 @@ const tests = {
       assert.ok(Math.min(...us.map(p=>p[0]))<3.2,'the rear rank should stand just off the gate');assert.ok(Math.max(...us.map(p=>p[0]))<9,'a small squad should stay close to the keep');
       for(const t of g.butts(s))assert.ok(g.open(t.x|0,t.y|0)&&Math.abs((t.x-C.face)*C.dir-COURT.depth)<1.5,'butts stand at the far end of the forecourt');
     }
+  },
+  'ground wears only where soldiers and workers really walked, by the distance walked, and grows back when left alone'(){
+    const K=WEAR.res,sub=u=>((u.y*K)|0)*W*K+((u.x*K)|0),sum=w=>w.reduce((a,v)=>a+v,0);
+    // Nobody moves: nothing wears, whatever stands, swings, shoots or grazes.
+    let g=new Sim({seed:3});g.waveAt=1e9;for(const S of g.sides)S.think=1e9;
+    for(let i=0;i<200;i++){g.step();g.events.length=0;}
+    assert.ok(g.animals.some(a=>a.moving)||g.animals.length>0);assert.equal(sum(g.wear),0,'ground wore with nobody walking');
+    // One soldier marches the road: exactly the ground under their feet wears, in proportion to the distance.
+    const b=g.place(0,'barracks',0,true),u=g.spawn(0,'melee',b);Object.assign(u,{state:'march',lane:1,step:0});
+    const trod=new Set();let walked=0;
+    for(let i=0;i<8*20;i++){g.step();g.events.length=0;const d=Math.hypot(u.x-u.px,u.y-u.py);if(d>1e-3&&u.moving>0){walked+=d;trod.add(sub(u));}}
+    assert.ok(walked>10,'the soldier should have marched: '+walked);
+    for(let i=0;i<g.wear.length;i++)assert.equal(g.wear[i]>0,trod.has(i),'wear must lie exactly under the footsteps');
+    assert.ok(sum(g.wear)>walked*WEAR.gain*.8&&sum(g.wear)<=walked*WEAR.gain,'wear should match the distance walked: '+sum(g.wear)+' for '+walked);
+    assert.ok(Math.max(...g.wear)<WEAR.tread[0],'one passer-by does not make a path');
+    // Left alone it grows back, all of it.
+    g.units=g.units.filter(a=>a!==u);const before=Float32Array.from(g.wear);
+    for(let i=0;i<30*20;i++){g.step();g.events.length=0;}
+    for(let i=0;i<before.length;i++)if(before[i]>0)assert.ok(g.wear[i]<before[i],'unused ground should recover');
+    for(let i=0;i<400*20;i++){g.step();g.events.length=0;}
+    assert.equal(sum(g.wear),0,'unused ground should recover completely');
+    // A real town at work: paths appear only where its people went, the gold run becomes a trodden path, and when
+    // the traffic stops the path fades from route-finding and then from the ground.
+    g=new Sim({seed:3});const seen=new Set();
+    for(let i=0;i<110*20;i++){g.step();g.events.length=0;for(const a of g.units)if(a.s<2&&a.moving>0&&Math.hypot(a.x-a.px,a.y-a.py)>1e-3)seen.add(sub(a));}
+    for(let i=0;i<g.wear.length;i++)if(g.wear[i]>0)assert.ok(seen.has(i),'a path appeared where nobody walked');
+    for(const S of g.sides){const K2=S.keep,M=S.mine;let path=0;for(let y=Math.min(K2.y,M.y)-1;y<=Math.max(K2.y+3,M.y+2);y++)for(let x=Math.min(K2.x,M.x)-1;x<=Math.max(K2.x+3,M.x+2);x++)if(g.tread[idx(x,y)])path++;
+      assert.ok(path>=5,`the gold run of side ${S.s} should have worn a path: ${path} cells`);}
+    assert.ok(g.tread.filter(v=>v).length<W*H*.08,'paths should stay paths, not cover the map');
+    const paths=g.tread.filter(v=>v).length;g.units=g.units.filter(a=>a.s===2);for(const S of g.sides)S.think=1e9;g.waveAt=1e9;g.buildings.forEach(b=>b.train=null);
+    for(let i=0;i<240*20;i++){g.step();g.events.length=0;}
+    assert.ok(g.tread.filter(v=>v).length<paths*.25,'unused paths should fade');
+  },
+  'those going about the town keep to worn paths when it costs little, never by a real detour; marching soldiers ignore them'(){
+    const g=new Sim({seed:9}),C=g.sides[0].court,y0=Math.floor(C.axis),x0=C.face+1,x1=C.face+11,goal={x:x1+.5,y:y0+.5,r:0};
+    const trace=f=>{const out=[];let x=x0,y=y0;for(let n=0;n<60&&f[idx(x,y)]>0;n++){let best=f[idx(x,y)],bx=x,by=y;for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)if(g.open(x+i,y+j)&&f[idx(x+i,y+j)]<best){best=f[idx(x+i,y+j)];bx=x+i;by=y+j;}x=bx;y=by;out.push([x,y]);}return out;};
+    const wear=row=>{g.tread.fill(0);for(let x=x0+1;x<x1;x++)g.tread[idx(x,row)]=2;g.wfields.clear();};
+    wear(y0+1); // a worn path one step to the side of the straight line
+    const near=trace(g.fieldTo(goal,true));assert.ok(near.filter(([x,y])=>g.tread[idx(x,y)]).length>=near.length-3,'a walker on business should take the path beside them: '+JSON.stringify(near));
+    const march=trace(g.fieldTo(goal));assert.ok(march.every(([x,y])=>y===y0)&&march.length===x1-x0,'a marching soldier goes straight');
+    wear(y0+3); // the same path three steps off: too far out of the way
+    const far=trace(g.fieldTo(goal,true));assert.ok(far.every(([x,y])=>!g.tread[idx(x,y)]),'nobody should detour for a path');assert.ok(far.length<=x1-x0+1);
+    // In a real match workers use the worn field and soldiers answering a raid the plain one.
+    const w=g.units.find(u=>u.type==='worker');let calls=[];const real=g.fieldTo.bind(g);g.fieldTo=(t,worn)=>{calls.push(!!worn);return real(t,worn);};
+    w.state='gather';w.kind='gold';g.stepWorker(w,.05);assert.deepEqual(calls,[true]);
+  },
+  'off duty, soldiers run short errands to real buildings of their own town, stand at the door, and fall in again in good time for the wave'(){
+    const g=new Sim({seed:6}),S=g.sides[0],K=S.keep;for(const X of g.sides)X.think=1e9;
+    for(const t of ['barracks','forge','tavern','range','armory','mill'])g.place(0,t,0,true);g.place(0,'tower',0,true);g.place(1,'barracks',0,true);g.place(1,'tavern',0,true);
+    const army=[];for(const [type,n] of [['melee',6],['ranged',4]]){const b=g.buildings.find(b=>b.s===0&&b.type===UNITS[type].building);for(let i=0;i<n;i++)army.push(g.spawn(0,type,b));}
+    const run=(secs,f)=>{for(let i=0;i<secs*20;i++){g.step();g.events.length=0;if(f&&f())return true;}return false;};
+    // No wave on the clock: the garrison simply drills.
+    g.waveAt=1e9;run(12);assert.ok(army.every(u=>u.post&&!u.errand&&u.drill));
+    // The wave is 33 s off: dismissed. Everyone has somewhere to be.
+    g.waveAt=g.time+33;const places=new Set(),moving=new Map(army.map(u=>[u.id,0]));let ticks=0,far=0,atDoor=0;
+    run(17.9,()=>{ticks++;assert.equal(S.drill.phase,'leave');
+      for(const u of army){assert.equal(u.state,'guard');assert.ok(g.open(u.x|0,u.y|0));if(u.moving)moving.set(u.id,moving.get(u.id)+1);far=Math.max(far,Math.hypot(u.x-g.cx(K),u.y-g.cy(K)));
+        const e=u.errand;if(!e)continue;assert.ok(e.b.s===0&&e.b.done&&e.b.hp>0&&g.buildings.includes(e.b),'an errand must be to a standing building of their own town');
+        if(e.at){places.add(e.b.type);atDoor++;const d=g.door(e.b);assert.ok(Math.hypot(u.x-d.x,u.y-d.y)<1.1&&u.y>e.b.y+e.b.h,'a visitor stands at the door');}}});
+    assert.ok(army.every(u=>u.visits>=1),'every soldier should have called somewhere: '+army.map(u=>u.visits|0));assert.ok(places.size>=4,'errands should go to different buildings: '+[...places]);
+    assert.ok(far<24,'an errand left town: '+far.toFixed(1));assert.ok(atDoor>ticks*2,'soldiers should spend time at the doors they visit');
+    for(const [id,n] of moving)assert.ok(n<ticks*.85,'a soldier never stopped walking');
+    // Fifteen seconds out they are recalled; by the muster every one is back in the ranks, and the wave leaves on time.
+    assert.ok(run(14,()=>S.drill.phase==='muster'),'no muster before the wave');assert.ok(g.waveAt-g.time>1);assert.ok(army.every(u=>u.post&&!u.errand&&Math.hypot(u.post.x-u.x,u.post.y-u.y)<.2),'the ranks were not formed by the muster: '+army.map(u=>u.post?Math.hypot(u.post.x-u.x,u.post.y-u.y).toFixed(1):'-'));
+    const no=g.waveNo;g.rand=()=>.5;run(6.1);assert.equal(g.waveNo,no+1);assert.ok(army.every(u=>u.state==='march'&&!u.errand),'the wave must leave on time, whole');
+  },
+  'a raid during leave is answered at once, from wherever the soldiers are'(){
+    const g=new Sim({seed:6}),S=g.sides[0],C=S.court;for(const X of g.sides)X.think=1e9;
+    for(const t of ['barracks','forge','tavern','armory'])g.place(0,t,0,true);
+    const b=g.buildings.find(b=>b.s===0&&b.type==='barracks'),army=[];for(let i=0;i<8;i++)army.push(g.spawn(0,'melee',b));
+    const run=(secs,f)=>{for(let i=0;i<secs*20;i++){g.step();g.events.length=0;if(f&&f())return true;}return false;};
+    g.waveAt=g.time+33;run(8);assert.ok(army.filter(u=>u.errand).length>=6,'the squad should be about the town');
+    const eb=g.place(1,'barracks',0,true),raider=g.spawn(1,'melee',eb);Object.assign(raider,{x:C.face+11,y:C.axis,state:'march',lane:1,step:9});
+    assert.ok(run(.5,()=>army.filter(u=>u.target===raider).length>=7),'the raid was not answered within half a second');
+    assert.ok(run(30,()=>raider.hp<=0),'the raider survived');assert.ok(army.every(u=>u.hp>0&&u.state==='guard'));
   },
   'drilling soldiers answer a raid, re-form, then leave for the wave straight from their ranks and fight'(){
     const g=new Sim({seed:5}),S=g.sides[0],F=g.sides[1];g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;}
