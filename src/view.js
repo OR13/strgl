@@ -318,6 +318,61 @@ export function waterPoison(x,z,clock,mouth){
   const east=smooth(0,3,center)*smooth(-spread*.2,spread*.85+4,x-mouth[0]-sweep+tide)*estuary;
   return lerp(legacy,1,east);
 }
+// The high alpine lake is frozen across its rear, with a broken calving front.
+// Parameter u follows the actual bank; the static decoration never changes cells.
+export function iceShelfFront(u){
+  return -9.6+2.15*Math.sin(u*4.7+.6)+1.14*Math.sin(u*13.8-1.1)+.55*Math.sin(u*31.1+.4);
+}
+export function iceShelfCovered(x,z,margin=0){
+  const u=(x-riverX(z))/bankHalf(z);return Math.abs(u)<=1&&z<=iceShelfFront(u)+margin;
+}
+export function alpineShelfGeometry(){
+  const cols=84,rows=100,positions=[],ice=[],indices=[];
+  for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
+    const u=i/cols*2-1,front=iceShelfFront(u),f=j/rows,z=front-(front-ALPINE_SOURCE)*(1-f)**1.65;
+    const x=riverX(z)+u*bankHalf(z),water=alpineWaterLevel(z)-.30;
+    const near=1-smooth(.0,2.8,front-z),rough=.027*Math.sin(x*1.9+z*.82)+.019*Math.sin(x*3.2-z*1.47);
+    positions.push(x,water+.18+rough*(1-near*.65),z);ice.push(front-z,0,u);
+    if(i&&j){const n=j*(cols+1)+i;indices.push(n-cols-2,n-1,n-cols-1,n-1,n,n-cols-1);}
+  }
+  // A vertical broken ice face dips below the original water level. Duplicate
+  // these vertices so cracks/lighting on the cap do not stretch down the lip.
+  const base=positions.length/3;
+  for(let i=0;i<=cols;i++){
+    const u=i/cols*2-1,z=iceShelfFront(u),x=riverX(z)+u*bankHalf(z),y=alpineWaterLevel(z)-.30;
+    const rough=.027*Math.sin(x*1.9+z*.82)+.019*Math.sin(x*3.2-z*1.47);
+    positions.push(x,y+.18+rough*.35,z,x,y-.24,z);ice.push(0,1,u,0,2,u);
+    if(i){const n=base+i*2;indices.push(n-2,n-1,n,n-1,n+1,n);}
+  }
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));geo.setAttribute('aIce',new THREE.Float32BufferAttribute(ice,3));geo.setIndex(indices);return geo;
+}
+function alpineShelfMaterial(uniforms){
+  return new THREE.ShaderMaterial({side:THREE.DoubleSide,uniforms,
+    vertexShader:`attribute vec3 aIce; varying vec3 vIce,vShelf; void main(){vIce=aIce;vShelf=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`varying vec3 vIce,vShelf;uniform vec3 sun,mouth;uniform float flash;${POISON_FIELD}
+    void main(){
+      vec2 q=floor(vShelf.xz*8.)/8.;float toxin=poisonField(q,0.,mouth);
+      float ridge=.57*sin(q.x*.73+q.y*.42+sin(q.y*.21)*1.6)+.43*sin(q.x*.31-q.y*.71+sin(q.x*.18)*1.7);
+      float veins=1.-smoothstep(.025,.13,abs(sin(q.x*.35+q.y*.23+1.2*sin(q.y*.29)+.25*sin(q.x*1.15))));
+      veins*=smoothstep(-.4,.7,sin(q.y*.49+q.x*.21)+.24*sin(q.x*.73));
+      float splits=1.-smoothstep(.035,.15,abs(sin(q.x*.22-q.y*.51+.8*sin(q.x*.31)+.29*sin(q.y*.93))));
+      splits*=smoothstep(.0,.75,sin(q.x*.64-q.y*.38)+.25*sin(q.y*1.37));
+      float edge=1.-smoothstep(.12,2.6,vIce.x),crack=max(veins*.62,splits*(.28+.52*edge));
+      vec3 clear=mix(vec3(.54,.79,.98),vec3(.92,.98,1.),smoothstep(-.8,.9,ridge));
+      vec3 sick=mix(vec3(.59,.81,.73),vec3(.93,.98,.94),smoothstep(-.8,.9,ridge));
+      vec3 c=mix(clear,sick,toxin*.70);
+      vec3 fissure=mix(vec3(.13,.34,.48),vec3(.27,.45,.35),toxin*.75);
+      c=mix(c,fissure,clamp(crack*.29+edge*.14,0.,.43));
+      float snow=smoothstep(.47,.96,ridge)*smoothstep(.02,.4,vIce.x);
+      c=mix(c,vec3(.92,.95,.96),snow*.4);
+      if(vIce.y>.5){
+        float lip=clamp(2.-vIce.y,0.,1.);
+        vec3 blue=mix(vec3(.25,.43,.59),vec3(.55,.73,.84),lip),green=mix(vec3(.24,.43,.33),vec3(.61,.78,.69),lip);
+        c=mix(blue,green,toxin*.75)*(1.-.19*crack);
+      }
+      gl_FragColor=vec4(c*sun+flash*.10,1.);
+    }`});
+}
 // A translucent animated whitewater sheet lies over the real raised water mesh. Its per-vertex slope is
 // derived from the physical drops, so the froth travels over the cliffs and gathers at each plunge pool.
 // Bedrock in the actual mountain stream. These boulders are embedded into
@@ -795,32 +850,44 @@ export function northernCornerCrags(map,alpine=[],gorge=gorgeDressing(map)){
 // Static floating scenery at the measured high-lake plane, well upstream
 // of the waterfall lip. Vary tabular floes and jagged calved bergs, with
 // asymmetric shapes and a submerged blue base. No simulation cells change.
+const ICE_BLUE=['#639eb9','#91c2d6','#bdd9e6','#e4edf1','#7aa9c4'];
+const ICE_POISON=['#557968','#8aa896','#bacdc5','#e4ebe3','#759789'];
+export function icebergPalette(poison){
+  return ICE_BLUE.map((c,i)=>poison===0?c:'#'+new THREE.Color(c).lerp(new THREE.Color(ICE_POISON[i]),poison).getHexString());
+}
+// The immutable ice tint samples the same continuous lake field as the
+// renderer at its legal floating footprint. No animated flicker or new dice.
+export function icebergPoison(x,z,rad,mouth){
+  let sum=2*waterPoison(x,z,0,mouth);
+  for(let i=0;i<8;i++){const a=i*Math.PI/4;sum+=waterPoison(x+Math.cos(a)*rad*.7,z+Math.sin(a)*rad*.7,0,mouth);}
+  return sum/10;
+}
 export function alpineIcebergs(map){
-  const T=map.terrain,r=rng(map.seed*16127+219),out=[];
+  const T=map.terrain,r=rng(map.seed*16127+219),out=[],mz=mouthZ(T),mouth=[riverX(mz),mz,bankHalf(mz)];
   const legal=(x,z,rad)=>{
     if(z+rad>5.9||z-rad<-28)return false;
     const water=alpineWaterLevel(z)-.30;
     for(const [dx,dz] of [[0,0],[-rad,0],[rad,0],[0,-rad],[0,rad],[-rad*.71,-rad*.71],[rad*.71,rad*.71],[-rad*.71,rad*.71],[rad*.71,-rad*.71]]){
       const xx=x+dx,zz=z+dz;
-      if(shoreDist(xx,zz)>-1.1||groundY(T,xx,zz)>water-.38||Math.abs(alpineWaterLevel(zz)-alpineWaterLevel(z))>.001)return false;
+      if(iceShelfCovered(xx,zz,.38)||shoreDist(xx,zz)>-1.1||groundY(T,xx,zz)>water-.38||Math.abs(alpineWaterLevel(zz)-alpineWaterLevel(z))>.001)return false;
     }
     return true;
   };
   const put=(x,z,w,l,h,kind)=>{
     const rad=Math.max(w,l)*.57;if(!legal(x,z,rad)||out.some(b=>Math.hypot(b.x-x,b.z-z)<Math.max(b.w,b.l)*.64+rad+.36))return false;
-    out.push({x,z,y:alpineWaterLevel(z)-.30,w,l,h,kind,ry:r()*6.28,seed:r(),rad});return true;
+    const poison=icebergPoison(x,z,rad,mouth);out.push({x,z,y:alpineWaterLevel(z)-.30,w,l,h,kind,ry:r()*6.28,seed:r(),rad,poison,palette:icebergPalette(poison)});return true;
   };
   // A few larger calved bergs float on the wider loch, accompanied by
   // scattered chips. Avoid even rows/spacing or a barrier across the outlet.
-  for(let i=0;i<140&&out.length<17;i++){
-    const z=-21+r()*25,x=riverX(z)+(r()*1.62-.81)*bankHalf(z),large=out.length<9;
+  for(let i=0;i<220&&out.length<17;i++){
+    const z=-21+r()*25,side=out.length%2?1:-1,x=riverX(z)+side*(.12+r()*.69)*bankHalf(z),large=out.length<9;
     const w=large?1.65+r()*2.15:.4+r()*1.1,l=w*(.64+r()*.70),kind=r()*3|0,h=large?(kind===0?.34+r()*.35:.64+r()*1.05):.17+r()*.42;
     put(x,z,w,l,h,kind);
   }
   return out;
 }
 function drawIceberg(p,b){
-  const {x,z,y,w,l,h,kind,ry,seed}=b,deep='#639eb9',side='#91c2d6',pale='#bdd9e6',top='#e4edf1',shade='#7aa9c4';
+  const {x,z,y,w,l,h,kind,ry,seed}=b,[deep,side,pale,top,shade]=b.palette;
   p.at(x,y-.09,z,ry);
   // Blue, partly submerged waterline mass. The opaque lake hides the
   // lower portion naturally; no painted circular ice platform.
@@ -1150,7 +1217,7 @@ export class View {
 
   load(sim) {
     this.sim = sim; this.buildingArtCache=new WeakMap(); this.pitStains=[]; this.bits = []; this.flashes = []; this.heat = []; this.sway = []; this.fx = [];
-    if (this.ground) { this.scene.remove(this.ground, this.water, this.backdrop, this.waterfall, this.swash); this.swash?.geometry.dispose(); this.swash?.material.dispose(); this.waterfall?.geometry.dispose(); this.waterfall?.material.dispose(); this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose(); this.water?.geometry.dispose(); this.water?.material.dispose(); this.backdrop?.geometry.dispose(); this.backdrop?.material.dispose(); }
+    if (this.ground) { this.scene.remove(this.ground, this.water, this.backdrop, this.iceShelf, this.waterfall, this.swash); this.iceShelf?.geometry.dispose(); this.iceShelf?.material.dispose(); this.swash?.geometry.dispose(); this.swash?.material.dispose(); this.waterfall?.geometry.dispose(); this.waterfall?.material.dispose(); this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose(); this.water?.geometry.dispose(); this.water?.material.dispose(); this.backdrop?.geometry.dispose(); this.backdrop?.material.dispose(); }
     this.weather = new WX.Weather(rng(sim.map.seed + WX.WEATHER_SEED)); this.weather.mix = this.weatherOpts.enabled ? 1 : 0;
     const T = WX.riverTable(riverX, -PAD, H + PAD * 2);
     for (let i = 0; i < T.n; i++) {
@@ -1828,10 +1895,11 @@ export class View {
       }`;
     this.water = new THREE.Mesh(waterSurface(T), new THREE.ShaderMaterial({
       side: THREE.DoubleSide, uniforms: this.waterU, vertexShader: 'attribute vec2 aEdge,aCoast; attribute vec3 aSeaFoam; varying vec2 edge,vCoast; varying vec3 p,seaFoam; void main(){ edge = aEdge; vCoast=aCoast; seaFoam=aSeaFoam; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader:waterFrag }));
+    this.iceShelf=new THREE.Mesh(alpineShelfGeometry(),alpineShelfMaterial(this.waterU));
     this.waterfall=new THREE.Mesh(waterfallGeometry(streamBoulders(this.sim.map)),waterfallMaterial(this.waterU));this.waterfall.renderOrder=2;
     this.swash=new THREE.Mesh(coastSwashGeometry(this.sim.map),coastSwashMaterial(this.waterU));this.swash.renderOrder=3;
     this.backdrop=new THREE.Mesh(backdropGeometry(T),new THREE.MeshLambertMaterial({vertexColors:true})); this.backdrop.receiveShadow=true;
-    this.scene.add(this.ground, this.water,this.backdrop,this.waterfall,this.swash);
+    this.scene.add(this.ground, this.water,this.backdrop,this.iceShelf,this.waterfall,this.swash);
   }
   // Trees and bridges only change when lumber is felled.
   plant() {

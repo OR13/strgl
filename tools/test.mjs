@@ -2948,6 +2948,7 @@ const tests = {
     const limit = Math.ceil(1800 * W / 84);
     for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), limit).winner >= 0, 'seed ' + seed + ' failed to finish within ' + limit + 's');
   },
+  async 'poisoned water reaches the eastern sea edge; the high lake has a fractured frozen shelf and locally tinted detached ice'(){await import('./evil-sea-field-test.mjs');await import('./alpine-poison-ice-test.mjs');},
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {
     const record = g => { const calls = []; const pen = { at(x,y,z) { calls.push(['at',x,y,z]); }, box(...a) { calls.push(['box',...a]); }, put(...a) { calls.push(['put',...a]); } }; shore(pen,g.map); return calls; };
     let outer=0,inner=0,pond=0,outcrop=0;
