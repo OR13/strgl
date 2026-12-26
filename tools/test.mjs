@@ -3310,13 +3310,15 @@ const tests = {
   },
   'small homes: normal unboosted towns build visible neighborhoods without depleting resources or changing RNG selection'() {
     for(const seed of [2,6,7]){
-      const g=new Sim({seed,startingHeroes:true}),pristine=new Sim({seed,startingHeroes:true});
+      // Ordinary play starts with its defensive towers; the no-tower unit-test default forces the AI
+      // to spend on emergency towers instead of homes (seed 6 already had zero Evil homes before scaling).
+      const g=new Sim({seed,startingHeroes:true,startingTowers:true}),pristine=new Sim({seed,startingHeroes:true,startingTowers:true});
       // Merely looking for a legal site must not consume any of the battle's dice.
       assert.deepEqual(g.homeSite(0),g.homeSite(0));
       assert.deepEqual(g.homeSite(1),g.homeSite(1));
       for(let i=0;i<4;i++)assert.equal(g.rand(),pristine.rand(),'housing selection changed the battle RNG');
       // A new exact seed keeps the fully ordinary random sequence for this match.
-      const live=new Sim({seed,startingHeroes:true});
+      const live=new Sim({seed,startingHeroes:true,startingTowers:true});
       for(let i=0;i<360*20&&live.winner<0;i++){
         live.step();live.events.length=0;
         if(i%20===0)for(const S of live.sides)for(const k of RESOURCES)assert.ok(Number.isFinite(S[k])&&S[k]>=-1e-6,'negative town resource');
