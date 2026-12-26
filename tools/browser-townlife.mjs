@@ -1,7 +1,7 @@
 // Short, targeted real-browser check of town life: deterministic fixtures stepped by hand, rendered by the real view.
 // Needs Playwright on NODE_PATH. node tools/browser-townlife.mjs [port | https://live.url/]   STRGL_SHOTS=dir saves screenshots.
 // One pass per viewport (desktop and Android phone), fixed seed.
-import { openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer, pressControl } from './browser-support.mjs';
+import { launchFixtureBrowser, openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer, pressControl } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -194,7 +194,7 @@ async function suite(name, opts) {
   finally { await ctx.close(); }
 }
 try {
-  browser = await chromium.launch({ channel: process.env.STRGL_CHROME_CHANNEL || 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  browser = await launchFixtureBrowser(chromium);
   console.log("browser-build "+browser.version());
   for (const [name, opts] of selectDevices().map(name => [name, devices[name]])) await suite(name, opts);
 } catch (e) { bad++; console.log('FAIL town life\n     ' + e.message); }

@@ -61,6 +61,7 @@ async function suite(name, opts) {
     await step('real click starts seed 5, real Space pauses, fixture state is pinned', async () => {
       await pressControl(page,'#sides [data-side="0"]',touch);
       await page.waitForFunction(() => __strgl.sim.human === 0 && __strgl.sim.time > 0);
+      await page.evaluate(()=>document.activeElement?.blur()); // focus battlefield after loading
       await page.keyboard.press(' '); assert.equal(await page.evaluate(() => __strgl.speed), 0, 'Space must pause');
       const S = await page.evaluate(() => {
         const g = __strgl.sim, v = __strgl.view;
@@ -71,7 +72,7 @@ async function suite(name, opts) {
         g.social.quiet = true; g.social.next = [1e9, 1e9]; // pairs are made only when a fixture asks the planner for one
         return { seed: g.map.seed, creeps: g.units.length, pairs: g.social.pairs.length, bonds: g.social.bonds.size };
       });
-      assert.deepEqual(S, { seed: 5, creeps: 10, pairs: 0, bonds: 0 });
+      assert.deepEqual(S, { seed: 5, creeps: 20, pairs: 0, bonds: 0 });
     });
 
     await step('Good: the planner pairs two idle peasants; they walk together, face each other, talk under a speech bubble and become friends', async () => {

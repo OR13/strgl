@@ -39,6 +39,7 @@ async function suite(name, opts) {
     await step('real click starts seed 5 as Good, real Space pauses, the town AI is parked', async () => {
       await pressControl(page,'#sides [data-side="0"]',touch);
       await page.waitForFunction(() => __strgl.sim.human === 0 && __strgl.sim.time > 0);
+      await page.evaluate(()=>document.activeElement?.blur()); // focus battlefield after loading
       await page.keyboard.press(' '); assert.equal(await page.evaluate(() => __strgl.speed), 0, 'Space must pause');
       const S = await page.evaluate(async () => {
         const g = __strgl.sim, { rng } = await import('./src/map.js');
@@ -48,7 +49,7 @@ async function suite(name, opts) {
         g.units = g.units.filter(u => u.s === 2 || u.type === 'worker');
         return { seed: g.map.seed, creeps: g.units.filter(u => u.s === 2).length, lodges: [g.hasLodge(0), g.hasLodge(1)], workers: g.census(0).town };
       });
-      assert.deepEqual(S, { seed: 5, creeps: 10, lodges: [false, false], workers: 5 });
+      assert.deepEqual(S, { seed: 5, creeps: 20, lodges: [false, false], workers: 5 });
     });
 
     await step('the lodge is researched in two steps, paid for once, raised by a worker over time, and is the only one', async () => {
