@@ -3231,6 +3231,37 @@ const tests = {
     g.time = doomed[2].doom + 0.01; g.hurt(doomed[2], 1e6, 1); g.reap(); assert.ok(!g.units.some(u => u.summon === 'skeleton'));
     assert.equal(g.powerBlock(1, 'raiseDead', gh.x, gh.y) !== '', true, 'no soldier left to curse');
   },
+  'god powers: a raised skeleton actively pursues and damages Good soldiers beyond the corpse without disturbing the duel'(){
+    const g=quiet(8,1),bar=[0,1].map(s=>hall(g,s));g.units=g.units.filter(u=>u.type==='worker');for(const c of g.camps)c.cleared=true;
+    // Earn the unlock with a sanctioned challenge, actual ritual and the Evil hero's own weapon.
+    const a=put(hire(g,0,'champion',bar[0]),ISLE.x-.45,ISLE.y),b=put(hire(g,1,'champion',bar[1]),ISLE.x+.45,ISLE.y);
+    assert.ok(!g.powerState(1,'raiseDead').unlocked);assert.ok(g.callDuel(1));awaitRitual(g);assert.equal(g.duel.phase,'fight');
+    a.hp=4;b.cd=0;for(let i=0;i<80&&a.hp>0;i++){g.time+=.05;g.stepUnit(b,.05);g.reap();}
+    assert.ok(a.hp<=0&&!g.units.includes(a));assert.equal(g.sides[1].duelWins,1);assert.ok(g.powerState(1,'raiseDead').ready);assert.ok(g.events.some(e=>e.type==='duelWin'&&e.s===1));
+    // Choose actual connected field ground. Keep fixture observers apart from the focused resurrection.
+    g.units=g.units.filter(u=>u.type==='worker');const P=field(g,W/2-22),Q=field(g,W/2-33);
+    const dead=put(g.spawn(0,'melee',bar[0]),...P),foe=put(g.spawn(0,'melee',bar[0]),...Q);
+    const ally=put(g.spawn(1,'melee',bar[1]),P[0]+.8,P[1]);
+    const worker=put(g.units.find(u=>u.s===0&&u.type==='worker'),P[0]-.8,P[1]);
+    assert.ok(g.dist(dead,foe)>UNITS.skeleton.sight&&Math.hypot(Q[0]-P[0],Q[1]-P[1])>GOD.near,'foe outside the archer leash');
+    const army=g.census(1).army;
+    assert.ok(g.castPower(1,'raiseDead',...P));assert.ok(dead.doom>g.time);assert.ok(!(foe.doom>g.time));assert.equal(g.castPower(1,'raiseDead',...P),false);
+    g.hurt(dead,1e6,1);g.reap();const k=g.units.find(u=>u.summon==='skeleton');
+    assert.ok(k&&k.s===1&&k.type==='skeleton');assert.equal(g.census(1).army,army+1);
+    // Real pursuit and swings through stepUnit(), not a direct attack call. Close witnesses remain unharmed.
+    const p0=[k.x,k.y],hp=foe.hp,wh=worker.hp,ah=ally.hp;let stride=0;
+    for(let i=0;i<20*25&&foe.hp>=hp;i++){const x=k.x,y=k.y;g.time+=.05;g.stepUnit(k,.05);stride=Math.max(stride,Math.hypot(k.x-x,k.y-y));}
+    assert.ok(foe.hp<hp,'raised skeleton must actively approach and damage an enemy beyond its birth spot');
+    assert.ok(Math.hypot(k.x-p0[0],k.y-p0[1])>GOD.near,'the risen did not return to the corpse');assert.ok(stride<.18,'no teleport');
+    assert.equal(worker.hp,wh);assert.equal(ally.hp,ah);
+    // A spectator and a neutral creep are not eligible targets even if closer than every fighter.
+    const spectator=foe;g.spawnCreep(g.camps[0],0); // spawnCreep adds the neutral to the live unit list
+    const neutral=g.units.find(u=>u.s===2);put(neutral,k.x+.3,k.y);spectator.watch={key:'test'};
+    g.duel.challenge={by:0};g.duel.truce=true;g.duel.phase='prepare';k.target=null;k.look=0;
+    assert.notEqual(g.findTarget(k),spectator);assert.notEqual(g.findTarget(k),neutral);assert.equal(g.findTarget(k),null);
+    const nh=neutral.hp,sh=spectator.hp;for(let i=0;i<20;i++){g.time+=.05;g.stepUnit(k,.05);}assert.equal(neutral.hp,nh);assert.equal(spectator.hp,sh);
+    g.duel.challenge=null;g.duel.truce=false;g.duel.phase='idle';g.time=k.until;g.stepUnit(k,.05);g.reap();assert.ok(!g.units.includes(k));assert.equal(g.census(1).army,army);
+  },
   'god powers: the AI casts by the same rules only once unlocked and only on a worthwhile target; the player side never auto-casts; nothing reaches the duellists'() {
     const g = quiet(4, 0), P = field(g), bar = [0, 1].map(s => hall(g, s)), S0 = g.sides[0], S1 = g.sides[1];
     const good = [0, 1, 2].map(i => put(g.spawn(0, 'melee', bar[0]), P[0] + (i - 1) * 0.5, P[1]));

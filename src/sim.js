@@ -1113,7 +1113,7 @@ export class Sim {
         else if (u.flee && (u.hp >= u.max * 0.9 || Math.hypot(u.x - this.cx(S.keep), u.y - this.cy(S.keep)) < 13)) u.flee = false;
       }
       u.target = this.findTarget(u);
-      if (u.summon && u.target && Math.hypot(this.cx(u.target) - u.hx, this.cy(u.target) - u.hy) > GOD.near) u.target = null; // conjured: never led far from where they were called
+      if (u.summon && u.summon !== 'skeleton' && u.target && Math.hypot(this.cx(u.target) - u.hx, this.cy(u.target) - u.hy) > GOD.near) u.target = null; // conjured: never led far from where they were called
       this.defendAim(u);
     }
     if (u.lost && this.rescue(u, dt)) return;
@@ -1152,7 +1152,7 @@ export class Sim {
       if (u.slot) this.toSlot(u, t, dt); else this.approach(u, t, dt);
       return;
     }
-    if (u.summon) { u.still = 0; if (Math.hypot(u.hx - u.x, u.hy - u.y) > 0.6) this.approach(u, { x: u.hx, y: u.hy, r: 0 }, dt); return; } // conjured: hold the spot they were called to
+    if (u.summon) { u.still = 0; if (u.summon !== 'skeleton' && Math.hypot(u.hx - u.x, u.hy - u.y) > 0.6) this.approach(u, { x: u.hx, y: u.hy, r: 0 }, dt); return; } // summoned archers hold their spot; risen soldiers wait only if no eligible nearby target remains
     if (u.state === 'guard') {
       u.still = 0; // standing in the ranks is not being stuck: a raid must be answered at once
       if (u.hp < u.max && !fight) u.hp = Math.min(u.max, u.hp + dt * 1.5); // no mending at rest mid-duel
@@ -1729,12 +1729,13 @@ export class Sim {
   // Neutral creeps are a hero's business: other soldiers pass them by, and a resting hero leaves them alone.
   findTarget(u, not = null) {
     if(u.watch&&this.duel.challenge)return null;
-    const sight = UNITS[u.type].sight, K = this.sides[u.s].keep, hero = !!HEROES[u.type];
+    const risen = u.summon === 'skeleton', sight = risen ? GOD.raise.seek : UNITS[u.type].sight, K = this.sides[u.s].keep, hero = !!HEROES[u.type];
     const fight = this.duelFight(u), skip = !fight && this.time < (u.avoidUntil || 0) ? u.avoid : null, skip2 = !fight && this.time < (u.avoid2Until || 0) ? u.avoid2 : null;
     const off = !hero || u.rest || this.mealDue(u); // wounded, or on the way to supper: camps can wait
     let best = null, bd = 1e9;
     for (const e of this.units) if (e.s !== u.s && e.hp > 0 && e !== not && e !== skip && e !== skip2 && !this.apart(u, e)) {
       if (this.watchingDevelopment()&&u.state==='march'&&(e.x-MID)*(u.s?-1:1)>WATCH_DEVELOPMENT.patrolPush+4)continue;
+      if (risen && this.duel.challenge && this.onIsle(e)) continue; // risen soldiers must not disrupt the arena
       if (u.summon && e.type === 'worker') continue; // conjured fighters fight soldiers, never workers
       if (hero && this.isleBound(u, e)) continue; // the seated rival is met on the isle, not on the stones
       const d = this.dist(u, e);
@@ -2020,7 +2021,7 @@ export class Sim {
     this.emit('boom', { x: p.tx, y: p.ty, r: C.r + 0.6, big: true, s, god: true });
     this.fires.push({ x: p.tx, y: p.ty, r: 1.4, s, left: C.fire, spare: true });
   }
-  // A body a power calls up: no building, no price, no class; it holds the spot it was called to and fades at `life`.
+  // A body a power calls up: no building, no price, no class; archers hold their spot, skeletons pursue, all fade at `life`.
   conjure(s, type, x, y, life, kind) {
     const d = UNITS[type], id = this.nextId++;
     const u = { id, s, type, x, y, px: x, py: y, r: d.r, hp: d.hp, max: d.hp, cd: 0.4, dir: s ? -1.57 : 1.57, jit: ((id * 7) % 5 - 2) * 0.08, jit2: ((id * 3) % 5 - 2) * 0.08,
