@@ -60,6 +60,15 @@ for(const seed of [1,3,7,23,73,127]){
      assert(!(a.x<cx+.20&&z.x>cx-.20&&a.z<b.y+b.h-.08&&z.z>cz+.31&&a.y<1.01&&z.y>.17),tag+' blocked entrance '+o.k+' '+o.c);
     }
    }
+   if(type==='lodge'&&!s){
+    const trophy=first.filter(o=>o.c==='eadbb7'||o.c==='e9dfc2');
+    assert.equal(trophy.length,7,'readable paired antlers/ivory skull');
+    for(const o of trophy){
+     o.m.decompose(center,rot,partScale);
+     assert(center.z-partScale.z/2>b.y+b.h*.5+.60,'trophy sits beyond the roof verge');
+     assert(center.y-partScale.y/2>1.15,'trophy above adult doorway');
+    }
+   }
    if(type==='stable'||type==='armory'||type==='lodge'||type==='temple'&&!s){
     const doors=first.filter(o=>o.c==='1a141a');
     assert(doors.length>=1);

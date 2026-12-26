@@ -1332,8 +1332,17 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         p.flat(); // north-south mossy shingle ridge
         p.box(.3,1.72,-.6,.24,.95,.24,STONE2[0]).box(.3,2.20,-.6,.30,.11,.30,'#756b59');
         door(-.45, .46, .42, .62); window_(.2, .55, .46, .22, .24);
-        p.box(-.45, 1.0, .5, .12, .12, .08, '#e9e2c8'); // skull plate and a pair of antlers
-        for (const i of [-1, 1]) p.box(-.45 + i * .14, 1.14, .5, .06, .22, .06, '#e9e2c8', 0, 0, -i * .5).box(-.45 + i * .27, 1.28, .5, .06, .2, .06, '#e9e2c8', 0, 0, -i * .15).box(-.45 + i * .2, 1.22, .5, .14, .05, .06, '#e9e2c8');
+        // The trophy hangs on the south gable, outside the roof verge,
+        // not beneath the eave where the old antlers disappeared. Contrast
+        // with the moss roof and align the plaque over the actual entrance.
+        const trophyX=-.32,trophyY=1.38,face=.64;
+        p.put('blob',trophyX,trophyY,face,.38,.30,.075,'#493321')
+          .box(trophyX,trophyY-.025,face+.059,.16,.17,.07,'#eadbb7');
+        for(const side of [-1,1]){
+          p.box(trophyX+side*.13,trophyY+.12,face+.08,.055,.25,.065,'#eadbb7',0,0,-side*.55);
+          p.box(trophyX+side*.23,trophyY+.23,face+.08,.052,.21,.06,'#e9dfc2',0,0,-side*.20);
+          p.box(trophyX+side*.19,trophyY+.22,face+.08,.12,.045,.06,'#eadbb7',0,0,side*.28);
+        }
         p.box(.42,.5,.78,.07,1,.07,WOOD).box(.88,.5,.78,.07,1,.07,WOOD).box(.65,.98,.78,.53,.07,.07,WOOD).box(.65,.55,.78,.39,.6,.04,'#c9a070').box(.65,.55,.8,.2,.26,.03,'#a57c52');
         for (const [lx, ly] of [[-.89,.14],[-.73,.14],[-.81,.28]]) p.put('drum', lx, ly, .72, .16, .5, .16, '#8a5a30', Math.PI / 2); // split logs by the door
       } else { // Evil: a low hide dome ribbed with bone, great tusks crossing over the mouth, a skull totem with ember eyes
