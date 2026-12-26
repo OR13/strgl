@@ -875,20 +875,24 @@ export class Sim {
     const r = this.erand, list = HAUNTS[HEROES[u.type] ? 'hero' : u.type]; let best = null, bs = 0;
     for (const b of this.buildings) if (b.s === u.s && b.done && b.hp > 0 && b !== u.lastVisit) {
       const k = list.indexOf(b.type), d = Math.hypot(this.cx(b) - u.x, this.cy(b) - u.y); if (k < 0 || d > 16) continue;
-      const v = (k ? 1 : 2.5) * (0.3 + r()) / (4 + d); if (v > bs) { bs = v; best = b; }
+      const door = this.door(b);
+      const visitors = this.units.filter(a => a !== u && a.errand?.b === b);
+      const x = [0, -0.75, 0.75].map(offset => door.x + offset).find(x =>
+        this.open(x | 0, door.y | 0) && visitors.every(a => Math.abs(x - a.errand.x) >= u.r + a.r));
+      if (x === undefined) continue;
+      const v = (k ? 1 : 2.5) * (0.3 + r()) / (4 + d); if (v > bs) { bs = v; best = { b, x, y: door.y }; }
     }
     if (!best) return null;
-    const d = this.door(best); // stand about the door, not all on one spot
-    return { b: best, x: d.x + ((u.id * 7) % 5 - 2) * 0.3, y: d.y + ((u.id * 3) % 3) * 0.14, r: 0, by: this.time + 14, stay: 2.5 + r() * 3, at: 0 };
+    return { ...best, r: 0, by: this.time + 14, stay: 2.5 + r() * 3, at: 0 };
   }
   errandStep(u, dt) {
     let e = u.errand;
     if (!e || e.b.hp <= 0 || (!e.at && this.time > e.by)) e = u.errand = this.pickErrand(u);
     if (!e) return false;
     if (!e.at) {
-      if (Math.hypot(e.x - u.x, e.y - u.y) > 0.3) { this.approach(u, e, dt, true); return true; }
+      if (Math.hypot(e.x - u.x, e.y - u.y) > 0.1) { this.approach(u, e, dt, true); return true; }
       e.at = this.time; this.emit('errand', { s: u.s, unit: u.type, building: e.b.type, x: u.x, y: u.y });
-    } else if (Math.hypot(e.x - u.x, e.y - u.y) > 0.5) { this.steer(u, e.x, e.y, dt); return true; } // jostled off the doorstep by the crowd: step back to it
+    } else if (Math.hypot(e.x - u.x, e.y - u.y) > 0.1) { this.steer(u, e.x, e.y, dt); return true; } // jostled off the doorstep by the crowd: step back to it
     u.dir = Math.atan2(this.cx(e.b) - u.x, this.cy(e.b) - u.y);
     if (this.time - e.at > e.stay) { u.lastVisit = e.b; u.visits = (u.visits || 0) + 1; u.errand = null; }
     return true;

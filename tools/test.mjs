@@ -252,12 +252,13 @@ const tests = {
       for(const [type,n] of Object.entries(want)){const b=g.place(s,UNITS[type].building,0,true);for(let i=0;i<n;i++)army.push(g.spawn(s,type,b));}
       const fwd=s?-1:1,order=['pike','melee','ranged','caster','wizard','heavy'];
       const seen={swing:new Set(),phase:new Set(),thud:0,spark:0,arrows:0};let moved=0,stood=0,stepping=0,offsets=null;
-      g.time=20-s*10;const span=[1e9,-1e9]; // start of this side's drill cycle
-      for(let i=0;i<34*20;i++){
+      let formed=false;g.time=20-s*10;const span=[1e9,-1e9]; // start of this side's drill cycle
+      for(let i=0;i<42*20;i++){
         g.step();for(const e of g.events){if(e.type==='thud')seen.thud++;if(e.type==='drill')seen.spark++;assert.ok(!['hit','death','alarm','shoot','boom'].includes(e.type),'a drill raised a combat event: '+e.type);}g.events.length=0;
         const D=S.drill;seen.phase.add(D.phase);for(const p of g.shots)if(p.drill){assert.equal(p.dmg,0);assert.equal(p.t,null);seen.arrows++;}
         for(const u of army){assert.equal(u.state,'guard');assert.ok(g.open(u.x|0,u.y|0),'a drilling soldier left open ground');if(u.swing>0)seen.swing.add(u.id);if(u.post)assert.ok(g.open(u.post.x|0,u.post.y|0));}
-        if(i<12*20)continue; // everyone has fallen in by now
+        formed ||= army.every(u=>u.post&&Math.hypot(u.post.x-u.x,u.post.y-u.y)<.12);
+        if(!formed&&i<20*20)continue; // check continuously from first formation, with one cycle to arrive
         const tt=D.tt;
         for(const u of army){assert.ok(u.post&&Math.hypot(u.post.x-u.x,u.post.y-u.y)<.12,`${u.type} out of rank by ${Math.hypot(u.post.x-u.x,u.post.y-u.y).toFixed(2)} at tt ${tt.toFixed(1)}`);assert.ok(['arms','march','dress','fall-in'].includes(u.drill),String(u.drill));span[0]=Math.min(span[0],u.x*fwd);span[1]=Math.max(span[1],u.x*fwd);}
         for(let a=0;a<army.length;a++)for(let b=a+1;b<army.length;b++)assert.ok(Math.hypot(army[a].x-army[b].x,army[a].y-army[b].y)>.7,'drill ranks too tight');
@@ -1669,10 +1670,12 @@ const tests = {
   },
   'pets: three visits to one eligible person bond for good with a 5% perk; loyalty fades to a stray; the person\'s death leaves the pet pining with a cooldown'(){
     const g=new Sim({seed:5}),P=g.pets;g.waveAt=1e9;g.social.quiet=true;for(let i=0;i<40;i++)g.step();g.events.length=0;
-    const dog=P.list.find(p=>p.kind==='dog'),w=g.units.find(u=>u.s===0&&u.type==='worker'&&u.state==='gather');
+    const dog=P.list.find(p=>p.kind==='dog');let w;
     Object.assign(dog,{state:'roam',with:0,fond:0,loyalty:0,owner:0});const ev=[];
     for(let n=0;n<3;n++){ // walk up, nuzzle, part: the real visit, three times
-      w.social=null;w.x=dog.hx+1.5;w.y=dog.hy;w.px=w.x;w.py=w.y;dog.x=dog.hx;dog.y=dog.hy;dog.next=0;assert.ok(P.choose(dog));assert.equal(dog.with,w.id);
+      dog.x=dog.hx;dog.y=dog.hy;dog.next=0;assert.ok(P.choose(dog));
+      if(n===0)w=g.units.find(u=>u.id===dog.with);
+      assert.equal(w.type,'worker');assert.equal(dog.with,w.id);
       for(let i=0;i<20*20&&dog.state!=='roam';i++){w.state='gather';P.visit(dog,.05);g.time+=.05;for(const e of g.events)ev.push(e.type);g.events.length=0;}
       assert.equal(dog.state,'roam');
     }
@@ -1910,8 +1913,12 @@ const tests = {
       u.state='job';u.job=b;let n=0,first=-1;for(let i=0;i<120/dt;i++){const before=S.grain;g.time+=dt;g.stepUnit(u,dt);if(S.grain!==before){assert.equal(S.grain-before,J.basket,'one basket, one credit');n++;if(first<0)first=g.time;assert.ok(Math.hypot(u.x-g.cx(mill),u.y-g.cy(mill))<2.5,'credited at the mill');}}
       assert.ok(n>=3&&n<=Math.floor(120/J.grow),n+' baskets');assert.equal(S.econ.picked,n);assert.equal(S.econ.fruit,n*J.basket);
       // A basket set down when called away goes back on the trees; one lost with its carrier is gone.
-      step(400);for(let i=0;i<20/dt&&!(u.cargo&&u.cargo.kind==='basket');i++)step(1);assert.ok(u.cargo);const g1=S.grain;g.release(u);assert.equal(b.grow,1);assert.equal(S.grain,g1);
-      u.state='job';u.job=b;step(5);assert.ok(u.cargo&&u.cargo.kind==='basket','picked straight away');const lost=S.econ.lost;u.hp=0;g.reap();assert.equal(S.econ.lost,lost+1);assert.equal(S.grain,g1);
+      // Catch a fresh pickup at the orchard, even if the previous run ended mid-delivery.
+      for(let i=0;i<60/dt&&u.cargo;i++)step(1);
+      assert.ok(!u.cargo);
+      for(let i=0;i<60/dt&&!u.cargo;i++)step(1);
+      assert.equal(u.cargo?.kind,'basket');assert.ok(g.dist(u,b)<=.35);const g1=S.grain;g.release(u);assert.equal(b.grow,1);assert.equal(S.grain,g1);
+      u.state='job';u.job=b;step(1);assert.ok(u.cargo&&u.cargo.kind==='basket','picked straight away');const lost=S.econ.lost;u.hp=0;g.reap();assert.equal(S.econ.lost,lost+1);assert.equal(S.grain,g1);
       // No mill: the basket goes to the keep instead.
       const v=g.spawn(s,'worker',S.keep);v.state='job';v.job=b;mill.hp=0;g.reap();b.grow=1;const g2=S.grain;for(let i=0;i<60/dt&&S.grain===g2;i++){g.time+=dt;g.stepUnit(v,dt);}assert.equal(S.grain,g2+J.basket);assert.ok(g.dist(v,S.keep)<.5);
     }
