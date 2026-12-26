@@ -44,6 +44,12 @@ export class Sim {
     this.units.push({id:this.nextId++,s:2,type:c.type,x,y,px:x,py:y,hp:d.hp,max:d.hp,r:d.r,cd:this.rand(),dir:0,look:0,jit:0,jit2:0,camp:c,hx:x,hy:y,moving:0,swing:0,flash:0,state:'camp',born:this.time});
   }
   tavern(s){return this.buildings.find(b=>b.s===s&&b.type==='tavern'&&b.done&&b.hp>0)||null;}
+  // The side's finished, standing hunting lodge, or null: not while it is a building site, not once it has fallen.
+  // hasLodge() is the one predicate anything that needs a lodge should ask. Nothing in this file asks it yet.
+  lodge(s){return this.buildings.find(b=>b.s===s&&b.type==='lodge'&&b.done&&b.hp>0)||null;}
+  hasLodge(s){return !!this.lodge(s);}
+  // The doorstep: the middle of the open cell in front of a building's entrance, for the types that declare one.
+  door(b){const d=b&&BUILDINGS[b.type].door;return d?{x:b.x+d[0],y:b.y+d[1],r:0}:null;}
   heroBusy(s,type){return this.units.some(u=>u.s===s&&u.type===type&&u.hp>0)||this.buildings.some(b=>b.s===s&&b.train===type);} // living or in training: never two at once
   // A hero is recruited only through an operational tavern, after enough of their class have fallen, one at a time.
   heroAvailable(s,type){const S=this.sides[s],h=HEROES[type];return !!h&&!!this.tavern(s)&&(S.losses[h.class]||0)>=h.losses*((S.heroRecruitments[type]||0)+1)&&!this.heroBusy(s,type);}
@@ -88,7 +94,7 @@ export class Sim {
     return true;
   }
   makePlan() {
-    const roots=TECH_IDS.filter(k=>!TECH[k].req.length).map(k=>[k,this.rand()+(['h1','m2','t1'].includes(k)?.4:0)]).sort((a,b)=>a[1]-b[1]).map(a=>a[0]);
+    const roots=TECH_IDS.filter(k=>!TECH[k].req.length).map(k=>[k,k==='l1'?9:this.rand()+(['h1','m2','t1'].includes(k)?.4:0)]).sort((a,b)=>a[1]-b[1]).map(a=>a[0]);
     return [...roots,...TECH_IDS.filter(k=>!roots.includes(k))];
   }
   aiTech(s) {

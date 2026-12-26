@@ -1,6 +1,6 @@
-import { Sim } from './sim.js';
+import { Sim, SOLDIERS } from './sim.js';
 import { View } from './view.js';
-import { TECH, TECH_IDS, HOTKEYS, FACTIONS, RULES, BUILDINGS, RESOURCES, LABELS, UNITS, HEROES, HERO_LEVELS, TAVERN } from './data.js';
+import { TECH, TECH_IDS, HOTKEYS, FACTIONS, RULES, BUILDINGS, RESOURCES, LABELS, UNITS, HEROES, HERO_LEVELS, TAVERN, RECRUIT, WORKFORCE } from './data.js';
 import { W, H } from './map.js';
 import { icon } from './icons.js';
 import { mountHud, updateHud } from './hud.js';
@@ -72,9 +72,12 @@ function buildTree() {
   for(const [id,h] of Object.entries(HEROES)){
     const row=document.createElement('div'),name=document.createElement('b'),what=document.createElement('span'),state=document.createElement('em'),u=UNITS[id];
     row.className='hero'; row.id='hero-'+id; name.textContent=h.names[s];
-    what.textContent=`${h.ability}. ${FACTIONS[s].buildings[u.building]} · ${price(u)}`;
+    what.className='hero-what'; what.dataset.ability=`${h.ability}. ${FACTIONS[s].buildings[u.building]}`; what.textContent=`${what.dataset.ability} · ${price(sim.unitCost(s,id))}`;
     row.append(icon({champion:'a1',ranger:'h1',archmage:'m2'}[id],s),name,what,state); list.append(row);
   }
+  // One line per class the town can train: its name and what the next one really costs (filled in by refresh()).
+  const troops=$('#recruit-list'); troops.replaceChildren();
+  for(const type of ['worker',...SOLDIERS]){const li=document.createElement('li'),name=document.createElement('b'),cost=document.createElement('span');li.dataset.type=type;name.textContent=FACTIONS[s].units[type];li.append(name,cost);troops.append(li);}
   tip(null);
 }
 // Everything from here to choose() is research-only: selection, details, two-step purchase.
@@ -137,8 +140,17 @@ function refresh() {
     const top=hero&&hero.level>=L.length;
     const label=living?`Deployed · level ${hero.level}${top?' (max)':` · ${Math.floor(hero.xp)}/${L[hero.level]} xp`} · ${hero.kills} kills, ${hero.assists} assists · ${hero.meal?'eating at the '+FACTIONS[s].buildings.tavern.toLowerCase():hero.state!=='guard'?'on campaign':hero.rest?'resting':'in town'}`
       :training?'Training '+Math.ceil(training.timer)+'s':losses>=need?(!sim.tavern(s)?'Awaiting '+FACTIONS[s].buildings.tavern.toLowerCase():sim.completed(s,UNITS[id].building)?'Awaiting resources':'Awaiting '+FACTIONS[s].buildings[UNITS[id].building]):losses+'/'+need+' '+(h.class==='melee'?'swordsmen':FACTIONS[s].units[h.class].toLowerCase()+'s')+' fallen';
-    const row=$('#hero-'+id); setText(row.lastChild,label); row.classList.toggle('live',living);
+    const row=$('#hero-'+id), what=row.querySelector('.hero-what'); setText(row.lastChild,label); row.classList.toggle('live',living);
+    setText(what,`${what.dataset.ability} · ${price(sim.unitCost(s,id))}`); // the price a recruitment would really be charged now
   }
+  // Recruitment: the figures come from sim.unitCost(), the same call recruit() debits, so what is shown is what is paid.
+  const pctNow=sim.recruitPct(s), head=sim.census(s), toNext=RECRUIT.every-S.recruited%RECRUIT.every, wk=FACTIONS[s].units.worker.toLowerCase();
+  setText($('#recruit-rules'),`Every ${RECRUIT.every} soldiers or heroes a town recruits raise the price of the next by ${RECRUIT.stepPct}%, up to +${RECRUIT.maxPct-100}%. ${S.recruited} recruited so far: prices are at +${pctNow-100}%${pctNow>=RECRUIT.maxPct?', the limit':`, next rise in ${toNext}`}. ${FACTIONS[s].units.worker}s always cost the same.`);
+  $('#recruit').dataset.pct=pctNow; $('#recruit').dataset.recruited=S.recruited;
+  for(const li of $$('#recruit-list li')){const type=li.dataset.type,c=sim.unitCost(s,type),has=sim.completed(s,UNITS[type].building);
+    li.dataset.cost=JSON.stringify(c); li.classList.toggle('none',!has); li.classList.toggle('short',has&&mine()&&RESOURCES.some(k=>S[k]<c[k]));
+    setText(li.lastChild,has?price(c):`${price(c)} · no ${FACTIONS[s].buildings[UNITS[type].building].toLowerCase()}`);}
+  setText($('#recruit-notes'),`Army ${head.army}/${RULES.armyCap} · ${head.town} ${wk}s at work. Up to ${WORKFORCE.waveMax} ${wk}s march with each wave and share its dangers, never leaving fewer than ${WORKFORCE.min} at work; the lost are retrained at the price above. One of each building per town, except farms and watchtowers.`);
   const tav=sim.buildings.find(b=>b.s===s&&b.type==='tavern'&&b.hp>0), tn=FACTIONS[s].buildings.tavern;
   setText($('#tavern-stat'),`${tn}: ${tav?(tav.done?`open · ${Math.round(tav.hp)}/${Math.round(tav.max)} hp`:Math.floor(tav.progress*100)+'% built'):`none standing · ${price(BUILDINGS.tavern)} · ${BUILDINGS.tavern.time}s, built automatically`}. Heroes are recruited only while it stands. A meal costs ${TAVERN.food} food, takes ${TAVERN.time}s, restores ${Math.round(TAVERN.heal*TAVERN.time*100)}% health; ${TAVERN.cooldown}s between meals.`);
   setText($('#hero-rules'),`Kills earn experience, assists ${pct(HERO_LEVELS.assist)}%. Each level adds ${pct(HERO_LEVELS.hp)}% health and ${pct(HERO_LEVELS.dmg)}% damage, up to level ${L.length} (+${pct(HERO_LEVELS.hp*(L.length-1))}% / +${pct(HERO_LEVELS.dmg*(L.length-1))}%).`);
@@ -161,13 +173,14 @@ function drain() {
       const near = e.x == null || Math.abs(e.x - view.look.x) < view.zoom && Math.abs(e.y - view.look.y) < view.zoom;
       if (SOUND[e.type] && near) play(SOUND[e.type]);
       const f = e.s != null && FACTIONS[e.s] || null, n = f ? f.name : 'Neutral', cls = e.s === 1 ? 'e' : e.s === 0 ? 'g' : 'u';
-      if (e.type === 'wave' && f) log(`${n} sends ${e.n} down the ${LANE[e.lane]}`, cls);
+      if (e.type === 'wave' && f) log(`${n} sends ${e.n}${e.workers ? ` and ${e.workers} ${f.units.worker.toLowerCase()}${e.workers > 1 ? 's' : ''}` : ''} down the ${LANE[e.lane]}`, cls);
       if (e.type === 'tech' && f) { log(`${n} learned ${TECH[e.id].name[e.s]}`, e.s === me ? 'u' : cls); if (e.s === me) play('tech'); }
       if (e.type === 'razed' && f && e.building !== 'keep') log(`${n} lost a ${f.buildings[e.building]}`, cls);
       if (e.type === 'alarm' && e.s === me && sim.time - alarmed > 20 && (alarmed = sim.time)) log('Your town is under attack', 'u');
       if (e.type === 'spawn' && f && HEROES[e.unit]) log(f.units[e.unit] + ' joins the battle', cls);
       if (e.type === 'campClear') log('Neutral camp defeated', 'u');
       if (e.type === 'level' && f) log(`${f.units[e.unit]} reaches level ${e.level}`, cls);
+      if (e.type === 'built' && f && e.building === 'lodge') log(`${n} raises a ${f.buildings.lodge.toLowerCase()}`, cls);
       if (e.type === 'built' && f && e.building === 'tavern') log(`${n} opens a ${f.buildings.tavern.toLowerCase()}`, cls);
       if (e.type === 'meal' && e.first && f) log(`${f.units[e.unit]} sits down at the ${f.buildings.tavern.toLowerCase()}`, cls);
       if (e.type === 'win' && f) finish(e);

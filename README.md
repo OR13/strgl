@@ -16,6 +16,14 @@ Both sides spend **food, gold, wood and gems**; a faction's counts are shown on 
 - Chapel: clerics who heal; wizard tower: wizards with splash damage.
 - Mill, forge, armory, arcane guild: gathering, attack, armor and magic improvements. Destroying the building removes its associated effects. Workers walk to damaged friendly buildings and repair them by spending gold and wood. They prioritize the keep, return to gathering when done or short of materials, and cannot restore destroyed structures. Masonry speeds actual repair labor rather than restoring buildings for free.
 
+A town has **one of each building**, standing or under construction; only farms and watchtowers repeat. A destroyed building may be built again at full price.
+
+**Recruitment gets dearer.** Every 6 soldiers or heroes a town recruits raise the price of its next by 10% (gold, wood, food and gems, rounded up), to at most two and a half times the base price. Workers always cost the base price, and a town with fewer than six at work holds back a worker's price and bed before training any soldier. Ordinary soldiers may fill at most 24 population. The research screen lists what each class costs right now; that figure is what is debited.
+
+Up to two workers (a fifth of those at work, never leaving fewer than six) march out with each wave. They keep close to its soldiers, hack at the buildings those soldiers attack, can be shot and cut down like anyone, walk home if their escort falls, and are retrained at the keep at the usual price. Watchtowers deal 18 damage a shot (25 with Watchtowers research).
+
+The **hunting lodge** (Evil: hunting den) is researched like any production building, then paid for and raised by workers on its own plot (`PLOTS.lodge`); its door faces south onto a cell kept clear (`BUILDINGS.lodge.door`). `sim.hasLodge(side)` is true only while a finished lodge stands. Nothing depends on it yet.
+
 Soldiers waiting for the next wave drill on the road before their keep: one rank per class (pikes, swords, archers, clerics, wizards, cavalry), practising harmless attacks on a shared beat, shooting at straw butts, marching out and back as a block and mustering at the front before the wave leaves. A raid breaks the ranks at once.
 
 Every finished farm keeps two or three animals that wander within a few steps of it, around buildings and trees: Good farms keep only chickens, Evil farms only pigs.
@@ -32,7 +40,7 @@ Soldiers only attack what they can reach. Around a target each attacker claims i
 
 On the battlefield an angel and a demon each hold a glass orb: the liquid is that side's castle or fortress health, and the tiles beside it are the upgrades that side has learned (greyed while their building is not standing). Tap a keep to open its research. The first tap or click on a node selects it and shows its cost and prerequisites; a second tap on the same node researches it, on your own faction only. A hotkey works the same way: the first press opens your research on that node, the second buys it. Drag/pinch or wheel to move and zoom the camera. Menu contains pause, speed, follow, pixel scale, sound and new match; Resume returns to the existing match. Keyboard research shortcuts and arrow-key camera movement remain available.
 
-`npm test` checks deterministic rules. `npm run balance -- 32` plays 32 AI matches. `npm run test:hud` (needs Playwright) checks the orb HUD and two-tap research in a real browser at desktop and phone sizes. `npm run test:fixture` (needs Playwright) replays short seeded combat fixtures in a real browser at desktop and phone sizes. `node tools/browser-wildlife.mjs` (needs Playwright) shows the wildlife in a real browser at desktop and phone sizes. Add `?seed=N` to the URL to replay one battlefield.
+`npm test` checks deterministic rules. `npm run balance -- 32` plays 32 AI matches. `npm run test:hud` (needs Playwright) checks the orb HUD and two-tap research in a real browser at desktop and phone sizes. `npm run test:economy` (needs Playwright) checks the lodge, prices, wave workers and towers in a real browser at desktop and phone sizes. `npm run test:fixture` (needs Playwright) replays short seeded combat fixtures in a real browser at desktop and phone sizes. `node tools/browser-wildlife.mjs` (needs Playwright) shows the wildlife in a real browser at desktop and phone sizes. Add `?seed=N` to the URL to replay one battlefield.
 
 Bundled: [three.js](https://threejs.org) (MIT), Jacquard 12 and Jersey 10 fonts (OFL).
 

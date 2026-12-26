@@ -1,7 +1,7 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
 import { Sim } from '../src/sim.js';
-import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, RULES } from '../src/data.js';
+import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
 import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf } from '../src/map.js';
 import { WILD, bankOf } from '../src/wildlife.js';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -475,6 +475,46 @@ const tests = {
       assert.ok(Math.abs(hp-foe.hp-18*(up?1.4:1))<1e-9,'tower damage '+(hp-foe.hp));assert.equal(creep.hp,chp);assert.equal(foe.by,0);
       foe.hp=0;g.reap();tower.cd=0;for(let i=0;i<60;i++)g.stepBuilding(tower,.05);assert.equal(g.shots.length,0,'a tower fired at a creep');
     }
+  },
+  'the hunting lodge: researched, paid for, built over time, one per town, with a doorstep that stays open'(){
+    const L=BUILDINGS.lodge;assert.deepEqual([L.w,L.h],[2,2]);assert.ok(L.gold>0&&L.wood>0&&L.time>=10&&L.hp>0);assert.ok(unique('lodge'));assert.equal(TECH.l1.building,'lodge');assert.deepEqual(TECH.l1.req,[]);
+    assert.equal(PLOTS.lodge.length,1);assert.equal(new Set(Object.values(HOTKEYS)).size,TECH_IDS.length,'every research has its own hotkey');assert.deepEqual(FACTIONS.map(f=>f.buildings.lodge),['Hunting lodge','Hunting den']);
+    // Placement comes from the plot table like every other building, mirrored for Evil; the doorstep comes from the building's data.
+    for(let seed=1;seed<=150;seed++){
+      const g=new Sim({seed}),M=g.plotMask();
+      for(const s of [0,1]){const [x,y]=g.plot(s,'lodge',0),d=g.door({type:'lodge',x,y}),cx=d.x|0,cy=d.y|0;
+        assert.deepEqual([cx,cy],[x,y+2],'the doorstep is the cell south of the west half');assert.ok(g.open(cx,cy),`doorstep blocked, side ${s} seed ${seed}`);assert.ok(!M[idx(cx,cy)],'the doorstep is on a building plot');
+        assert.ok(g.fieldTo(g.sides[s].keep)[idx(cx,cy)]<1e9,'doorstep unreachable from the keep');assert.equal(g.region()[idx(cx,cy)],g.mainRegion);}
+      if(seed>12)continue;
+      // Even with every plot in both towns built on, people can still walk from the keep to the door.
+      for(const s of [0,1])for(const t in PLOTS)PLOTS[t].forEach((_,i)=>{if(!g.buildings.some(b=>b.s===s&&b.type===t&&b.slot===i))g.place(s,t,i,true);});
+      for(const s of [0,1]){const b=g.lodge(s),d=g.door(b);assert.ok(b&&g.open(d.x|0,d.y|0));assert.ok(g.fieldTo(g.sides[s].keep)[idx(d.x|0,d.y|0)]<1e9,'a full town walls the lodge door in, seed '+seed);assert.equal(g.door(g.sides[s].keep),null);}
+    }
+    for(const s of [0,1]){
+      const g=new Sim({seed:6,human:s}),S=g.sides[s],rich=()=>{S.gold=5000;S.wood=5000;S.gems=50;S.grain=500;};rich();
+      const step=n=>{for(let i=0;i<n;i++){g.step();g.events.length=0;}};
+      // Not without the research, however rich the town.
+      step(30*20);assert.equal(g.standing(s,'lodge'),null,'a lodge without the research');assert.equal(g.hasLodge(s),false);assert.equal(g.lodge(s),null);
+      rich();const r0=RESOURCES.map(k=>S[k]);assert.ok(g.buyTech(s,'l1'));RESOURCES.forEach((k,i)=>assert.equal(r0[i]-S[k],TECH.l1.cost[k]||0));assert.equal(g.buyTech(s,'l1'),false);assert.equal(g.active(s,'l1'),false,'researched is not built');
+      // The town opens one site, pays for it once, and workers raise it over real time.
+      let site=null,placed=0,paid=null,doneAt=0,sites=0;
+      for(let i=0;i<120*20&&!doneAt;i++){rich();const before=[S.gold,S.wood],had=g.standing(s,'lodge');g.runTown(S);const now=g.standing(s,'lodge');
+        if(now&&!had){sites++;site=now;placed=g.time;paid=[before[0]-S.gold,before[1]-S.wood];assert.ok(!site.done&&site.progress===0);assert.deepEqual([site.x,site.y],g.plot(s,'lodge',0));}
+        g.step();g.events.length=0;assert.ok(g.buildings.filter(b=>b.s===s&&b.type==='lodge').length<=1);
+        if(site&&!site.done){assert.equal(g.hasLodge(s),false,'a building site is not a lodge');assert.equal(g.lodge(s),null);}
+        if(site&&site.done)doneAt=g.time;}
+      assert.equal(sites,1);assert.ok(paid[0]>=L.gold&&paid[1]>=L.wood,'the lodge was not paid for: '+paid);assert.ok(doneAt-placed>=L.time-.1,'built in '+(doneAt-placed).toFixed(1)+'s');
+      assert.equal(g.hasLodge(s),true);assert.equal(g.lodge(s),site);assert.equal(g.active(s,'l1'),true);assert.equal(g.hasLodge(1-s),g.sides[1-s].tech.has('l1')&&!!g.lodge(1-s));
+      const d=g.door(site);assert.ok(g.open(d.x|0,d.y|0)&&g.fieldTo(S.keep)[idx(d.x|0,d.y|0)]<1e9);assert.ok(d.x>site.x&&d.x<site.x+1&&d.y>site.y+site.h&&d.y<site.y+site.h+1);
+      // No twin; and it stops counting the moment it falls, until workers have rebuilt it at full price.
+      rich();const z=[S.gold,S.wood];assert.equal(g.build(s,'lodge'),null);assert.equal(g.place(s,'lodge',0,true),null);assert.deepEqual([S.gold,S.wood],z);
+      site.hp=0;assert.equal(g.hasLodge(s),false,'a fallen lodge still counted');g.reap();assert.equal(g.lodge(s),null);assert.equal(g.active(s,'l1'),false);
+      let again=0;for(let i=0;i<120*20&&!g.hasLodge(s);i++){rich();const had=g.standing(s,'lodge'),g0=S.gold;g.runTown(S);if(!had&&g.standing(s,'lodge')){again++;assert.ok(g0-S.gold>=L.gold);}g.step();g.events.length=0;}
+      assert.equal(again,1);assert.ok(g.hasLodge(s),'the lodge was not rebuilt');assert.notEqual(g.lodge(s),site);
+    }
+    // Left to themselves, both town AIs research the lodge after their first steps and build one each.
+    const g=new Sim({seed:8});for(let i=0;i<260*20&&!(g.hasLodge(0)&&g.hasLodge(1));i++){for(const S of g.sides){S.gold=Math.max(S.gold,400);S.wood=Math.max(S.wood,300);S.gems=Math.max(S.gems,6);}g.step();g.events.length=0;}
+    assert.ok(g.hasLodge(0)&&g.hasLodge(1),'an AI town never raised a lodge');for(const S of g.sides){assert.ok(S.tech.has('l1'));assert.equal(S.plan.filter(id=>!TECH[id].req.length).pop(),'l1','the lodge follows the other first steps');}
   },
   'heroes level from real kills and assists only: capped, paid once per death, stats follow'(){
     const g=new Sim({seed:5,human:0}),S=g.sides[0];g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;}

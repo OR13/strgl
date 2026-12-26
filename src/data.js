@@ -60,13 +60,15 @@ export const BUILDINGS = {
   armory: {w:2,h:2,hp:440,gold:70,wood:55,time:12,food:0},
   guild: {w:2,h:2,hp:450,gold:85,wood:60,gems:1,time:14,food:0},
   tavern: {w:2,h:2,hp:420,gold:80,wood:70,time:14,food:0},
+  // door: the cell in front of the entrance, measured in cells from the footprint's top-left corner. Every model faces south.
+  lodge: {w:2,h:2,hp:430,gold:65,wood:80,time:13,food:0,door:[.5,2.5]},
   tower: {w:1,h:1,hp:420,gold:80,wood:60,time:12,food:0,dmg:18,cd:1.1,range:6.5},
 };
 const unitNames = {worker:'Worker',melee:'Swordsman',pike:'Pikeman',ranged:'Archer',caster:'Cleric',wizard:'Wizard',heavy:'Cavalry'};
-const buildingNames = {farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',tower:'Watchtower'};
+const buildingNames = {farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',lodge:'Hunting lodge',tower:'Watchtower'};
 export const FACTIONS = [
  {id:'good',name:'Good',color:'#3f7fe0',units:{...unitNames,worker:'Peasant',champion:HEROES.champion.names[0],ranger:HEROES.ranger.names[0],archmage:HEROES.archmage.names[0]},buildings:{...buildingNames,keep:'Castle'}},
- {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',temple:'Dark chapel',tavern:'Mead hall'}},
+ {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',temple:'Dark chapel',tavern:'Mead hall',lodge:'Hunting den'}},
 ];
 // Coordinates in a wide, original graph. Edges are derived from req, not decorative.
 const tech = (x,y,cost,req,name,text,building=null) => ({x,y,cost:{...cost,grain:Math.round((cost.gold||0)/9)},req,name:[name,name],text:[text,text],building});
@@ -85,6 +87,7 @@ export const TECH = {
  m3: tech(28,87,{gold:75,wood:35,gems:3},['m1','m2'],'Arcane guild','Build an arcane guild; stronger heals and broader explosions.','guild'),
  c1: tech(50,12,{gold:100,wood:50,gems:4},['a3','h3'],'War mastery','All soldiers gain 20% attack speed while the forge stands.','forge'),
  c2: tech(72,87,{gold:95,wood:40,gems:4},['m3','t2'],'Battle magic','Every 20 seconds, a powerful spell heals allies or strikes foes while the guild stands.','guild'),
+ l1: tech(88,68,{gold:40,wood:30,gems:1},[],'Hunting lodge','Build a hunting lodge. Hunts will set out from here.','lodge'),
 };
 export const TECH_IDS = Object.keys(TECH);
-export const HOTKEYS = { a1:'Q',h1:'W',t1:'E',m1:'R',a2:'A',h2:'S',t2:'D',m2:'F',a3:'Z',h3:'X',t3:'C',m3:'V',c1:'1',c2:'2' };
+export const HOTKEYS = { a1:'Q',h1:'W',t1:'E',m1:'R',a2:'A',h2:'S',t2:'D',m2:'F',a3:'Z',h3:'X',t3:'C',m3:'V',c1:'1',c2:'2',l1:'T' };

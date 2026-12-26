@@ -334,6 +334,29 @@ export function drawBuilding(p, b, t, night) {
       p.box(-.55, .2, .86, .7, .06, .2, WOOD).box(-.85, .1, .86, .06, .2, .18, WOOD).box(-.25, .1, .86, .06, .2, .18, WOOD);
       break;
     }
+    case 'lodge': { // the entrance is on the south face of the west half, above the doorstep cell (BUILDINGS.lodge.door)
+      if (!s) { // Good: a steep A-frame log cabin under a mossy roof, antlers over the door, a hide on its stretching frame
+        p.box(0, .06, 0, 1.95, .12, 1.95, '#6f5a3a');
+        for (let i = 0; i < 4; i++) p.box(-.15, .22 + i * .2, -.2, 1.5 - (i % 2) * .06, .2, 1.3 - ((i + 1) % 2) * .06, i % 2 ? '#7a5332' : '#8f6540'); // stacked logs
+        for (let i = 0; i < 7; i++) p.box(-.15, .98 + i * .22, -.2, 1.85 * (1 - i / 7.4), .23, 1.5, i % 2 ? '#2f5230' : '#3f6b3a'); // ridge runs front to back
+        p.box(-.15, 2.52, -.2, .1, .1, 1.56, '#6b432a').box(.3, 1.9, -.6, .24, .95, .24, STONE2[0]);
+        door(-.45, .46, .42, .62); window_(.2, .55, .46, .22, .24);
+        p.box(-.45, 1.0, .5, .12, .12, .08, '#e9e2c8'); // skull plate and a pair of antlers
+        for (const i of [-1, 1]) p.box(-.45 + i * .14, 1.14, .5, .06, .22, .06, '#e9e2c8', 0, 0, -i * .5).box(-.45 + i * .27, 1.28, .5, .06, .2, .06, '#e9e2c8', 0, 0, -i * .15).box(-.45 + i * .2, 1.22, .5, .14, .05, .06, '#e9e2c8');
+        p.box(.52, .5, .78, .07, 1.0, .07, WOOD).box(1.12, .5, .78, .07, 1.0, .07, WOOD).box(.82, .98, .78, .7, .07, .07, WOOD).box(.82, .55, .78, .44, .6, .04, '#c9a070').box(.82, .55, .8, .2, .26, .03, '#a57c52');
+        for (const [lx, ly] of [[-.98, .14], [-.82, .14], [-.9, .28]]) p.put('drum', lx, ly, .72, .16, .5, .16, '#8a5a30', Math.PI / 2); // split logs by the door
+      } else { // Evil: a low hide dome ribbed with bone, great tusks crossing over the mouth, a skull totem with ember eyes
+        p.box(0, .06, 0, 1.95, .12, 1.95, '#2c2224').put('drum', -.1, .22, -.15, 1.72, .22, 1.62, BEAM[1]);
+        p.put('blob', -.1, .5, -.15, 1.7, 1.75, 1.6, '#5a4232').put('blob', -.1, .62, -.15, 1.3, 1.72, 1.66, '#3e2c26').put('blob', -.1, .62, -.15, 1.76, 1.6, .5, '#3e2c26'); // hides lashed over the frame
+        for (const i of [-1, 1]) p.put('cone', -.45 + i * .62, 1.0, .72, .24, 1.9, .24, '#e3d9b8', 0, 0, i * .55).put('cone', -.1 + i * .86, .75, -.85, .16, 1.2, .16, '#cfc4a0', 0, 0, i * .3);
+        p.box(-.45, .36, .64, .56, .64, .1, '#2e2226').box(-.45, .34, .68, .4, .58, .08, '#120d12');
+        p.box(.8, .7, .8, .09, 1.4, .09, '#3a2c28').box(.8, 1.5, .8, .34, .3, .3, '#e3d9b8').box(.8, 1.32, .84, .22, .1, .22, '#cfc4a0').glow(.72, 1.54, .96, .08, .08, .04, '#ff5a1a').glow(.88, 1.54, .96, .08, .08, .04, '#ff5a1a');
+        for (const i of [-1, 1]) p.put('cone', .8 + i * .2, 1.74, .8, .08, .3, .08, '#2b2430', 0, 0, -i * .5);
+        p.glow(-.1, 1.42, -.15, .2, .1, .2, '#ff7a2a'); // the smoke hole glows
+        for (const lx of [.25, .45]) p.put('cone', lx, .32, .9, .1, .5, .1, '#3a2c28');
+      }
+      break;
+    }
     case 'tower': {
       p.box(0, 0.1, 0, 1, 0.2, 1, STONE2[s]).put('drum', 0, 1.05, 0, 0.8, 1.9, 0.8, STONE[s]).put('drum', 0, 2.05, 0, 1.05, 0.3, 1.05, STONE2[s]); window_(0, 1.4, 0.4, 0.13, 0.3);
       if (!s) { for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) p.box(i * 0.33, 2.4, j * 0.33, 0.09, 0.5, 0.09, WOOD); p.put('cone', 0, 2.95, 0, 1.25, 0.75, 1.25, ROOF[0]); }

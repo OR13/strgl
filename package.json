@@ -10,6 +10,7 @@
     "test:hud": "node tools/orb-hud-test.mjs",
     "test:music": "node tools/music-test.mjs",
     "test:fixture": "node tools/fixture-test.mjs",
+    "test:economy": "node tools/economy-fixture.mjs",
     "test:townlife": "node tools/browser-townlife.mjs",
     "test:drill": "node tools/drill-fixture.mjs",
     "balance": "node tools/balance.mjs"
