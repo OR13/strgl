@@ -10,6 +10,8 @@ import { drawMountainGoats } from './mountain-goats.js';
 import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, ALPINE_LEVELS, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
 import { GOOD, EVIL, RULES, TECH } from './data.js';
 import { dress } from './dress.js';
+import { groundY } from './ground.js';
+export { groundY } from './ground.js'; // backwards-compatible view/test export
 import { shore, shoreProfile, marshProfile, marshBank, swampCoast } from './shore.js';
 import * as WX from './weather.js';
 import { WEAR, PASTURE_WEAR } from './sim.js';
@@ -95,15 +97,6 @@ export function impactWeight(look, zoom, aspect, x, z) {
   return 1-smooth(.16,.55,distance);
 }
 
-// The height of the ground anywhere, on the map or past it: the river and its backwaters carved down, the raised duel
-// floor, the mountains, and the sea floor falling away past the shore. T: the map's terrain (map.terrain).
-export function groundY(T, x, z) {
-  const d = shoreDist(x, z), carve = -0.9 * (1 - smooth(-0.7, 0.35, d)), sea = -T.seaDepth(x, z);
-  const arena = 0.14 * smooth(0, 0.5, ISLE.len + 0.25 - Math.hypot(x - ISLE.x, z - ISLE.y));
-  const tarnLift = alpineWaterLevel(z)*(1-smooth(2.5,12,d));
-  const mountain=T.mountain(x,z);
-  return Math.min(carve, sea) + mountain + (T.erosionRelief?.(x,z,mountain)||0) + arena + tarnLift;
-}
 // Where the river reaches the open sea, down its middle.
 function mouthZ(T) { let z = H - 12; for (let k = 0; k < 40 && z < H + 20; k++) { if (z > T.shoreY(riverX(z)) - 0.5) break; z += 0.5; } return z; }
 // Every water surface in one mesh: two ribbons that follow the banks and divide at the island, the island's backwaters,

@@ -4,9 +4,10 @@
 // round its backwaters. Purely visual and deterministic on its own stream.
 import { W, H, rng, distToLane, riverX, bankHalf, isleHalf, standEdge, CAMPS, ISLE, ROCK, WATER, idx, POOLS, poolDist, shoreDist, TY } from './map.js';
 
+import { riverbedY } from './ground.js';
+
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const groundY = d => -0.9 * (1 - smooth(-0.7, 0.35, d)); // same dip makeGround() carves
-const bankY = (x, z) => groundY(shoreDist(x, z));
+const bankY = (x, z) => riverbedY(shoreDist(x, z));
 const pick = (r, a) => a[(r() * a.length) | 0];
 const ROCKS = [
   { wet: ['#303c39', '#37443f', '#3d4942'], face: ['#4b5750', '#536058', '#46534d'], edge: ['#626c60', '#59645a'], moss: ['#35532d', '#426135', '#4b6838'] },
