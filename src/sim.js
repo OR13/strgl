@@ -1010,7 +1010,12 @@ export class Sim {
     if ((growing || S.cap - S.food < 3 || S.grain < 12) && count('farm') < PLOTS.farm.length) want.push('farm');
     for (const id of S.tech) { const type=TECH[id].building; if(type && !count(type) && !want.includes(type)) want.push(type); }
     if (!count('tavern') && this.time > 75) want.push('tavern');
-    if (count('tower') < (S.tech.has('t2') ? PLOTS.tower.length : this.startingTowers ? START_TOWERS.length+1 : 2) && this.time > 40) want.push('tower');
+    const towerCover=blds.some(b=>b.type==='tower'&&b.done&&b.hp>0),raided=this.units.some(u=>u.s===1-s&&u.hp>0&&u.type!=='worker'&&!this.apart(null,u)&&Math.hypot(u.x-this.cx(S.keep),u.y-this.cy(S.keep))<14);
+    // In ordinary AI play, an existing watchtower can guard a town while it buys its foundational mill.
+    // Repeated discretionary third-post rebuilds otherwise consume every coin and block research.
+    // No change to Watch's goals, human orders, urgent defense or repairing existing towers.
+    const deferTower=s!==this.human&&!this.watchingTown()&&towerCover&&!raided&&!this.completed(s,'mill');
+    if (!deferTower&&count('tower') < (S.tech.has('t2') ? PLOTS.tower.length : this.startingTowers ? START_TOWERS.length+1 : 2) && this.time > 40) want.push('tower');
     const type = want.find(t => this.canBuild(s, t)); // one of each: a type already standing or under way is never asked for again
     const later = type && guard && type !== 'farm' && !canPay(S, both(BUILDINGS[type])); // mustering: a site only from what the next soldier leaves over
     if (type && workers.length && blds.filter(b => !b.done && b.type !== 'home').length < 2 && (later || !this.build(s, type))) S.wants = BUILDINGS[type]; // save up
