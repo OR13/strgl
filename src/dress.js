@@ -1,7 +1,7 @@
 // Ground dress: sparse grass tufts, moss, dead scrub and low rock clusters along the
 // forest margins, river banks and open outskirts, so bare ground reads as terrain.
 // Purely visual: no cells, sim state or pathfinding are touched. Deterministic per seed.
-import { W, H, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, CAMPS, PLOTS } from './map.js';
+import { W, H, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, CAMPS, COURT, PLOTS } from './map.js';
 import { BUILDINGS } from './data.js';
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -24,7 +24,7 @@ export function dress(p, map, sim) {
   const pm = sim && typeof sim.plotMask === 'function' ? sim.plotMask() : null;
   if (pm) {
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (pm[idx(x, y)]) plots.push([x, y]);
-  } else { // fixed-plot fallback, mirrors sim.plot()
+  } else { // use the same match layout when rendering without a sim
     for (const s of [0, 1]) for (const type in PLOTS) PLOTS[type].forEach((_, i) => {
       const [x, y] = map.layout.plots[s][type][i], d = BUILDINGS[type];
       for (let j = 0; j < d.h; j++) for (let k = 0; k < d.w; k++) plots.push([x + k, y + j]);
@@ -70,7 +70,8 @@ export function dress(p, map, sim) {
     if (sd < 0.85) continue; // water, bridge deck and sand band
     const lane = distToLane(cx, cy);
     if (lane < 1.95) continue; // roads
-    const yard = Math.min(Math.hypot(cx - 7.5, (cy - 18.5) * 1.1), Math.hypot(cx - W + 7.5, (cy - 18.5) * 1.1));
+    if (map.layout.court.some(c => (cx - c.face) * c.dir >= 0 && (cx - c.face) * c.dir <= COURT.depth && Math.abs(cy - c.axis) <= COURT.half)) continue;
+    const yard = Math.min(...map.layout.court.map(c => Math.hypot(cx - c.face, cy - c.axis)));
     if (yard < 4.4) continue; // muster yards
     let adj = 0;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {

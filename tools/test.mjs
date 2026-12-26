@@ -322,9 +322,9 @@ const tests = {
     for(const S of g.sides){const K2=S.keep,M=S.mine;let path=0;for(let y=Math.min(K2.y,M.y)-1;y<=Math.max(K2.y+3,M.y+2);y++)for(let x=Math.min(K2.x,M.x)-1;x<=Math.max(K2.x+3,M.x+2);x++)if(g.tread[idx(x,y)])path++;
       assert.ok(path>=5,`the gold run of side ${S.s} should have worn a path: ${path} cells`);}
     assert.ok(g.tread.filter(v=>v).length<W*H*.08,'paths should stay paths, not cover the map');
-    const paths=g.tread.filter(v=>v).length;g.units=g.units.filter(a=>a.s===2);for(const S of g.sides)S.think=1e9;g.waveAt=1e9;g.buildings.forEach(b=>b.train=null);
+    const paths=g.tread.filter((v,i)=>v&&!g.paved[i]).length;assert.ok(paths>0);g.units=g.units.filter(a=>a.s===2);for(const S of g.sides)S.think=1e9;g.waveAt=1e9;g.buildings.forEach(b=>b.train=null);
     for(let i=0;i<240*20;i++){g.step();g.events.length=0;}
-    assert.ok(g.tread.filter(v=>v).length<paths*.25,'unused paths should fade');
+    assert.ok(g.tread.filter((v,i)=>v&&!g.paved[i]).length<paths*.25,'unused unpaved paths should fade');
   },
   'those going about the town keep to worn paths when it costs little, never by a real detour; marching soldiers ignore them'(){
     const g=new Sim({seed:9}),C=g.sides[0].court,y0=Math.floor(C.axis),x0=C.face+1,x1=C.face+11,goal={x:x1+.5,y:y0+.5,r:0};
@@ -955,7 +955,7 @@ const tests = {
     man.x=60;man.y=30;for(let i=0;i<20*40&&deer.state==='hide';i++)w.step(.05);assert.notEqual(deer.state,'hide','it never came back out');
   },
   'woods carry only what their trees support; stock is born or walks in'() {
-    const g=new Sim({seed:5}),w=g.wild,c=g.map.cells;for(const u of g.units){u.x=60;u.y=30;}
+    const g=new Sim({seed:2}),w=g.wild,c=g.map.cells;for(const u of g.units){u.x=60;u.y=30;}
     const stepTo=t=>{while(g.time<t){g.time+=.05;w.step(.05);}},rab=()=>w.prey.filter(a=>a.kind==='rabbit'&&a.bank===0);
     const n0=w.prey.length;stepTo(200);assert.equal(w.prey.length,n0,'a full wood grew');
     // Two taken: the rest breed back one at a time, each born small beside a living mother.
@@ -1120,7 +1120,7 @@ const tests = {
     const others=hunters(g);for(const u of others){g.stepWorker(u,.05);assert.notEqual(u.state,'hunt','a second stalk went on without a lodge');} // a hungry town may have two out
     w.assignHunters(S,workers(g));assert.equal(hunters(g).length,0,'a hunter was sent out with the lodge in ruins');
     // 4. A fallen lodge mid-butchering: the knife stops, the carcass stays where it fell; meat already carried still reaches the fire.
-    g=town(3);S=g.sides[0];w=g.wild;L=w.ledger[0];let lodge=g.place(0,'lodge',0,true);S.tech.add('l1');
+    g=town(2);S=g.sides[0];w=g.wild;L=w.ledger[0];let lodge=g.place(0,'lodge',0,true);S.tech.add('l1');
     assert.ok(tick(g,120,()=>hunters(g).some(u=>u.hunt.phase==='haul'&&u.meat>0)&&w.carcasses.some(k=>k.s===0&&k.meat>0)),'no deer was ever half carried home');
     const carrier=hunters(g).find(u=>u.meat>0),load=carrier.meat,left=w.carcasses.find(k=>k.s===0).meat,killed=L.killed,but=L.butchered,del=L.delivered,alive=w.prey.length;
     lodge.hp=0;g.reap();assert.equal(g.hasLodge(0),false);
