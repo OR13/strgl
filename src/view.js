@@ -237,7 +237,7 @@ export function backdropGeometry(T) {
   const inner = (x, z) => x > -PAD && x < W + PAD && z > -PAD && z < H + PAD;
   const pos = new Float32Array(nx * nz * 3), col = new Float32Array(nx * nz * 3), c = new THREE.Color(),bed=new THREE.Color();
   const pine = new THREE.Color('#25502c'), pine2 = new THREE.Color('#1c4227'), rot = new THREE.Color('#4a3d3d'), rot2 = new THREE.Color('#3a3034');
-  const scree = new THREE.Color('#77716a'), crag = new THREE.Color('#5d5a57'), snow = new THREE.Color('#e9edf2'), sand = new THREE.Color('#c9ae78'), deep = new THREE.Color('#2f5a62');
+  const scree = new THREE.Color('#77716a'), crag = new THREE.Color('#5d5a57'), snow = new THREE.Color('#e9edf2'), sand = new THREE.Color('#d5bc86'), deep = new THREE.Color('#2f5a62');
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const x = x0 + i * s, z = z0 + j * s, k = (j * nx + i) * 3, n = Math.sin(x * 0.71 + z * 0.37) + Math.sin(x * 0.23 - z * 0.61 + 1.3);
     let y = groundY(T, x, z);
@@ -365,7 +365,7 @@ function drawGorgeBoulder(p,b) {
 }
 // A rooted, bent coastal palm with distinct bark segments, tapered drooping fronds and a real crown perch.
 function drawPalm(p,t,y){
-  const r=rng(t.seed),h=t.h,lean=t.lean,step=6;
+  const r=rng(t.seed),h=t.h,lean=t.lean,step=t.grove?4:6;
   p.at(t.x,y,t.z,t.ry);
   for(let k=0;k<step;k++){
     const a=k/step,b=(k+1)/step,x0=lean*a*a,x1=lean*b*b,dy=h*(b-a),dx=x1-x0;
@@ -374,14 +374,14 @@ function drawPalm(p,t,y){
       .put('drum',x0,h*a+.035,0,w*1.16,.062,w*1.12,'#5b4c3b',0,0,tilt);
   }
   p.put('blob',lean,h-.03,0,.28,.24,.28,'#63763a');
-  const greens=['#31573a','#3f7942','#4f913e','#6b9e45'],n=7+(r()>.5?1:0);
+  const greens=['#31573a','#3f7942','#4f913e','#6b9e45'],n=(t.grove?5:7)+(r()>.5?1:0);
   for(let k=0;k<n;k++){
     const a=(k+r()*.17)*Math.PI*2/n,len=.96+r()*.65,up=.16+r()*.16,drop=.35+r()*.44,angles=[0,.31,.67,1],heights=[0,up,up*.31,-drop];
     for(let j=0;j<3;j++){
       const u=angles[j]*len,v=angles[j+1]*len,yy=heights[j],yz=heights[j+1],mid=(u+v)*.5;
       const x=lean+Math.sin(a)*mid,z=Math.cos(a)*mid,dy=yz-yy,ds=v-u,tilt=-Math.atan2(dy,ds);
       p.box(x,h+(yy+yz)*.5,z,[.12,.29,.15][j],.055,Math.hypot(ds,dy)+.025,greens[(k+j)%greens.length],tilt,a,(k%2?.14:-.1));
-      if(j===1)for(const side of [-1,1]){
+      if(j===1&&!t.grove)for(const side of [-1,1]){
         const leaf=a+side*.62,off=.18;
         p.box(x+Math.sin(leaf)*off,h+(yy+yz)*.5-.055,z+Math.cos(leaf)*off,.13,.038,.42,greens[(k+side+4)%greens.length],.34,leaf,side*.18);
       }
@@ -421,7 +421,23 @@ export function islandRuinClusters(map) {
 }
 export function forest(p,map,stumps,treePos,block,ruinCells) {
   const { cells, seed } = map, r = rng(seed + 77), tops = new Map(), palmByCell=new Map((map.layout.palms||[]).map(p=>[p.cell,p]));
-  const T = map.terrain, bare = (x, y) => shoreDist(x, y) < 1.2 || (T && (T.beach(x, y) || y < T.ridge(x) + 0.8)); // no tree in the water, on the sand or on the rock
+  const T = map.terrain;
+  // Existing timber cells along the sandy coastal forest progressively become
+  // real palms; retain collision, lumber, regrowth and valid bird canopy positions.
+  // Deterministic sparse inland transition and bounded instance count.
+  const coastalPalms=[],pickPalm=rng(seed+41761);
+  for(let z=H-24;z<H-3;z++)for(let x=12;x<MID-9;x++){
+    const i=idx(x,z),roll=pickPalm();
+    if(cells[i]!==TREE||palmByCell.has(i))continue;
+    const cx=x+.5,cz=z+.5,depth=T.shoreY(cx)-cz-T.beachW(cx);
+    const patch=.75+1.7*Math.sin(cx*.23+seed*.071)+.65*Math.sin(cx*.48+seed*.031);
+    if(depth<-1||depth>8.2||T.rockCapeStrength(cx,cz)>.11||T.mountain(cx,cz)>.25||shoreDist(cx,cz)<2.0)continue;
+    const likely=1-smooth(2.5+patch,7.0+patch,depth);
+    if(roll<likely*.94)coastalPalms.push({i,score:depth+.7*roll});
+  }
+  coastalPalms.sort((a,b)=>a.score-b.score);
+  const coastalSet=new Set(coastalPalms.slice(0,112).map(t=>t.i));
+  const bare = (x, y) => shoreDist(x, y) < 1.2 || (T && (T.beach(x, y) || y < T.ridge(x) + 0.8)); // no tree in the water, on the sand or on the rock
   for (let y = -PAD; y < H + PAD; y++) for (let x = -PAD; x < W + PAD; x++) {
     const a = r(), b = r(), c = r(), d = r(), out = x < 0 || y < 0 || x >= W || y >= H;
     const cx=x+.5+(b-.5)*.45, cz=y+.5+(c-.5)*.45;
@@ -430,6 +446,10 @@ export function forest(p,map,stumps,treePos,block,ruinCells) {
       const i=idx(x,y);
       if(treePos) {const j=i*4;treePos[j]=cx;treePos[j+1]=cz;treePos[j+2]=a*.999;treePos[j+3]=d*6.28;}
       const palm=palmByCell.get(i);
+      if(!palm&&coastalSet.has(i)&&cells[i]===TREE){
+        const t={x:cx,z:cz,h:1.95+a*.72,lean:(b<.5?-1:1)*(.20+c*.35),ry:d*6.28,seed:(seed+Math.imul(i+1,31337))>>>0,grove:true};
+        tops.set(i,drawPalm(p,t,Math.max(0,elevation)));continue;
+      }
       if(palm&&cells[i]===TREE){if(treePos){const j=i*4;treePos[j]=palm.x;treePos[j+1]=palm.z;treePos[j+2]=.6;treePos[j+3]=palm.ry;}tops.set(i,drawPalm(p,palm,groundY(T,palm.x,palm.z)));continue;}
       // Drawing depends only on a genuine chopped cell. A regrown tree supersedes the stump.
       if(stumps?.has(i)&&cells[i]===0&&!block?.[i]) {
@@ -562,8 +582,8 @@ export class View {
     const vergeAsh=['#645c50','#736659','#554e4a','#857463'].map(hex);
     const talusMoss=['#747b59','#85876a','#666b52','#98987b'].map(hex);
     const talusAsh=['#70665b','#868072','#5d5854','#918375'].map(hex);
-    const dampSand=['#a88d69','#938362','#b49b73'].map(hex),tidalSilt=['#544e3d','#494c35','#646247','#3b4035'].map(hex);
-    const bankRGB=[0,0,0];
+    const beachDry=['#d9bf86','#cdb17a','#e2c991','#d0b681'].map(hex),beachDune=['#bfaa76','#c4ad78','#cbb982'].map(hex),dampSand=['#aa9169','#9b8461','#bca071'].map(hex),tidalSilt=['#544e3d','#494c35','#646247','#3b4035'].map(hex);
+    const bankRGB=[0,0,0],slickRGB=[0,0,0];
     const litter = [['#82974d', '#3b6a31'], ['#79695a', '#49413f']].map(l => l.map(hex));
     const cinder = ['#343135', '#3d3739', '#2c2b2e', '#4a4140'].map(hex);
     // Packed basalt chips and old ash in the contested dueling floor. This palette
@@ -761,14 +781,29 @@ export class View {
         // a short way into the meadow as mossy stone chips; the cape stays bedrock.
         const high=T.mountain(x,y),cape=T.rockCapeStrength(x,y);
         const coastY=coastByColumn[i],delta=y-coastY,beachWidth=beachByColumn[i];
-        const coastFade=smooth(-beachWidth-1.25,-beachWidth+1.35,delta+.29*broadNoise+.14*detail);
+        const westBeach=1-smooth(-11,-2,x-rowRiverX);
+        // Broad bright exposed sand occupying the actual west coastal flats.
+        // Only a small irregular dune collar bleeds into meadow; capes and harbors
+        // preserve the very same geometry, and wet ground follows the true shore.
+        const duneRoll=.65+.45*Math.sin(x*.22+map.seed*.017)+.21*Math.sin(x*.58+map.seed*.021);
+        const sandWidth=beachWidth+westBeach*duneRoll;
+        const coastFade=smooth(-sandWidth-1.30,-sandWidth+.36,delta+.46*broadNoise+.13*detail);
         if(coastFade>.01&&cape<.93){
           const bog=smooth(-2,11,x-rowRiverX),mats=marshByColumn[i],wrack=.63*Math.sin(x*.75+delta*1.75)+.37*Math.sin(x*.36-delta*2.1);
           const wetPatch=habitat+tuft*.12+.34*mats+.19*wrack;
           const wetEdge=(1-smooth(.0,2.8,-delta))*smooth(-.5,.35,delta+1.6);
           const mudGate=coastFade*(1-smooth(.26,.95,cape)),slimeGate=smooth(.24,.93,wetPatch);
-          c=mix(c,pick(sand,k),mudGate*(1-bog));
-          c=mix(c,pick(dampSand,k),mudGate*(1-bog)*wetEdge*.72);
+          const dryCore=smooth(-sandWidth-.38,-sandWidth+1.15,delta+.35*broadNoise);
+          c=mix(c,pick(beachDune,k),mudGate*(1-bog)*(.86+.14*westBeach));
+          c=mix(c,pick(beachDry,k),mudGate*(1-bog)*dryCore*.91);
+          // Wet sand remains warm ochre, with a narrow darker line where waves
+          // wash the actual tidal edge. No beach-coloured material is in the sea.
+          const dampBand=smooth(-2.05,-.12,delta+.16*wrack);
+          c=mix(c,pick(dampSand,k),mudGate*(1-bog)*dampBand*.83);
+          if(westBeach>.5&&delta<-.25&&delta>-3.3&&q>.94){
+            const wrackRate=smooth(.30,.91,wrack)*smooth(-3.3,-.7,delta);
+            c=mix(c,pick(wet,k),wrackRate*westBeach*.30);
+          }
           c=mix(c,pick(swamp,k),mudGate*bog);
           c=mix(c,pick(slime,k),mudGate*bog*slimeGate*.76);
           c=mix(c,pick(tidalSilt,k),mudGate*bog*wetEdge*.67);
@@ -776,7 +811,10 @@ export class View {
           // across the bank, with brown hollows instead of brilliant lawn patches.
           const seep=.53*Math.sin(x*.47+Math.sin(delta*.87)*1.2)+.30*Math.sin(x*.19-delta*.69)+.17*detail;
           const slick=terrainTransition(Math.abs(delta+.23+.55*seep),.12,2.45+.58*mats,.32*wrack)*mudGate*bog;
-          c=mix(c,mix(tidalSilt[3],slime[0],smooth(-.46,.46,seep)),slick*.78);
+          if(slick>.001){
+            const t=smooth(-.46,.46,seep);for(let ch=0;ch<3;ch++)slickRGB[ch]=lerp(tidalSilt[3][ch],slime[0][ch],t);
+            c=mix(c,slickRGB,slick*.78);
+          }
           if(mudGate>.38)turf=180;
         }
         if(coastFade<.85 && shore>.28 && cape<.22){
@@ -1091,6 +1129,9 @@ export class View {
         float sheen=smoothstep(.55,1.5,swirl)*smoothstep(-.2,1.2,a);
         vec3 toxic=mix(vec3(.031,.078,.049),vec3(.098,.159,.068),smoothstep(-1.2,1.,a)) + vec3(.029,.046,.008)*sheen;
         vec3 c=mix(mix(river,sea,brackish)+vec3(.075,.058,.023)*plume,toxic,toxin*.91);
+        float clearCoast=(1.-smoothstep(-12.,-5.,center))*smoothstep(-.04,.35,vCoast.x)*(1.-smoothstep(.8,4.5,vCoast.x))*brackish*(1.-vCoast.y);
+        vec3 shallows=mix(vec3(.030,.115,.14),vec3(.063,.20,.185),smoothstep(-1.,1.,a));
+        c=mix(c,shallows,clearCoast*.78);
         // A separate shallow brackish seep hugs the actual east coast. Irregular lobes,
         // algae mats and ochre sediment dissipate progressively into open blue water.
         float reach=11.+2.4*sin(q.x*.19)+1.5*sin(q.x*.43+flow*.11);
@@ -1428,6 +1469,40 @@ export class View {
         const x=S.x+(coastDice()-.5)*S.rx*.68,z=S.z+(coastDice()-.5)*S.rz*.65,y=groundY(map.terrain,x,z);
         if(y<.30)continue;
         drawGorgeBoulder(p,{x,z,y:y-.38,w:S.rx*(.58+coastDice()*.40),h:.72+S.h*.19+coastDice()*.34,l:S.rz*(.52+coastDice()*.35),ry:coastDice()*6.28,kind:(coastDice()*3)|0,side:x<MID?-1:1,moss:.15});
+      }
+    }
+    // Wave-worn rubble at the mountain/sea seam forms overlapping clusters.
+    // These rocks are grounded on existing rock cells and their whole footprint
+    // stays on rock (or outside the playable map), never in a navigable sea lane.
+    const toeDice=rng(map.seed*10427+651),toeGroups=[];
+    const solid=(x,z)=>{
+      if(T.sea(x,z))return false;
+      if(x<0||x>=W||z<0||z>=H)return T.rockCapeStrength(x,z)>.48||T.rockSea(x,z);
+      return map.cells[idx(x|0,z|0)]===3;
+    };
+    for(const side of [0,1]){
+      const sites=[];
+      for(let i=0;i<50;i++){
+        const edge=1+toeDice()*12,x=side?W-edge:edge,z=T.shoreY(x)-2.2+toeDice()*4.2;
+        if(!solid(x,z)||T.rockCapeStrength(x,z)<.58||groundY(T,x,z)<-.18)continue;
+        if(sites.some(t=>Math.hypot(t.x-x,t.z-z)<1.65))continue;
+        sites.push({x,z});
+      }
+      for(const S of (T.seaStacks||[]).filter(t=>(t.x>=MID)===!!side)){
+        const a=toeDice()*6.28,x=S.x+Math.cos(a)*S.rx*.27,z=S.z+Math.sin(a)*S.rz*.27;
+        if(solid(x,z))sites.push({x,z});
+      }
+      for(const c of sites.slice(0,9)){
+        const n=3+((toeDice()*3)|0),yaw=toeDice()*6.28;
+        for(let k=0;k<n;k++){
+          const angle=yaw+k*2.4,dist=k?(.16+toeDice()*.72):0;
+          const x=c.x+Math.cos(angle)*dist,z=c.z+Math.sin(angle)*dist,w=.43+toeDice()*.55,l=.40+toeDice()*.58,h=.28+toeDice()*.54;
+          if(!solid(x,z)||!solid(x-w*.5,z)||!solid(x+w*.5,z)||!solid(x,z-l*.5)||!solid(x,z+l*.5))continue;
+          const y=groundY(T,x,z);
+          if(y<-.29||toeGroups.some(t=>Math.hypot(t.x-x,t.z-z)<.15))continue;
+          if((map.layout.boulders||[]).some(t=>Math.hypot(t.x-x,t.z-z)<Math.max(t.w,t.l)*.5+.19))continue;
+          toeGroups.push({x,z});drawGorgeBoulder(p,{x,z,y:y-h*.24,w,h,l,ry:toeDice()*6.28,kind:(toeDice()*3)|0,side:side?1:-1,moss:0});
+        }
       }
     }
     // Scrubby drowned roots on actual solid ground at the Evil mountain-bog transition;
