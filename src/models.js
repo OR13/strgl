@@ -514,6 +514,25 @@ export function drawPet(p, a, x, y, z, dir, t) {
   p.flat();
 }
 
+// Town children (sim.civ.kids): Good children in bright smocks, Evil little skeletons. Origin at their feet, facing +z.
+export function drawKid(p, k, x, y, z, dir, t) {
+  const walk = k.moving ? Math.sin(t * 14 + k.id) : 0, bob = k.moving ? Math.abs(walk) * 0.04 : Math.sin(t * 3 + k.id) * 0.01;
+  const bone = '#e3d9b8', smock = ['#e2553a', '#6cb0f2', '#99c25d', '#fcc84a'][k.id % 4];
+  const body = k.s ? bone : smock, limb = k.s ? bone : SKIN[0], legC = k.s ? bone : '#6a432b';
+  p.at(x, y + bob, z, dir, 0.62);
+  p.bend(-0.1, 0.3, 0, walk * 0.9).box(0, -0.15, 0, k.s ? 0.07 : 0.13, 0.3, k.s ? 0.07 : 0.14, legC); p.flat();
+  p.bend(0.1, 0.3, 0, -walk * 0.9).box(0, -0.15, 0, k.s ? 0.07 : 0.13, 0.3, k.s ? 0.07 : 0.14, legC); p.flat();
+  if (k.s) p.box(0, 0.48, 0, 0.08, 0.36, 0.08, bone).box(0, 0.52, 0.02, 0.3, 0.05, 0.16, bone).box(0, 0.42, 0.02, 0.26, 0.05, 0.15, bone).box(0, 0.62, 0.02, 0.28, 0.05, 0.15, bone);
+  else p.box(0, 0.48, 0, 0.34, 0.38, 0.24, body);
+  p.box(0, 0.86, 0.02, 0.36, 0.34, 0.34, k.s ? bone : SKIN[0]);
+  if (k.s) p.box(-0.08, 0.88, 0.19, 0.08, 0.08, 0.02, '#0b0a12').box(0.08, 0.88, 0.19, 0.08, 0.08, 0.02, '#0b0a12').glow(-0.08, 0.88, 0.2, 0.03, 0.03, 0.02, '#ff6a32').glow(0.08, 0.88, 0.2, 0.03, 0.03, 0.02, '#ff6a32');
+  else p.box(0, 1.04, 0, 0.38, 0.08, 0.36, ['#6a432b', '#cba56b', '#2c2526', '#ab7e4c'][k.id % 4]).box(-0.08, 0.88, 0.19, 0.05, 0.05, 0.02, '#0b0a12').box(0.08, 0.88, 0.19, 0.05, 0.05, 0.02, '#0b0a12');
+  const reach = k.it && k.moving ? 1.3 : 0;
+  p.bend(-0.22, 0.64, 0, -walk * 0.8 - reach).box(0, -0.13, 0.02, k.s ? 0.06 : 0.1, 0.28, k.s ? 0.06 : 0.11, limb); p.flat();
+  p.bend(0.22, 0.64, 0, walk * 0.8 - reach).box(0, -0.13, 0.02, k.s ? 0.06 : 0.1, 0.28, k.s ? 0.06 : 0.11, limb);
+  p.flat();
+}
+
 export function drawMine(p, m, s, t) {
   p.at(m.x + 1, 0, m.y + 1).put('blob', -0.2, 0.5, -0.2, 2.1, 1.9, 1.8, '#7c7468').put('blob', 0.55, 0.35, 0.2, 1.3, 1.2, 1.3, '#655d55').put('blob', -0.6, 0.3, 0.4, 1.1, 1.0, 1.0, '#8a8174');
   p.box(0, 0.4, 0.82, 0.8, 0.8, 0.2, '#6b432a').box(0, 0.36, 0.9, 0.56, 0.66, 0.16, '#100c12');

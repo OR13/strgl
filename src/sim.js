@@ -4,6 +4,7 @@ import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS 
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
 import { Pets } from './pets.js';
+import { Civilians } from './civilians.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const SOLDIERS = ['melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy', 'bard'];
@@ -25,6 +26,7 @@ export class Sim {
     this.fields = new Map(); this.waveAt = R.waveFirst; this.waveNo = 0;
     this.social = new Social(this, seed); // friendships and feuds, on their own dice (see social.js)
     this.pets = new Pets(this, seed);     // dogs and cats, wolves and bats, on their own dice (see pets.js)
+    this.civ = new Civilians(this, seed); // children at play, who hide from raids, on their own dice (see civilians.js)
     this.map.cells.forEach((c, i) => { if (c === TREE) this.wood.set(i, 70); });
     this.sides = [0, 1].map(s => ({
       s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
@@ -444,7 +446,7 @@ export class Sim {
     this.separate();
     for (const b of this.buildings) if (b.hp > 0) this.stepBuilding(b, dt);
     this.stepShots(dt); this.stepFires(dt);
-    this.reap(); this.stepAnimals(dt); this.pets.step(dt);
+    this.reap(); this.stepAnimals(dt); this.pets.step(dt); this.civ.step(dt);
     if (this.wild) this.wild.step(dt);
   }
 

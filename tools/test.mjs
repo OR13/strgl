@@ -8,6 +8,7 @@ import { WILD, HUNT, SPIT, bankOf } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
 import { SOCIAL } from '../src/social.js';
 import { PETS } from '../src/pets.js';
+import { CIV } from '../src/civilians.js';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const run = (g, secs) => { for (let i = 0; i < secs * 20 && g.winner < 0; i++) { g.step(); g.events.length = 0; } return g; };
@@ -1260,6 +1261,45 @@ const tests = {
     const bk=g.place(1,'barracks',0,true)||Object.assign(g.standing(1,'barracks'),{done:true,progress:1}),x=g.spawn(1,'melee',bk),y=g.spawn(1,'melee',bk);y.x=x.x+.3;y.y=x.y;const p=so.start('duel',x,y,false);p.phase='fight';
     g.events.length=0;so.strike(p,x,y);const hit=g.events.find(e=>e.type==='hit');assert.equal(hit.duel,true);assert.ok(y.hp<y.max);
     g.events.length=0;g.attack(x,g.sides[0].keep);assert.ok(g.events.filter(e=>e.type==='hit').every(e=>!e.duel),'ordinary blows carry no duel flag');
+  },
+  // ---------- town children (src/civilians.js) ----------
+  'children: four per town with stable ids and fixed routes; real-touch tag, one "it" per town, no tag-backs; never units, own dice, never change the battle'(){
+    const g=new Sim({seed:9});g.waveAt=1e9;g.social.quiet=true;g.step();const C=g.civ;
+    assert.deepEqual(C.kids.map(k=>[k.id,k.s,k.kind]),[1,2,3,4,5,6,7,8].map(id=>[id,id>4?1:0,id>4?'skeleton':'child']));
+    const routes=JSON.stringify(C.kids.map(k=>k.route));assert.ok(C.kids.every(k=>k.route.length>=3),'every child has a loop of spots');
+    for(const k of C.kids)for(const [x,y] of k.route)assert.ok(g.open(x|0,y|0)&&!g.plotMask()[idx(x|0,y|0)],'a route spot on a wall or plot');
+    const rand=g.rand;let rolled=0;g.rand=()=>{rolled++;return rand();};C.step(.05);g.rand=rand;assert.equal(rolled,0,'children rolled the sim\'s dice');
+    let tags=0;const last=new Map(),moved=new Map(),walled=new Map();
+    for(let i=0;i<120*20;i++){
+      const at=new Map(C.kids.map(k=>[k.id,[k.x,k.y]]));g.step();
+      for(const s of [0,1])assert.equal(C.kids.filter(k=>k.s===s&&k.it).length,1,'exactly one "it" per town');
+      for(const k of C.kids){const [x,y]=at.get(k.id),d=Math.hypot(k.x-x,k.y-y);assert.ok(d<=CIV.flee*.05+1e-9,'a child jumped '+d);moved.set(k.id,(moved.get(k.id)||0)+d);if(!g.open(k.x|0,k.y|0)){assert.ok(!g.open(x|0,y|0),'a child walked into a wall');walled.set(k.id,(walled.get(k.id)||0)+1);assert.ok(walled.get(k.id)<=3*20,'a child stayed inside a site raised where it stood');}else walled.delete(k.id);} // a site raised where it stood: it walks off
+      for(const e of g.events.filter(e=>e.type==='tag')){
+        tags++;const a=C.get(e.by),b=C.get(e.kid);assert.equal(a.s,b.s);assert.ok(Math.hypot(a.x-b.x,a.y-b.y)<CIV.tagR+1e-9,'a tag without a touch');assert.ok(b.it&&!a.it);
+        const prev=last.get(a.id);if(prev)assert.ok(!(prev.by===b.id&&g.time-prev.at<CIV.noTagBack),'a tag-back');last.set(b.id,{by:a.id,at:g.time});
+      }
+      g.events.length=0;
+    }
+    assert.ok(tags>=4,'only '+tags+' tags');assert.equal(JSON.stringify(C.kids.map(k=>k.route)),routes,'routes are fixed');for(const k of C.kids)assert.ok(moved.get(k.id)>10,'child '+k.id+' barely moved');
+    assert.ok(g.units.every(u=>!['child','skeleton'].includes(u.type)));
+    const f=off=>{const h=new Sim({seed:7});if(off)h.civ.step=()=>{};run(h,200);return JSON.stringify([h.units.map(u=>[u.x,u.y,u.hp]),h.sides.map(s=>[s.gold,s.kills])]);};assert.equal(f(false),f(true),'children changed the battle');
+  },
+  'children: a raid sends each child to a reachable door of its own building to hide; they emerge once it is calm; a fallen shelter turns them out; never hurt, nothing gained'(){
+    const g=new Sim({seed:5}),C=g.civ;g.waveAt=1e9;g.social.quiet=true;for(let i=0;i<40;i++)g.step();g.place(0,'farm',1,true);g.place(0,'barracks',0,true);g.events.length=0;
+    const K0=g.sides[0].keep,good=C.kids.filter(k=>k.s===0),evil=C.kids.filter(k=>k.s===1),kills=g.sides.map(s=>s.kills),front=g.regionAt(g.cx(K0),K0.y+K0.h+.5);
+    const raider=g.spawn(1,'worker',g.sides[1].keep),hold=()=>{raider.x=g.cx(K0)+6;raider.y=g.cy(K0)+3;raider.hp=raider.max;raider.state='idle';raider.target=null;};
+    const raid=secs=>{for(let i=0;i<secs*20&&!good.every(k=>k.state==='hide');i++){hold();g.step();assert.ok(evil.every(k=>k.state==='play'),'the other town stays at play');}};
+    raid(20);assert.ok(good.every(k=>k.state==='hide'),'every child is hidden: '+good.map(k=>k.state));
+    for(const k of good){const b=g.buildings.find(b=>b.id===k.shelter);assert.ok(b&&b.s===0&&b.type!=='tower');const d=C.door(b,front);assert.deepEqual([k.x,k.y],d,'hid at that building\'s reachable door');assert.ok(g.open(d[0]|0,d[1]|0));}
+    assert.equal(g.events.filter(e=>e.type==='hide').length,4);
+    for(let i=0;i<5*20;i++){hold();g.step();assert.ok(good.every(k=>k.state==='hide'),'came out with danger about');}
+    g.units=g.units.filter(u=>u!==raider);for(const b of g.buildings)b.alarm=-99;g.events.length=0;
+    for(let i=0;i<(CIV.calm+.5)*20;i++)g.step();assert.ok(good.every(k=>k.state==='play'),'they came out once calm');assert.equal(g.events.filter(e=>e.type==='emerge').length,4);
+    // the shelter falls: out of the door and on to another
+    g.units.push(raider);raid(20);const fell=g.buildings.find(b=>good.some(k=>k.shelter===b.id)&&b.type!=='keep')||g.buildings.find(b=>good.some(k=>k.shelter===b.id));
+    const inside=good.filter(k=>k.shelter===fell.id);fell.hp=0;g.reap();hold();g.step();assert.ok(inside.every(k=>k.state==='flee'&&k.shelter!==fell.id),'turned out of a fallen shelter');
+    raid(20);assert.ok(inside.every(k=>k.state==='hide'&&g.buildings.some(b=>b.id===k.shelter)),'found another shelter');
+    assert.deepEqual(g.sides.map(s=>s.kills),kills,'nobody gained anything');assert.ok(C.kids.every(k=>k.hp===undefined&&!g.units.includes(k)),'children are never units');
   },
   // ---------- hero rivalry ----------
   'heroes hunt camps first; with none left a fit hero seeks the enemy hero, they really fight, the badly hurt one breaks off for the tavern, and nobody dives under towers'(){

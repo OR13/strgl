@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal, treeTop, drawPet } from './models.js';
+import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal, treeTop, drawPet, drawKid } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
 import { W, H, TREE, idx, rng, distToLane, riverX, riverHalf, LANES } from './map.js';
 import { GOOD, RULES } from './data.js';
@@ -200,6 +200,9 @@ export class View {
       case 'bonded': for (let i = 0; i < 5; i++) this.heart(e.x + (Math.random() - 0.5) * 0.6, 1.8 + Math.random() * 0.6, e.y, 0.075); this.light(e.x, 1.4, e.y, '#ffb0c8', 10, 0.8); break;
       case 'pine': this.burst(6, e.x, 0.6, e.y, 0.7, { c: '#6fa8ff', life: 0.8, size: 0.07 }); break;
       case 'strayed': this.burst(5, e.x, 0.2, e.y, 0.8, { c: '#8a6b4c', life: 0.5, size: 0.1 }); break;
+      // Children (civilians.js): a tag, ducking indoors from a raid, peeking out again. Never anything worse.
+      case 'tag': this.burst(5, e.x, 0.6, e.y, 1, { c: e.s ? '#d8cfae' : '#fff0a0', k: 'glow', g: -1, life: 0.45, size: 0.06 }); break;
+      case 'hide': case 'emerge': this.burst(4, e.x, 0.2, e.y, 0.7, { c: '#b89b71', life: 0.4, size: 0.08 }); break;
       case 'chop': this.burst(2, e.x, 0.8, e.y, 1.5, { c: e.gold ? '#fcc84a' : '#cba56b', life: 0.4, size: 0.08 }); break;
       case 'timber': this.burst(12, e.x, 1, e.y, 1.8, { c: '#6fa548', life: 0.8 }); this.plant(); break;
       default: wildEvent(this, e);
@@ -262,6 +265,12 @@ export class View {
       const x = lerp(a.px, a.x, alpha), z = lerp(a.py, a.y, alpha); let turn = a.dir - (a.face ??= a.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); a.face += turn * Math.min(1, dt * 10);
       drawPet(p, a, x, 0, z, a.face, t);
       if (a.owner && a.state === 'nuzzle' && Math.random() < dt * 1.2) this.heart(x, a.kind === 'bat' ? 1.7 : 0.8, z, 0.045);
+    }
+    // Children at play (hidden ones are indoors and not drawn)
+    for (const k of sim.civ.kids) if (k.state !== 'hide') {
+      const x = lerp(k.px, k.x, alpha), z = lerp(k.py, k.y, alpha); let turn = k.dir - (k.face ??= k.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); k.face += turn * Math.min(1, dt * 12);
+      drawKid(p, k, x, 0, z, k.face, t);
+      if (k.it && k.state === 'play') p.at(x, 0.95 + Math.sin(t * 6 + k.id) * 0.05, z, t * 3).glow(0, 0, 0, 0.09, 0.09, 0.09, k.s ? '#ff6a32' : '#fcc84a'); // "it"
     }
     if (sim.wild) drawWildlife(this, sim.wild, p, alpha, dt, t, lamps);
     // Units
