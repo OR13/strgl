@@ -1,7 +1,7 @@
 // Shared rules and technology graph. Resource prices are separate from building
 // construction and individual training costs. Both factions use the same rules.
 export const GOOD = 0, EVIL = 1;
-export const RULES = { tick: 1 / 20, waveFirst: 50, waveEvery: 45, startGold: 300, startWood: 180, startFood: 28, startGems: 4, escalateAt: 540, escalateRate: 0.006, armyCap: 14 }; // armyCap: ordinary soldiers a town may have alive or in training, counted in bodies (heroes and workers are not counted)
+export const RULES = { tick: 1 / 20, waveFirst: 50, waveEvery: 45, startGold: 300, startWood: 180, startFood: 28, startGems: 4, startStone: 24, escalateAt: 540, escalateRate: 0.006, armyCap: 14 }; // armyCap: ordinary soldiers a town may have alive or in training, counted in bodies (heroes and workers are not counted)
 // Repair consumes materials in proportion to restored hit points. Masonry
 // increases labor efficiency, never repairs buildings on its own.
 export const REPAIR = { hpPerSecond: 13, goldPerHp: .06, woodPerHp: .045, startGold: 5, startWood: 4, maxCrew: 2 };
@@ -20,8 +20,9 @@ export const WORKFORCE = { target: 10, min: 6, waveShare: 0.2, waveMax: 2, perSo
 // free places are held for it (one each). A class the town cannot train (no finished building, or one roleAllowed()
 // forbids) holds nothing back. Heroes (one of each kind) and workers (WORKFORCE.target) are counted separately.
 export const ARMY_CAPS = { melee: 4, pike: 3, ranged: 3, caster: 2, wizard: 2, heavy: 2, bard: 2 }; // bard: the side's musician (Bard / Drummer)
-export const RESOURCES = ['gold','wood','grain','gems'];
-export const LABELS = { gold: 'Gold', wood: 'Wood', grain: 'Food', gems: 'Gems' };
+// stone: quarried by workers and spent only on laying civic street tiles (one per tile, on completion).
+export const RESOURCES = ['gold','wood','grain','gems','stone'];
+export const LABELS = { gold: 'Gold', wood: 'Wood', grain: 'Food', gems: 'Gems', stone: 'Stone' };
 export const canPay = (s,c) => RESOURCES.every(k => s[k] >= (c[k] || 0));
 export const pay = (s,c) => { if (!canPay(s,c)) return false; for (const k of RESOURCES) s[k] -= c[k] || 0; return true; };
 export const UNITS = {
@@ -149,7 +150,7 @@ export const TRADES = {
 // is placed only if every resource it gives stays at or above its reserve after paying, and every resource it brings is
 // still at or below its own reserve after delivery: what one sale delivers can never be sold back by the next, so no
 // two sales can feed each other, and every trade loses value (TRADES). Neediest output first (lowest share of its reserve).
-export const MARKET = { keep: { gold: 320, wood: 240, grain: 90, gems: 6 } };
+export const MARKET = { keep: { gold: 320, wood: 240, grain: 90, gems: 6, stone: 60 } }; // stone: no trade buys or sells it yet (quarrying stops at MINING.stonePlenty, so there is no surplus to sell); the reserve is here for any that does
 // A town has at most one of each building, standing or under construction. Farms and towers are the only exceptions.
 // A unique building that has been destroyed may be built again.
 export const REPEATABLE = ['farm', 'tower'];

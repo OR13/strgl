@@ -622,7 +622,7 @@ export class View {
       case 'order': this.burst(4, e.x, 1.2, e.y, 0.8, { c: '#fcc84a', life: 0.4, size: 0.07 }); break;
       case 'arm': this.burst(4, e.x, 0.9, e.y, 0.6, { c: '#ff5a2a', k: 'glow', life: 0.4, size: 0.07 }); break; // a heavy bolt handed over
       case 'racked': this.burst(5, e.x - 0.4, 0.6, e.y - 0.6, 0.9, { c: e.s ? '#8a8a96' : '#cba56b', life: 0.4, size: 0.07 }); break;
-      case 'chop': this.burst(2, e.x, 0.8, e.y, 1.5, { c: e.gold ? '#fcc84a' : '#cba56b', life: 0.4, size: 0.08 }); break;
+      case 'chop': this.burst(2, e.x, 0.8, e.y, 1.5, { c: e.gold ? '#fcc84a' : e.mine === 'gem' ? '#7fd8f0' : e.mine === 'stone' ? '#a9a49a' : '#cba56b', life: 0.4, size: 0.08 }); break;
       case 'timber': this.burst(12, e.x, 1, e.y, 1.8, { c: '#6fa548', life: 0.8 }); this.fixedDirty = true; break;
       default: wildEvent(this, e);
     }

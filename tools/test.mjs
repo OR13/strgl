@@ -1,8 +1,8 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
-import { Sim, WEAR, PAVE, SOLDIERS } from '../src/sim.js';
+import { Sim, WEAR, PAVE, SOLDIERS, MINING } from '../src/sim.js';
 const Sim0 = Sim;
-import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
+import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, LABELS, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
 import { W, H, MID, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane, ISLE, isleHalf } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
@@ -38,6 +38,7 @@ function street(seed, crew = true) {
   }
   for (let t = 0; t < 40 * 20 && g.sides.some(S => !S.hall.done); t++) { g.step(); g.events.length = 0; }
   for (const S of g.sides) { assert.ok(S.hall.done, 'the site was finished'); assert.ok(S.paveQ.length >= 1, 'its branch was queued'); }
+  for (const S of g.sides) S.stone = 500; // the street tests are about labour; what a tile costs is tested on its own
   if (crew) for (const S of g.sides) { const ws = g.units.filter(u => u.s === S.s && u.type === 'worker'); for (const u of ws) if (u.state === 'gather') u.carry = 0; g.assignPaver(S, ws, g.buildings.filter(b => b.s === S.s), null); assert.ok(ws.some(u => u.state === 'pave'), 'a crew'); }
   return g;
 }
@@ -530,6 +531,101 @@ const tests = {
     const r=new Sim({seed:7}),court=new Set(r.layout.court.flatMap(c=>[...courtCells(c)]));
     for(let i=0;i<W*H;i++)assert.equal(r.street[i],court.has(i)?1:0);assert.equal(r.streetLog.length,0);assert.ok(r.sides.every(S=>!S.paveQ.length));
   },
+  'mining sites: gold mine, gem mine and stone quarry are three distinct blocked 2x2 sites with stable ids; stone is the fifth resource'(){
+    assert.deepEqual(RESOURCES,['gold','wood','grain','gems','stone']);assert.equal(LABELS.stone,'Stone');assert.equal(RULES.startStone,24);assert.equal(PAVE.stone,1);
+    for(const seed of [1,2,7,19]){
+      const g=new Sim({seed});
+      for(const S of g.sides){
+        assert.equal(S.stone,RULES.startStone);
+        const sites=[[S.mine,-1-S.s,'gold',g.layout.mine],[S.gemMine,-3-S.s,'gem',g.layout.gemMine],[S.stoneMine,-5-S.s,'stone',g.layout.stoneMine]];
+        for(const [M,id,kind,L] of sites){
+          assert.equal(M.id,id);assert.equal(M.kind,kind);assert.deepEqual([M.x,M.y,M.w,M.h],[...L[S.s],2,2]);
+          for(let y=0;y<2;y++)for(let x=0;x<2;x++){assert.equal(g.block[idx(M.x+x,M.y+y)],id,kind+' footprint blocked');assert.equal(g.open(M.x+x,M.y+y),false);}
+        }
+      }
+      assert.equal(new Set(g.sides.flatMap(S=>[S.mine.id,S.gemMine.id,S.stoneMine.id])).size,6,'six unique ids');
+      assert.deepEqual(new Sim({seed}).sides.map(S=>[S.gemMine,S.stoneMine]),g.sides.map(S=>[S.gemMine,S.stoneMine]),'stable per seed');
+    }
+  },
+  'mining hauls: gems and stone are carried from their own site and credited only at the keep; gold brings no gems; a fallen miner delivers nothing'(){
+    for(const [kind,site,lo,hi] of [['gems','gemMine',1,2],['stone','stoneMine',10,14],['gold','mine',10,30]]){
+      const g=quiet(4),S=g.sides[0],ws=g.units.filter(u=>u.s===0&&u.type==='worker');
+      for(const w of ws){w.state='idle';w.kind=null;}
+      const w=ws[0];Object.assign(w,{state:'gather',kind,carry:0,timer:0});
+      const mineResources=RESOURCES.filter(k=>k!=='grain'); // farms legitimately produce food each tick
+      const r0=mineResources.map(k=>S[k]);let atSite=false,t=0;
+      for(;t<120*20&&!w.carry;t++){g.step();g.events.length=0;if(!w.carry)assert.deepEqual(mineResources.map(k=>S[k]),r0,'nothing credited before a delivery');}
+      assert.ok(w.carry>0,kind+' never loaded');atSite=g.dist(w,S[site])<=.36;assert.ok(atSite,kind+' loaded away from its site');
+      assert.equal(w.carryKind,kind);assert.ok(w.carry>=lo&&w.carry<=hi,kind+' load '+w.carry);
+      for(const M of ['mine','gemMine','stoneMine'])if(M!==site)assert.ok(g.dist(w,S[M])>1,'worked at its own site only');
+      const load=w.carry;
+      for(t=0;t<120*20&&w.carry;t++){g.step();g.events.length=0;if(w.carry)assert.deepEqual(mineResources.map(k=>S[k]),r0,'carried, not yet credited');}
+      assert.equal(w.carry,0);assert.ok(g.dist(w,S.keep)<=.36,'credited at the keep');
+      mineResources.forEach((k,i)=>assert.ok(Math.abs(S[k]-r0[i]-(k===kind?load*S.rate:0))<1e-9,kind+' delivery changed '+k));
+      // A miner cut down on the way home: the load is lost, nothing credited.
+      for(t=0;t<120*20&&!w.carry;t++){g.step();g.events.length=0;}
+      const r1=mineResources.map(k=>S[k]);w.hp=0;g.reap();for(let i=0;i<40;i++){g.step();g.events.length=0;}
+      assert.deepEqual(mineResources.map(k=>S[k]),r1,'a fallen '+kind+' miner delivered');
+    }
+    const src=readFileSync(new URL('../src/sim.js',import.meta.url),'utf8');assert.ok(!/carryKind *=== *'gold'\) *S\.gems/.test(src)&&!/S\.gems *\+= *\.14/.test(src),'no passive gems from gold');
+  },
+  'mining hauls: reassignment mid-carry still delivers the load as what it is; cover unloads at the keep'(){
+    const g=quiet(5),S=g.sides[0],ws=g.units.filter(u=>u.s===0&&u.type==='worker');for(const w of ws){w.state='idle';w.kind=null;}
+    const w=ws[0];Object.assign(w,{state:'gather',kind:'stone',carry:0,timer:0});
+    for(let t=0;t<120*20&&!w.carry;t++){g.step();g.events.length=0;}
+    const load=w.carry,stone=S.stone,gold=S.gold;assert.ok(load>0);w.kind='gold';
+    for(let t=0;t<120*20&&w.carry;t++){g.step();g.events.length=0;}
+    assert.ok(Math.abs(S.stone-stone-load*S.rate)<1e-9,'the stone on its back is delivered as stone');assert.equal(S.gold,gold);
+  },
+  'street tiles cost one stone each, paid on completion; no stone, no paving, the tile waits for a delivery'(){
+    const g=street(7),S=g.sides[0],u=g.units.find(w=>w.s===0&&w.state==='pave');assert.ok(u);
+    S.stone=1;const laid=S.laid;
+    for(let t=0;t<60*20&&S.laid===laid;t++){g.step();g.events.length=0;if(S.laid===laid)assert.equal(S.stone,1,'paid only on completion');}
+    assert.equal(S.laid,laid+1);assert.equal(S.stone,0,'one stone for one tile');
+    const tile=S.paveQ[0];assert.ok(tile!=null,'more street queued');
+    for(let t=0;t<20*20;t++){g.step();g.events.length=0;assert.ok(S.stone>=0);assert.equal(S.laid,laid+1,'no free paving');assert.equal(g.street[tile],0);}
+    assert.ok(!g.units.some(w=>w.s===0&&w.state==='pave'),'the crew went back to work');
+    const ws=g.units.filter(w=>w.s===0&&w.type==='worker'),blds=g.buildings.filter(b=>b.s===0);for(const w of ws)if(w.state==='gather')w.carry=0;
+    g.assignPaver(S,ws,blds,null);assert.ok(!ws.some(w=>w.state==='pave'),'no crew without stone');
+    S.stone=PAVE.stone;g.assignPaver(S,ws,blds,null);assert.ok(ws.some(w=>w.state==='pave'),'stone in the keep: a crew again');
+    for(let t=0;t<60*20&&!g.street[tile];t++){g.step();g.events.length=0;}assert.equal(g.street[tile],1);assert.equal(S.stone,0);
+  },
+  'worker allocation: gold and wood first; gems and stone only from spare hands as needed, never fewer than two on gold and wood, and handed back'(){
+    const g=new Sim({seed:3});g.waveAt=1e9;const S=g.sides[0];
+    g.runTown(S);const realNeed=g.gemNeed(S);assert.ok(Number.isFinite(realNeed)&&realNeed>=0);
+    g.gemNeed=X=>(X.wants&&X.wants.gems)||0; // the allocation alone: what the town waits on is given here
+    const ws=()=>g.units.filter(u=>u.s===0&&u.type==='worker'),kinds=()=>ws().filter(w=>w.state==='gather').map(w=>w.kind);
+    assert.ok(kinds().every(k=>k==='gold'||k==='wood'),'a young town starts on gold and wood: '+kinds());
+    const set=(n,o)=>{const all=ws();while(all.length<n){g.spawn(0,'worker',S.keep);all.splice(0,all.length,...ws());}all.forEach((w,i)=>{Object.assign(w,{state:i<n?'gather':'build',kind:i%2?'wood':'gold',carry:0});});Object.assign(S,o);g.assignMiners(S,ws());const k=kinds();return {gems:k.filter(x=>x==='gems').length,stone:k.filter(x=>x==='stone').length,core:k.filter(x=>x==='gold'||x==='wood').length};};
+    let c=set(3,{gems:0,wants:{gems:3},stone:50,paveQ:[]});assert.deepEqual(c,{gems:1,stone:0,core:2},'urgent gems, but two stay on gold and wood');
+    c=set(2,{gems:0,wants:{gems:3},stone:0,paveQ:[1,2,3,4,5,6,7,8]});assert.deepEqual(c,{gems:0,stone:0,core:2},'no specialist from the last two hands');
+    c=set(8,{gems:0,wants:{gems:3},stone:0,paveQ:[1,2,3,4,5,6,7,8]});assert.deepEqual(c,{gems:2,stone:2,core:4},'a short town with streets waiting');
+    c=set(5,{gems:50,wants:null,stone:3,paveQ:[1]});assert.deepEqual(c,{gems:0,stone:1,core:4},'a quarryman while the street waits on stone');
+    c=set(5,{gems:50,wants:null,stone:3,paveQ:[]});assert.deepEqual(c,{gems:0,stone:0,core:5},'no street, no quarrying');
+    c=set(6,{gems:2,wants:null,stone:100,paveQ:[]});assert.deepEqual(c,{gems:1,stone:0,core:5},'a spare hand on gems while the stock is low');
+    // Handed back once the need has passed, and kept until then.
+    set(6,{gems:50,wants:null,stone:3,paveQ:[1]});const q=ws().find(w=>w.kind==='stone');assert.ok(q);
+    S.stone=20;g.assignMiners(S,ws());assert.equal(q.kind,'stone','kept until there is plenty');
+    S.stone=MINING.stonePlenty;g.assignMiners(S,ws());assert.ok(['gold','wood'].includes(q.kind),'back to gold or wood');
+    S.paveQ=[];
+  },
+  'mining in a full battle: stone rises only on a real stone delivery at the keep and falls only by a laid tile; never negative; the workforce cap holds'(){
+    const g=new Sim({seed:6});let hauls=[0,0],gemHauls=0;
+    for(let t=0;t<420*20&&g.winner<0;t++){
+      const pre=g.sides.map(S=>({stone:S.stone,laid:S.laid,carriers:g.units.filter(u=>u.s===S.s&&u.type==='worker'&&u.carry>0&&u.carryKind==='stone'),gems:g.units.filter(u=>u.s===S.s&&u.type==='worker'&&u.carry>0&&u.carryKind==='gems')}));
+      g.step();g.events.length=0;
+      for(const S of g.sides){
+        const p=pre[S.s],dropped=p.carriers.filter(u=>!u.carry&&u.hp>0),expect=p.stone-(S.laid-p.laid)*PAVE.stone;
+        if(S.stone>expect+1e-9){assert.ok(dropped.some(u=>g.dist(u,S.keep)<=.36),'stone credited without a delivery at the keep');assert.ok(S.stone-expect<=MINING.stone.most*S.rate*dropped.length+1e-9,'more stone than was carried');hauls[S.s]++;}
+        else assert.ok(Math.abs(S.stone-expect)<1e-9,'stone changed without a tile or a haul');
+        gemHauls+=p.gems.filter(u=>!u.carry&&u.hp>0).length;
+        assert.ok(S.stone>=0);const c=g.census(S.s);assert.ok(c.workers<=g.workerCap(S.s),'workforce cap');
+      }
+    }
+    for(const S of g.sides)assert.ok(S.laid>=1,'side '+S.s+' paved');
+    assert.ok(hauls[0]+hauls[1]>=1||g.sides.every(S=>S.stone>=MINING.stoneWant),'no stone was quarried though the towns ran short: '+hauls);
+    assert.ok(gemHauls>=1,'nobody mined a gem in seven minutes');
+  },
   'street crews in a full battle: both towns lay stone slowly by hand, one crew each, never on mine tracks, and walking never lays stone'(){
     for(const seed of [2,6]){
       const g=new Sim({seed}),st=new Set(g.layout.streets),court=new Set(g.layout.court.flatMap(c=>[...courtCells(c)]));
@@ -887,18 +983,18 @@ const tests = {
     let last=100;for(let n=0;n<=400;n++){const p=recruitPct(n);assert.ok(Number.isInteger(p)&&p>=last&&p<=RECRUIT.maxPct&&p-last<=RECRUIT.stepPct);last=p;}
     const g=new Sim({seed:1,human:0}),S=g.sides[0],troops=Object.keys(UNITS).filter(t=>UNITS[t].building&&t!=='worker');
     assert.equal(g.unitCost(0,'bandit'),null);assert.equal(g.unitCost(0,'nonsense'),null);
-    assert.deepEqual(g.unitCost(0,'melee'),{gold:42,wood:0,grain:5,gems:0});assert.deepEqual(g.unitCost(0,'caster'),{gold:42,wood:6,grain:4,gems:0});
-    S.recruited=6;assert.deepEqual(g.unitCost(0,'melee'),{gold:47,wood:0,grain:6,gems:0});assert.deepEqual(g.unitCost(0,'ranged'),{gold:42,wood:14,grain:5,gems:0});assert.deepEqual(g.unitCost(0,'caster'),{gold:47,wood:7,grain:5,gems:0});
-    assert.deepEqual(g.unitCost(1,'melee'),{gold:42,wood:0,grain:5,gems:0},'each town pays by its own recruitment');
-    S.recruited=60;assert.deepEqual(g.unitCost(0,'heavy'),{gold:180,wood:30,grain:20,gems:0});assert.deepEqual(g.unitCost(0,'champion'),{gold:230,wood:54,grain:30,gems:6},'heroes rise too');
+    assert.deepEqual(g.unitCost(0,'melee'),{gold:42,wood:0,grain:5,gems:0,stone:0});assert.deepEqual(g.unitCost(0,'caster'),{gold:42,wood:6,grain:4,gems:0,stone:0});
+    S.recruited=6;assert.deepEqual(g.unitCost(0,'melee'),{gold:47,wood:0,grain:6,gems:0,stone:0});assert.deepEqual(g.unitCost(0,'ranged'),{gold:42,wood:14,grain:5,gems:0,stone:0});assert.deepEqual(g.unitCost(0,'caster'),{gold:47,wood:7,grain:5,gems:0,stone:0});
+    assert.deepEqual(g.unitCost(1,'melee'),{gold:42,wood:0,grain:5,gems:0,stone:0},'each town pays by its own recruitment');
+    S.recruited=60;assert.deepEqual(g.unitCost(0,'heavy'),{gold:180,wood:30,grain:20,gems:0,stone:0});assert.deepEqual(g.unitCost(0,'champion'),{gold:230,wood:54,grain:30,gems:6,stone:0},'heroes rise too');
     // The ceiling: prices stop at two and a half times base and never go anywhere else, however long the war.
-    for(const n of [90,91,500,1e7]){S.recruited=n;assert.deepEqual(g.unitCost(0,'melee'),{gold:105,wood:0,grain:13,gems:0});assert.deepEqual(g.unitCost(0,'archmage'),{gold:300,wood:88,grain:38,gems:10});}
+    for(const n of [90,91,500,1e7]){S.recruited=n;assert.deepEqual(g.unitCost(0,'melee'),{gold:105,wood:0,grain:13,gems:0,stone:0});assert.deepEqual(g.unitCost(0,'archmage'),{gold:300,wood:88,grain:38,gems:10,stone:0});}
     // Never below base, never free, always finite, for every troop at every stage; workers never change.
     for(let n=0;n<=200;n++){S.recruited=n;const pct=recruitPct(n);
-      assert.deepEqual(g.unitCost(0,'worker'),{gold:35,wood:0,grain:3,gems:0},'workers always cost the base price');
+      assert.deepEqual(g.unitCost(0,'worker'),{gold:35,wood:0,grain:3,gems:0,stone:0},'workers always cost the base price');
       for(const t of troops){const c=g.unitCost(0,t),u=UNITS[t];for(const k of RESOURCES){const base=k==='grain'?u.grain:u[k]||0;assert.ok(Number.isFinite(c[k])&&c[k]>=base&&c[k]<=base*2.5+1,t+' '+k+' '+c[k]);assert.ok(base===0?c[k]===0:c[k]>0);assert.ok(c[k]-base*pct/100<(k==='gems'?.1:1)+1e-9&&c[k]>=base*pct/100-1e-9,'rounded up, by less than one');}assert.ok(c.gold>0,'no free '+t);}}
     // Military drill still discounts gold and wood by 15%, on top of the current price.
-    S.recruited=6;S.tech.add('h3');assert.deepEqual(g.unitCost(0,'pike'),{gold:40,wood:11,grain:6,gems:0});g.place(0,'forge',0,true);assert.deepEqual(g.unitCost(0,'pike'),{gold:34,wood:10,grain:6,gems:0});assert.deepEqual(g.unitCost(0,'worker'),{gold:35,wood:0,grain:3,gems:0});
+    S.recruited=6;S.tech.add('h3');assert.deepEqual(g.unitCost(0,'pike'),{gold:40,wood:11,grain:6,gems:0,stone:0});g.place(0,'forge',0,true);assert.deepEqual(g.unitCost(0,'pike'),{gold:34,wood:10,grain:6,gems:0,stone:0});assert.deepEqual(g.unitCost(0,'worker'),{gold:35,wood:0,grain:3,gems:0,stone:0});
   },
   'recruiting debits the current price exactly, counts every recruit, and a refusal is free'(){
     const g=new Sim({seed:1,human:0}),S=g.sides[0];g.waveAt=1e9;S.think=1e9;g.sides[1].think=1e9;

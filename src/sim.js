@@ -20,7 +20,12 @@ export const WEAR = { res: 2, gain: 0.12, fade: 0.004, bare: 0.0004, tread: [0.2
 // door. secs: labour per tile, hammering; beat: seconds between hammer blows; keep: gatherers that must stay on the
 // gold and wood after the crew is taken; giveUp, rest: a crew that cannot reach its tile goes back to gathering for a
 // while. No resource cost: the street is paid in work alone. Farms, the keep and the lodge get no street.
-export const PAVE = { secs: 3, beat: 0.6, keep: 3, giveUp: 25, rest: 12 };
+export const PAVE = { secs: 3, beat: 0.6, keep: 3, giveUp: 25, rest: 12, stone: 1 }; // stone: paid per tile, only on completion
+// The gold mine, gem mine and stone quarry, each its own 2x2 blocked site. work: seconds at the face per load; load: one
+// trip's carry before the haul multiplier; least, most: the bounds on one load. Only a delivery at the keep credits anything.
+// stoneWant: stock below which a town with streets waiting sends a quarryman; stonePlenty: stock at which quarrymen go
+// back to gold and wood. gemsLow: a spare hand mines gems while the stock is below this.
+export const MINING = { gold: { work: 1.6, load: 17 }, gems: { work: 3, load: 1.25, least: 1, most: 2 }, stone: { work: 2.4, load: 11, least: 10, most: 14 }, stoneWant: 8, stonePlenty: 30, gemsLow: 6 };
 const STREETLESS = new Set(['keep', 'farm', 'lodge']);
 // Between drills a soldier has business in town: first their own hall, then the places their trade takes them.
 const HAUNTS = { bard: ['musichall', 'tavern', 'keep'], melee: ['barracks', 'forge', 'armory', 'tavern', 'farm', 'keep'], pike: ['pikehall', 'forge', 'armory', 'tavern', 'farm', 'tower'], ranged: ['range', 'mill', 'tavern', 'farm', 'tower', 'keep'],
@@ -54,15 +59,17 @@ export class Sim {
     this.civ = new Civilians(this, seed); // children at play, who hide from raids, on their own dice (see civilians.js)
     this.map.cells.forEach((c, i) => { if (c === TREE) this.wood.set(i, 70); });
     this.sides = [0, 1].map(s => ({
-      s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
+      s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, stone: R.startStone, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
       food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, recruited: 0, built: new Set(), razed: 0, spellAt: 0, think: 0.3 * s, picks: 0, duelWins: 0, // duelWins: rival heroes slain alone on the duel isle
       powerAt: {}, casts: 0, // powerAt: when each god power (GOD_POWERS) is ready again, in sim seconds; casts: successful casts
 
       econ: { baked: 0, served: 0, eaten: 0, picked: 0, fruit: 0, trades: 0, made: 0, used: 0, lost: 0, caught: 0, landed: 0, fishFood: 0, fishLost: 0 }, trade: null, tradeAt: 0, ups: {}, // ups: levels bought of each local upgrade (UPGRADES) // trade: the one open barter order // the staffed buildings' ledger: what was made, delivered and lost on the way
-      mine: { id: -1 - s, x: this.layout.mine[s][0], y: this.layout.mine[s][1], w: 2, h: 2 }, court: this.layout.court[s],
+      mine: { id: -1 - s, kind: 'gold', x: this.layout.mine[s][0], y: this.layout.mine[s][1], w: 2, h: 2 },
+      gemMine: { id: -3 - s, kind: 'gem', x: this.layout.gemMine[s][0], y: this.layout.gemMine[s][1], w: 2, h: 2 },
+      stoneMine: { id: -5 - s, kind: 'stone', x: this.layout.stoneMine[s][0], y: this.layout.stoneMine[s][1], w: 2, h: 2 }, court: this.layout.court[s],
       plan: this.makePlan(),
     }));
-    for (const S of this.sides) for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) this.block[idx(S.mine.x + x, S.mine.y + y)] = S.mine.id;
+    for (const S of this.sides) for (const M of [S.mine, S.gemMine, S.stoneMine]) for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) this.block[idx(M.x + x, M.y + y)] = M.id;
     for (const S of this.sides) {
       S.keep = this.place(S.s, 'keep', 0, true);
       this.place(S.s, 'farm', 0, true);
@@ -449,7 +456,7 @@ export class Sim {
     const troop = type !== 'worker', pct = troop ? this.recruitPct(s) : 100, drill = troop && this.active(s, 'h3') ? 85 : 100;
     const up = (v, d, per = 1) => v ? Math.ceil(v * pct * d * per / 10000 - 1e-9) / per : 0; // rounded up: whole gold, wood and food, tenths of a gem
     const wood = up(u.wood, drill) - (type === 'ranged' && this.bowReady(s) ? Math.min(up(u.wood, drill), JOBS.range.save) : 0); // a racked bow covers part of the wood
-    return { gold: up(u.gold, drill), wood, grain: up(u.grain, 100), gems: up(u.gems, 100, 10) };
+    return { gold: up(u.gold, drill), wood, grain: up(u.grain, 100), gems: up(u.gems, 100, 10), stone: 0 };
   }
   // Head count as it stands this instant: population used and housed; ordinary soldiers in bodies (army) and per class
   // (roles), alive or in training; workers at work in town (town) and all of them, marching or in training (workers).
@@ -635,7 +642,7 @@ export class Sim {
     this.assignRepairs(S, workers, blds, !!guard);
     this.assignJobs(S, workers);
     if (this.wild) this.wild.assignHunters(S, workers); // a low larder sends someone out with a bow (wildlife.js)
-    if (paver && paver.state === 'gather' && !guard && !(paver.cover > this.time)) paver.state = 'pave';
+    if (paver && paver.state === 'gather' && !guard && !(paver.cover > this.time) && S.stone >= PAVE.stone) paver.state = 'pave';
     else { if (paver && paver.state === 'gather') paver.paveCell = null; this.assignPaver(S, workers, blds, guard); }
     if(S.wood<60 && S.gold>180) {const w=workers.find(w=>w.kind==='gold'&&w.state==='gather'&&!w.carry&&workers.filter(w=>w.kind==='wood').length<Math.ceil(workers.length*.55));if(w){w.kind='wood';w.timer=0;w.tree=null;}}
     if(S.gold<55 && S.wood>140) {const w=workers.find(w=>w.kind==='wood'&&w.state==='gather'&&!w.carry&&workers.filter(w=>w.kind==='gold').length<Math.ceil(workers.length*.7));if(w){w.kind='gold';w.timer=0;w.tree=null;}}
@@ -644,6 +651,7 @@ export class Sim {
       if (gold <= lumber * 1.8) { w.kind = 'gold'; gold++; } else { w.kind = 'wood'; lumber++; }
       w.state = 'gather';
     }
+    this.assignMiners(S, workers);
 
     // 3. Train.
     const planned = S.s===this.human ? null : S.plan.find(id=>['ready','saving'].includes(this.techState(s,id))&&(!TECH[id].group||this.aiPick(s,TECH[id].group)===id));
@@ -1722,7 +1730,7 @@ export class Sim {
   // One street crew per side, and only from spare hands: no site waiting for a builder, no mustering, and enough
   // gatherers left on the gold and wood. The worker carries nothing and is not busy talking, grieving or in cover.
   assignPaver(S, workers, blds, guard) {
-    if (!S.paveQ.length || guard || this.time < S.paveAt || workers.some(w => w.state === 'pave')) return;
+    if (!S.paveQ.length || guard || this.time < S.paveAt || S.stone < PAVE.stone || workers.some(w => w.state === 'pave')) return;
     if (blds.some(b => !b.done && b.hp > 0 && !workers.some(w => w.state === 'build' && w.site === b))) return;
     if (workers.filter(w => w.state !== 'job').length <= WORKFORCE.min) return;
     const free = workers.filter(w => w.state === 'gather' && !w.carry && !w.meat && !w.cargo && !w.social && !w.errand && !(w.grief > this.time) && !(w.cover > this.time));
@@ -1731,12 +1739,45 @@ export class Sim {
     const w = free.sort((a, b) => Math.hypot(a.x - px, a.y - py) - Math.hypot(b.x - px, b.y - py) || a.id - b.id)[0];
     w.state = 'pave'; w.paveCell = null; w.timer = 0; w.tree = null;
   }
+  // Gems a town is waiting on right now: the AI's next planned research, the site it is saving for, a hero it could hire
+  // at a finished hall (both towns), and for the player the cheapest research still out of reach for want of gems.
+  gemNeed(S) {
+    const s = S.s; let n = (S.wants && S.wants.gems) || 0;
+    if (s !== this.human) { const id = S.plan.find(id => ['ready', 'saving'].includes(this.techState(s, id))); if (id) n = Math.max(n, TECH[id].cost.gems || 0); }
+    else { const short = TECH_IDS.filter(id => this.techState(s, id) === 'saving' && (TECH[id].cost.gems || 0) > S.gems).map(id => TECH[id].cost.gems); if (short.length) n = Math.max(n, Math.min(...short)); }
+    for (const t of Object.keys(HEROES)) if (this.heroAvailable(s, t) && this.finished(s, UNITS[t].building)) n = Math.max(n, this.unitCost(s, t).gems || 0);
+    return n;
+  }
+  // Specialists among the town's gatherers. Gold and wood come first: at least two hands always stay on them. Then, in
+  // order: up to two on gems while a hero or research waits on gems; one quarryman while streets wait and the stone is low
+  // (kept until MINING.stonePlenty; a second when the keep has none and much is queued); one spare hand on gems while the
+  // stock is low. Hands are taken from the larger of gold and wood, empty-handed first, and handed back once the need
+  // has passed. A load already on someone's back is still delivered as what it is (carryKind).
+  assignMiners(S, workers) {
+    const hands = workers.filter(w => w.state === 'gather'), n = k => hands.filter(w => w.kind === k).length, N = hands.length;
+    let room = Math.max(0, N - 2);
+    const take = k => { const v = Math.min(room, k); room -= v; return v; };
+    const need = this.gemNeed(S), haveGems = n('gems'), haveStone = n('stone');
+    let gems = take(S.gems < need ? (N >= 5 ? 2 : 1) : 0);
+    const streets = S.paveQ.length > 0, stone = take(!streets || N < 4 ? 0 : S.stone < PAVE.stone && S.paveQ.length > 6 && N >= 7 ? 2 : S.stone < MINING.stoneWant || (haveStone && S.stone < MINING.stonePlenty) ? 1 : 0);
+    if (!gems && N >= 6 && (S.gems < MINING.gemsLow || (haveGems && S.gems < MINING.gemsLow + 2))) gems = take(1);
+    const want = { gems, stone };
+    for (const k of ['gems', 'stone']) {
+      const crew = hands.filter(w => w.kind === k).sort((a, b) => !!a.carry - !!b.carry || b.id - a.id);
+      for (let i = want[k]; i < crew.length; i++) { const w = crew[i - want[k]], gold = n('gold'), lumber = n('wood'); w.kind = gold <= lumber * 1.8 ? 'gold' : 'wood'; w.timer = 0; w.tree = null; }
+      for (let i = crew.length; i < want[k]; i++) {
+        const gold = n('gold'), lumber = n('wood'), from = gold >= lumber ? 'gold' : 'wood';
+        const w = hands.filter(w => w.kind === from).sort((a, b) => !!a.carry - !!b.carry || a.id - b.id)[0]; if (!w) break;
+        w.kind = k; w.timer = 0; w.tree = null;
+      }
+    }
+  }
   // The crew walks to the laid stone beside the next tile, faces it and hammers for PAVE.secs; only then is the tile
   // stone. Called away, cut down or sent to cover, the tile stays earth and the next crew starts it afresh.
   stepPave(u, dt) {
     const S = this.sides[u.s];
     if (this.takeCover(u, S, dt)) { u.timer = 0; return; }
-    const c = S.paveQ[0]; if (c == null) return this.resumeGather(u);
+    const c = S.paveQ[0]; if (c == null || S.stone < PAVE.stone) return this.resumeGather(u); // no stone in the keep: the tile waits for a delivery
     if (u.paveCell !== c) { u.paveCell = c; u.timer = 0; u.paveWalk = 0; }
     const p = this.streetParent[c]; if (p < 0 || !this.street[p]) return this.resumeGather(u); // never a tile off the stone
     const cx = c % W + 0.5, cy = ((c / W) | 0) + 0.5, px = p % W + 0.5, py = ((p / W) | 0) + 0.5, spot = { x: px + (cx - px) * 0.25, y: py + (cy - py) * 0.25, r: 0 };
@@ -1748,6 +1789,7 @@ export class Sim {
     u.dir = Math.atan2(cx - u.x, cy - u.y);
     if (u.cd <= 0) { u.cd = PAVE.beat; u.swing = 0.35; this.emit('tap', { x: cx, y: cy, pave: true }); }
     if ((u.timer += dt) < PAVE.secs) return;
+    S.stone -= PAVE.stone; // checked on entry this step, so never below zero
     this.street[c] = 1; this.streetPlan[c] = 0; S.paveQ.shift(); this.streetLog.push(c); this.streetRev++; S.laid++;
     u.timer = 0; u.paveCell = null; u.paveWalk = 0;
     this.emit('paved', { s: u.s, cell: c, x: cx, y: cy });
@@ -1777,12 +1819,14 @@ export class Sim {
     if (this.social.act(u, dt)) return;
     if (u.carry) {
       if (this.dist(u, S.keep) > 0.35) return this.approach(u, S.keep, dt);
-      S[u.carryKind] += u.carry * S.rate; if(u.carryKind==='gold') S.gems+=.14*S.rate; u.carry = 0; return;
+      S[u.carryKind] += u.carry * S.rate; u.carry = 0; return;
     }
     const haul = (this.active(u.s,'t1') ? 1.35 : 1) * this.upK(u.s, 'mill') * this.social.labour(u);
-    if (u.kind === 'gold') {
-      if (this.dist(u, S.mine) > 0.35) { u.timer = 0; return this.approach(u, S.mine, dt); }
-      if (this.work(u, S.mine, dt) > 1.6) { u.carry = 17 * haul; u.carryKind = 'gold'; u.timer = 0; }
+    const M = this.mineOf(S, u.kind);
+    if (M) { // gold, gems or stone: walk to its own face, work a load loose, carry it home (credited only at the keep)
+      const D = MINING[u.kind];
+      if (this.dist(u, M) > 0.35) { u.timer = 0; return this.approach(u, M, dt); }
+      if (this.work(u, M, dt) > D.work) { u.carry = Math.max(D.least || 0, Math.min(D.most || Infinity, D.load * haul)); u.carryKind = u.kind; u.timer = 0; }
       return;
     }
     if (u.tree == null || !this.wood.has(u.tree)) { u.tree = this.pickTree(u, S); u.timer = 0; if (u.tree == null) { u.kind = 'gold'; return; } }
@@ -1803,7 +1847,7 @@ export class Sim {
     if (this.foes?.t !== this.time) this.foes = { t: this.time, s: [0, 1].map(s => { const K = this.sides[s].keep, x = this.cx(K), y = this.cy(K); return this.units.filter(e => e.s === 1 - s && e.hp > 0 && e.type !== 'worker' && Math.hypot(e.x - x, e.y - y) < 16); }) }; // raiders in the town, as social.emergency sees them
     const foes = this.foes.s[u.s], gap = (x, y) => foes.reduce((m, e) => Math.min(m, Math.hypot(e.x - x, e.y - y)), 1e9);
     if (!foes.length && !(u.cover > this.time)) { u.refuge = null; return false; }
-    const site = u.carry ? null : u.kind === 'gold' ? [this.cx(S.mine), this.cy(S.mine)] : u.tree != null ? [u.tree % W + 0.5, ((u.tree / W) | 0) + 0.5] : null; // where the next round of work is
+    const M = this.mineOf(S, u.kind), site = u.carry ? null : M ? [this.cx(M), this.cy(M)] : u.tree != null ? [u.tree % W + 0.5, ((u.tree / W) | 0) + 0.5] : null; // where the next round of work is
     if (gap(u.x, u.y) < WORKER_COVER) {
       u.cover = this.time + 2;
       let best = null, bs = -1;
@@ -1813,12 +1857,13 @@ export class Sim {
     else if (!(u.cover > this.time)) { u.refuge = null; return false; }
     const R = u.refuge; if (!R || R.hp <= 0) { u.cover = 0; u.refuge = null; return false; }
     if (this.dist(u, R) > 0.35) { this.approach(u, R, dt); return true; }
-    if (R === S.keep && u.carry) { S[u.carryKind] += u.carry * S.rate; if (u.carryKind === 'gold') S.gems += .14 * S.rate; u.carry = 0; }
+    if (R === S.keep && u.carry) { S[u.carryKind] += u.carry * S.rate; u.carry = 0; }
     u.timer = 0; return true;
   }
+  mineOf(S, kind) { return kind === 'gold' ? S.mine : kind === 'gems' ? S.gemMine : kind === 'stone' ? S.stoneMine : null; } // the site a gatherer of this kind works
   work(u, t, dt) {
     u.dir = Math.atan2(this.cx(t) - u.x, this.cy(t) - u.y);
-    if (u.cd <= 0) { u.cd = 0.7; u.swing = 0.35; this.emit('chop', { x: this.cx(t), y: this.cy(t), gold: u.kind === 'gold' }); }
+    if (u.cd <= 0) { u.cd = 0.7; u.swing = 0.35; this.emit('chop', { x: this.cx(t), y: this.cy(t), gold: u.kind === 'gold', mine: this.mineOf(this.sides[u.s], u.kind)?.kind || null }); }
     return (u.timer += dt);
   }
   pickTree(u, S) {
