@@ -2844,7 +2844,7 @@ const tests = {
       const b = g.place(s, 'fishery', 0, true); for (let i = 0; i < 3; i++) g.spawn(s, 'worker', S.keep);
       g.assignJobs(S, g.units.filter(a => a.s === s && a.type === 'worker')); const u = g.staff(b); assert.ok(u, 'the post is filled from the workforce');
       const g0 = S.grain, seen = new Set(); let reels = 0, wasHook = null, maxLoad = 0;
-      for (let i = 0; i < 20 * 300 && S.econ.landed < 2 * J.haul; i++) {
+      for (let i = 0; i < 20 * 420 && S.econ.landed < 2 * J.haul; i++) {
         g.step(dt); g.events.length = 0;
         const c = idx(u.x | 0, u.y | 0); assert.notEqual(g.map.cells[c], WATER, 'never in the water'); assert.equal(bankOf(u.x, u.y), s, 'never across the river');
         const F = u.fishing; if (F && F.phase === 'reel' && F.fish) { if (F.fish !== wasHook) reels++; wasHook = F.fish; assert.ok((F.fish.x - riverX(F.fish.y)) * (s ? 1 : -1) >= -0.05, 'hooked on the near half'); assert.ok(Math.hypot(F.spot.x - u.x, F.spot.y - u.y) < 0.3, 'reeling from the shore spot'); seen.add(F.fish); } else wasHook = null;

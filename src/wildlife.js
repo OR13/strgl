@@ -12,7 +12,7 @@ export const WILD = {
   // there feeds a town exactly as one on Good's bank does. Only the animal, and how it is drawn, differs.
   beetle: { cap: 5, trees: 70, walk: 0.8, run: 3.6, scare: 3.6, roam: 4.5, edge: 2, breed: 55, grow: 50, meat: 24, hp: 2, herds: [3, 2], big: true, males: true },
   rabbit: { cap: 7, trees: 45, walk: 1.1, run: 3.2, scare: 2.6, roam: 3.2, edge: 2, breed: 30, grow: 30, meat: 8, hp: 1, herds: [3, 2, 2] },
-  birds: 6, fish: 14, migrate: 75, perch: 2, ripples: 24,
+  birds: 6, fish: 24, migrate: 75, perch: 2, ripples: 24,
   // fishBack: seconds after a fish is landed before another swims in from the river's end (top and bottom by turns),
   // never more than `fish` in the river. hookPull: how fast a hooked fish is drawn toward the line, in cells a second.
   fishBack: 40, hookPull: 1.4,
@@ -122,7 +122,8 @@ export class Wildlife {
     }
     for (const b of this.birds) { b.px = b.x; b.py = b.y; }
     for (let n = 0; n < WILD.fish; n++) {
-      const y = 1.5 + (H - 3) * (n + r()) / WILD.fish, off = (r() - 0.5) * 2 * (bankHalf(y) - 0.85), f = { id: this.nextId++, y, off, vy: (r() < 0.5 ? -1 : 1) * (0.45 + r() * 0.45), x: riverX(y) + off, alt: -1, dir: 0, jump: null, next: 2 + r() * 14 };
+      const y=1.5+(H-3)*(n+r())/WILD.fish,side=n%2?1:-1,inner=isleHalf(y),outer=bankHalf(y)-.85,
+        off=side*Math.max(inner+.35,outer-(.3+r()*.8)),f={id:this.nextId++,y,off,channel:side,vy: (r() < 0.5 ? -1 : 1) * (0.45 + r() * 0.45), x: riverX(y) + off, alt: -1, dir: 0, jump: null, next: 2 + r() * 14 };
       // Island ground interrupts the river. Search at most one map height for a wet home.
       for (let i = 0; i < H && !this.swimmable(f.x, f.y); i++) {
         f.y = f.y > 1 ? f.y - 1 : H - 1;
@@ -489,16 +490,22 @@ export class Wildlife {
       return;
     }
     if ((f.y < 1 && f.vy < 0) || (f.y > H - 1 && f.vy > 0)) f.vy = -f.vy;
-    // Cruise across the wider reaches gradually. A leap holds its take-off course.
-    const target = -Math.sign(f.vy) * lim * (0.76 + 0.18 * Math.sin(this.sim.time * 0.32 + f.id));
-    if (!j) f.off += clamp(target - f.off, -0.4 * dt, 0.4 * dt);
-    // Travel in world metres along the curved channel, not just its longitudinal coordinate.
-    // The high lake's sweeping inlet has a much steeper plan-view bend than the old river.
+    // Each fish follows one bank, not a centre-line that runs through the island. Approach the
+    // wide split in advance; where the bank bends too rapidly, swim sideways before moving downriver.
+    f.channel ||= Math.sign(f.off) || (f.id%2 ? 1 : -1);
+    const reach=Math.max(.3,lim), inner=isleHalf(f.y);
+    const target=f.channel*Math.max(inner+.35,reach-(.3+.55*(.5+.5*Math.sin(this.sim.time*.24+f.id))));
+    const nextOff=j?f.off:f.off+clamp(target-f.off,-.82*dt,.82*dt);
     const slope=(riverX(f.y+.05)-riverX(f.y-.05))/.1;
-    f.y += f.vy * dt * (j ? 2.2 : 1)/Math.hypot(1,slope);
-    f.x = riverX(f.y) + f.off;
-    if (!this.swimmable(f.x, f.y) || (j && !this.wet(f.x, f.y))) {
-      f.x = f.px; f.y = f.py; f.off = f.x - riverX(f.y); f.vy = -f.vy;
+    const nextY=f.y+f.vy*dt*(j?2.2:1)/Math.hypot(1,slope);
+    const nextX=riverX(nextY)+nextOff;
+    if(this.swimmable(nextX,nextY)&&(!j||this.wet(nextX,nextY))){
+      f.x=nextX;f.y=nextY;f.off=nextOff;
+    }else if(!j&&this.swimmable(riverX(f.y)+nextOff,f.y)&&Math.abs(nextOff-f.off)>1e-6){
+      // A fish can work around a headland on the same stretch, never snapping across it.
+      f.x=riverX(f.y)+nextOff;f.off=nextOff;
+    }else{
+      f.vy=-f.vy;f.off=f.x-riverX(f.y);
     }
     f.dir = Math.atan2(f.x - f.px, f.y - f.py);
     if (j) {
@@ -540,7 +547,9 @@ export class Wildlife {
     while (this.fishDue.length && this.fishDue[0] <= this.sim.time && this.fish.length < WILD.fish) {
       this.fishDue.shift();
       const north = this.fish.filter(f => f.y < ISLE.y).length;
-      const top = north * H < this.fish.length * ISLE.y, y = top ? 0.6 : H - 0.6, f = { id: this.nextId++, y, off: 0, vy: top ? 0.6 : -0.6, x: riverX(y), alt: -1, dir: top ? 0 : Math.PI, jump: null, next: this.sim.time + 10 };
+      const top = north * H < this.fish.length * ISLE.y, y = top ? .6 : H-.6,side=this.nextId%2?1:-1,
+        off=side*Math.max(.1,bankHalf(y)-1.3),f={id:this.nextId++,y,off,channel:side,vy:top?.6:-.6,x:riverX(y)+off,alt:-1,dir:top?0:Math.PI,jump:null,next:this.sim.time+10};
+      if(!this.swimmable(f.x,f.y)){f.x=riverX(y);f.off=0;}
       f.px = f.x; f.py = f.y; f.palt = f.alt; this.fish.push(f);
     }
   }

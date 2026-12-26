@@ -1882,7 +1882,7 @@ export class Sim {
   // Where the house's fisher casts from: an open, walkable cell on the town's own bank whose side touches the water,
   // off the roads and bridges, joined to the roads and so to the house, with open water (not under a bridge) for the
   // line; and no enemy near it. The shortest walk from the house; null when no shore can be reached.
-  fishingSpot(b) {
+  fishingSpot(b, seekFish=false) {
     const s = b.s, side = s ? 1 : -1, R = this.region(), f = this.fieldTo(b, true), c = this.map.cells, wet = (x, y) => this.wild ? this.wild.wet(x, y) : c[idx(x | 0, y | 0)] === WATER;
     let best = null, bv = 1e9;
     for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
@@ -1891,7 +1891,9 @@ export class Sim {
       if (![idx(x - 1, y), idx(x + 1, y), idx(x, y - 1), idx(x, y + 1)].some(j => c[j] === WATER)) continue;
       const hx = riverX(cy) + side * (half - 0.9), hy = cy; // the float: in the water on the near half, never across it
       if (!wet(hx, hy) || this.threatAt(s, cx, cy, JOBS.fishery.fear + 1)) continue;
-      if (f[i] < bv) { bv = f[i]; best = { x: cx, y: cy, hx, hy, cell: i }; }
+      const nearFish=seekFish?Math.min(12,...(this.wild?.fish||[]).filter(p=>!p.hook&&(p.x-riverX(p.y))*side>0).map(p=>Math.hypot(p.x-hx,p.y-hy))):0;
+      const score=f[i]+nearFish*8;
+      if(score<bv){bv=score;best={x:cx,y:cy,hx,hy,cell:i};}
     }
     return best;
   }
@@ -1914,7 +1916,7 @@ export class Sim {
       if (u.cargo) this.landCatch(u, b);
       if (F.phase === 'flee' && this.time < F.calm) return;
       F.phase = 'home'; if (!wild) return; // no river life, nothing to fish
-      const spot = this.fishingSpot(b); if (!spot) return; // no shore to be reached: wait at the house
+      const spot = this.fishingSpot(b,true); if (!spot) return; // no shore to be reached: wait at the house
       Object.assign(F, { phase: 'out', spot, fish: null, idle: this.time });
       return;
     }
@@ -1941,6 +1943,10 @@ export class Sim {
     // behind. Reach is measured from the float (always on the near half, within `cast` of the shore spot), not from the
     // fisher: a spot a little back from the bank would otherwise lie out of reach of every fish lane and catch nothing.
     if (u.cargo && (u.cargo.n >= this.fishHaul(u.s) || this.time - F.idle > J.patience)) { F.phase = 'back'; return; }
+    if(!u.cargo&&this.time-F.idle>J.patience){
+      const spot=this.fishingSpot(b,true);F.idle=this.time;
+      if(spot&&spot.cell!==sp.cell){F.spot=spot;F.phase='out';return;}
+    }
     if (this.time < F.next) return;
     const f = wild.bite(sp.hx, sp.hy, u.s, J.cast);
     if (f) { Object.assign(F, { fish: f, phase: 'reel', t: 0 }); wild.hook(f, u, sp.hx, sp.hy); u.swing = 0.35; this.emit('bite', { s: u.s, x: f.x, y: f.y }); }
