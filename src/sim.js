@@ -1231,7 +1231,7 @@ export class Sim {
   }
   // Checks a point for a power: { why } when it is no good, { go } to carry the cast out.
   powerAim(s, id, x, y) {
-    if (!Number.isFinite(x) || !Number.isFinite(y) || !inside(x | 0, y | 0)) return { why: 'Off the battlefield' };
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !inside(x, y)) return { why: 'Off the battlefield' };
     if (this.nearIsle(x, y)) return { why: 'The duel isle is out of bounds' };
     const foes = this.units.filter(a => this.powerFoe(s, a)), near = (a, r) => Math.hypot(a.x - x, a.y - y) < r + a.r;
     switch (id) {

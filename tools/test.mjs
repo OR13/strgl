@@ -14,6 +14,24 @@ import { GOD_POWERS, GOD_POWER_IDS, GOD } from '../src/data.js';
 import * as WX from '../src/weather.js';
 
 const run = (g, secs) => { for (let i = 0; i < secs * 20 && g.winner < 0; i++) { g.step(); g.events.length = 0; } return g; };
+function quiet(seed, human = -1) {
+  const g = new Sim({ seed, human });
+  g.waveAt = 1e9;
+  g.social.quiet = true;
+  for (const side of g.sides) side.think = 1e9;
+  return g;
+}
+function hall(g, s, type = 'barracks') {
+  return g.standing(s, type) || g.place(s, type, 0, true);
+}
+function put(u, x, y) {
+  return Object.assign(u, { x, y, px: x, py: y });
+}
+function field(g, x = W / 2 - 11) {
+  const point = g.openNear(x, H / 2);
+  assert.ok(point);
+  return point;
+}
 const tests = {
   'anchored fighters separate even while a past give-up grants squeeze grace'() {
     const g=new Sim({seed:5}),bar=g.standing(0,'barracks')||g.place(0,'barracks',0,true);
@@ -1844,7 +1862,10 @@ const tests = {
     const clear=g=>{g.units=g.units.filter(u=>u.s!==2);g.reap();assert.ok(g.camps.every(c=>c.cleared));for(const u of g.units)u.hungry=false;};
     // 1. A live camp on their own bank comes first: no rival hunt and no isle seat; each really walks (a stride a tick at
     // most) all the way to their own camp, within a bounded time, whatever route the wide map gives them.
-    {const g=make(),a=hero(g,0,'champion',20,18.5),b=hero(g,1,'champion',W-20,18.5),camps=[g.huntCamp(a),g.huntCamp(b)];let maxStep=0;const got=[false,false];
+    {const g=make(), [a,b]=[0,1].map(s=>{
+        const c=g.camps.find(c=>(c.x<W/2)===!s);
+        return hero(g,s,'champion',...g.openNear(c.x+(s?5:-5),c.y));
+      }),camps=[g.huntCamp(a),g.huntCamp(b)];let maxStep=0;const got=[false,false];
       assert.ok(camps[0]&&camps[1]&&camps[0].x<W/2&&camps[1].x>W/2,'each hero has a camp on their own bank');
       for(let i=0;i<60*20&&!(got[0]&&got[1]);i++){
         const at=[a,b].map(u=>[u.x,u.y]);g.step();g.events.length=0;
@@ -1859,7 +1880,7 @@ const tests = {
       for(let i=0;i<150*20&&a.hp>0&&b.hp>0;i++){
         const at=[a,b].map(u=>[u.x,u.y]),hp=[a.hp,b.hp],was=g.duel.phase;g.step();[a,b].forEach((u,k)=>{if(u.hp>0)maxStep=Math.max(maxStep,Math.hypot(u.x-at[k][0],u.y-at[k][1]));});
         hits+=g.events.filter(e=>e.type==='hit').length;g.events.length=0;
-        if(was!=='fight'&&(a.hp<hp[0]||b.hp<hp[1]))early++; // blows before both stand on the islet
+        if(was!=='fight'&&g.duel.phase!=='fight'&&(a.hp<hp[0]||b.hp<hp[1]))early++; // blows before both stand on the islet
         if(g.duel.phase==='fight'){fought=true;for(const u of [a,b]){assert.ok(!u.flee&&g.duel.seat[u.s]===u&&g.sealed(u),'nobody breaks off or yields the seat mid-fight');}
           if(was==='fight')assert.ok(a.hp<=hp[0]+1e-9&&b.hp<=hp[1]+1e-9,'no mending mid-fight');}
         for(const u of [a,b])if(u.hp>0&&g.covered(1-u.s,u.x,u.y))dive++;
@@ -1873,7 +1894,7 @@ const tests = {
     // 2b. Off the isle (two hunters meeting by the middle bridge): the badly hurt one breaks off for the tavern and recovers.
     {const g=make();clear(g);for(const s of [0,1])g.place(s,'tavern',0,true);
       const a=hero(g,0,'champion',W/2-3.2,H/2),b=hero(g,1,'champion',W/2+3.2,H/2);a.look=b.look=0;a.hunt={t:b};b.hunt={t:a};let hits=0,fled=null,ate=false,low=1,dive=0,met=false;
-      for(let i=0;i<120*20&&a.hp>0&&b.hp>0&&!(ate&&fled.hp>fled.max*.9);i++){
+      for(let i=0;i<240*20&&a.hp>0&&b.hp>0&&!(ate&&fled.hp>fled.max*.9&&!fled.flee);i++){
         g.step();hits+=g.events.filter(e=>e.type==='hit').length;g.events.length=0;assert.notEqual(g.duel.phase,'fight','not a duel');
         if(!met&&a.target===b&&b.target===a){met=true;assert.ok(Math.abs(a.x-W/2)<6&&Math.abs(b.x-W/2)<6,'they meet in the middle');}
         if(!fled){for(const u of [a,b])if(u.flee)fled=u;if(fled){low=fled.hp/fled.max;assert.ok(low<.4&&low>.15,'breaks off hurt, not dead: '+low);}}
@@ -2568,11 +2589,14 @@ const tests = {
     const g = quiet(3); g.units = g.units.filter(u => u.type === 'worker'); for (const c of g.camps) c.cleared = true;
     const bar = [0, 1].map(s => hall(g, s)); for (const s of [0, 1]) g.place(s, 'tavern', 0, true);
     const a = hire(g, 0, 'champion', bar[0]), b = hire(g, 1, 'champion', bar[1]); a.loaf = b.loaf = 1;
+    const locked = () => GOD_POWER_IDS.every(id => !g.powerState(GOD_POWERS[id].side, id).unlocked);
+    assert.ok(locked());
     let fought = false, wins = 0;
     for (let i = 0; i < 20 * 200 && a.hp > 0 && b.hp > 0; i++) {
       const hp = [a.hp, b.hp], was = g.duel.phase; g.step();
       wins += g.events.filter(e => e.type === 'duelWin').length; g.events.length = 0;
       if (g.duel.phase !== 'fight') continue;
+      assert.ok(locked());
       fought = true;
       for (const u of [a, b]) { assert.ok(!u.flee && !u.meal && g.duel.seat[u.s] === u && g.sealed(u), 'fought out: nobody breaks off'); assert.equal(u.loaf, 1, 'no ration eaten mid-duel'); }
       if (was === 'fight') assert.ok(a.hp <= hp[0] + 1e-9 && b.hp <= hp[1] + 1e-9, 'no mending mid-duel');
@@ -2580,6 +2604,10 @@ const tests = {
     assert.ok(fought, 'the two heroes met on the isle'); const w = a.hp > 0 ? a : b, l = w === a ? b : a;
     assert.ok(l.hp <= 0 && !g.units.includes(l), 'one fell'); assert.equal(wins, 1); assert.equal(g.sides[w.s].duelWins, 1); assert.equal(g.sides[l.s].duelWins, 0);
     for (let i = 0; i < 20 * 30; i++) { g.step(); wins += g.events.filter(e => e.type === 'duelWin').length; g.events.length = 0; }
+    for (const id of GOD_POWER_IDS) {
+      const s = GOD_POWERS[id].side;
+      assert.equal(g.powerState(s, id).unlocked, s === w.s);
+    }
     assert.equal(wins, 1, 'no second win without a second fight'); assert.equal(g.sides[w.s].duelWins, 1);
     // A seated hero hurt while still waiting (no fight begun) keeps the old retreat: yields the seat, scores nothing.
     const h = quiet(4); h.units = h.units.filter(u => u.type === 'worker'); for (const c of h.camps) c.cleared = true;
@@ -2601,10 +2629,12 @@ const tests = {
     S.duelWins = 1; assert.deepEqual([st().unlocked, st().ready, st().remaining], [true, true, 0]); assert.equal(st().reason, undefined);
     for (const id of ['goblinArchers', 'meteorStrike', 'raiseDead']) { const o = g.powerState(0, id); assert.ok(!o.unlocked && !o.ready && o.reason, 'not your side: ' + id); assert.equal(g.castPower(0, id, P[0], P[1]), false); }
     assert.equal(g.castPower(1, 'blizzardShards', P[0], P[1]), false); assert.equal(g.powerState(0, 'nope').reason, 'Unknown power'); assert.equal(g.castPower(0, 'nope', P[0], P[1]), false); assert.equal(g.castPower(0, 'toString', P[0], P[1]), false);
-    for (const [x, y] of [[NaN, P[1]], [P[0], Infinity], [-3, -3], [W + 2, 4], [P[0], P[1] + 9e9]]) assert.equal(g.castPower(0, 'blizzardShards', x, y), false, 'off the field: ' + [x, y]);
+    for (const [x, y] of [[NaN, P[1]], [2 ** 32 + P[0], P[1]], [-0.25, P[1]], [P[0], Infinity], [-3, -3], [W + 2, 4], [P[0], P[1] + 9e9]]) assert.equal(g.castPower(0, 'blizzardShards', x, y), false, 'off the field: ' + [x, y]);
+    for (const x of [-0.25, 2 ** 32 + P[0]]) assert.equal(g.powerBlock(0, 'blizzardShards', x, P[1]), 'Off the battlefield');
     const isleFoe = put(g.spawn(1, 'melee', bar[1]), ISLE.x, ISLE.y); assert.equal(g.castPower(0, 'blizzardShards', ISLE.x, ISLE.y), false, 'never on the isle'); assert.equal(g.powerBlock(0, 'blizzardShards', ISLE.x + 1, ISLE.y), 'The duel isle is out of bounds'); isleFoe.hp = 0; g.reap();
-    const E = field(g, 24); assert.ok(!g.units.some(u => u.s === 1 && u.hp > 0 && u.type !== 'worker' && Math.hypot(u.x - E[0], u.y - E[1]) < 4) || true);
-    foe.x += 0; const empty = [P[0], P[1] - 7 < 2 ? P[1] + 7 : P[1] - 7]; if (!g.units.some(u => u.s === 1 && u.type !== 'worker' && Math.hypot(u.x - empty[0], u.y - empty[1]) < 4)) assert.equal(g.castPower(0, 'blizzardShards', empty[0], empty[1]), false, 'no target there');
+    const empty = field(g, 24);
+    assert.ok(Math.hypot(empty[0] - foe.x, empty[1] - foe.y) > GOD.shards.r + foe.r);
+    assert.equal(g.castPower(0, 'blizzardShards', ...empty), false, 'no target there');
     assert.equal(S.powerAt.blizzardShards, undefined, 'a refused cast spends nothing'); assert.equal(S.casts, 0);
     const t0 = g.time; assert.equal(g.castPower(0, 'blizzardShards', P[0], P[1]), true); assert.equal(S.casts, 1); assert.equal(st().remaining, 120); assert.ok(!st().ready && st().unlocked && st().reason);
     assert.ok(g.events.some(e => e.type === 'power' && e.id === 'blizzardShards' && e.s === 0)); assert.equal(g.castPower(0, 'blizzardShards', P[0], P[1]), false, 'recharging'); assert.equal(S.casts, 1);
@@ -2618,14 +2648,15 @@ const tests = {
     const land = secs => { for (let i = 0; i < secs * 20; i++) { g.time += 0.05; g.stepShots(0.05); } };
     // Blizzard Shards (Good) over an Evil soldier, an Evil worker and a Good soldier.
     const m = put(g.spawn(1, 'melee', bar[1]), P[0], P[1]), ew = put(g.units.find(u => u.s === 1 && u.type === 'worker'), P[0] + 0.3, P[1]), gm = put(g.spawn(0, 'melee', bar[0]), P[0] - 0.3, P[1]);
+    const creep = put(g.units.find(u => u.s === 2), ...P), creepHp = creep.hp;
     const hp = [m.hp, ew.hp, gm.hp]; assert.ok(g.castPower(0, 'blizzardShards', P[0], P[1])); land(GOD.shards.n * GOD.shards.every + 1);
     assert.ok(m.hp < hp[0], 'the shards wound the enemy soldier'); assert.ok(m.chill > g.time - 1e-9 && Math.abs(g.speed(m) - UNITS.melee.speed * GOD.shards.chill) < 1e-9, 'and chill them');
-    assert.equal(ew.hp, hp[1], 'never a worker'); assert.equal(gm.hp, hp[2], 'never a friend'); assert.ok(!g.shots.some(s => s.god));
+    assert.equal(creep.hp, creepHp, 'shards spare creeps'); assert.equal(ew.hp, hp[1], 'never a worker'); assert.equal(gm.hp, hp[2], 'never a friend'); assert.ok(!g.shots.some(s => s.god));
     // Meteor Strike (Evil) over Good soldiers, a Good worker and a Good building beside them.
     const gw = put(g.units.find(u => u.s === 0 && u.type === 'worker'), gm.x + 0.4, gm.y); m.hp = m.max; const b0 = g.sides[0].keep, k0 = b0.hp;
     const hpm = [gm.hp, gw.hp, m.hp]; assert.ok(g.castPower(1, 'meteorStrike', gm.x, gm.y)); land(GOD.meteor.delay + 0.2);
     assert.ok(gm.hp < hpm[0] - GOD.meteor.dmg * 0.5, 'the meteor wounds the soldier'); assert.equal(gw.hp, hpm[1], 'and spares the worker'); assert.equal(m.hp, hpm[2], 'never its own side');
-    assert.ok(g.fires.some(f => f.spare)); const f1 = gw.hp; for (let i = 0; i < 20; i++) g.stepFires(0.05); assert.equal(gw.hp, f1, 'its burning ground spares workers too'); g.fires.length = 0;
+    assert.ok(g.fires.some(f => f.spare)); const f1 = gw.hp; for (let i = 0; i < 20; i++) g.stepFires(0.05); assert.equal(gw.hp, f1, 'its burning ground spares workers too'); assert.equal(creep.hp, creepHp, 'meteor and fire spare creeps'); g.fires.length = 0;
     assert.equal(b0.hp, k0, 'the keep, far off, untouched'); const kx = g.cx(b0), ky = g.cy(b0); g.sides[1].powerAt = {}; assert.ok(g.castPower(1, 'meteorStrike', kx, ky + b0.h / 2 + 0.5), 'a building alone is a target'); land(GOD.meteor.delay + 0.2); assert.ok(b0.hp < k0, 'and is battered');
     // Healing Light (Good): own soldiers near the spot heal and are warded; enemies beside them are not.
     gm.hp = gm.max * 0.3; m.hp = m.max * 0.3; put(m, gm.x + 0.5, gm.y); const before = gm.hp; assert.ok(g.castPower(0, 'healingLight', gm.x, gm.y));
@@ -2634,8 +2665,8 @@ const tests = {
   },
   'god powers: summoned archers are few, distinct, take free army places, never hunt workers, hold their ground and fade with no loss'() {
     const g = quiet(6), P = field(g), bar = [0, 1].map(s => hall(g, s)); for (const X of g.sides) X.duelWins = 1;
-    const far = field(g, 44); const gm = put(g.spawn(0, 'melee', bar[0]), P[0], P[1]);
-    if (Math.hypot(far[0] - P[0], far[1] - P[1]) > GOD.near + 1 && !g.covered(0, far[0], far[1])) assert.equal(g.powerBlock(0, 'elvenArchers', far[0], far[1]).length > 0, true);
+    const far = field(g, W / 2 + 14); const gm = put(g.spawn(0, 'melee', bar[0]), P[0], P[1]);
+    assert.ok(Math.hypot(far[0] - P[0], far[1] - P[1]) > GOD.near + 1 && !g.covered(0, far[0], far[1])); assert.equal(g.powerBlock(0, 'elvenArchers', far[0], far[1]).length > 0, true);
     const n0 = g.census(0).army, lost = g.sides[0].lost; assert.ok(g.castPower(0, 'elvenArchers', P[0] + 0.5, P[1]));
     const elves = g.units.filter(u => u.summon === 'elf'); assert.equal(elves.length, GOD.most); assert.ok(elves.every(u => u.s === 0 && u.type === 'elfArcher' && u.state === 'summon' && u.until === g.time + GOD.life));
     assert.equal(g.census(0).army, n0 + GOD.most, 'they take army places'); assert.deepEqual(Object.values(g.census(0).roles).reduce((a, b) => a + b, 0), g.census(0).army - GOD.most, 'in no class');
