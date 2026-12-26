@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawFarmCrop, drawGateStall, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent } from './models.js';
+import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent } from './models.js';
 import { islandScorch } from './habitat.js';
 export { islandScorch } from './habitat.js';
 import { drawCoastalWildlife } from './coastal-view.js';
@@ -2061,7 +2061,22 @@ export class View {
         p.at(b.x+b.w*.5,-.025,b.y+b.h*.5).box(0,0,0,b.w*.95,.12,b.h*.95,wood);
       }
       drawBuilding(p, b, t, night);
-      if(b.done&&b.type==='farm')for(const i of sim.layout.farmCrops?.[b.s]?.[b.slot]||[]){const x=i%W+.5,z=(i/W|0)+.5;drawFarmCrop(p,x,groundY(sim.map.terrain,x,z),z,b.s,(sim.map.seed+Math.imul(b.slot+1,29))>>>0);}
+      if(b.done&&b.type==='farm'){
+        const K=PASTURE_WEAR.res,seed=(sim.map.seed+Math.imul(b.slot+1,29))>>>0,ground=(x,z)=>groundY(sim.map.terrain,x,z);
+        const wear=(x,z)=>sim.pasture.bytes[(z*K|0)*W*K+(x*K|0)]/255;
+        const crops=(sim.layout.farmCrops?.[b.s]?.[b.slot]||[]).map(i=>({x:i%W+.5,z:(i/W|0)+.5}));
+        drawFarmBed(p,crops,b.s,seed,ground,wear);
+        // Small, tapered entrance soil and straw footprints follow actual open pasture,
+        // not a prebuilt rectangular road or a new occupied cell.
+        const legal=new Set(sim.layout.farmPastures?.[b.s]?.[b.slot]||[]),cx=b.x+b.w*.5;
+        for(let k=0;k<5;k++){
+          const z=b.y+b.h+.17+k*.27,x=cx+.17*Math.sin(k*.84+seed*.03),i=idx(x|0,z|0);
+          if(!legal.has(i)||!sim.open(x|0,z|0)||crops.some(c=>Math.hypot(x-c.x,z-c.z)<.55))continue;
+          const width=.69-.085*k,y=ground(x,z)+.025;
+          p.at(x,y,z,k*.43).put('blob',0,0,0,width,.024,.44,b.s?'#554438':'#aa8959');
+          if(!b.s&&k<3)p.box(-.10,.021,.08,.17,.015,.019,'#c3aa71',0,k*1.3);
+        }
+      }
 
       const bx = b.x + b.w / 2, bz = b.y + b.h / 2, f = b.hp / b.max;
       if (b.done && f < 0.55 && Math.random() < dt * 14 * (1 - f)) { const o = { x: bx + (Math.random() - 0.5) * b.w * 0.7, y: 1 + Math.random(), z: bz + 0.3 }; this.bit({ ...o, vy: 1.4, life: 0.6, c: '#ff8a2a', k: 'glow', size: 0.2 }); this.bit({ ...o, vy: 1.1, life: 1.6, c: '#3a3646', size: 0.3, wind: 1 }); }

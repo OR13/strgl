@@ -596,7 +596,17 @@ export function drawBuilding(p, b, t, night) {
           p.put('drum',px,.18,pz,.09,.34,.09,'#66503d',0,angle,.12)
            .box(px,.22,pz,.08,.07,.40,'#56392c',0,angle,.08);
         }
-      } else p.box(0,.05,0,1.9,.08,1.9,'#8a6a3a');
+      } else {
+        // An earthen farmyard worn around its shelter and trough, not a square plinth.
+        p.put('blob',-.12,.015,.03,1.74,.045,1.52,'#8c6e44')
+          .put('blob',-.47,.018,.35,.83,.036,.69,'#9c7a4e')
+          .put('blob',.52,.017,.33,.72,.036,.89,'#9e8055')
+          .put('blob',.17,.021,.70,.72,.035,.36,'#a68a57');
+        for(const [x,z,r] of [[-.6,.35,.4],[.6,.5,1.1],[.05,.81,-.5],[-.3,.66,-.4]]){
+          p.box(x,.035,z,.20,.018,.023,'#c7a673',0,r)
+            .box(x+.06,.037,z+.04,.12,.018,.022,'#d5b87c',0,r+.7);
+        }
+      }
       p.box(.45,.14,.72,.7,.12,.24,BEAM[s]).box(.45,.2,.72,.6,.04,.16,'#c9a85a'); // feed trough; the animals themselves roam (drawAnimal)
       if (s) {
         p.put('drum', 0, .48, -.3, 1.45, .86, 1.06, WALL[1]);
@@ -1498,21 +1508,63 @@ export function drawGateStall(p,d,side,y,grown,t){
   }
 }
 
-// Low edible cultivation beds in real pasture cells. The fields share the actual animal roaming area;
-// their rooted crops are sufficiently short to remain traversable and carry no extra economy yield.
-export function drawFarmCrop(p,x,y,z,side,seed){
-  const row=((seed>>>4)&1)?1:0,ry=row*Math.PI/2,leaf=seed%3===0;
-  p.at(x,y+.025,z,ry);
-  for(let j=-1;j<=1;j++){
-    const dz=j*.27;
-    p.put('blob',0,.018,dz,.88,.075,.218,side?'#4d3835':'#8b633a');
-    for(let i=-1;i<=1;i++){
-      const dx=i*.28+Math.sin(seed+i*31+j*13)*.035,h=.15+.06*Math.sin(seed+i*11+j*17);
+// Low cultivation in the actual pasture crop reservation. Render the whole
+// contiguous bed, not repeated tiles. Tapered irregular furrows and real little
+// stalks/leaves/spores remain underneath feet and consume no simulation resources.
+export function drawFarmBed(p,cells,side,seed,height,wearAt){
+  if(!cells.length)return;
+  const xs=cells.map(c=>c.x),zs=cells.map(c=>c.z),minX=Math.min(...xs),maxX=Math.max(...xs),minZ=Math.min(...zs),maxZ=Math.max(...zs);
+  const cx=(minX+maxX)/2,cz=(minZ+maxZ)/2,w=maxX-minX+1,l=maxZ-minZ+1;
+  const alongX=w>l||(w===l&&seed%2===0),a=alongX?Math.PI/2:0,L=alongX?w:l,B=alongX?l:w;
+  const random=i=>Math.abs(Math.sin(seed*.017+i*13.73)*43758.52)%1;
+  const dirt=side?'#59473b':'#947247',dark=side?'#463733':'#785c3c',light=side?'#72604b':'#ab8955';
+  const y=height(cx,cz)+.025;
+  // A dark, irregular contiguous footprint gives furrows context without a
+  // plastic rectangular mat or repeating square tile seams.
+  p.at(cx,y,cz,a);
+  p.put('blob',0,0,0,B*.91,.035,L*.92,dirt)
+    .put('blob',-.12,.008,-L*.18,B*.76,.032,L*.67,dark)
+    .put('blob',.14,.006,L*.20,B*.77,.029,L*.63,dirt);
+  const rows=Math.max(2,Math.floor(B/.42)),step=B/(rows+1);
+  for(let row=0;row<rows;row++){
+    const offset=-B/2+step*(row+1),sway=(random(row+1)-.5)*.065;
+    const trim=.15+random(row*7+11)*.14,length=L-trim*2;
+    // Low raised rounded ridges, narrow enough not to dominate the ground colour.
+    p.at(cx,y+.005,cz,a);
+    p.put('blob',offset,0,sway,step*.64,.035,length,light)
+      .put('blob',offset+.05,.012,sway-.04,step*.42,.027,length*.94,dirt);
+    const count=Math.max(3,Math.floor(length/.24));
+    for(let j=0;j<count;j++){
+      const q=row*29+j*7,localX=offset+(random(q+1)-.5)*.105,localZ=-length*.5+(j+.5)*length/count+(random(q+3)-.5)*.07+sway;
+      const x=cx+localX*Math.cos(a)+localZ*Math.sin(a),z=cz-localX*Math.sin(a)+localZ*Math.cos(a);
+      const wear=wearAt(x,z);
+      if(random(q+12)<wear*.68+.035)continue; // a genuinely picked-over patch gets bare gaps
+      const py=height(x,z)+.030,turn=a+(random(q+7)-.5)*1.1,h=.17+random(q+2)*.15;
+      p.at(x,py,z,turn);
       if(side){
-        p.put('blob',dx,h*.72,dz,.13,h*.85,.13,'#a38b71').put('blob',dx,h+.034,dz,.24,.10,.22,(seed+i+j)%3===0?'#765347':'#8d724d');
-      }else if(leaf){p.put('blob',dx,.10,dz,.22,.19,.20,'#547d39').put('blob',dx+.035,.14,dz,.13,.11,.12,'#90aa49');}
-      else{p.box(dx,h*.53,dz,.035,h,.035,'#896c36').put('blob',dx,h+.025,dz,.094,.13,.076,(seed+j)%2?'#c9a852':'#dbc165');}
+        const r=.09+random(q+9)*.065,mush=('#917653');
+        p.put('drum',0,h*.35,0,.036,h*.73,.04,'#a48b70')
+          .put(random(q+4)>.52?'cone':'blob',0,h*.73,0,r*1.7,.075+r*.26,r*1.50,random(q+6)>.65?'#74523f':mush);
+        if(random(q+10)>.62)p.put('blob',.065,.054,-.043,.085,.067,.075,'#695245');
+      }else if((row+seed)%3===0){
+        // Compact broad-leaf greens, three angled lobes instead of spherical dots.
+        p.put('blob',-.045,.055,0,.15,.055,.086,'#486c34',0,.26)
+          .put('blob',.04,.061,.02,.14,.06,.09,'#688e42',0,-.40)
+          .put('blob',0,.087,-.041,.085,.080,.15,'#7a9b4a',0,.25);
+      }else{
+        // Individual jointed grain stalks with elongated seed heads and swept leaf.
+        const lean=(random(q+8)-.5)*.48;
+        p.box(0,h*.46,0,.021,h*.93,.020,'#94763c',0,0,lean)
+          .put('cone',-h*.31*lean,h*.94,0,.046,.112,.038,random(q+5)>.5?'#dfc478':'#c9a354',0,0,lean);
+        if(random(q+6)>.34)p.box(.021,h*.49,0,.025,.11,.025,'#a59d55',0,0,-.64);
+      }
     }
+  }
+  // Scatter straw and worn dirt at bed ends, not bright artificial geometry.
+  for(let k=0;k<7;k++){
+    const dx=(random(k*17+1)-.5)*B*.87,dz=(k%2?1:-1)*(L*.43+random(k*17+7)*.035);
+    p.at(cx,y,cz,a);
+    p.box(dx,.018,dz,.10+random(k)*.09,.013,.02,side?'#6b5846':'#c0a06a',0,random(k+4)*6.28);
   }
 }
 
