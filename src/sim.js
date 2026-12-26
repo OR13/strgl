@@ -1,6 +1,7 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
 import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN } from './data.js';
 import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
+import { Wildlife } from './wildlife.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const SOLDIERS = ['melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy'];
@@ -11,7 +12,7 @@ const SPACING = 0.72; // room one soldier needs in a fighting line
 
 export class Sim {
   // rates: gathering multiplier per side. human: side index the player picks for, or -1.
-  constructor({ seed = 1, human = -1, rates = [1, 1] } = {}) {
+  constructor({ seed = 1, human = -1, rates = [1, 1], wildlife = true } = {}) {
     this.rand = rng(seed); this.human = human; this.map = makeMap(seed);
     this.time = 0; this.winner = -1; this.nextId = 1; this.version = 0;
     this.units = []; this.buildings = []; this.shots = []; this.fires = []; this.events = [];
@@ -35,6 +36,7 @@ export class Sim {
     }
     this.camps=CAMPS.map((c,i)=>({...c,id:i,cleared:false}));
     for(const c of this.camps) for(let i=0;i<(c.type==='troll'?2:3);i++) this.spawnCreep(c,i);
+    this.wild = wildlife ? new Wildlife(this, seed) : null; // deer, rabbits, birds and fish: see wildlife.js
   }
 
   spawnCreep(c,i){
@@ -303,7 +305,7 @@ export class Sim {
 
   // ---------- main loop ----------
   step(dt = R.tick) {
-    if (this.winner >= 0) { this.time += dt; for (const u of this.units) { u.px = u.x; u.py = u.y; u.moving = 0; u.flash = 0; } for (const b of this.buildings) b.flash = 0; this.stepShots(dt); this.stepFires(dt); return; }
+    if (this.winner >= 0) { this.time += dt; for (const u of this.units) { u.px = u.x; u.py = u.y; u.moving = 0; u.flash = 0; } for (const b of this.buildings) b.flash = 0; this.stepShots(dt); this.stepFires(dt); if (this.wild) this.wild.step(dt); return; }
     this.time += dt;
     for (const S of this.sides) {
       S.grain += dt * this.buildings.filter(b=>b.s===S.s && b.type==='farm' && b.done && b.hp>0).length * (this.active(S.s,'t1') ? 1.5 : 1.2);
@@ -319,6 +321,7 @@ export class Sim {
     for (const b of this.buildings) if (b.hp > 0) this.stepBuilding(b, dt);
     this.stepShots(dt); this.stepFires(dt);
     this.reap(); this.stepAnimals(dt);
+    if (this.wild) this.wild.step(dt);
   }
 
   launchWave() {

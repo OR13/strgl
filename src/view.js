@@ -1,7 +1,8 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal } from './models.js';
+import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal, treeTop } from './models.js';
+import { drawWildlife, wildEvent } from './wildview.js';
 import { W, H, TREE, idx, rng, distToLane, riverX, riverHalf, LANES } from './map.js';
 import { GOOD, RULES } from './data.js';
 
@@ -76,10 +77,12 @@ export class View {
   // Trees and bridges only change when lumber is felled.
   plant() {
     const { cells, seed } = this.sim.map, p = this.fpen, r = rng(seed + 77);
+    this.tops = new Map(); // cell -> where the top of its tree really is, for perching birds
     for (let y = -PAD; y < H + PAD; y++) for (let x = -PAD; x < W + PAD; x++) {
       const a = r(), b = r(), c = r(), d = r(), out = x < 0 || y < 0 || x >= W || y >= H;
       if (out ? Math.abs(x + 0.5 - riverX(y)) < riverHalf + 1 || a < 0.12 : cells[idx(x, y)] !== TREE) continue;
       drawTree(p, x + 0.5 + (b - 0.5) * 0.45, y + 0.5 + (c - 0.5) * 0.45, d * 6.28, a * 0.999, blightAt(x, y) + (d - 0.5) * 0.4, 0);
+      if (!out) this.tops.set(idx(x, y), [x + 0.5 + (b - 0.5) * 0.45, treeTop(a * 0.999, blightAt(x, y) + (d - 0.5) * 0.4), y + 0.5 + (c - 0.5) * 0.45]);
     }
     for (const L of LANES) {
       let y = L[2][1]; const x = riverX(y); p.at(x, 0, y);
@@ -162,6 +165,7 @@ export class View {
       case 'drill': for (let i = 0; i < 4; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.4, y: 1.3 + i * 0.12, z: e.y + 0.2, vy: 1.1, life: 0.6, c: e.unit === 'wizard' ? '#ff9a3a' : '#fff0a0', k: 'glow', size: 0.08 }); break;
       case 'chop': this.burst(2, e.x, 0.8, e.y, 1.5, { c: e.gold ? '#fcc84a' : '#cba56b', life: 0.4, size: 0.08 }); break;
       case 'timber': this.burst(12, e.x, 1, e.y, 1.8, { c: '#6fa548', life: 0.8 }); this.plant(); break;
+      default: wildEvent(this, e);
     }
   }
 
@@ -212,6 +216,7 @@ export class View {
       const x = lerp(a.px, a.x, alpha), z = lerp(a.py, a.y, alpha); let turn = a.dir - (a.face ??= a.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); a.face += turn * Math.min(1, dt * 8);
       drawAnimal(p, a, x, 0, z, a.face, t);
     }
+    if (sim.wild) drawWildlife(this, sim.wild, p, alpha, dt, t, lamps);
     // Units
     for (const u of sim.units) {
       const x = lerp(u.px, u.x, alpha), z = lerp(u.py, u.y, alpha), i = idx(Math.max(0, Math.min(W - 1, x | 0)), Math.max(0, Math.min(H - 1, z | 0)));

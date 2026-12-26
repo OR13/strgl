@@ -364,6 +364,8 @@ export function drawMine(p, m, s, t) {
   const g = Math.sin(t * 3 + s) > 0.6; p.box(-0.7, 0.75, 0.75, 0.26, 0.22, 0.2, '#e8a92c').box(0.75, 0.6, 0.72, 0.3, 0.24, 0.24, '#fcc84a').box(0.2, 1.3, 0.4, 0.24, 0.2, 0.24, '#e8a92c'); if (g) p.glow(0.75, 0.74, 0.8, 0.1, 0.1, 0.1, '#fff0a0');
 }
 
+// Height of the top of the tree drawTree makes from the same arguments: where a bird perches.
+export function treeTop(k, blight) { const s = 0.85 + k * 0.4; return s * (blight < 0.5 ? (k > 0.45 ? 2.1 : 1.72) : k > 0.4 ? (k > 0.72 ? 1.78 : 1.12) : 1.86); }
 // Trees blend from summer green to blasted snags as x crosses the river.
 export function drawTree(p, x, z, ry, k, blight, y) {
   p.at(x, y, z, ry, 0.85 + k * 0.4);

@@ -2,7 +2,8 @@
 import assert from 'node:assert/strict';
 import { Sim } from '../src/sim.js';
 import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN } from '../src/data.js';
-import { W, H, idx, PLOTS } from '../src/map.js';
+import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf } from '../src/map.js';
+import { WILD, bankOf } from '../src/wildlife.js';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const run = (g, secs) => { for (let i = 0; i < secs * 20 && g.winner < 0; i++) { g.step(); g.events.length = 0; } return g; };
@@ -369,6 +370,112 @@ const tests = {
     const workers=g.units.filter(u=>u.s===0&&u.type==='worker');g.assignRepairs(S,workers,[b]);assert.equal(workers.filter(u=>u.state==='repair').length,2);
     const worker=workers.find(u=>u.state==='repair');worker.x=b.x+b.w+.4;worker.y=b.y+b.h/2;g.repairBuilding(worker,1);assert.ok(Math.abs(b.hp-hp-REPAIR.hpPerSecond*1.5)<1e-6);
   },
+  'wildlife rolls its own dice and never changes a battle'() {
+    const f=o=>{const g=run(new Sim({seed:9,...o}),160);return JSON.stringify([g.units.map(u=>[u.x,u.y,u.hp]),g.sides.map(S=>[S.gold,S.wood,S.grain,S.gems]),g.buildings.map(b=>[b.type,b.hp])]);};
+    assert.equal(f({}),f({wildlife:false}),'the woods changed the war');
+    const a=run(new Sim({seed:4}),60).wild,b=run(new Sim({seed:4}),60).wild,pos=w=>JSON.stringify([w.prey,w.birds,w.fish].map(l=>l.map(x=>[x.id,x.x,x.y])));assert.equal(pos(a),pos(b),'same seed, same woods');
+    assert.equal(new Sim({seed:4,wildlife:false}).wild,null);
+  },
+  'deer and rabbits are a persistent population living in real forest'() {
+    for(const seed of [5,23]){
+      const g=new Sim({seed});g.waveAt=1e9;const w=g.wild,c=g.map.cells,ids=w.prey.map(a=>a.id).join();
+      for(const b of [0,1])for(const k of ['deer','rabbit']){assert.ok(w.count(b,k)>=2,`${k} on bank ${b}: ${w.count(b,k)}`);assert.ok(w.count(b,k)<=w.capacity(b,k));}
+      assert.equal(w.count(0,'deer'),w.count(1,'deer'));assert.equal(w.count(0,'rabbit'),w.count(1,'rabbit'));
+      for(const a of w.prey){assert.equal(c[idx(a.hx|0,a.hy|0)],TREE,'home is not in the woods');assert.ok(w.cover[idx(a.x|0,a.y|0)]<=1,'founded away from cover');}
+      const walked=new Map(),seen=new Map();
+      for(let i=0;i<150*20;i++){
+        g.step();g.events.length=0;
+        for(const a of w.prey){
+          const K=WILD[a.kind],d=Math.hypot(a.x-a.px,a.y-a.py),i=idx(a.x|0,a.y|0);
+          assert.ok(d<=K.run*.05+1e-9,a.kind+' jumped '+d.toFixed(3));
+          assert.ok(c[i]!==WATER&&!g.block[i]&&!g.map.bridge[i],a.kind+' is in water, on a bridge or inside a building');
+          assert.equal(bankOf(a.x,a.y),a.bank,'crossed the river');assert.ok(w.cover[i]<=5,a.kind+' strayed '+w.cover[i]+' cells from any tree');
+          assert.equal(a.hidden,c[i]===TREE,'hidden means standing under a real tree');
+          walked.set(a.id,(walked.get(a.id)||0)+d);const s=seen.get(a.id)||seen.set(a.id,[0,0]).get(a.id);s[a.hidden?0:1]++;
+        }
+      }
+      assert.equal(w.prey.map(a=>a.id).join().slice(0,ids.length),ids,'the founding animals are still the same animals');
+      for(const a of w.prey)if(walked.has(a.id)&&a.age>150)assert.ok(walked.get(a.id)>1.5,a.kind+' never moved');
+      const all=[...seen.values()];assert.ok(all.some(s=>s[0]>100)&&all.some(s=>s[1]>100),'nobody was ever both under the trees and out in the open');
+      assert.ok(g.units.every(u=>u.type!=='deer'&&u.type!=='rabbit'),'wildlife must not be units');
+    }
+  },
+  'prey bolt from anyone who comes near and shelter under real trees'() {
+    const g=new Sim({seed:5}),w=g.wild,c=g.map.cells,K=WILD.deer,deer=w.prey.find(a=>a.kind==='deer'&&a.bank===0),man=g.units.find(u=>u.s===0&&u.type==='worker');
+    w.prey=[deer];
+    // Stand the deer on open ground beside its wood and walk a peasant up to it.
+    let spot=null;for(let y=1;y<H-1&&!spot;y++)for(let x=1;x<26&&!spot;x++)if(g.open(x,y)&&g.open(x-1,y)&&g.open(x-2,y)&&w.cover[idx(x,y)]===1&&g.map.lane[idx(x,y)]>3)spot=[x+.5,y+.5];
+    assert.ok(spot,'no forest edge on this map');
+    Object.assign(deer,{x:spot[0],y:spot[1],px:spot[0],py:spot[1],state:'graze',wait:99,hidden:false,threat:null});
+    for(const u of g.units){u.x=60;u.y=30;} man.x=spot[0]-K.scare-1.2;man.y=spot[1];
+    for(let i=0;i<8;i++)w.step(.05);assert.equal(deer.state,'graze','a deer bolted from someone '+(K.scare+1.2)+' away');
+    man.x=spot[0]-2;const from=Math.hypot(deer.x-man.x,deer.y-man.y);let top=0;
+    for(let i=0;i<4;i++)w.step(.05);assert.equal(deer.state,'flee','the deer ignored a peasant two steps away');
+    for(let i=0;i<120&&deer.state==='flee';i++){w.step(.05);top=Math.max(top,Math.hypot(deer.x-deer.px,deer.y-deer.py));}
+    assert.equal(deer.state,'hide');assert.ok(deer.hidden&&c[idx(deer.x|0,deer.y|0)]===TREE,'it did not reach the trees');
+    assert.ok(Math.hypot(deer.x-man.x,deer.y-man.y)>from+1,'it did not get away');assert.ok(top<=K.run*.05+1e-9&&top>K.walk*.05*2,'it ran at '+(top*20).toFixed(2));
+    // Under the canopy it holds still for someone who would have sent it running in the open, and comes out when they leave.
+    const d=Math.hypot(deer.x-man.x,deer.y-man.y),k=(K.scare*.7)/d;man.x=deer.x+(man.x-deer.x)*k;man.y=deer.y+(man.y-deer.y)*k;
+    const at=[deer.x,deer.y];for(let i=0;i<60;i++)w.step(.05);assert.deepEqual([deer.x,deer.y],at,'a hidden deer broke cover');assert.equal(deer.state,'hide');
+    man.x=60;man.y=30;for(let i=0;i<20*40&&deer.state==='hide';i++)w.step(.05);assert.notEqual(deer.state,'hide','it never came back out');
+  },
+  'woods carry only what their trees support; stock is born or walks in'() {
+    const g=new Sim({seed:5}),w=g.wild,c=g.map.cells;for(const u of g.units){u.x=60;u.y=30;}
+    const stepTo=t=>{while(g.time<t){g.time+=.05;w.step(.05);}},rab=()=>w.prey.filter(a=>a.kind==='rabbit'&&a.bank===0);
+    const n0=w.prey.length;stepTo(200);assert.equal(w.prey.length,n0,'a full wood grew');
+    // Two taken: the rest breed back one at a time, each born small beside a living mother.
+    const gone=rab().slice(0,2);w.prey=w.prey.filter(a=>!gone.includes(a));const known=new Set(w.prey.map(a=>a.id));let births=0;
+    const until=g.time+WILD.rabbit.breed*3.2;
+    while(g.time<until){g.time+=.05;const before=w.prey.length;w.step(.05);for(const a of w.prey)if(!known.has(a.id)){known.add(a.id);births++;const m=w.prey.find(x=>x.id===a.mother);assert.ok(m&&a.age<.1&&Math.hypot(a.x-m.x,a.y-m.y)<.1&&m.kind==='rabbit'&&m.age>=WILD.rabbit.grow,'a rabbit appeared from nowhere');assert.ok(w.prey.length-before===1);}}
+    assert.equal(births,2,'births: '+births);assert.equal(rab().length,w.capacity(0,'rabbit'));
+    // Hunted out: nothing is born. One wanderer at a time walks in from the edge of the map, from under the trees.
+    w.prey=w.prey.filter(a=>!(a.kind==='rabbit'&&a.bank===0));const t0=g.time;let first=null;
+    while(g.time<t0+WILD.migrate*2.5&&rab().length<2){g.time+=.05;w.step(.05);if(!first&&rab().length)first={...rab()[0],at:g.time};}
+    assert.ok(first,'nothing ever wandered in');assert.ok(first.x<.5||first.y<.5||first.y>H-.5,'it did not come from the map edge: '+first.x+','+first.y);assert.ok(first.hidden&&!first.mother);
+    assert.ok(rab().length===2&&g.time-first.at>WILD.migrate*.7,'wanderers arrive one at a time');
+    // Fell the forest and the bank carries nothing more.
+    for(let i=0;i<c.length;i++)if(c[i]===TREE&&bankOf(i%W+.5,((i/W)|0)+.5)===0&&i%7){c[i]=OPEN;g.wood.delete(i);} g.changed();w.step(.05);
+    assert.ok(w.capacity(0,'rabbit')<2,'capacity '+w.capacity(0,'rabbit'));const n=rab().length;stepTo(g.time+300);assert.ok(rab().length<=n,'rabbits bred in a felled wood');
+    assert.ok(w.prey.length<=2*(WILD.deer.cap+WILD.rabbit.cap));
+  },
+  'fish keep to the river and leap only over open water'() {
+    const g=new Sim({seed:5,wildlife:true}),w=g.wild,c=g.map.cells;g.waveAt=1e9;let leaps=0,under=0,rings=0;
+    assert.equal(w.fish.length,WILD.fish);const ids=w.fish.map(f=>f.id).join();
+    for(let i=0;i<240*20;i++){
+      const had=w.ripples.length,were=w.fish.map(f=>!!f.jump);g.step();g.events.length=0;
+      w.fish.forEach((f,k)=>{
+        const cell=idx(f.x|0,f.y|0);assert.ok(Math.abs(f.x-riverX(f.y))<riverHalf&&f.y>0&&f.y<H,'a fish left the river');
+        assert.ok(c[cell]===WATER||g.map.bridge[cell],'a fish is on land');assert.ok(Math.hypot(f.x-f.px,f.y-f.py)<.12,'a fish jumped position');assert.ok(Math.abs(f.alt-f.palt)<.2||!f.jump===were[k]);
+        if(f.jump){assert.equal(c[cell],WATER,'a fish leapt through a bridge');assert.ok(f.alt>=0&&f.alt<1);if(!were[k]){leaps++;assert.ok(w.ripples.some(r=>r.age<.06&&Math.hypot(r.x-f.px,r.y-f.py)<.2),'no ring where it left the water');}}
+        else{assert.equal(f.alt,-1);if(g.map.bridge[cell])under++;if(were[k])assert.ok(w.ripples.some(r=>r.age<.06&&Math.hypot(r.x-f.x,r.y-f.y)<.01),'no ring where it landed');}
+      });
+      rings+=Math.max(0,w.ripples.length-had);assert.ok(w.ripples.length<=WILD.ripples);for(const r of w.ripples)assert.equal(c[idx(r.x|0,r.y|0)],WATER);
+    }
+    assert.ok(leaps>=8,'leaps: '+leaps);assert.ok(rings>=leaps*2-WILD.fish,'rings '+rings+' for '+leaps+' leaps');assert.ok(under>0,'no fish ever swam under a bridge');assert.equal(w.fish.map(f=>f.id).join(),ids);
+  },
+  'birds perch on real trees, forage on open ground and fly between them'() {
+    const g=new Sim({seed:5}),w=g.wild,c=g.map.cells;g.waveAt=1e9;const seen=new Set(),ids=w.birds.map(b=>b.id).join();let landings=0;
+    assert.equal(w.birds.length,WILD.birds*2);
+    for(let i=0;i<200*20;i++){
+      const was=w.birds.map(b=>b.state);g.step();g.events.length=0;
+      w.birds.forEach((b,k)=>{
+        seen.add(b.state);assert.ok(Math.hypot(b.x-b.px,b.y-b.py)<=.4,'a bird teleported '+Math.hypot(b.x-b.px,b.y-b.py).toFixed(2));assert.ok(Math.abs(b.alt-b.palt)<=.3&&b.alt>=0&&b.alt<4.5,'a bird changed height at once');
+        if(b.state==='perch'){assert.ok(c[b.perch]===TREE||g.time-0<1e9&&b.wait<=0,'perched on nothing');assert.equal(b.x,b.perch%W+.5);assert.equal(b.grip,1);assert.equal(b.alt,WILD.perch);if(was[k]==='fly')landings++;}
+        if(b.state==='forage'){const i=idx(b.x|0,b.y|0);assert.ok(c[i]===OPEN&&!g.block[i],'foraging somewhere it cannot stand');assert.ok(b.alt<.01||was[k]==='fly'||b.alt<b.palt);assert.equal(bankOf(b.x,b.y),b.bank);}
+        if(b.state==='fly'&&was[k]!=='fly')assert.ok(b.alt<=b.palt+.3);
+      });
+    }
+    assert.deepEqual([...seen].sort(),['fly','forage','perch']);assert.ok(landings>10,'landings: '+landings);assert.equal(w.birds.map(b=>b.id).join(),ids);
+    // Fell the tree under a perched bird: it flies to another real tree, at flying speed.
+    const b=w.birds.find(b=>b.state==='perch');assert.ok(b);const old=b.perch;c[old]=OPEN;g.wood.delete(old);g.changed();b.wait=99;
+    w.step(.05);assert.equal(b.state,'fly');let n=0;while(b.state==='fly'&&n++<400){w.step(.05);assert.ok(Math.hypot(b.x-b.px,b.y-b.py)<=.4);}
+    assert.equal(b.state,'perch');assert.notEqual(b.perch,old);assert.equal(c[b.perch],TREE);
+    // Anyone walking up flushes a foraging bird into the trees.
+    const f=w.birds.find(b=>b.state==='perch'&&b.bank===0),man=g.units.find(u=>u.type==='worker'&&u.s===0);let spot=null;
+    for(let y=2;y<H-2&&!spot;y++)for(let x=2;x<24&&!spot;x++)if(g.open(x,y)&&w.cover[idx(x,y)]===1)spot=[x+.5,y+.5];
+    Object.assign(f,{state:'forage',x:spot[0],y:spot[1],px:spot[0],py:spot[1],alt:0,palt:0,grip:0,perch:-1,wait:99,tx:null,peck:0});for(const u of g.units){u.x=60;u.y=30;}
+    for(let i=0;i<40;i++)w.step(.05);assert.equal(f.state,'forage');man.x=f.x+1.5;man.y=f.y;for(let i=0;i<5;i++)w.step(.05);assert.equal(f.state,'fly','a bird let a peasant walk up to it');
+  },
   'matches end'() { for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), 1800).winner >= 0); },
   'every asset url is versioned'() {
     const at = f => new URL('../' + f, import.meta.url), html = readFileSync(at('index.html'), 'utf8'), v = JSON.parse(readFileSync(at('package.json'), 'utf8')).version;
@@ -379,5 +486,6 @@ const tests = {
   'text is complete'() { for (const id in TECH) assert.ok(TECH[id].name.length === 2 && TECH[id].text.length === 2); },
 };
 let bad = 0;
-for (const [n, f] of Object.entries(tests)) { try { f(); console.log('ok   ' + n); } catch (e) { bad++; console.log('FAIL ' + n + '\n     ' + e.message); } }
+const only = process.argv[2]; // node tools/test.mjs wildlife: run only the tests whose name contains this
+for (const [n, f] of Object.entries(tests)) { if (only && !n.includes(only)) continue; try { f(); console.log('ok   ' + n); } catch (e) { bad++; console.log('FAIL ' + n + '\n     ' + e.message); } }
 process.exit(bad ? 1 : 0);
