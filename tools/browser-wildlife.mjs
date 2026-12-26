@@ -28,6 +28,9 @@ async function suite(name, opts) {
     await (touch ? page.tap('#sides [data-side="0"]') : page.click('#sides [data-side="0"]')); await page.waitForFunction(() => __strgl.sim.time > 0.2);
     await (touch ? page.tap('#menu') : page.click('#menu')); // pause the real loop: from here the match moves only when stepped
     await page.evaluate(() => { const t = document.querySelector('#title'); t.style.opacity = 0; t.style.pointerEvents = 'none'; __strgl.sim.waveAt = __strgl.sim.time + 900; });
+    // This fixture exercises the hunt itself, with a completed lodge; economy-fixture verifies the real paid construction path.
+    await page.evaluate(() => { const g = __strgl.sim; g.sides[0].tech.add('l1'); if (!g.hasLodge(0)) g.place(0, 'lodge', 0, true); });
+    assert.equal(await page.evaluate(() => __strgl.sim.hasLodge(0)), true);
     const Z = 9;
 
     await step('a villager hunts, butchers, carries the meat home and cooks it on a spit', async () => {

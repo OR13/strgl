@@ -128,7 +128,7 @@ async function suite(name, opts) {
       await shot('wave-workers');
     });
 
-    await step('a tower hits an enemy for 18 and never fires at a creep; ordinary soldiers still cannot wound one', async () => {
+    await step('a tower hits an enemy for 26 and never fires at a creep; ordinary soldiers still cannot wound one', async () => {
       const R = await page.evaluate(async () => {
         const g = __strgl.sim, fx = __fx; g.units = g.units.filter(u => u.s !== 0 || u.type === 'worker'); g.shots = [];
         const tower = fx.finished(0, 'tower'), tx = g.cx(tower), ty = g.cy(tower), troll = g.units.find(u => u.s === 2 && u.type === 'troll' && u.camp.x < 32); Object.assign(troll, { x: tx + 1.5, y: ty - 1, px: tx + 1.5, py: ty - 1 });
@@ -139,7 +139,7 @@ async function suite(name, opts) {
         const b = fx.finished(0, 'barracks'), sw = g.spawn(0, 'melee', b); sw.x = troll.x + 0.5; sw.y = troll.y; g.attack(sw, troll);
         return { ...seen, troll: troll.hp === troll.max, by: foe.by, base: (await import('./src/data.js')).BUILDINGS.tower.dmg, swordTarget: g.findTarget(sw) === troll };
       });
-      assert.equal(R.first, 18, 'first tower hit'); assert.equal(R.base, 18); assert.ok(R.atFoe >= 2, 'tower shots at the enemy: ' + R.atFoe); assert.equal(R.atCreep, 0); assert.equal(R.troll, true, 'a creep was wounded'); assert.equal(R.by, 0); assert.equal(R.swordTarget, false);
+      assert.equal(R.first, 26, 'first tower hit'); assert.equal(R.base, 26); assert.ok(R.atFoe >= 2, 'tower shots at the enemy: ' + R.atFoe); assert.equal(R.atCreep, 0); assert.equal(R.troll, true, 'a creep was wounded'); assert.equal(R.by, 0); assert.equal(R.swordTarget, false);
       await shot('tower');
     });
 
