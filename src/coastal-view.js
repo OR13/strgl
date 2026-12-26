@@ -12,7 +12,7 @@ function wake(p,x,z,dir,height,t,scale){
 export function drawSnake(p,a,coast,alpha,dt,t,ground,surface){
   const x=lerp(a.px,a.x,alpha),z=lerp(a.py,a.y,alpha),dir=turn(a,a.dir,dt),spine=coast.spine(a,17,.082);
   spine[0]={x,y:z};
-  const hide=a.state==='hide',base=hide?'#383b2e':'#62644a',stripe=hide?'#252b23':'#353a2d',belly='#a28c5a';
+  const hide=a.state==='hide',kind=a.id%3,base=kind===0?(hide?'#8e432d':'#e1763b'):kind===1?(hide?'#729041':'#b5c94b'):(hide?'#a38036':'#e5b94f'),stripe=kind===0?'#372932':'#23382c',belly=kind===0?'#d4a56d':'#ebcf83';
   // Gentle lateral muscular wave follows the body. Keep it slight so even a bank-side body stays inside its path.
   const bend=spine.map((q,i)=>{
     const before=spine[Math.max(0,i-1)],after=spine[Math.min(spine.length-1,i+1)];
