@@ -299,6 +299,16 @@ export function makeTerrain(seed) {
     // lies just below the water. Ships must not clip the edge of a narrow rock.
     T.seaStacks.some(S=>Math.abs(S.x-x)<.51&&Math.abs(S.z-z)<.51));
   T.sea = (x, z) => z > shoreY(x)&&!T.rockSea(x,z);
+  // The exposed cape is a continuous rock face right to the water, not a mountain with an artificial
+  // grassy collar. Its curved landward limit merges into the unaffected central beach or swamp.
+  T.rockCapeStrength=(x,z)=>{
+    const edge=Math.min(x,W-x),shore=shoreY(x);
+    if(edge>15||z<H-31)return 0;
+    if(z>shore&&T.rockSea(x,z))return 1;
+    const limit=9.25+.85*Math.sin(z*.23+p[3])+.42*Math.sin(z*.58+p[6]);
+    const exposed=(1-smooth(limit-.85,limit+1.45,edge))*smooth(H-31,H-19,z)*(1-smooth(shore+1.9,shore+3.7,z));
+    return Math.max(exposed,smooth(.25,1.25,T.coastalRelief(x,z)));
+  };
   T.beach = (x, z) => z > shoreY(x) - beachW(x);
   T.seaDepth = (x, z) => { const s = z - shoreY(x); return s < -1.2 ? 0 : s < 0 ? 0.35 * smooth(-1.2, 0, s) : Math.min(2.4, 0.35 + s * 0.45); };
   return T;
@@ -571,6 +581,7 @@ export function makeMap(seed) {
     lane[i] = d;
     if(terrain.rockSea(cx,cy)){cells[i]=ROCK;continue;} // emerged non-navigable sea stacks
     if (terrain.sea(cx, cy)) { cells[i] = WATER; continue; } // the open sea
+    if(terrain.rockCapeStrength(cx,cy)>.55){cells[i]=ROCK;continue;} // bare headland all the way to the waves
     if (riverDist(cx, cy) < 0) { if (d < 1.5 && !ruinZone(cx, cy)) bridge[i] = 1; else { cells[i] = WATER; if (d < 1.5) ruin[i] = 1; } continue; } // the stream; the decks over it, except the fallen low bridge's rubble
     if (onIsland(cx, cy) && Math.abs(cx - riverX(cy)) < bankHalf(cy)) {
       island[i] = 1;

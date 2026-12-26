@@ -239,8 +239,8 @@ export function backdropGeometry(T) {
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const x = x0 + i * s, z = z0 + j * s, k = (j * nx + i) * 3, n = Math.sin(x * 0.71 + z * 0.37) + Math.sin(x * 0.23 - z * 0.61 + 1.3);
     let y = groundY(T, x, z);
-    const m = T.mountain(x, z), evil = x > riverX(z);
-    if (m > 0.05){const rgb=mountainRGB(m,x,z,T.seed,n*.4);c.setRGB(rgb[0]/255,rgb[1]/255,rgb[2]/255,THREE.SRGBColorSpace);}
+    const m = T.mountain(x, z), evil = x > riverX(z),cape=T.rockCapeStrength?.(x,z)||0;
+    if (m > 0.05||cape>.2){const rgb=mountainRGB(Math.max(m,cape*3.5),x,z,T.seed,n*.4);c.setRGB(rgb[0]/255,rgb[1]/255,rgb[2]/255,THREE.SRGBColorSpace);}
     else if (T.sea(x, z)) c.copy(deep);
     else if (T.beach(x, z)) c.copy(sand).lerp(rot2,smooth(-2,11,x-riverX(z))*.88);
     else if (riverDist(x, z) < 1.2) c.copy(evil ? rot2 : pine2);
@@ -398,7 +398,7 @@ export function forest(p,map,stumps,treePos,block,ruinCells) {
         drawStump(p,cx,cz,d*6.28,a*.999,mix+(d-.5)*.4,Math.max(0,elevation));
       }
     }
-    const alpine= (out || (cells[idx(x,y)]===3)) && hillside>.65 && hillside<5.2 &&
+    const alpine= (out || (cells[idx(x,y)]===3)) && (T.rockCapeStrength?.(cx,cz)||0)<.25 && hillside>.65 && hillside<5.2 &&
       shoreDist(cx,cz)>1.2 && !T.beach(cx,cz) &&
       !T.flats.some(([fx,fz,fr])=>Math.hypot(cx-fx,cz-fz)<fr+1.3) &&
       a < .30*(.36+.64*Math.sin(cx*.49+cz*.44+seed)**2) &&
@@ -668,9 +668,9 @@ export class View {
           if(floor>.3||rim>.5)turf=128;
         }
         // High rocky range, warm estuary sand, and a garden lawn where the gate opens.
-        const high=T.mountain(x,y);
+        const high=T.mountain(x,y),cape=T.rockCapeStrength(x,y);
         if(high>.2){c=mix(c,mountainRGB(high,x,y,map.seed,detail+(q-.5)*.8),smooth(.1,1.4,high));turf=128;}
-        else if(T.beach(x,y)){
+        else if(T.beach(x,y)&&cape<.55){
           const blend=smooth(0,2,y-(T.shoreY(x)-T.beachW(x))), bog=smooth(-2,11,x-riverX(y));
           const coastY=T.shoreY(x),delta=y-coastY,wetPatch=habitat+tuft*.18+Math.sin(x*.35-y*.9)*.18;
           const mats=marshProfile(x,map.seed),wrack=.68*Math.sin(x*1.1+delta*2.6)+.32*Math.sin(x*.42-delta*3.3);
@@ -681,6 +681,12 @@ export class View {
             c=mix(c,pick(wrack > .22?slime:swamp,k),saturated*.70);
           }
           turf=180;
+        }
+        if(cape>.015){
+          const shoreGap=Math.abs(y-T.shoreY(x)),wet=1-smooth(.15,2.3,shoreGap);
+          const bedrock=mountainRGB(Math.max(3.6,high),x,y,map.seed,detail+(q-.5)*.65);
+          const exposed=bedrock.map(v=>Math.round(v*(1-.18*wet)));
+          c=mix(c,exposed,smooth(.015,.67,cape));if(cape>.35)turf=128;
         }
         for(const side of [0,1]){
           const keep=this.sim.sides[side].keep,cx=keep.x+keep.w*.5,cz=keep.y+keep.h*.5,dx=Math.abs(x-cx),dz=Math.abs(y-cz),rad=Math.hypot(dx,dz);

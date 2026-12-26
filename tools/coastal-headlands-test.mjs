@@ -19,5 +19,12 @@ for(let seed=1;seed<=60;seed++){
  for(let x=20;x<W-20;x++)assert.ok(N.pass(x+.5,N.height-1.5),'main ocean remains open');
  assert.ok(T.shoreY(.5)-T.shoreY(14)>1.6&&T.shoreY(W-.5)-T.shoreY(W-14)>1.6,'rounded headlands beyond central beach');
  assert.ok(g.map.terrain.flank(.65,T.shoreY(.65)-.8)>.6,'mountain slopes meet ocean');
+ for(const edge of [1.5,3.5,5.5])for(const x of [edge,W-edge]){
+   const z=T.shoreY(x);
+   assert.ok(T.rockCapeStrength(x,z-.75)>.85&&T.rockCapeStrength(x,z+.75)>.85,'bare rock continues through wet waterline');
+   const y=Math.floor(z-.75);if(y<H&& !T.sea(x,y+.5))assert.equal(g.map.cells[idx(x|0,y)],ROCK,'no grass/sand or trees in exposed cape');
+ }
+ assert.equal(T.rockCapeStrength(25,T.shoreY(25)-.75),0,'good central beach unaffected');
+ assert.equal(T.rockCapeStrength(W-25,T.shoreY(W-25)-.75),0,'evil central swamp unaffected');
 }
 console.log('60 coasts: '+stacks+' terrain sea stacks; '+rockCells+' actual blocked rocky cells. Both harbors and the shipping channel remain navigable.');
