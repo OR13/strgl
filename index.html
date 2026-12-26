@@ -45,26 +45,23 @@
     <section class="menu-page" id="menu-home" data-page="home" aria-label="Main menu">
       <h1>strgl</h1>
       <p id="lead">The towns run themselves. Tap your buildings to choose what they learn.</p>
-      <button id="resume" hidden>Resume battle</button>
-      <button id="setup-open" class="menu-primary">Play / choose side</button>
-      <button id="watch-main">Just watch</button>
-      <button id="settings-open">Settings</button>
-      <button id="guide-open" aria-haspopup="dialog">Guide <span>Research · Recruiting · Heroes</span></button>
-    </section>
-    <section class="menu-page" id="menu-setup" data-page="setup" aria-label="Game setup" hidden>
-      <header class="menu-heading"><button type="button" class="menu-back" data-menu-home>Back</button><h2>Game setup</h2></header>
-      <p id="setup-hint">Choose a difficulty and a faction, or simply watch.</p>
-      <h3>Difficulty</h3>
-      <div id="diff" role="radiogroup" aria-label="Difficulty">
-        <button role="radio" data-rate="0.75">Easy</button><button role="radio" data-rate="1">Normal</button><button role="radio" data-rate="1.3">Hard</button>
-      </div>
-      <h3>Faction</h3>
-      <div id="sides">
+      <div id="sides" role="group" aria-label="Choose faction">
         <button data-side="0" class="good"><b>Good</b><span>Friendships and harmony</span><span class="act" hidden></span></button>
         <button data-side="1" class="evil"><b>Evil</b><span>Violence and pain</span><span class="act" hidden></span></button>
       </div>
-      <p id="match-note" hidden>Take either side or watch without restarting. Difficulty applies on restart.</p>
-      <div class="match-actions"><button id="watch">Just watch</button><div class="watch-speed" role="group" aria-label="Battle speed"><button data-speed="0" aria-label="Pause">Ⅱ</button><button data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button></div><button id="restart" hidden>Restart: new match</button></div>
+      <div class="menu-links"><button id="setup-open">Difficulty</button><button id="settings-open">Settings</button></div>
+      <button id="guide-open" aria-haspopup="dialog">Guide <span>Research · Recruiting · Heroes</span></button>
+      <div class="menu-match" hidden><button id="resume" hidden>Resume battle</button><button id="restart" hidden>Restart: new match</button></div>
+      <div class="watch-speed" role="group" aria-label="Battle speed"><button data-speed="0" aria-label="Pause">Ⅱ</button><button data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button></div>
+      <button id="watch">Just watch</button>
+    </section>
+    <section class="menu-page" id="menu-setup" data-page="setup" aria-label="Difficulty" hidden>
+      <header class="menu-heading"><button type="button" class="menu-back" data-menu-home>Back</button><h2>Difficulty</h2></header>
+      <p id="setup-hint">Choose the opposing town's difficulty.</p>
+      <div id="diff" role="radiogroup" aria-label="Difficulty">
+        <button role="radio" data-rate="0.75">Easy</button><button role="radio" data-rate="1">Normal</button><button role="radio" data-rate="1.3">Hard</button>
+      </div>
+      <p id="match-note" hidden>Difficulty applies on restart.</p>
     </section>
     <section class="menu-page" id="menu-settings" data-page="settings" aria-label="Settings" hidden>
       <header class="menu-heading"><button type="button" class="menu-back" data-menu-home>Back</button><h2>Settings</h2></header>

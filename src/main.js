@@ -53,7 +53,7 @@ function endLoading() {
   loadScreen.hidden = true;
   $('#title').inert = false;
   then = null; acc = 0; // discard both the load time and any paused frame debt
-  (menuUp() ? $('#setup-open') : $('#menu')).focus({ preventScroll:true });
+  (menuUp() ? $('#sides button') : $('#menu')).focus({ preventScroll:true });
 }
 loadScreen.focus({ preventScroll:true });
 await showStage(0);
@@ -165,24 +165,24 @@ const live = () => started && !over;
 // while one is under way they take over, switch or hand back a side of that same battle, and only Restart starts anew.
 function labelMenu() {
   const on = live();
-  $('#resume').textContent=on && me < 0 ? 'Resume watching' : 'Resume battle';
-  $('#watch-main').hidden = on && me < 0; // the Resume button already offers the same action while spectating
-  $('#setup-open').textContent=on?'Game setup / switch side':'Play / choose side';
-  $('#setup-hint').textContent=on?'Switch sides or watch without resetting the match.':'Choose a difficulty and a faction, or simply watch.';
+  $('#resume').hidden = !on || me < 0;
+  $('#restart').hidden = !started;
+  $('.menu-match').hidden = !started;
+  $('#setup-hint').textContent='Choose the opposing town’s difficulty.';
   for (const b of $$('#sides button')) {
     const s = +b.dataset.side, n = FACTIONS[s].name, act = b.querySelector('.act');
     act.hidden = !on; act.textContent = !on ? '' : me === s ? `You control ${n} · Resume` : me < 0 ? `Take control: ${n}` : `Switch to ${n}`;
     b.classList.toggle('current', on && me === s); b.setAttribute('aria-pressed', String(on && me === s));
     b.setAttribute('aria-label', act.textContent || `New match as ${n}`);
   }
-  const w = $('#watch'); w.textContent = !on ? 'Just watch' : me < 0 ? 'Watching both · Resume' : 'Watch both';
+  const w = $('#watch'); w.textContent = !on ? 'Just watch' : me < 0 ? 'Resume watching' : 'Just watch';
   w.setAttribute('aria-pressed', String(on && me < 0));
   $('#match-note').hidden = !on;
 }
 function resume() { $('#title').classList.remove('open'); $('#field').inert = false; acc = 0; }
 // Opening the menu freezes the battle at the tick it has reached (the speed setting itself is left alone, so Resume
 // restores exactly what was running, a pause included); leftover frame time is dropped so nothing catches up later.
-function openMenu(text) { cancelPower(); radial.close(); menuNav.show(); acc=0; $('#title').classList.add('open'); $('#resume').hidden=!started||over; $('#restart').hidden=!started; labelMenu(); $('#field').inert=true; if(text) $('#lead').textContent=text; }
+function openMenu(text) { cancelPower(); radial.close(); menuNav.show(); acc=0; $('#title').classList.add('open'); labelMenu(); $('#field').inert=true; if(text) $('#lead').textContent=text; }
 
 const host = (s, id) => FACTIONS[s].buildings[TECH[id].at];
 // ---------- HUD ----------
@@ -301,7 +301,7 @@ $('#restart').onclick = () => begin(me, true);
 $('#guide-open').onclick = () => openGuide(Math.max(0, me));
 for (const s of [0, 1]) $('#orb' + s).onclick = () => { if (started && !over) openGuide(s, 'research'); };
 const choose = side => { if (loading) return; if (!live()) return begin(side); takeControl(side); resume(); }; // live: same battle, resumed at the selected speed
-$$('#sides button').forEach(b => b.onclick = () => choose(+b.dataset.side)); for (const id of ['#watch', '#watch-main']) $(id).onclick = () => choose(-1);
+$$('#sides button').forEach(b => b.onclick = () => choose(+b.dataset.side)); $('#watch').onclick = () => choose(-1);
 
 // A press that stays put is a tap, and a tap on a building opens its radial. Anything that travels past the
 // slop, lasts too long or involves a second finger is camera movement and never opens anything.

@@ -112,7 +112,7 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 #diff { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 #settings { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; } #settings button { display: block; margin: 0; font-size: 18px; }
 .match-actions { display: flex; justify-content: center; gap: 8px; }
-#resume[hidden], #watch-main[hidden], #restart[hidden], #match-note[hidden], #sides .act[hidden] { display: none; }
+#resume[hidden], .menu-match[hidden], #restart[hidden], #match-note[hidden], #sides .act[hidden] { display: none; }
 #sides .act { display: block; margin-top: 6px; font-weight: 700; } #sides button.current { outline: 3px solid #ffe08a; outline-offset: 2px; }
 #match-note { margin: 2px 0 0; font-size: 15px; opacity: .85; text-align: center; }
 
@@ -379,8 +379,8 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 .menu-heading .menu-back { min-height:42px; min-width:64px; padding:6px 10px; font-size:18px; }
 .menu-page h3 { margin:5px 0 2px; font:400 20px/1.1 Jersey; color:var(--dim); text-align:left; padding:0 2px; }
 #setup-hint { font-size:18px; line-height:1.2; margin:0; }
-#menu-setup #sides button { min-height:94px; }
-#menu-setup #sides span { font-size:17px; }
+#menu-home #sides button { min-height:84px; }
+#menu-home #sides span { font-size:17px; }
 #menu-setup #diff button { min-height:40px; }
 #menu-settings #settings { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; }
 #menu-settings #settings > h3,#music-caption { grid-column:1/-1; }
@@ -400,7 +400,7 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
  #menu-settings #settings > button#follow,#menu-settings #settings > button#pixel,#menu-settings #settings > button#weather,#menu-settings #settings > button#flashes{grid-column:span 1;}
  #menu-settings #settings > #shuffle{grid-column:span 2;}
  #menu-settings #settings > #mute,#menu-settings #settings > #music{grid-column:span 1;}
- #menu-setup #sides button{min-height:70px;}
+ #menu-home #sides button{min-height:70px;}
 }
 /* Prevent the previous compact one-page landscape grid areas from leaking into page grids. */
 .card.menu-pages .menu-page > * { grid-area:auto; }
@@ -491,4 +491,23 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
   .keep:has(.ups li:nth-child(16)) .hud-resources { grid-column:2; grid-row:1; align-self:start; margin-top:calc(-1 * var(--pad-t)); }
   .keep.evil:has(.ups li:nth-child(16)) .hud-resources { grid-column:1; }
   .keep:has(.ups li:nth-child(16)) .ups { grid-column:1/-1; grid-row:2; --tile:13px; background-size:14px 14px,auto; }
+}
+
+/* Faction choice is part of the main page; controls live directly above its final spectator action. */
+.menu-links,.menu-match { display:flex; gap:7px; }
+.menu-links > button,.menu-match > button { flex:1 1 0; min-width:0; min-height:44px; padding:4px; font-size:19px; }
+#menu-home .watch-speed button { min-height:40px; }
+#menu-home #watch { min-height:44px; }
+#menu-home #sides .act { color:var(--gold); font-size:15px; }
+#menu-home #sides button.current { outline-offset:0; }
+@media(max-height:520px) and (min-width:640px) {
+ .card.menu-pages[data-page="home"] { width:min(700px,100%); padding:12px 18px; }
+ #menu-home { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:5px 8px; }
+ #menu-home h1 { grid-area:1/1; font-size:54px; }
+ #title #menu-home #lead { grid-area:2/1; }
+ #title #menu-home #sides { grid-area:1/2/3/3; align-self:stretch; }
+ #menu-home .menu-links { grid-area:3/1; }
+ #title #menu-home #guide-open { grid-area:3/2; }
+ #menu-home .menu-match,#menu-home .watch-speed,#menu-home #watch { grid-column:1/-1; grid-row:auto; }
+ #menu-home .menu-links button,#menu-home .menu-match button,#menu-home .watch-speed button,#menu-home #watch { min-height:36px; padding:3px; }
 }
