@@ -328,8 +328,8 @@ export class View {
               if (e < .5) {
                 vec2 t = fract(vWear.xz), dir = vec2(t.x<.5?-1.:1.,t.y<.5?-1.:1.);
                 float dx = min(t.x,1.-t.x), dy = min(t.y,1.-t.y);
-                float nx = texture2D(streetMap,wuv+vec2(dir.x/${W}.,0.)).r;
-                float ny = texture2D(streetMap,wuv+vec2(0.,dir.y/${H}.)).r;
+                float nx = dx < .25 ? texture2D(streetMap,wuv+vec2(dir.x/${W}.,0.)).r : 0.;
+                float ny = dy < .25 ? texture2D(streetMap,wuv+vec2(0.,dir.y/${H}.)).r : 0.;
                 float fringe = max(nx*(1.-smoothstep(.02,.25,dx)),ny*(1.-smoothstep(.02,.25,dy)));
                 diffuseColor.rgb = mix(diffuseColor.rgb,wearB[0],fringe*.30);
                 if (fringe>.20 && n>.84) diffuseColor.rgb = mix(diffuseColor.rgb,cobA[0],fringe*.65);
