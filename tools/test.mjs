@@ -3484,7 +3484,7 @@ const tests = {
     assert.ok(Math.abs(gm.hp - Math.min(gm.max, before + gm.max * GOD.light.heal)) < 1e-9 && gm.ward >= g.time + GOD.light.ward - 1e-9); assert.equal(m.hp, m.max * 0.3); assert.ok(!(m.ward > g.time));
     assert.equal(g.castPower(0, 'healingLight', gm.x, gm.y), false, 'recharging'); g.sides[0].powerAt = {}; gm.hp = gm.max; assert.equal(g.powerBlock(0, 'healingLight', gm.x, gm.y), 'No wounded soldiers of yours there');
   },
-  'god powers: summoned archers are few, distinct, take free army places, never hunt workers, hold their ground until killed and free army places without hero experience'() {
+  'god powers: summoned archers are few, distinct, take free army places, never hunt workers, live until killed and free army places without hero experience'() {
     const g = quiet(6), P = field(g), bar = [0, 1].map(s => hall(g, s)); for (const X of g.sides) X.duelWins = 1;
     const far = field(g, W / 2 + 14); const gm = put(g.spawn(0, 'melee', bar[0]), P[0], P[1]);
     assert.ok(Math.hypot(far[0] - P[0], far[1] - P[1]) > GOD.near + 1 && !g.covered(0, far[0], far[1])); assert.equal(g.powerBlock(0, 'elvenArchers', far[0], far[1]).length > 0, true);
@@ -3497,9 +3497,9 @@ const tests = {
     g.units = g.units.filter(u => !fillers.includes(u)); assert.ok(g.castPower(1, 'goblinArchers', near1[0], near1[1])); const gobs = g.units.filter(u => u.summon === 'goblin');
     assert.ok(gobs.length >= GOD.need && gobs.length <= GOD.most && gobs.every(u => u.type === 'goblinArcher' && u.s === 1));
     const gw = put(g.units.find(u => u.s === 0 && u.type === 'worker'), gobs[0].x + 1, gobs[0].y); assert.notEqual(g.findTarget(gobs[0]), gw, 'conjured archers never hunt workers');
-    // They shoot real arrows at a soldier in reach, remain near their spot, and only real deaths release army places.
+    // They shoot real arrows at a soldier in reach; only real deaths release army places.
     const tgt = put(g.spawn(1, 'melee', bar[1]), P[0] + 3, P[1]); for (let i = 0; i < 20 * 4; i++) { g.step(); g.events.length = 0; } assert.ok(tgt.hp < tgt.max || !g.units.includes(tgt), 'the elves shoot');
-    for (const u of elves) if (u.hp > 0) assert.ok(Math.hypot(u.x - u.hx, u.y - u.hy) < GOD.near + 1, 'held near their spot');
+    for (const u of elves) if (u.hp > 0) assert.ok(g.open(u.x|0,u.y|0)&&g.regionAt(u.x,u.y)===g.mainRegion,'summon stays on real walkable terrain');
     // Isolate the surviving archer cohorts from unrelated soldiers, then step them across the former 50s lifetime.
     const cohorts=[elves,gobs];assert.ok(cohorts.every(us=>us.every(u=>g.units.includes(u)&&u.hp>0&&u.until===null)));
     for(const u of g.units)if(!u.summon&&u.type!=='worker')u.target=null;
@@ -3601,6 +3601,7 @@ const tests = {
     g.hurt(k,1e6,0);g.reap();assert.ok(!g.units.includes(k));assert.equal(g.census(1).army,army);
     assert.ok(g.events.some(e=>e.type==='death'&&e.kind==='skeleton'),'a real death, not a fade');
   },
+  async 'god powers: real earned summoned archers and raised soldiers march beyond birth and attack without disturbing the duel'(){await import('./summon-march-test.mjs');},
   'god powers: the AI casts by the same rules only once unlocked and only on a worthwhile target; the player side never auto-casts; nothing reaches the duellists'() {
     const g = quiet(4, 0), P = field(g), bar = [0, 1].map(s => hall(g, s)), S0 = g.sides[0], S1 = g.sides[1];
     const good = [0, 1, 2].map(i => put(g.spawn(0, 'melee', bar[0]), P[0] + (i - 1) * 0.5, P[1]));

@@ -1236,11 +1236,11 @@ export class Sim {
         else if (u.flee && (u.hp >= u.max * 0.9 || Math.hypot(u.x - this.cx(S.keep), u.y - this.cy(S.keep)) < 13)) u.flee = false;
       }
       u.target = this.findTarget(u);
-      if (u.summon && u.summon !== 'skeleton' && u.target && Math.hypot(this.cx(u.target) - u.hx, this.cy(u.target) - u.hy) > GOD.near) u.target = null; // conjured: never led far from where they were called
       this.defendAim(u);
     }
     if (u.lost && this.rescue(u, dt)) return;
     if (u.target && u.target.hp <= 0) { u.target = this.findTarget(u); this.defendAim(u); }
+    if (u.summon && u.target && (u.target.w ? this.duel.truce : this.apart(u, u.target) || (this.duel.challenge && this.onIsle(u.target)))) { u.target = null; u.slot = null; } // conjured: drop an aim the truce or the arena has since put out of bounds
     if (u.slot && (u.slot.t !== u.target || u.slot.t.hp <= 0)) u.slot = null;
 
     if (u.type === 'caster' && !this.social.feuding(u) && this.clericHeal(u)) return;
@@ -1275,7 +1275,16 @@ export class Sim {
       if (u.slot) this.toSlot(u, t, dt); else this.approach(u, t, dt);
       return;
     }
-    if (u.summon) { u.still = 0; if (u.summon !== 'skeleton' && Math.hypot(u.hx - u.x, u.hy - u.y) > 0.6) this.approach(u, { x: u.hx, y: u.hy, r: 0 }, dt); return; } // summoned archers hold their spot; risen soldiers wait only if no eligible nearby target remains
+    if (u.summon) { // conjured or risen with nothing eligible in reach: press on along the central open lane toward the enemy, holding through the isle truce and at the watched front
+      u.still = 0;
+      if (this.duel.truce) return;
+      const M = LANES[1], n = M.length, fx = u.s ? -1 : 1;
+      let i = 0; while (i < n && (M[u.s ? n - 1 - i : i][0] - u.x) * fx < 2) i++;
+      const q = i < n ? M[u.s ? n - 1 - i : i] : [this.cx(foe.keep), this.cy(foe.keep)];
+      if (this.watchingDevelopment() && (q[0] - MID) * fx > WATCH_DEVELOPMENT.patrolPush) return;
+      if (i >= n) return this.approach(u, foe.keep, dt);
+      return this.walk(u, this.fieldTo({ x: q[0], y: q[1] }), dt, true);
+    }
     if (u.state === 'guard') {
       u.still = 0; // standing in the ranks is not being stuck: a raid must be answered at once
       if (u.hp < u.max && !fight) u.hp = Math.min(u.max, u.hp + dt * 1.5); // no mending at rest mid-duel
@@ -1954,8 +1963,8 @@ export class Sim {
     const off = !hero || u.rest || this.mealDue(u); // wounded, or on the way to supper: camps can wait
     let best = null, bd = 1e9;
     for (const e of this.units) if (e.s !== u.s && e.hp > 0 && e !== not && e !== skip && e !== skip2 && !this.apart(u, e)) {
-      if (this.watchingDevelopment()&&u.state==='march'&&(e.x-MID)*(u.s?-1:1)>WATCH_DEVELOPMENT.patrolPush+4)continue;
-      if (risen && this.duel.challenge && this.onIsle(e)) continue; // risen soldiers must not disrupt the arena
+      if (this.watchingDevelopment()&&(u.state==='march'||u.summon)&&(e.x-MID)*(u.s?-1:1)>WATCH_DEVELOPMENT.patrolPush+4)continue;
+      if (u.summon && this.duel.challenge && this.onIsle(e)) continue; // conjured and risen fighters must not disrupt the arena
       if (u.summon && e.type === 'worker') continue; // conjured fighters fight soldiers, never workers
       if (hero && this.isleBound(u, e)) continue; // the seated rival is met on the isle, not on the stones
       const d = this.dist(u, e);
@@ -1974,6 +1983,7 @@ export class Sim {
     if (this.duel.truce || this.sealed(u) || u.watch) return best; // the isle truce: no one lays a hand on a building; nor does a wave watching the duel
     for (const b of this.buildings) if (b.s !== u.s && b.hp > 0 && b !== not && b !== skip && b !== skip2) {
       if(this.watchingDevelopment()&&b.type!=='tower')continue;
+      if(this.watchingDevelopment()&&u.summon&&(this.cx(b)-MID)*(u.s?-1:1)>WATCH_DEVELOPMENT.patrolPush+4)continue;
       const d = this.dist(u, b) + (b.type === 'tower' ? 0.5 : b.type==='wall'?3:1.5);
       if (d < sight && d < bd && this.reachable(u, b)) { bd = d; best = b; }
     }
@@ -2242,7 +2252,7 @@ export class Sim {
     this.emit('boom', { x: p.tx, y: p.ty, r: C.r + 0.6, big: true, s, god: true });
     this.fires.push({ x: p.tx, y: p.ty, r: 1.4, s, left: C.fire, spare: true });
   }
-  // A body a power calls up: no building, no price, no class; archers hold their spot, skeletons pursue, all remain until killed.
+  // A body a power calls up: no building, no price, no class; all advance to fight and remain until killed.
   conjure(s, type, x, y, kind) {
     const d = UNITS[type], id = this.nextId++;
     const u = { id, s, type, x, y, px: x, py: y, r: d.r, hp: d.hp, max: d.hp, cd: 0.4, dir: s ? -1.57 : 1.57, jit: ((id * 7) % 5 - 2) * 0.08, jit2: ((id * 3) % 5 - 2) * 0.08,

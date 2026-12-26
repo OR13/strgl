@@ -74,17 +74,17 @@ export const SPELLS = {
 // Nothing is ever cast on or near the duel isle (GOD.isleClear), and no power touches workers, children or animals.
 export const GOD_POWERS = {
   elvenArchers: { side: 0, name: 'Summon Elven Archers', cooldown: 150, target: 'Open ground near your keep or your own soldiers, away from the duel isle',
-    description: 'Up to three elven archers step out of the light where you point and shoot nearby enemies until killed. They take free places in the army (at least two needed) and count as no loss when they fall.' },
+    description: 'Up to three elven archers step out of the light where you point, advance toward the battle and shoot enemies until killed. They take free places in the army (at least two needed) and count as no loss when they fall.' },
   blizzardShards: { side: 0, name: 'Blizzard Shards', cooldown: 120, target: 'A point with enemy soldiers or heroes near it, away from the duel isle',
     description: 'Seven shards of ice fall around the spot over three seconds. Each wounds the enemy soldiers and heroes it lands beside and chills them to 60% speed for 4 seconds. Buildings and workers are spared.' },
   healingLight: { side: 0, name: 'Healing Light', cooldown: 135, target: 'A point with your own wounded soldiers or heroes near it, away from the duel isle',
     description: 'A column of light restores 45% health to your soldiers and heroes near the spot and wards them for 6 seconds.' },
   goblinArchers: { side: 1, name: 'Summon Goblin Archers', cooldown: 150, target: 'Open ground near your keep or your own soldiers, away from the duel isle',
-    description: 'Up to three goblin archers scramble out of a smoking pit where you point and shoot nearby enemies until killed. They take free places in the army (at least two needed) and count as no loss when they fall.' },
+    description: 'Up to three goblin archers scramble out of a smoking pit where you point, advance toward the battle and shoot enemies until killed. They take free places in the army (at least two needed) and count as no loss when they fall.' },
   meteorStrike: { side: 1, name: 'Meteor Strike', cooldown: 165, target: 'A point with enemy soldiers, heroes or buildings near it, away from the duel isle',
     description: 'A burning meteor lands on the spot a moment later, wounding enemy soldiers and heroes and battering buildings around it, and leaves the ground burning. Workers are spared.' },
   raiseDead: { side: 1, name: 'Raise Dead', cooldown: 180, target: 'A point with enemy Good soldiers near it (not heroes, musicians or workers), away from the duel isle',
-    description: 'Curses up to three Good soldiers near the spot for 40 seconds. A cursed soldier who dies rises once as an aggressive skeleton for Evil until killed, pursuing nearby enemy soldiers and buildings instead of guarding its corpse, while the Evil army has room. Needs a free place in the army.' },
+    description: 'Curses up to three Good soldiers near the spot for 40 seconds. A cursed soldier who dies rises once as an aggressive skeleton for Evil until killed, advancing toward enemy soldiers and buildings instead of guarding its corpse, while the Evil army has room. Needs a free place in the army.' },
 };
 export const GOD_POWER_IDS = Object.keys(GOD_POWERS);
 // The numbers behind GOD_POWERS. r: radius around the point. isleClear: no cast within this distance of the isle's middle.
