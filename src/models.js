@@ -93,7 +93,7 @@ export function drawUnit(p, u, x, y, z, dir, t, alpha = 1) {
       if (!s) p.box(0, 0.95, 0.02, 0.42, 0.07, 0.42, '#d9b45a').box(0, 1.0, 0, 0.24, 0.1, 0.24, '#d9b45a').box(0,.78,.18,.07,.08,.05,skin);
       else p.box(0,.84,-.1,.36,.3,.18,T.dark).put('cone',-0.18, 0.94, 0, 0.1, 0.22, 0.1, '#d8cfae', 0, 0, 0.5).put('cone',0.18, 0.94, 0, 0.1, 0.22, 0.1, '#d8cfae', 0, 0, -0.5).glow(0,.82,.18,.16,.035,.025,'#ff6a32');
       arm(-1, walk * 0.6, skin); arm(1,-.5-sw*1.9,skin); p.box(0,-.28,.22,.06,.06,.55,WOOD);
-      if(u.state==='repair'||u.state==='build') p.box(0,-.28,.48,.22,.17,.18,IRON).box(0,-.28,.56,.20,.16,.04,STEEL);
+      if(u.state==='repair'||u.state==='build'||u.state==='pave') p.box(0,-.28,.48,.22,.17,.18,IRON).box(0,-.28,.56,.20,.16,.04,STEEL);
       else if(u.state==='hunt'&&u.hunt&&u.hunt.phase==='stalk') p.box(0,-.28,.5,.05,.74,.05,'#5a3a22').box(0,-.28,.44,.02,.68,.02,'#efe6cf'); // a hunter's bow
       else if(!(u.state==='job'&&u.fishing&&u.fishing.spot&&(u.fishing.phase==='wait'||u.fishing.phase==='reel'))) p.box(0,-.28,.48,.07,.30,.10,STEEL);
       else { // the fisher at the shore: rod up from the hands, the line down to the float on the real water spot (sim.fishingSpot)
