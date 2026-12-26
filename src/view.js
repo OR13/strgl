@@ -467,6 +467,44 @@ export function islandRuinClusters(map) {
   }
   return clusters;
 }
+// Additional slope canopy uses a tiny silhouette budget, retaining the same
+// faction-specific foliage and the taller trees on the actual mineral slopes.
+export function drawSlopeCanopy(p,t,y){
+  const k=t.k,side=k%0.24<.12?-1:1,h=1.32+k*.80,lean=.09*side;
+  p.at(t.x,y,t.z,t.ry,1.06+k*.25);
+  if(!t.side){
+    const c=[['#254c2d','#3f7438'],['#315e30','#568941'],['#1f4932','#427a44']][Math.floor(k*97)%3];
+    p.put('drum',0,.28,0,.16,.56,.17,'#5b4331',0,0,lean);
+    if(k>.55)p.put('cone',-.04,.73,0,1.0,.91,1.0,c[0],0,0,lean)
+      .put('cone',.08,h*.66,0,.74,.91,.74,c[1],0,.13,-lean)
+      .put('cone',-.03,h*.96,.03,.42,.66,.45,c[1],0,.2,lean);
+    else p.put('blob',-.1,.94,0,1.09,1.11,1.04,c[0],0,.1,lean)
+      .put('blob',.18,h*.77,.08,.88,.84,.86,c[1],.04,0,-lean);
+  }else{
+    const morel=k>.72,r=h*.62,w=.74+k*.43,cap=morel?'#af8650':k>.51?'#bc925e':'#856745';
+    p.put('drum',lean,r*.43,0,.23,r*.85,.21,'#846b55',0,0,side*.11);
+    p.put('cone',lean,r-.02,0,w,.15,w*.87,'#b69a74',Math.PI,0);
+    p.put(morel?'blob':'cone',lean,r+(morel?.36:.22),0,w,morel?.86:.49,w*.88,cap,0,.25,lean);
+    if(morel)for(let i=0;i<3;i++)p.put('blob',lean+Math.sin(i*2.1)*w*.33,r+.27+(.15*(i%2)),Math.cos(i*2.1)*w*.31,.14,.19,.13,'#6a5135');
+  }
+}
+function drawEvilCave(p,c,T){
+  // A recessed dark fissure faces downhill: an irregular arch, broken ledges,
+  // and deep shaded opening, without rails, supports or any mining iconography.
+  const dx=Math.sin(c.ry),dz=Math.cos(c.ry),x=c.x+dx*.36,z=c.z+dz*.36;
+  const y=groundY(T,x,z)-.12,w=c.w,h=c.h;
+  p.at(x,y,z,c.ry);
+  p.put('blob',0,h*.46,-.10,w*1.18,h*1.15,.75,'#544b49',.05,.08,.10);
+  p.put('blob',.02,h*.43,.275,w*.73,h*.82,.08,'#292428',0,0,.08)
+    .put('blob',.005,h*.37,.325,w*.57,h*.65,.046,'#141318',0,0,-.05);
+  for(const side of [-1,1]){
+    p.put('blob',side*w*.39,h*.20,.19,w*.34,h*.47,.43,side<0?'#71645e':'#625853',.05,side*.16,side*.18)
+      .put('blob',side*w*.37,h*.62,.12,w*.32,h*.51,.43,'#605651',.09,side*.12,side*-.17);
+  }
+  p.put('blob',.03,h*.83,.09,w*.90,h*.30,.53,'#776961',.12,.1,.10)
+    .put('blob',-.22,h*.98,-.05,w*.59,h*.24,.43,'#665d56',-.06,.18,-.14);
+  p.put('blob',w*.34,.035,.35,.22,.08,.20,'#5c524d').put('blob',-w*.27,.04,.39,.25,.09,.18,'#71625a');
+}
 export function forest(p,map,stumps,treePos,block,ruinCells) {
   const { cells, seed } = map, r = rng(seed + 77), tops = new Map(), palmByCell=new Map((map.layout.palms||[]).map(p=>[p.cell,p]));
   const T = map.terrain;
@@ -513,7 +551,7 @@ export function forest(p,map,stumps,treePos,block,ruinCells) {
     if(!alpine && (out ? bare(x+.5,y+.5)||a<.62||hillside>.65 : cells[idx(x,y)]!==TREE)) continue;
     if(alpine){
       const rocks=map.layout.boulders||[],groves=map.layout.slopeGroves||[];
-      if((cz>=15.8||shoreDist(cx,cz)>11.5)&&!rocks.some(b=>Math.hypot(b.x-cx,b.z-cz)<Math.max(b.w,b.l)*.65+.5)&&!groves.some(t=>Math.hypot(t.x-cx,t.z-cz)<.9))
+      if((cz>=15.8||shoreDist(cx,cz)>11.5)&&!rocks.some(b=>Math.hypot(b.x-cx,b.z-cz)<Math.max(b.w,b.l)*.65+.5)&&!groves.some(t=>Math.hypot(t.x-cx,t.z-cz)<.9)&&!(map.layout.evilCaves||[]).some(t=>Math.hypot(t.x-cx,t.z-cz)<1.4))
         drawTree(p,cx,cz,d*6.28,a*.999,blightAt(x,y)+(d-.5)*.4,elevation);
       continue;
     }
@@ -549,7 +587,7 @@ export function forest(p,map,stumps,treePos,block,ruinCells) {
   // Mountain-edge copses root at physical terrain height and are separate from walkable timber cells.
   for(const t of map.layout.slopeGroves||[]){
     const blend=t.side? .60+.29*Math.max(0,Math.sin(t.x*.23+t.z*.19)): .12;
-    drawTree(p,t.x,t.z,t.ry,t.k,blend,groundY(T,t.x,t.z));
+    if(t.light)drawSlopeCanopy(p,t,groundY(T,t.x,t.z));else drawTree(p,t.x,t.z,t.ry,t.k,blend,groundY(T,t.x,t.z));
   }
   return tops;
 }
@@ -1574,6 +1612,7 @@ export class View {
       const y=groundY(map.terrain,b.x,b.z)-b.h*.22;
       drawGorgeBoulder(p,{...b,y,side:b.side?1:-1});
     }
+    for(const c of map.layout.evilCaves||[])drawEvilCave(p,c,map.terrain);
     // Angular strata crown the actual sea-stack terrain; the base remains part of the height field and
     // its mapped rock cells prevent vessels sailing through. Irregular, tilted ledges keep them from reading
     // as perfectly round cones.

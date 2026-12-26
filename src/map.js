@@ -1183,23 +1183,25 @@ function placeLandscapeBoulders(seed,layout,cells,lane,terrain,bridge,ruin,islan
   const edgeDice=rng(seed*131071+1063),edgeSites=[[],[]],edgeTwigs=[],edgeStone=[];
   const patchAt=(x,z)=>.55*Math.sin(x*.32+Math.sin(z*.36+seed*.07)*2.4)+.29*Math.sin(z*.46+x*.16+seed*.13)+.16*Math.cos(x*.71-z*.54+seed*.09);
   const nearRocks=(x,z,clear=.48)=>features.some(b=>Math.hypot(x-b.x,z-b.z)<Math.max(b.w,b.l)*.65+clear);
-  const nearForest=(x,z)=>{let d=6;for(let j=-5;j<=5;j++)for(let i=-5;i<=5;i++)if(inside(x+i,z+j)&&cells[idx(x+i,z+j)]===TREE)d=Math.min(d,Math.hypot(i,j));return d;};
+  const nearForest=(x,z)=>{let d=8;for(let j=-6;j<=6;j++)for(let i=-6;i<=6;i++)if(inside(x+i,z+j)&&cells[idx(x+i,z+j)]===TREE)d=Math.min(d,Math.hypot(i,j));return d;};
   for(let z=1;z<H-1;z++)for(let x=1;x<W-1;x++){
     if(cells[idx(x,z)]!==ROCK||!safe(x,z)||island[idx(x,z)]||harborNear(layout,x+.5,z+.5,x,z))continue;
     const cx=x+.5+(edgeDice()-.5)*.36,cz=z+.5+(edgeDice()-.5)*.36,h=terrain.mountain(cx,cz);
-    if(h<.25||h>5.8||terrain.rockCapeStrength(cx,cz)>.16||terrain.beach(cx,cz)||(cz<17&&shoreDist(cx,cz)<13))continue;
-    const d=nearForest(x,z);if(d>5)continue;
+    if(h<.20||h>7.25||terrain.rockCapeStrength(cx,cz)>.16||terrain.beach(cx,cz)||(cz<17&&shoreDist(cx,cz)<13))continue;
+    const d=nearForest(x,z);if(d>6.1)continue;
     const slope=Math.max(Math.abs(terrain.mountain(cx+.45,cz)-terrain.mountain(cx-.45,cz)),Math.abs(terrain.mountain(cx,cz+.45)-terrain.mountain(cx,cz-.45)));
     const patch=patchAt(cx,cz),jitter=edgeDice();
-    if(slope<=1.48&&patch+.20*jitter>-.54&&!nearRocks(cx,cz,.40)){
+    if(slope<=1.68&&patch+.24*jitter>-.68&&!nearRocks(cx,cz,.31)){
       const side=x<MID?0:1;
-      edgeSites[side].push({x:cx,z:cz,k:.38+edgeDice()*.57,ry:edgeDice()*6.28,side,d,q:patch*1.6-d*.21-h*.045+jitter*.35});
+      edgeSites[side].push({x:cx,z:cz,k:.47+edgeDice()*.52,ry:edgeDice()*6.28,side,d,q:patch*1.6-d*.21-h*.045+jitter*.35});
     }
     // At exposed tongues, the low angular crags become increasingly small downhill fragments.
     // All pieces are on existing obstruction cells; no new obstacles in clearings or access roads.
-    if(d<=3.1&&h<4.3&&slope<1.7&&patch<.43&&!nearRocks(cx,cz,.08)){
-      const w=.36+edgeDice()*.30,l=w*(.70+edgeDice()*.22);if(!fitTerrainRock(cx,cz,w,l))continue;
-      edgeStone.push({x:cx,z:cz,w,l,h:.20+edgeDice()*.35,ry:edgeDice()*6.28,kind:edgeDice()*3|0,moss:.5+edgeDice()*.5,side:x<MID?0:1,q:-patch+.5*jitter-d*.20});
+    if(d<=4.2&&h<5.8&&slope<1.95&&patch<.63&&!nearRocks(cx,cz,.06)){
+      let w=.48+edgeDice()*.51,l=w*(.70+edgeDice()*.22);
+      while(w>.42&&!fitTerrainRock(cx,cz,w,l)){w*=.84;l*=.84;}
+      if(!fitTerrainRock(cx,cz,w,l))continue;
+      edgeStone.push({x:cx,z:cz,w,l,h:.31+edgeDice()*.62,ry:edgeDice()*6.28,kind:edgeDice()*3|0,moss:.5+edgeDice()*.5,side:x<MID?0:1,q:-patch+.5*jitter-d*.20});
     }
   }
   // Keep open tongues between copses and avoid cumulative row order bias. A sliding local density
@@ -1209,17 +1211,17 @@ function placeLandscapeBoulders(seed,layout,cells,lane,terrain,bridge,ruin,islan
     let n=0;edgeSites[side].sort((a,b)=>b.q-a.q);
     const picked=[];
     for(const t of edgeSites[side]){
-      if(n>=205)break;
+      if(n>=238)break;
       const near=picked.filter(o=>Math.hypot(o.x-t.x,o.z-t.z)<3.4).length;
-      if(near>=7||picked.some(o=>Math.hypot(o.x-t.x,o.z-t.z)<.78))continue;
-      picked.push(t);groves.push(t);n++;
+      if(near>=11||picked.some(o=>Math.hypot(o.x-t.x,o.z-t.z)<.72))continue;
+      picked.push(t);groves.push({...t,light:n>=112});n++;
     }
   }
   for(const side of [0,1]){
     const selected=[];
     for(const b of edgeStone.filter(b=>b.side===side).sort((a,b)=>b.q-a.q)){
-      if(selected.length>=42)break;
-      if(groves.some(t=>Math.hypot(t.x-b.x,t.z-b.z)<.48)||selected.some(t=>Math.hypot(t.x-b.x,t.z-b.z)<1.1))continue;
+      if(selected.length>=74)break;
+      if(groves.some(t=>Math.hypot(t.x-b.x,t.z-b.z)<.48)||selected.some(t=>Math.hypot(t.x-b.x,t.z-b.z)<.85))continue;
       selected.push(b);edgeTwigs.push(b);
       // The smallest pieces spill onto an already impassable timber cell beside the actual crag,
       // tucked near its uphill edge rather than replacing its trunk or a passable forestry path.
@@ -1243,15 +1245,38 @@ function placeLandscapeBoulders(seed,layout,cells,lane,terrain,bridge,ruin,islan
     const [dx,dz]=uphill[edgeDice()*uphill.length|0],patch=patchAt(x,z),side=x<MID?0:1;
     if(patch>.4)continue;
     const x0=x+.5+dx*.30+(edgeDice()-.5)*.16*dz,z0=z+.5+dz*.30+(edgeDice()-.5)*.16*dx;
-    spill[side].push({x:x0,z:z0,w:.24+edgeDice()*.16,l:.23+edgeDice()*.14,h:.18+edgeDice()*.17,ry:edgeDice()*6.28,kind:1,moss:.7,side,q:-patch+edgeDice()*.4});
+    spill[side].push({x:x0,z:z0,w:.28+edgeDice()*.19,l:.23+edgeDice()*.18,h:.19+edgeDice()*.21,ry:edgeDice()*6.28,kind:1,moss:.7,side,q:-patch+edgeDice()*.4});
   }
   for(const side of [0,1]){
     let n=0;
     for(const b of spill[side].sort((a,b)=>b.q-a.q)){
-      if(n>=18)break;if(edgeTwigs.some(t=>Math.hypot(t.x-b.x,t.z-b.z)<.48))continue;
+      if(n>=34)break;if(edgeTwigs.some(t=>Math.hypot(t.x-b.x,t.z-b.z)<.48))continue;
       edgeTwigs.push(b);n++;
     }
   }
+  // Deep fissures in the Evil foothill and eastern range, not mine buildings.
+  // They occupy only existing blocked rock and face the actual downhill vector.
+  const caves=[],caveSites=[];
+  for(let z=2;z<H-17;z++)for(let x=MID+10;x<W-2;x++){
+    if(cells[idx(x,z)]!==ROCK||!safe(x,z))continue;
+    const cx=x+.5,cz=z+.5,h=terrain.mountain(cx,cz);
+    if(h<1.8||h>8.8||terrain.rockCapeStrength(cx,cz)>.12||!fitTerrainRock(cx,cz,1.35,1.0))continue;
+    if(features.some(b=>Math.hypot(b.x-cx,b.z-cz)<Math.max(b.w,b.l)*.58+.7))continue;
+    if([layout.mine[1],layout.gemMine[1],layout.stoneMine[1]].some(([mx,mz])=>Math.hypot(mx+1-cx,mz+1-cz)<5.0))continue;
+    const dx=terrain.mountain(cx+.7,cz)-terrain.mountain(cx-.7,cz),dz=terrain.mountain(cx,cz+.7)-terrain.mountain(cx,cz-.7);
+    const slope=Math.hypot(dx,dz);if(slope<.72||slope>2.8||dz>.28)continue;
+    const facing=Math.atan2(-dx,-dz);
+    caveSites.push({x:cx,z:cz,ry:facing,w:1.18+edgeDice()*.4,h:1.1+edgeDice()*.48,q:Math.min(slope,1.7)*.5+edgeDice()+Math.max(0,-dz)*.27});
+  }
+  caveSites.sort((a,b)=>b.q-a.q);
+  for(const c of caveSites){
+    if(caves.length>=6)break;if(caves.some(t=>Math.hypot(t.x-c.x,t.z-c.z)<8))continue;
+    caves.push(c);
+  }
+  layout.evilCaves=caves;
+  // Keep cave portals clear of visual roots or boulders without changing the terrain.
+  for(let i=groves.length-1;i>=0;i--)if(caves.some(c=>Math.hypot(c.x-groves[i].x,c.z-groves[i].z)<1.2))groves.splice(i,1);
+  for(let i=edgeTwigs.length-1;i>=0;i--)if(caves.some(c=>Math.hypot(c.x-edgeTwigs[i].x,c.z-edgeTwigs[i].z)<.95))edgeTwigs.splice(i,1);
   layout.ecotoneScree=edgeTwigs;
   layout.boulderClusters=clusters;layout.boulders=features;layout.slopeGroves=groves;
   // Do not leave the old buried mountain model poking through any of these new surface features.
