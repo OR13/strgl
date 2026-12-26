@@ -32,11 +32,22 @@ vendor/three.core.js
 vendor/three.module.js
 `.trim().split('\n');
 
+// All versions from 0.2.12 onward use the same reviewed runtime allowlist.
+// Additional runtime assets must be individually approved and added here.
+export function requiredAssets(version) {
+  const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(version);
+  if (!match) throw new Error('expected a numeric release version');
+  const [major, minor, patch] = match.slice(1).map(Number);
+  if (![major, minor, patch].every(Number.isSafeInteger)) throw new Error('invalid release version');
+  const modern = major > 0 || minor > 2 || (minor === 2 && patch >= 12);
+  return modern ? [...assets, 'src/radial.js', 'src/social.js', 'src/pets.js', 'src/civilians.js', 'src/weather.js'] : [...assets];
+}
+
 export function manifest(candidate) {
   if (!/^[a-f0-9]{40}$/.test(candidate)) throw new Error('expected full commit');
   const git = args => execFileSync('git', args, {cwd: fileURLToPath(new URL('../../',import.meta.url)), maxBuffer: 16 * 1024 * 1024});
   const version = JSON.parse(git(['show',candidate+':package.json'])).version;
-  const required = version === '0.2.12' ? [...assets, 'src/radial.js', 'src/social.js', 'src/pets.js', 'src/civilians.js', 'src/weather.js'] : assets;
+  const required = requiredAssets(version);
   const entries = git(['ls-tree','-rz',candidate,'--','index.html','style.css','favicon.svg','src','fonts','vendor'])
     .toString().split('\0').filter(Boolean);
   const files = {};

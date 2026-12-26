@@ -9,7 +9,7 @@ node --test tools/release/gate.test.mjs tools/release/security.test.mjs
 
 Keep evidence in a private directory controlled by the verifier. Live verification requires the original unit and per-suite/device check.json and output.log alongside the receipt. The verifier derives each job key from the candidate, base, runtime configuration and job identity, checks the log digest and reparses completion. A writer with access to the entire evidence directory can replace evidence.
 
-For the combined 0.2.12 candidate, preflight requires the reviewed asset list including the radial, social, pets, civilians and weather modules. Update that list during integration if additional reviewed runtime assets are needed. CI compares the staged tree and generated marker against committed bytes before upload.
+For releases 0.2.12 and later, preflight requires the reviewed asset list including the radial, social, pets, civilians and weather modules. Update that list during integration if additional reviewed runtime assets are needed. CI compares the staged tree and generated marker against committed bytes before upload.
 
 After one passing unit run, preflight schedules browser-test, browser-townlife, drill-fixture, fixture-test, orb-hud-test, radial-test, music-test, economy-fixture, social-fixture and browser-wildlife once each on desktop and Android emulation. Music previews run once separately. Browser jobs run on two bounded workers using ephemeral loopback ports and record the build reported by the running browser. A candidate lock serializes preflight and successful jobs can be reused for the same verification inputs. Remove a stale lock only after confirming the owner has stopped.
 

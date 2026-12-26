@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { verifyStage } from './artifact.mjs';
+import { requiredAssets, verifyStage } from './artifact.mjs';
 import { sha256, verifyJob, checkCompletion } from './gate.mjs';
 
 async function workspace(t) {
@@ -13,6 +13,20 @@ async function workspace(t) {
   t.after(()=>rm(dir,{recursive:true,force:true}));
   return dir;
 }
+
+test('release versions preserve the exact runtime allowlist', () => {
+  const legacy = requiredAssets('0.2.11'), modern = requiredAssets('0.2.12');
+  assert.deepEqual(modern.filter(f => !legacy.includes(f)), [
+    'src/radial.js', 'src/social.js', 'src/pets.js', 'src/civilians.js', 'src/weather.js'
+  ]);
+  assert.deepEqual(requiredAssets('0.2.13'), modern);
+  assert.deepEqual(requiredAssets('0.3.0'), modern);
+  assert.deepEqual(requiredAssets('1.0.0'), modern);
+  assert.deepEqual(requiredAssets('0.2.9'), legacy);
+  for (const version of ['latest', '0.2.13-beta', '0.02.13', '0.2.9999999999999999999']) {
+    assert.throws(() => requiredAssets(version));
+  }
+});
 
 test('staged marker and complete file set must match, including entry type',async t=>{
   const dir=await workspace(t);
