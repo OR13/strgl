@@ -2469,7 +2469,7 @@ export class View {
   }
   marks(s, spots=[], hero=false) { // a ward (Good) or a curse (Evil) settling on each soldier
     const P = FX[s]; if (!P) return;
-    for (const [x, y] of spots.slice(0, 8)) { if(hero)this.ring(x,y,.15,.5,s===GOOD?P.alt:P.main,.55,{y:.1,grounded:true});else this.sigil(x,y,.46,s===GOOD?P.alt:P.main,s===GOOD?P.main:P.alt,.58,{sides:s===GOOD?4:3,broken:s===EVIL}); this.burst(3, x, s === GOOD ? 0.4 : 1.2, y, 0.6, { c: s === GOOD ? P.main : P.alt, k: 'glow', g: s === GOOD ? -2.5 : 2, life: 0.6, size: 0.07 }); }
+    for (const [x, y] of spots.slice(0, 8)) { if(hero||s===GOOD)this.ring(x,y,.15,.5,s===GOOD?P.alt:P.main,.55,{y:.1,grounded:true});else this.sigil(x,y,.46,P.main,P.alt,.58,{sides:3,broken:true}); this.burst(3, x, s === GOOD ? 0.4 : 1.2, y, 0.6, { c: s === GOOD ? P.main : P.alt, k: 'glow', g: s === GOOD ? -2.5 : 2, life: 0.6, size: 0.07 }); }
   }
   drawShapes(p, dt) {
     for (const f of this.fx) {
@@ -2563,8 +2563,8 @@ export class View {
         for(let i=0;i<18;i++){const a=i*2.39996,q=r*.85*Math.sqrt((i+.5)/18);this.bit({x:e.x+Math.cos(a)*q,y:3+(i%4)*.4,z:e.y+Math.sin(a)*q,vy:-1.5,vx:-.35,life:1.8,c:'#f2fbff',size:.06,wind:true});}
         this.light(e.x,3,e.y,'#bfe9ff',18,2);break;
       case 'healingLight': // narrow sun column, sacred gold cross motes and blue wards at healed people
-        this.pillar(e.x,e.y,P.main,P.core,1.05,{w:Math.max(.45,r*.35),h:5.5});this.rune(e.x,e.y,r,P.main,P.alt,1,'ward',{under:'#524a33'});
-        for(const [x,y] of spots){this.sigil(x,y,.48,P.alt,P.main,.65);for(let i=0;i<3;i++)this.bit({x:x+(i-1)*.12,y:.5+i*.14,z:y,vy:.85,g:-1,life:.8,c:i%2?P.alt:P.main,k:'glow',plus:i===1,size:.09});}
+        this.pillar(e.x,e.y,P.main,P.core,1.05,{w:Math.max(.45,r*.35),h:5.5});this.ring(e.x,e.y,r*.82,r,P.main,1,{grounded:true});
+        for(const [x,y] of spots){this.ring(x,y,.16,.48,P.alt,.65,{grounded:true});for(let i=0;i<3;i++)this.bit({x:x+(i-1)*.12,y:.5+i*.14,z:y,vy:.85,g:-1,life:.8,c:i%2?P.alt:P.main,k:'glow',plus:i===1,size:.09});}
         this.light(e.x,2,e.y,P.main,35,.9);break;
       case 'meteorStrike': // a contracting broken warning ring, red-hot impact target, no false damage animation
         this.rune(e.x,e.y,r,'#e05232','#ffb06f',1.2,'ember',{under:'#4c2722'});
@@ -2583,11 +2583,11 @@ export class View {
     const good = e.s === GOOD;
     if (e.unit === 'archmage') {
       if (e.cast) { // a sigil marks where the strike will fall; the caster gathers light or shadow
-        this.rune(e.tx,e.ty,e.r+.2,good?P.alt:P.main,good?P.main:P.alt,1,good?'crown':'claw');
+        if(good)this.ring(e.tx,e.ty,e.r+.2,e.r+.2,P.alt,1,{grounded:true});else this.rune(e.tx,e.ty,e.r+.2,P.main,P.alt,1,'claw');
         this.burst(8, e.x, 1.4, e.y, 0.8, { c: good ? P.core : P.main, k: 'glow', g: good ? -3 : -1, life: 0.9, size: 0.08 });
       } else {
         if (good) this.pillar(e.x, e.y, P.main, P.core, 0.7, { w: 0.9, h: 6 }); else this.pillar(e.x, e.y, P.deep, P.alt, 0.6, { w: 0.6, h: 3.5 });
-        this.rune(e.x,e.y,e.r+.35,good?P.alt:P.main,good?P.main:P.alt,.72,good?'crown':'claw');
+        if(good)this.ring(e.x,e.y,e.r*.72,e.r+.35,P.alt,.72,{grounded:true});else this.rune(e.x,e.y,e.r+.35,P.main,P.alt,.72,'claw');
       }
     } else if (e.unit === 'champion') { // Aegis (Good): a golden shockwave and a blue dome; Soul rend (Evil): a crimson tear and flying shards
       // Return to the expanding circular shockwaves. Sample the actual arena surface
@@ -2672,7 +2672,7 @@ export class View {
       case 'built':
         this.burst(16, e.x, 0.3, e.y, 2.5, { c: '#e6cb95', life: 0.7, size: 0.16 }); break;
       case 'meal': this.burst(e.first ? 9 : 3, e.x, 1.25, e.y, 1.1, { c: e.first ? '#fcc84a' : '#f6e7b0', life: 0.5, size: 0.07 }); break;
-      case 'level': { hot(1);const P=FX[e.s]||FX[0],good=e.s===GOOD;this.sigil(e.x,e.y,.82,good?P.alt:P.main,good?P.main:P.alt,.8,{sides:good?4:3,broken:!good});this.burst(10,e.x,.4,e.y,1.4,{c:good?P.main:P.alt,k:'glow',g:-2,life:.9,size:.09});this.light(e.x,1.6,e.y,P.main,16,.65);break; }
+      case 'level': { hot(1);const P=FX[e.s]||FX[0],good=e.s===GOOD;if(good)this.ring(e.x,e.y,.3,.82,P.alt,.8,{grounded:true});else this.sigil(e.x,e.y,.82,P.main,P.alt,.8,{sides:3,broken:true});this.burst(10,e.x,.4,e.y,1.4,{c:good?P.main:P.alt,k:'glow',g:-2,life:.9,size:.09});this.light(e.x,1.6,e.y,P.main,16,.65);break; }
       case 'errand': { const c = { forge: '#ffb14a', armory: '#d2d3d8', tavern: '#fcc84a', farm: '#e3c877', temple: '#fff0a0', guild: '#c58cff', academy: '#ff9a3a' }[e.building]; if (c) this.burst(4, e.x, 1.1, e.y, 0.9, { c, life: 0.5, size: 0.07 }); break; }
       case 'thud': this.burst(3, e.x, 0.7, e.y, 1.2, { c: '#e3c877', life: 0.35, size: 0.08 }); break;
       case 'tune': this.burst(4, e.x, 1.1, e.y, 0.5, { c: e.kind === 'beat' ? '#ff7a4a' : '#ffe67a', k: 'glow', g: -1, life: 0.8, size: 0.08 }); break; // a musician strikes up

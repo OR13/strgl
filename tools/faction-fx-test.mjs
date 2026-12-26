@@ -32,7 +32,8 @@ for(const id of GOD_POWER_IDS){
  const v=collect(g,()=>g.castPower(s,id,t.x,t.y));
  assert.ok(v.fx.length>0,'actual cast has a shape '+id);assert.ok(geometry(v)>0,'real geometry '+id);
  kinds[id]=v.fx.map(f=>f.k);
- assert.ok(v.fx.some(f=>f.k==='rune'&&f.pattern===({elvenArchers:'gate',goblinArchers:'claw',blizzardShards:'frost',healingLight:'ward',meteorStrike:'ember',raiseDead:'soul'})[id]),'unique telegraph pattern ' + id);
+ if(id==='healingLight'){assert.ok(v.fx.filter(f=>f.k==='ring'&&f.grounded).length>=2);assert.ok(v.fx.every(f=>f.k==='ring'||f.k==='pillar'),'the central healing area and actual healed recipients are circular');}
+ else assert.ok(v.fx.some(f=>f.k==='rune'&&f.pattern===({elvenArchers:'gate',goblinArchers:'claw',blizzardShards:'frost',meteorStrike:'ember',raiseDead:'soul'})[id]),'unique telegraph pattern ' + id);
 }
 assert.ok(kinds.elvenArchers.includes('rune')&&kinds.elvenArchers.includes('pillar')&&!kinds.elvenArchers.includes('crystals'));
 assert.ok(kinds.goblinArchers.every(k=>k==='rune'));
@@ -79,10 +80,21 @@ for(const type of Object.keys(HEROES))for(const s of [0,1]){
  assert.ok(v.fx.length>0&&geometry(v)>0,'actual signature geometry '+type);
  sigKinds[type+':'+s]=v.fx.map(f=>[f.k,f.sides,f.c]);
  if(type==='ranger')assert.ok(v.fx.some(f=>f.k==='beam'));
- else if(type==='archmage')assert.ok(v.fx.some(f=>f.k==='rune'&&f.pattern===(s?'claw':'crown')));
+ else if(type==='archmage'){if(s)assert.ok(v.fx.some(f=>f.k==='rune'&&f.pattern==='claw'));else{assert.ok(v.fx.filter(f=>f.k==='ring'&&f.grounded&&f.r1>1).length>=2);assert.ok(!v.fx.some(f=>f.k==='sigil'||f.k==='rune'),'Good archmage cast and impact are circular');}}
  else assert.ok(v.fx.filter(f=>f.k==='ring'&&f.grounded&&f.r1>=2).length===2&&!v.fx.some(f=>f.k==='sigil'),'hero shockwaves and recipient marks are circular');
 }
 for(const type of Object.keys(HEROES))assert.notDeepEqual(sigKinds[type+':0'],sigKinds[type+':1']);
+// Ordinary Good fireball wards were a remaining four-sided blue target outline; level-up
+// similarly looked like a square selection marker around the hero. Check real game events.
+{
+ const m=new Sim({seed:6,human:0,startingHeroes:false,startingTowers:false,wildlife:false});
+ const A=m.place(0,'academy',0,true),bs=[0,1].map(s=>m.place(s,'barracks',0,true)),wizard=m.spawn(0,'wizard',A),ally=m.spawn(0,'melee',bs[0]),foe=m.spawn(1,'melee',bs[1]);
+ Object.assign(wizard,{x:40,y:4});Object.assign(ally,{x:41.8,y:4.2});Object.assign(foe,{x:42.2,y:4});
+ const v=collect(m,()=>{m.attack(wizard,foe);for(let i=0;i<30&&m.shots.length;i++)m.stepShots(.05);return ally.ward>m.time&&m.events.some(e=>e.type==='boom'&&e.marks?.length);});
+ assert.ok(v.fx.some(f=>f.k==='ring'&&f.grounded&&f.c==='#7cc4ff'&&f.x===ally.x&&f.z===ally.y));assert.ok(!v.fx.some(f=>f.k==='sigil'||f.k==='rune'),'actual ward uses no blue square');assert.ok(geometry(v)>0);
+ const C=bs[0];m.sides[0].losses.melee=99;C.train='champion';const h=m.spawn(0,'champion',C);C.train=null;
+ const level=collect(m,()=>{m.gainXp(h,45);return h.level>1;});assert.ok(level.fx.some(f=>f.k==='ring'&&f.grounded&&f.r1===.82));assert.ok(level.fx.every(f=>f.k==='ring'));assert.ok(geometry(level)>0);
+}
 // The natural founding champion duel was the reported square-on-stone animation.
 const duel=new Sim({seed:7});
 let duelSigs=[];
