@@ -218,12 +218,50 @@ export function makeTerrain(seed) {
   };
   // The shoreline: an irregular sweep of beach, drawn in round the river's mouth into a small bay.
   const shoreY = x => {
-    const X = Math.abs(x - MID);
-    return H - 8.2 + 1.5 * Math.sin(X * 0.083 + p[2]) + 0.9 * Math.sin(X * 0.21 + p[3]) + 0.35 * Math.sin(X * 0.67 + p[4])
+    const X = Math.abs(x - MID),edge=Math.min(x,W-x);
+    // The outer mountain toes continue into rounded rocky capes. The central sandy and swampy beaches,
+    // ports and river delta keep their original coastline.
+    const cape=7.2*(1-smooth(0,12.5,edge))*(.85+.15*Math.cos(edge*.45+p[4]))+
+      1.7*Math.exp(-(((edge-5.8)/3.4)**2));
+    return H - 8.2 + cape + 1.5 * Math.sin(X * 0.083 + p[2]) + 0.9 * Math.sin(X * 0.21 + p[3]) + 0.35 * Math.sin(X * 0.67 + p[4])
       - 4.2 * Math.exp(-(((x - riverX(H - 6)) / (9 + sh * 3)) ** 2));
   };
   const beachW = x => 3.4 + 1.6 * (0.5 + 0.5 * Math.sin(Math.abs(x - MID) * 0.17 + p[5]));
-  const T = { seed, ridge, shoreY, beachW, flats: [], p };
+  const T = { seed, ridge, shoreY, beachW, flats: [], p, seaStacks:[] };
+  // Clusters of exposed bedrock just offshore the outer capes; these are height-field islands, not floating props.
+  // Small seeded offsets produce a natural family of irregular sea stacks, with navigable ocean between them.
+  for(const s of [0,1])for(let k=0;k<4;k++){
+    const edge=[1.8,5.1,8.4,11.0][k]+(r()-.5)*1.1,x=s?W-edge:edge;
+    const z=shoreY(x)+[6.1,4.4,7.3,3.15][k]+(r()-.5)*1.0;
+    T.seaStacks.push({x,z,rx:[2.25,1.7,1.65,1.15][k]*(.86+r()*.3),rz:[2.8,2,1.6,1.35][k]*(.83+r()*.33),h:Math.max([5.2,4.2,3.7,2.7][k]*(.91+r()*.25),Math.min(2.4,.35+(z-shoreY(x))*.45)+1.45),phase:r()*6.28});
+  }
+  const stackRadius=(S,x,z)=>{
+    const u=(x-S.x)/S.rx,v=(z-S.z)/S.rz,a=Math.atan2(v,u);
+    return Math.hypot(u,v)*(1+.13*Math.sin(a*3+S.phase)+.085*Math.cos(a*5-S.phase)+.055*Math.sin(z*2.2-x*1.3+S.phase));
+  };
+  T.coastalRelief=(x,z)=>{
+    const edge=Math.min(x,W-x),shore=shoreY(x);
+    if(edge>18||z<H-29)return 0;
+    // Broad shoulders meet the sea gradually, and the drowned outer headland breaks into detached rocky stacks.
+    const shape=(1-smooth(1.0,10.6,edge+.72*Math.sin(z*.44+p[6])))*smooth(H-28,H-13,z)*(1-smooth(shore-.8,shore+2.4,z));
+    let h=3.7*shape*(.82+.18*Math.sin(x*.71+z*.41+p[7]));
+    for(const S of T.seaStacks){
+      if(Math.abs(x-S.x)>S.rx*1.25||Math.abs(z-S.z)>S.rz*1.25)continue;
+      const d=stackRadius(S,x,z);
+      if(d<1.22){
+        const stratum=.94+.08*Math.sin(x*2.4+z*.82+S.phase)+.06*Math.sin(x*.9-z*2.7+S.phase);
+        h=Math.max(h,S.h*(1-smooth(.16,1.13,d))*stratum);
+      }
+    }
+    return Math.max(0,h);
+  };
+  T.seaStackEdge=(x,z)=>{
+    if(Math.min(x,W-x)>18||z<H-12)return Infinity;
+    let d=Infinity;for(const S of T.seaStacks){
+      if(Math.abs(x-S.x)>S.rx*2.5||Math.abs(z-S.z)>S.rz*2.5)continue;
+      d=Math.min(d,Math.abs(stackRadius(S,x,z)-.71)*Math.min(S.rx,S.rz));
+    }return d;
+  };
   T.flank = (x,z) => {
     const edge=Math.min(x,W-x),foot=shoreY(x)-1.8,north=1-smooth(TY-8,H-9,z);
     // Broad curling buttresses near the back corners gradually become lower knolls and then dunes near
@@ -232,11 +270,12 @@ export function makeTerrain(seed) {
     const lobes=(1.65*Math.sin(z*.16+p[2])+1.1*Math.sin(z*.38+p[3])+.48*Math.sin(z*.91+p[4]))*(1-smooth(38,H-9,z));
     const outer=Math.max(.1,arc+lobes+.9)*smooth(0,13,foot-z);
     const depth=outer-edge;
-    if(depth<=0||z>=foot)return 0;
+    const coast=T.coastalRelief(x,z);
+    if(depth<=0||z>=foot)return coast;
     // The convex toe extends over the landscape edge and rolls into the rear clearing at a gentle foot.
     const shoulder=smooth(0,1.65,depth),h=Math.min(17,Math.pow(depth,.86)*1.62);
     const grain=1+.095*Math.sin(x*.89+z*.41+p[6])+.075*Math.sin(z*.86-x*.31+p[7]);
-    return h*shoulder*grain*(.17+.83*north)*smooth(0,5,foot-z);
+    return Math.max(coast,h*shoulder*grain*(.17+.83*north)*smooth(0,5,foot-z));
   };
   T.mountain = (x, z) => { // height of the range above the valley floor (0 off the mountains)
     const depth = ridge(x) - z;
@@ -249,7 +288,11 @@ export function makeTerrain(seed) {
     for (const [fx, fz, fr] of T.flats) h *= smooth(fr, fr + 1.6, Math.hypot(x - fx, z - fz));
     return h;
   };
-  T.sea = (x, z) => z > shoreY(x);
+  T.rockSea=(x,z)=>z>shoreY(x)&&(T.coastalRelief(x,z)>T.seaDepth(x,z)-.05||
+    // A navigation cell is also blocked if it contains the emerged stack's summit, even if its centre
+    // lies just below the water. Ships must not clip the edge of a narrow rock.
+    T.seaStacks.some(S=>Math.abs(S.x-x)<.51&&Math.abs(S.z-z)<.51));
+  T.sea = (x, z) => z > shoreY(x)&&!T.rockSea(x,z);
   T.beach = (x, z) => z > shoreY(x) - beachW(x);
   T.seaDepth = (x, z) => { const s = z - shoreY(x); return s < -1.2 ? 0 : s < 0 ? 0.35 * smooth(-1.2, 0, s) : Math.min(2.4, 0.35 + s * 0.45); };
   return T;
@@ -520,6 +563,7 @@ export function makeMap(seed) {
     const forestDice = x < REAR || x >= W - REAR ? rearDice : r;
     dice[i] = j < i ? dice[j] : forestDice(); // the forest's dice, shared by both banks
     lane[i] = d;
+    if(terrain.rockSea(cx,cy)){cells[i]=ROCK;continue;} // emerged non-navigable sea stacks
     if (terrain.sea(cx, cy)) { cells[i] = WATER; continue; } // the open sea
     if (riverDist(cx, cy) < 0) { if (d < 1.5 && !ruinZone(cx, cy)) bridge[i] = 1; else { cells[i] = WATER; if (d < 1.5) ruin[i] = 1; } continue; } // the stream; the decks over it, except the fallen low bridge's rubble
     if (onIsland(cx, cy) && Math.abs(cx - riverX(cy)) < bankHalf(cy)) {

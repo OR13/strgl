@@ -124,7 +124,7 @@ function waterSurface(T) {
   const s0 = positions.length / 3;
   for (const z of zs) for (const x of xs) {
     positions.push(x, -0.31, z); // a hair under the river's ribbons where the two meet in the estuary
-    const e = Math.max(0, Math.max(-riverDist(x, z), z - T.shoreY(x)));
+    const e = Math.min(T.seaStackEdge?.(x,z)??Infinity,Math.max(0, Math.max(-riverDist(x, z), z - T.shoreY(x))));
     edges.push(e, 100 + e);
   }
   const nx = xs.length;
@@ -1197,6 +1197,17 @@ export class View {
     const gorge=gorgeDressing(map);
     for(const b of gorge.rocks)drawGorgeBoulder(p,b);
     for(const t of gorge.trees)drawTree(p,t.x,t.z,t.ry,t.k,t.blight,t.y);
+    // Angular strata crown the actual sea-stack terrain; the base remains part of the height field and
+    // its mapped rock cells prevent vessels sailing through. Irregular, tilted ledges keep them from reading
+    // as perfectly round cones.
+    const coastDice=rng(map.seed*8711+17);
+    for(const S of map.terrain.seaStacks||[]){
+      for(let j=0;j<(S.h>4.3?2:1);j++){
+        const x=S.x+(coastDice()-.5)*S.rx*.68,z=S.z+(coastDice()-.5)*S.rz*.65,y=groundY(map.terrain,x,z);
+        if(y<.30)continue;
+        drawGorgeBoulder(p,{x,z,y:y-.38,w:S.rx*(.58+coastDice()*.40),h:.72+S.h*.19+coastDice()*.34,l:S.rz*(.52+coastDice()*.35),ry:coastDice()*6.28,kind:(coastDice()*3)|0,side:x<MID?-1:1,moss:.15});
+      }
+    }
     for (const m of this.sim.layout.mountains ?? []) drawMountain(p, m.x - 1, m.y - 1, m.height, m.seed, m.x >= MID ? 1 : 0);
     const scorchPen={x:0,z:0,at(x,y,z,...args){this.x=x;this.z=z;p.at(x,y,z,...args);return this;},
       color(x,z,c){
