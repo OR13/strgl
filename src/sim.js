@@ -58,7 +58,7 @@ const ESCORT_BOOST = 0.3, ESCORT_MAX = 1.5; // a campaign worker who trails thei
 
 export class Sim {
   // rates: gathering multiplier per side. human: side index the player picks for, or -1.
-  constructor({ seed = 1, human = -1, rates = [1, 1], wildlife = true } = {}) {
+  constructor({ seed = 1, human = -1, rates = [1, 1], wildlife = true, startingHeroes = true } = {}) {
     this.rand = rng(seed); this.lean = rng(seed * 53 + 11); this.human = human; this.map = makeMap(seed); this.layout = this.map.layout; // lean: each AI town's field-arm preference, on its own dice
     this.time = 0; this.winner = -1; this.nextId = 1; this.version = 0;
     this.units = []; this.buildings = []; this.shots = []; this.fires = []; this.events = [];
@@ -90,7 +90,8 @@ export class Sim {
       S.keep = this.place(S.s, 'keep', 0, true);
       this.place(S.s, 'farm', 0, true);
       for (let i = 0; i < 5; i++) this.spawn(S.s, 'worker', S.keep);
-      S.food=5; S.cap=BUILDINGS.keep.food+BUILDINGS.farm.food;
+      if(startingHeroes)this.spawn(S.s,'champion',S.keep,true); // one free founding champion; every replacement follows normal rules
+      S.food=5+(startingHeroes?UNITS.champion.food:0); S.cap=BUILDINGS.keep.food+BUILDINGS.farm.food;
     }
     this.planStreets();
     this.camps=CAMPS.map((c,i)=>({...c,id:i,cleared:false}));
@@ -451,9 +452,10 @@ export class Sim {
   }
 
   // ---------- creation ----------
-  spawn(s, type, from) {
-    if (!from.done || from.type !== UNITS[type].building || this.forfeitedUnit(s, type)) return null;
-    if(HEROES[type] && (from.train!==type || (this.sides[s].losses[HEROES[type].class]||0)<HEROES[type].losses || this.units.some(u=>u.s===s&&u.type===type&&u.hp>0))) return null;
+  spawn(s, type, from, opening=false) {
+    const founding=opening&&this.time===0&&type==='champion'&&from===this.sides[s].keep;
+    if(!from.done||(!founding&&from.type!==UNITS[type].building)||this.forfeitedUnit(s,type))return null;
+    if(HEROES[type]&&(this.units.some(u=>u.s===s&&u.type===type&&u.hp>0)||(!founding&&(from.train!==type||(this.sides[s].losses[HEROES[type].class]||0)<HEROES[type].losses))))return null;
     const m = this.maxHp(s, type), a = this.rand() * 6.28;
     let x = this.cx(from), y = this.cy(from);
     if (from.w) for (let i = 0, d = Math.max(from.w, from.h) / 2 + 0.6; i < 24; i++) {

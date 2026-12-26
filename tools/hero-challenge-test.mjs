@@ -3,7 +3,7 @@ import {Sim} from '../src/sim.js';
 import {HEROES,UNITS} from '../src/data.js';
 import {ISLE} from '../src/map.js';
 const hire=(g,s,b)=>{const S=g.sides[s],cls=HEROES.champion.class;S.losses[cls]=99;b.train='champion';const u=g.spawn(s,'champion',b);delete S.losses[cls];b.train=null;return u};
-function make(seed){const g=new Sim({seed});g.waveAt=1e9;g.social.quiet=true;for(const S of g.sides)S.think=1e9;const bar=[0,1].map(s=>g.place(s,'barracks',0,true)),hero=bar.map((b,s)=>hire(g,s,b));return {g,bar,hero};}
+function make(seed){const g=new Sim({seed,startingHeroes:false});g.waveAt=1e9;g.social.quiet=true;for(const S of g.sides)S.think=1e9;const bar=[0,1].map(s=>g.place(s,'barracks',0,true)),hero=bar.map((b,s)=>hire(g,s,b));return {g,bar,hero};}
 for(const side of [0,1]){
  const {g,hero}=make(3);
  assert.ok(g.camps.some(c=>!c.cleared));
