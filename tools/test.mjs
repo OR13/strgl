@@ -2923,7 +2923,9 @@ const tests = {
       const farm = g.buildings.find(b => b.s === s && b.type === 'farm'), c0 = g.census(s).cap;
       assert.ok(g.buyAt(s, farm, 'up:farm')); assert.equal(g.census(s).cap, c0 + 1); g.place(s, 'farm', 1, true); assert.equal(g.census(s).cap, c0 + 2 + BUILDINGS.farm.food);
       // Mill: a fuller load each trip.
-      const mill = g.place(s, 'mill', 0, true), trip = () => { Object.assign(w, { state: 'gather', kind: 'gold', carry: 0, timer: 1.6, x: S.mine.x + 1, y: S.mine.y + 1 }); g.stepWorker(w, 0.05); return w.carry; };
+      const mill = g.place(s, 'mill', 0, true), face=g.openNear(S.mine.x+1,S.mine.y+1);
+      assert.ok(face&&g.open(face[0]|0,face[1]|0),'actual mine entrance');
+      const trip = () => { Object.assign(w, { state: 'gather', kind: 'gold', carry: 0, timer: MINING.gold.work, x: face[0], y: face[1] }); assert.ok(g.dist(w,S.mine)<=.35,'within working distance');g.stepWorker(w, 0.05); return w.carry; };
       const l0 = trip(); assert.ok(l0 > 0); assert.ok(g.buyAt(s, mill, 'up:mill')); near(trip() / l0, 1.08, 'tools'); w.carry = 0;
       // Forge: soldiers, not workers, batter buildings harder.
       const forge = g.place(s, 'forge', 0, true), foeFarm = g.buildings.find(b => b.s === 1 - s && b.type === 'farm'), bash = u => { foeFarm.hp = foeFarm.max; u.cd = 0; g.attack(u, foeFarm); return foeFarm.max - foeFarm.hp; };

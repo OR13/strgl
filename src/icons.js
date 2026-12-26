@@ -56,6 +56,7 @@ const FISH_ICONS = { // the fisherman's house (Good) and eel shack (Evil), and t
 };
 Object.assign(A, FISH_ICONS);
 const UPGRADE_ICONS = { // local upgrades (UPGRADES in data.js)
+  sapling: ['............','.......vv...','......vvve..','.....vvvv...','....eevv....','..vv.n......','.vvvn.......','..evvn......','.....nn.....','.....nn.....','..nnnnnnnn..','............'],
   edge: ['......', '.....b', '....bb', '...bb.', '..bb..', '.bb...', '.....y', '....yy', '...yy.', '..yy..', '.yy...', '......'], // rank chevrons: an endless attack upgrade
   sheaf: ['..y.y.', '.yoyoy', '..yoyo', '...yoy', '....yo', '....nn', '....yo', '...yoy', '..yo.y', '.yo..y', 'y...o.', '......'],
   mug: ['............', '..wwwwww....', '.wwwwwwww...', '.nyyyyyyn...', '.nyyyyyynnn.', '.nyoyyyyn.n.', '.nyoyyyyn.n.', '.nyoyyyyn.n.', '.nyyyyyynnn.', '.nyyyyyyn...', '.nnnnnnnn...', '............'],
@@ -73,8 +74,8 @@ const MAP = {
   elvenArchers: 'arrow', goblinArchers: 'arrow', blizzardShards: 'gem', healingLight: 'heal', meteorStrike: 'meteor', raiseDead: 'skull',
   'up:melee': 'edge', 'up:pike': 'edge', 'up:ranged': 'edge', 'up:heavy': 'edge', 'up:caster': 'edge', 'up:wizard': 'edge',
   'up:keep': 'tower', 'up:tower': 'arrow', 'up:farm': 'sheaf', 'up:mill': 'tools', 'up:forge': 'hammer', 'up:armory': 'armor', 'up:guild': 'ray', 'up:tavern': 'mug',
-  'up:lodge': 'stag', 'up:musichall': ['lute', 'drum'], 'up:bakery': 'bread', 'up:orchard': ['apple', 'shroom'], 'up:market': 'scales', 'up:fishery': 'net', t7: ['fish', 'eel'], m4: ['lute', 'drum'], a1: ['sword', 'axe'], a2: 'armor', a3: ['horse', 'boar'], h1: 'arrow', h2: 'pike', h3: 'horde', t1: 'tools', t2: 'tower', t3: 'wall', m1: 'heal', m2: 'flame', m3: 'ray', c1: 'drill', c2: ['grace', 'meteor'], l1: 'stag', t4: 'bread', t5: ['apple', 'shroom'], t6: 'scales', h4: ['bench', 'bolt'], 'trade:wood': 'log', 'trade:gold': 'coin', 'trade:food': 'bread', 'trade:gems': 'gem', 'trade:timber': 'sheaf', 'hero:champion': ['wings', 'fiend'], 'hero:ranger': 'arrow', 'hero:archmage': 'meteor' };
-const PAL = { k: '#17141f', w: '#f6f4ea', s: '#b4b8c6', g: '#6b6a7a', y: '#fcc84a', o: '#f58a3c', r: '#bd3427', n: '#7a4e2c', m: '#c98074' };
+  'up:lodge': 'stag', 'up:forestry':['sapling','shroom'], t8:['sapling','shroom'], 'up:musichall': ['lute', 'drum'], 'up:bakery': 'bread', 'up:orchard': ['apple', 'shroom'], 'up:market': 'scales', 'up:fishery': 'net', t7: ['fish', 'eel'], m4: ['lute', 'drum'], a1: ['sword', 'axe'], a2: 'armor', a3: ['horse', 'boar'], h1: 'arrow', h2: 'pike', h3: 'horde', t1: 'tools', t2: 'tower', t3: 'wall', m1: 'heal', m2: 'flame', m3: 'ray', c1: 'drill', c2: ['grace', 'meteor'], l1: 'stag', t4: 'bread', t5: ['apple', 'shroom'], t6: 'scales', h4: ['bench', 'bolt'], 'trade:wood': 'log', 'trade:gold': 'coin', 'trade:food': 'bread', 'trade:gems': 'gem', 'trade:timber': 'sheaf', 'hero:champion': ['wings', 'fiend'], 'hero:ranger': 'arrow', 'hero:archmage': 'meteor' };
+const PAL = { k: '#17141f', w: '#f6f4ea', s: '#b4b8c6', g: '#6b6a7a', y: '#fcc84a', o: '#f58a3c', r: '#bd3427', n: '#7a4e2c', m: '#c98074', v:'#82b85b', e:'#496b37' };
 export function icon(id, side) {
   const n = MAP[id] || (String(id).startsWith('up:') ? 'edge' : null), rows = A[Array.isArray(n) ? n[side] : n] || A.edge, c = document.createElement('canvas'); c.width = c.height = 12;
   const g = c.getContext('2d'), pal = { ...PAL, b: side ? '#d3301f' : '#2f6fe0', d: side ? '#7c1717' : '#1b3f92', l: side ? '#7f9c4a' : '#e8b588' };
