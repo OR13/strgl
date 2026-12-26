@@ -554,6 +554,34 @@ export function forest(p,map,stumps,treePos,block,ruinCells) {
   return tops;
 }
 
+// Fictional brawls leave small, dull red marks in Evil's actual fighting pits.
+// No marks are painted from unrelated combat or generated on a schedule.
+export const PIT_STAIN_LIFE=160, PIT_STAIN_CAP=36;
+export function recordPitStain(view,e){
+  const sim=view.sim;if(!sim||!Number.isFinite(e.x)||!Number.isFinite(e.y))return false;
+  if(!(e.type==='hit'&&e.duel||e.type==='blooded'&&e.s===1))return false;
+  const C=sim.layout.court[1],pits=[{x:C.face-PIT.offset,y:C.axis,r:PIT.radius},...(sim.layout.evilGraph?.pits||[]).filter(p=>!p.main)];
+  if(!pits.some(p=>Math.hypot(e.x-p.x,e.y-p.y)<p.r-.10)||!sim.open(e.x|0,e.y|0))return false;
+  const stains=view.pitStains??=[];const at=sim.time;
+  const old=stains.find(m=>Math.hypot(m.x-e.x,m.z-e.y)<.36);
+  if(old){old.at=at;old.w=Math.min(.32,old.w+.025);return true;}
+  if(stains.length>=PIT_STAIN_CAP)stains.shift();
+  const q=Math.abs(Math.sin(e.x*31.19+e.y*19.7+at*.13));
+  stains.push({x:e.x,z:e.y,at,w:(e.type==='blooded'?.19:.10)+q*.08,ry:q*6.28});return true;
+}
+export function drawPitStains(p,view){
+  const sim=view.sim;if(!view.pitStains?.length)return;
+  view.pitStains=view.pitStains.filter(m=>sim.time-m.at<PIT_STAIN_LIFE&&sim.open(m.x|0,m.z|0));
+  for(const m of view.pitStains){
+    const age=sim.time-m.at,q=1-age/PIT_STAIN_LIFE,w=m.w*Math.min(1,q*2.7);
+    const c=age<28?'#934640':age<80?'#743f39':'#59403b';
+    p.at(m.x,groundY(sim.map.terrain,m.x,m.z)+.045,m.z,m.ry)
+      .put('flat',0,0,0,w,.009,w*.81,c)
+      .put('flat',w*.25,.004,-w*.12,w*.56,.009,w*.56,c)
+      .put('flat',-w*.44,.005,w*.26,w*.21,.007,w*.24,c);
+  }
+}
+
 export class View {
   constructor(canvas) {
     this.canvas = canvas;
@@ -599,7 +627,7 @@ export class View {
   }
 
   load(sim) {
-    this.sim = sim; this.bits = []; this.flashes = []; this.heat = []; this.sway = []; this.fx = [];
+    this.sim = sim; this.pitStains=[]; this.bits = []; this.flashes = []; this.heat = []; this.sway = []; this.fx = [];
     if (this.ground) { this.scene.remove(this.ground, this.water, this.backdrop, this.waterfall); this.waterfall?.geometry.dispose(); this.waterfall?.material.dispose(); this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose(); this.water?.geometry.dispose(); this.water?.material.dispose(); this.backdrop?.geometry.dispose(); this.backdrop?.material.dispose(); }
     this.weather = new WX.Weather(rng(sim.map.seed + WX.WEATHER_SEED)); this.weather.mix = this.weatherOpts.enabled ? 1 : 0;
     const T = WX.riverTable(riverX, -PAD, H + PAD * 2);
@@ -621,6 +649,7 @@ export class View {
     const grass = ['#4b8038', '#558b3c', '#437534', '#639a44'].map(hex), ash = ['#54423f', '#5e4a44', '#4a3a3a', '#6b5349'].map(hex);
     const moss = ['#3d7133', '#497e38', '#355f2d', '#568640'].map(hex), meadow = ['#668b3e', '#759848', '#597c37', '#829e4d'].map(hex);
     const swamp=['#49433a','#514d3c','#373a33','#5a5641'].map(hex),slime=['#45532f','#655d3d','#37452e','#535d36'].map(hex);
+    const pitEarth=['#77604b','#695246','#846a52','#5f4b41'].map(hex),pitMud=['#574943','#62504a','#725a4b','#51443f'].map(hex);
     const peat = ['#443b3b', '#514343', '#393538', '#5c4945'].map(hex), dust = ['#66564e', '#725e53', '#594a47', '#7b6658'].map(hex);
     const dirt = ['#a37c4e', '#96703f', '#b08a5a'].map(hex), clay = ['#7a5146', '#6d473f', '#875c4e'].map(hex), sand = ['#c4a872', '#b4965f'].map(hex), gravel = ['#a89468', '#93805a', '#b5a170'].map(hex);
     const wet = ['#756d55', '#84775b', '#696650'].map(hex), mire = ['#61584d', '#6d6152', '#514c46'].map(hex);
@@ -805,12 +834,18 @@ export class View {
           if(amount>.01&&u>GARDEN.depth-.8){c=mix(c,pick(vergeSoil,k),amount*.90);if(amount>.65)turf=200;}
         }
         const px = x - (courts[1].face - PIT.offset), py = y - courts[1].axis;
-        // The pit's earth is a true circular surface, independent of the square pathfinding tiles around it.
-        const pitD = Math.abs(px) < PIT.radius && Math.abs(py) < PIT.radius ? Math.hypot(px, py) : Infinity;
-        if (pitD < PIT.radius) {
-          c = mix(sand[1], clay[0], .48 + .12 * broadNoise + .12 * q);
-          c = mix(c, peat[1], smooth(PIT.radius - .85, PIT.radius, pitD)*.24);
-          turf = 128;
+        // Churned earth, gravel and worn soil overlap at the irregular pit edge.
+        // Its measured round gameplay footprint stays exactly where it was.
+        const pitD = Math.abs(px)<PIT.radius+1&&Math.abs(py)<PIT.radius+1?Math.hypot(px,py):Infinity;
+        if(pitD<PIT.radius+.95){
+          const rip=pitD+.19*broadNoise+.085*detail;
+          const floor=1-smooth(PIT.radius-.47,PIT.radius+.69,rip),rim=smooth(PIT.radius-1.23,PIT.radius-.18,rip)*(1-smooth(PIT.radius+.13,PIT.radius+.92,rip));
+          c=mix(c,pick(pitEarth,k),floor*.94);
+          const churn=smooth(-.09,.69,habitat+tuft*.24+detail*.30);
+          c=mix(c,pick(pitMud,k),floor*churn*.81);
+          c=mix(c,pick(mire,k),rim*.72);
+          if(q>.91&&rim>.40)c=mix(c,pick(vergeAsh,k),.29);
+          if(floor>.36||rim>.48)turf=128;
         }
         // Smaller tribal gathering pits are real open nodes in the layout. Burnished earth in the middle,
         // rough pebbly banks, and narrow entrances into the worker-built gravel graph, never rectangular pads.
@@ -820,7 +855,7 @@ export class View {
           if(w>pit.r+.75)continue;
           const rim=smooth(pit.r-.95,pit.r-.2,w)*(1-smooth(pit.r+.15,pit.r+.75,w));
           const floor=1-smooth(pit.r-.15,pit.r+.48,w);
-          const stones=pick(mire,k);c=mix(c,mix(clay[1],peat[1],.34+q*.2),floor*.87);
+          const stones=pick(mire,k);c=mix(c,pick(pitEarth,k),floor*.87);c=mix(c,pick(pitMud,k),floor*smooth(.12,.79,habitat)*.65);
           c=mix(c,stones,rim*(.62+.3*q));if(q>.8&&rim>.48)c=mix(c,gravel[k%gravel.length],.24);
           if(floor>.3||rim>.5)turf=128;
         }
@@ -1033,7 +1068,7 @@ export class View {
             float n = fract(sin(dot(floor(vWear.xz * 8.), vec2(12.9898, 78.233))) * 43758.5453);
             float e = step(.5, smoothstep(-2.5, 3.5, vWear.x - (${MID.toFixed(1)} + 3. * sin((vWear.z - ${(H / 2).toFixed(1)}) * .27))) + (n - .5) * .5);
             float pitD = distance(vWear.xz, vec2(${(courts[1].face-PIT.offset).toFixed(3)}, ${courts[1].axis.toFixed(3)}));
-            float pitEdge = ${(PIT.radius-.38).toFixed(3)} + .035 * sin(vWear.x*23. + vWear.z*17.);
+            float pitEdge = ${(PIT.radius-.18).toFixed(3)} + .23*sin(vWear.x*1.9+sin(vWear.z*2.1)) + .11*sin(vWear.z*5.1-vWear.x*2.3);
             // Street materials fray into a lived-in dirt path away from their civic gathering node.
             // This is only a visual falloff; actual paid paving and worker tread remain in their own masks.
             float civicD = e>.5?pitD:distance(vWear.xz,vec2(${(courts[0].face+9.2).toFixed(3)},${courts[0].axis.toFixed(3)}));
@@ -1063,8 +1098,11 @@ export class View {
             float paidEdge=smoothstep(.16,.78,softPaid+(n-.5)*.09);
             if (pitD < pitEdge) { // round earthen floor, not the square corner pixels of the logical paving mask
               float chip = fract(sin(dot(floor(vWear.xz*14.),vec2(19.71,32.13)))*25753.5);
-              vec3 pitStone = mix(cobM[1]*.92,cobB[1]*1.1,.42+.4*chip);
-              diffuseColor.rgb = mix(diffuseColor.rgb*(.92+.08*n),pitStone,.24+step(.69,chip)*.35);
+              float churn=smoothstep(-.35,.8,sin(vWear.x*2.7+vWear.z*.73)+.45*sin(vWear.z*3.6-vWear.x*.8));
+              float alongRim=smoothstep(pitEdge-.85,pitEdge,pitD);
+              vec3 pitStone = mix(cobM[1]*.87,cobB[1],.30+.43*chip);
+              vec3 earth=mix(diffuseColor.rgb*(.84+.17*n),wearB[1]*(.80+.23*chip),churn*.39);
+              diffuseColor.rgb = mix(earth,pitStone,.06+alongRim*.36+step(.88,chip)*.19);
             } else if (e > .5 && (paid > .5 || pitD < ${(PIT.radius+.85).toFixed(3)})) {
               // Evil lays packed gravel, not mason-cut flags. Fine mineral fragments and worn ruts sit on earthen fill.
               float loose = fract(sin(dot(floor(vWear.xz * 13.), vec2(48.27, 71.19))) * 31415.9265);
@@ -1073,7 +1111,7 @@ export class View {
               if (loose > .66) gravel = mix(gravel, cobB[1]*1.17, .45 + .4*n);
               else if (loose < .18) gravel *= .64;
               // A loose apron's outer edge weathers into the dirt rather than meeting it in a square paving grid.
-              float apron = 1. - smoothstep(${(PIT.radius+.34).toFixed(3)}, ${(PIT.radius+.85).toFixed(3)}, pitD + (n-.5)*.19);
+              float apron = 1. - smoothstep(${(PIT.radius+.04).toFixed(3)}, ${(PIT.radius+1.03).toFixed(3)}, pitD + .20*sin(vWear.x*1.6+vWear.z*2.1)+(n-.5)*.25);
               vec2 local = fract(vWear.xz);
               vec2 edgeDir = vec2(local.x<.5?-1.:1., local.y<.5?-1.:1.);
               float edgex = min(local.x,1.-local.x), edgey=min(local.y,1.-local.y);
@@ -1094,7 +1132,8 @@ export class View {
               float fragments = smoothstep(.02,.26,(.16+.84*civic)-loose+.12);
               vec3 earth = wearB[1]*(.82+.25*coarse);
               vec3 agedGravel = mix(earth,gravel,max(civic*.65,fragments));
-              diffuseColor.rgb = mix(diffuseColor.rgb,mix(agedGravel,gravel,apron),max(connected,apron));
+              float grit=apron*(.54+.36*coarse);
+              diffuseColor.rgb = mix(diffuseColor.rgb,mix(agedGravel,gravel,grit),max(connected*.90,grit));
             } else if (paid > .5) {
               // Good lays hand-set slabs: stagger, irregular width, chipped corners and darker mortar.
               vec2 q = vWear.xz * vec2(3.20, 4.05);
@@ -1622,9 +1661,12 @@ export class View {
         for (let k = 0; k < 34; k++) {
           const a = (k + .25*dice()) * Math.PI * 2 / 34;
           if (Math.abs(Math.sin(a)) < .37) continue;
-          const radius = PIT.radius - .27 + .12*dice();
+          const radius=PIT.radius-.09+(.27*dice()-.10)+.11*Math.sin(a*3+this.sim.map.seed);
           p.at(C.face - PIT.offset + radius*Math.cos(a), 0, C.axis + radius*Math.sin(a), -a);
-          p.box(0,.1,0,.32,.15+.18*dice(),.46+.13*dice(),dice()<.5?'#685959':'#4f4546');
+          if(dice()<.80){
+            p.put('blob',0,.055,0,.30+.12*dice(),.13+.08*dice(),.33+.19*dice(),dice()<.5?'#685959':'#4f4546',.04,0,.12);
+            if(dice()<.54)p.put('blob',.1,.024,.12,.13,.065,.17,'#796754');
+          }
           if (k % 3 === 0) {
             const height = .65 + .55*dice();
             p.box(0,height/2,0,.13,height,.14,'#563a2e',.13);
@@ -1795,6 +1837,7 @@ export class View {
   }
   impact(e, strength) { const weight=impactWeight(this.look,this.zoom,this.lw/this.lh,e.x,e.y); if(weight>0) this.shake=Math.max(this.shake,strength*weight); }
   onEvent(e) {
+    recordPitStain(this,e);
     const hot = k => e.x != null && this.heat.push({ x: e.x, y: e.y, k, t: this.t });
     switch (e.type) {
       case 'hit': hot(1); this.burst(3, e.x, 0.8, e.y, 2, { c: e.wood ? '#cba56b' : '#fff0a0', life: 0.3, size: 0.09 }); if (e.duel) this.burst(4, e.x, 0.9, e.y, 1.4, { c: '#e2553a', k: 'glow', life: 0.28, size: 0.07 }); break; // a duel blow: a brief puff of red sparks, nothing more
@@ -2006,6 +2049,7 @@ export class View {
       if(d.kind==='pig')p.put('blob',-.022,.035,0,.13,.07,.11,'#514035').put('blob',.037,.030,.03,.085,.06,.08,'#675039');
       else p.put('flat',0,.01,0,.078,.012,.061,'#695b42').put('flat',-.018,.017,.012,.037,.009,.031,'#c0b59a');
     }
+    drawPitStains(p,this);
     // Farm animals
     for (const a of sim.animals) {
       const x = lerp(a.px, a.x, alpha), z = lerp(a.py, a.y, alpha); let turn = a.dir - (a.face ??= a.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); a.face += turn * Math.min(1, dt * 8);
