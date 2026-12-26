@@ -64,11 +64,32 @@ async function suite(name, opts) {
       const d = await page.evaluate(() => { const a = __strgl.sim.wild.prey.find(a => a.kind === 'rabbit' && a.bank === 0 && !a.hidden && a.state !== 'flee'); return [a.x, a.y]; });
       await look(d[0], d[1], Z - 1); await onScreen(d[0], 0.2, d[1], 'the rabbit'); await shot('rabbits');
     });
-    await step('fish leap from the river and leave rings', async () => {
-      assert.ok(await advance(60, `w.fish.some(f=>f.jump&&f.jump.k>.4&&f.jump.k<.55)&&w.ripples.length>0`), 'no fish leapt');
-      const d = await page.evaluate(() => { const f = __strgl.sim.wild.fish.find(f => f.jump); return [f.x, f.y]; });
-      await look(d[0], d[1], Z - 1); await onScreen(d[0], 0.3, d[1], 'the fish'); await shot('fish-leap');
-      await advance(0.6); await shot('fish-rings');
+    await step('Good salmon and Evil catfish surface next to their own banks and leave attached wakes, never leap', async () => {
+      for(const species of ['salmon','catfish']){
+        const d=await page.evaluate(async species=>{
+          const {riverX,bankHalf,isleHalf,alpineWaterLevel}=await import('./src/map.js');
+          const {sim:g,view:v}=__strgl,w=g.wild,side=species==='salmon'?-1:1;
+          for(let tick=0;tick<90*20;tick++){
+            for(const f of w.fish){
+              if(f.jump||f.alt>1e-8||f.surface<0||f.surface>1)throw Error('fish jumps or invalid surface intensity');
+              if(f.species!==(f.channel<0?'salmon':'catfish'))throw Error('fish species swapped river banks');
+              if(!f.hook&&Math.sign(f.x-riverX(f.y))!==f.channel)throw Error('fish crossed its own channel');
+            }
+            const f=w.fish.find(f=>f.species===species&&!f.hook&&f.surface>.85&&w.wet(f.x,f.y)
+              &&Math.sign(f.x-riverX(f.y))===side&&bankHalf(f.y)-Math.abs(f.off)<3
+              &&Math.abs(f.off)>=isleHalf(f.y)
+              &&w.ripples.some(r=>r.age<r.life&&Math.hypot(r.x-f.x,r.y-f.y)<1.8));
+            if(f)return {id:f.id,x:f.x,y:f.y,water:-.3+alpineWaterLevel(f.y)+(v.water?.position.y||0)};
+            g.step();g.events.length=0;
+          }
+          return null;
+        },species);
+        assert.ok(d,species+' never surfaced with its own nearby wake');
+        await look(d.x,d.y,Z-1);await onScreen(d.x,d.water,d.y,'the '+species);
+        await shot(species+'-surface');
+        assert.ok(await advance(3,`w.fish.some(f=>f.id===${d.id}&&f.surface===0&&f.alt<0&&!f.jump)`),species+' did not dive naturally');
+        await shot(species+'-submerged');
+      }
     });
     await step('birds perch, forage and fly', async () => {
       assert.ok(await advance(90, `w.birds.some(b=>b.bank===0&&b.state==='fly'&&b.flight.k>.35&&b.flight.k<.6)`), 'no bird flew');
