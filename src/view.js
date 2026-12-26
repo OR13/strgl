@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawPierCell, drawPortPlatform, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent } from './models.js';
+import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawPierCell, drawBoardwalkCell, drawPortPlatform, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent } from './models.js';
 import { islandScorch } from './habitat.js';
 export { islandScorch } from './habitat.js';
 import { drawCoastalWildlife } from './coastal-view.js';
@@ -72,7 +72,7 @@ const BEYOND = '#0c1a16'; // the clear colour; the backdrop (mountains, wood and
 export const FIXED_CAP = 28000; // instances per fixed batch (trees, bridges, crags, ground dress): room for the whole valley, checked in tools/test.mjs
 // The backdrop: lattice step and reach past the map on every side, enough for a portrait phone's far view.
 export const BACK = { step: 3, x: 150, z: 240 };
-export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : b.type === 'home' ? homeRoofHeight(b) : b.type==='dock'?1.62:b.type==='shipyard'?2.15:b.type==='navy'?2.35:b.type==='forestry'?1.91:b.type==='mill'?(b.s?4.23:4.2):2.4; // drawn height of each building, for picking and markers
+export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : b.type === 'home' ? homeRoofHeight(b) : b.type==='dock'?1.78:b.type==='shipyard'?2.38:b.type==='navy'?2.35:b.type==='forestry'?1.91:b.type==='mill'?(b.s?4.23:4.2):2.4; // drawn height of each building, for picking and markers
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
 // Screen-relative impact locality, independent of pan and zoom. No shake beyond the central 55% of view radius.
@@ -2063,6 +2063,17 @@ export class View {
       drawSapling(p,x,z,ry,k,g.s,g.duration>0?g.age/g.duration:0,Math.max(0,groundY(sim.map.terrain,x,z)));
     }
     // Actual paid timber access. Pier cells remain sea in the map; only completed planks carry workers.
+    // The dry boardwalk is bought piecemeal by the academy's actual builders;
+    // the offshore pier retains its separate paid-water mask.
+    for(const h of sim.layout.harbor||[])if(sim.boardwalkBuilt&&h.boardwalk){
+      const cells=new Set(h.boardwalk);
+      for(const c of h.boardwalk){
+        if(!sim.boardwalkBuilt[c]||sim.map.cells[c]===WATER||sim.pierBuilt[c])continue;
+        const cx=c%W+.5,cz=(c/W|0)+.5;
+        const horizontal=(cells.has(c-1)?1:0)+(cells.has(c+1)?1:0),vertical=(cells.has(c-W)?1:0)+(cells.has(c+W)?1:0);
+        drawBoardwalkCell(p,cx,cz,Math.max(0,groundY(sim.map.terrain,cx,cz)+.038),h.side,horizontal>vertical?Math.PI*.5:0,c);
+      }
+    }
     for(const h of sim.layout.harbor||[])for(const type of ['dock','shipyard']){
       const path=h.piers?.[type]||[],channel=h.channels?.[type]||[],dark=h.side?'#413137':'#61472f';
       for(let k=0;k<path.length;k++){
@@ -2178,7 +2189,7 @@ export class View {
         const x=lerp(a.px,a.x,alpha),z=lerp(a.py,a.y,alpha),goal=Math.PI/2-a.dir;
         let turn=goal-(a.face??=goal);turn=Math.atan2(Math.sin(turn),Math.cos(turn));a.face+=turn*Math.min(1,dt*8);
         drawShip(p,{...a,x,y:z},t,night);
-        if(a.hp>0&&a.hp<a.max*.995)this.bar(x,.95,z,1.15,a.hp/a.max,a.s);
+        if(a.hp>0&&a.hp<a.max*.995)this.bar(x,a.type==='shipping'?1.94:a.type==='galley'?1.64:1.34,z,1.30,a.hp/a.max,a.s);
       }
       for(const q of sim.naval.shots){const total=Math.max(.01,Math.hypot(q.tx-q.x,q.ty-q.y)/9),f=1-Math.max(0,Math.min(1,q.left/total));p.at(lerp(q.x,q.tx,f),.12+Math.sin(f*Math.PI)*.6,lerp(q.y,q.ty,f)).put('blob',0,0,0,.10,.10,.10,'#322e34');}
     }

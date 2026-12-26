@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { Pen, drawShip, drawBuilding, drawPierCell, drawPortPlatform } from '../src/models.js';
+import { Pen, drawShip, drawBuilding, drawPierCell, drawBoardwalkCell, drawPortPlatform } from '../src/models.js';
 const kinds = ['box','crystal','pyr','cone','drum','blob','glow','flat'];
 function capture(fn){
   const parts=[];
@@ -56,3 +56,7 @@ for(const side of [0,1]){
   assert(complete.some(({m})=>m[13]<-.4));
 }
 console.log('Timber piers: deterministic in-cell rotation, bed-reaching posts and partial paid platform growth passed.');
+
+const dry=capture(p=>drawBoardwalkCell(p,8.5,9.5,0.2,0,Math.PI/2,19));
+assert.equal(dry.length,7);assert(dry.every(({m})=>Math.abs(m[12]-8.5)<.5&&Math.abs(m[14]-9.5)<.5&&m[13]>=.20));
+console.log('Dry purchased academy boardwalk stays within its actual land cell.');
