@@ -1284,7 +1284,7 @@ const tests = {
         g.step();
         for(const e of g.events)if(e.type==='death'&&e.unit==='worker'&&e.s<2)fallen++;else if(e.type==='wave'){waves[e.s]++;followers[e.s]+=e.workers;assert.ok(e.workers>=0&&e.workers<=WORKFORCE.waveMax&&e.workers<=Math.floor(e.n/WORKFORCE.perSoldiers));if(e.workers)assert.ok(g.census(e.s).town>=WORKFORCE.min,'a wave emptied the town');}
         g.events.length=0;
-        for(const u of g.units)if(u.s<2&&u.type!=='worker'&&!seen.has(u.id)){seen.add(u.id);soldiers[u.s]++;}
+        for(const u of g.units)if(u.s<2&&u.type!=='worker'&&!u.summon&&!seen.has(u.id)){seen.add(u.id);soldiers[u.s]++;} // god-power summons are not paid recruits
         if(i%10)continue;
         for(const S of g.sides){const c=g.census(S.s),p=g.recruitPct(S.s);assert.ok(c.army<=RULES.armyCap,'army '+c.army);for(const t of SOLDIERS)assert.ok(c.roles[t]<=ARMY_CAPS[t],t+' '+c.roles[t]);assert.ok(c.workers<=wcap(g,S.s),'workers '+c.workers);peak=Math.max(peak,c.army);assert.ok(p>=pcts[S.s]&&p<=RECRUIT.maxPct);pcts[S.s]=p;topPct=Math.max(topPct,p);
           assert.equal(S.recruited,started[S.s]);for(const k of RESOURCES)assert.ok(S[k]>=-1e-6&&Number.isFinite(S[k]));assert.ok(c.food<=c.cap+3,'population over its housing');}

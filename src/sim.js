@@ -35,7 +35,7 @@ export const PAVE = { secs: 3, beat: 0.6, keep: 3, giveUp: 25, rest: 12, stone: 
 // trip's carry before the haul multiplier; least, most: the bounds on one load. Only a delivery at the keep credits anything.
 // stoneWant: stock below which a town with streets waiting sends a quarryman; stonePlenty: stock at which quarrymen go
 // back to gold and wood. gemsLow: a spare hand mines gems while the stock is below this.
-export const MINING = { gold: { work: 1.6, load: 17 }, gems: { work: 3, load: 1.25, least: 1, most: 2 }, stone: { work: 2.4, load: 11, least: 10, most: 14 }, stoneWant: 8, stonePlenty: 30, gemsLow: 6 };
+export const MINING = { gold: { work: 2, load: 22 }, gems: { work: 3, load: 1.25, least: 1, most: 2 }, stone: { work: 2.4, load: 11, least: 10, most: 14 }, stoneWant: 8, stonePlenty: 30, gemsLow: 6 };
 const STREETLESS = new Set(['keep', 'farm', 'lodge', 'tower', 'home', 'dock','shipyard','navy']); // towers stand out on the roads, farms and the lodge at the forest edge; homes front a street already there
 // A building's numbers: a hall's or trade's from BUILDINGS, a small home's from HOMES (not a hall, so not in BUILDINGS).
 export const SPEC = type => BUILDINGS[type] || (type === 'home' ? HOMES : null);
@@ -50,9 +50,9 @@ const HAUNTS = { bard: ['musichall', 'tavern', 'keep'], melee: ['barracks', 'for
 const EDGE = {}; for (const k of UPGRADE_IDS) for (const t of UPGRADES[k].units || []) EDGE[t] = k;
 const LEAVE = { from: 33, until: 15 }; // off duty while the next wave is between these many seconds away
 
-// An AI town that has already fielded a full army's worth of soldiers (after) and is down to fewer than `army` of them
-// musters before anything else: see muster().
-const MUSTER = { army: 4, after: R.armyCap };
+// Reserve a small paid garrison during the opening, then a four-body reserve after a full army has been recruited.
+// Long hauling routes leave fewer spare coins; avoid researching a whole town while its halls sit empty.
+const MUSTER = { army: 4, after: R.armyCap, opening: 3 };
 const START_TOWERS = [0,1]; // middle and northern approach posts; coastal and farther posts remain buildable
 const WORKER_COVER = 4.5; // local threat radius for workers, including the remote countryside
 const ESCORT_BOOST = 0.3, ESCORT_MAX = 1.5; // a campaign worker who trails their wave hurries, never past 1.5x their own pace
@@ -251,7 +251,9 @@ export class Sim {
     // locked one is simply skipped).
     const trains=id=>TECH[id].building&&SOLDIERS.some(t=>UNITS[t].building===TECH[id].building&&this.roleAllowed(s,t));
     const room=SOLDIERS.filter(t=>this.roleAllowed(s,t)&&(UNITS[t].building==='barracks'||TECH_IDS.some(id=>TECH[id].building===UNITS[t].building&&S.tech.has(id)))).reduce((n,t)=>n+ARMY_CAPS[t],0);
-    const rest=S.plan.slice(1),plan=room<R.armyCap?[S.plan[0],...rest.filter(trains),...rest.filter(id=>!trains(id))]:S.plan;
+    // Complete the resource mill immediately after the opening lodge: this is a paid investment in long hauls.
+    const tail=S.plan.slice(1),economy=tail.filter(id=>id==='t1'),rest=tail.filter(id=>id!=='t1');
+    const plan=room<R.armyCap?[S.plan[0],...economy,...rest.filter(trains),...rest.filter(id=>!trains(id))]:[S.plan[0],...economy,...rest];
     for (const id of plan) {
       if (TECH[id].group && this.aiPick(s,TECH[id].group)!==id) continue;
       const st=this.techState(s,id); if(st==='ready') { this.buyTech(s,id); return; } if(st==='saving') return;
@@ -731,7 +733,9 @@ export class Sim {
     this.waveAt += R.waveEvery; this.waveNo++;
     for (const S of this.sides) {
       const army = this.units.filter(u => u.s === S.s && u.state === 'guard' && !this.mealDue(u) && this.duel.seat[S.s] !== u); // a hero at, or bound for, the tavern joins the next wave; the isle's hero stays there
-      if (!army.length) continue;
+      // A young AI town waits for a small coherent patrol instead of sending isolated ordinary recruits to the towers.
+      // A player or an available hero retains the usual scheduled-wave behaviour.
+      if (!army.length || (S.s!==this.human && army.length<MUSTER.opening && army.every(u=>SOLDIERS.includes(u.type)))) continue;
       const openLanes = this.map.openLanes || [0, 1, 2], lane = openLanes[(this.rand() * openLanes.length) | 0];
       const L = LANES[lane], wp = k => L[S.s ? L.length - 1 - k : k], gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
       for (const u of army) { // leave straight from the drill ranks: a waypoint already behind the soldier is not walked back to
@@ -833,12 +837,11 @@ export class Sim {
     }
     S.siteOpen = siteOpen;
   }
-  // An AI town that has already fielded a full army's worth (MUSTER.after) and is down to fewer than MUSTER.army soldiers
-  // musters first: the price of the cheapest soldier it could train now at an idle, finished building but for the money,
+  // An AI town below its opening or established troop floor musters first: the price of the cheapest soldier it could train now at an idle, finished building but for the money,
   // or null. While it is set the town's resources go to that soldier before new sites, research, upgrades or repairs
   // (a keep below half excepted); prices, caps and the recruitment rules are untouched. Never for the player's town.
   muster(S, head = this.census(S.s)) {
-    const s = S.s; if (s === this.human || head.army >= MUSTER.army || S.recruited < MUSTER.after) return null;
+    const s = S.s; if (s === this.human || head.army >= (S.recruited < MUSTER.after ? MUSTER.opening : MUSTER.army)) return null;
     let best = null;
     for (const b of this.buildings) if (b.s === s && b.done && b.hp > 0 && !b.train) for (const t of SOLDIERS) {
       if (UNITS[t].building !== b.type) continue;
