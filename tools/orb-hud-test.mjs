@@ -85,7 +85,7 @@ async function suite(name, opts) {
           res: [0, 1].map(s => [...document.querySelectorAll((s ? '.evil' : '.good') + ' .hud-resources li')].map(li => ({key:li.dataset.resource, shown:Number(li.textContent), expected:Math.floor(__strgl.sim.sides[s][li.dataset.resource]), icons:li.querySelectorAll('i').length, numeric:/^\d+$/.test(li.textContent)}))), oldPanels:document.querySelectorAll('#field [id^="r0-"], #field [id^="r1-"], #field .hero').length, panel: getComputedStyle(document.querySelector('#guide')).display,
           art: [0, 1].map(s => ({ paths: document.querySelectorAll(`#orb${s} svg path`).length, label: document.querySelector('#orb' + s).getAttribute('aria-label') })), buttons: [...document.querySelectorAll('#field button')].filter(b => b.getClientRects().length && !b.matches('[data-power]')).map(b => b.id) };
       });
-      assert.equal(L.oldPanels, 0, 'no hero panels on the battle page'); for(const side of L.res) { assert.equal(side.length,4); assert.deepEqual(side.map(v=>v.key), ['grain','gold','wood','gems']); for(const v of side) assert.ok(v.shown===v.expected&&v.icons===1&&v.numeric,'resource icon and actual count'); } assert.equal(L.panel, 'none');
+      assert.equal(L.oldPanels, 0, 'no hero panels on the battle page'); for(const side of L.res) { assert.equal(side.length,5); assert.deepEqual(side.map(v=>v.key), ['grain','gold','wood','gems','stone']); for(const v of side) assert.ok(v.shown===v.expected&&v.icons===1&&v.numeric,'resource icon and actual count'); } assert.equal(L.panel, 'none');
       assert.equal(L.text, L.clockText + ' until the next wave', 'the only HUD text is the wave clock (and its screen-reader label)'); assert.deepEqual(L.buttons, ['orb0', 'orb1', 'menu'], 'battle controls');
       for (const [s, o] of L.orbs.entries()) { assert.ok(o.w >= 60 && o.h >= 60 && o.l >= 0 && o.r <= L.vw && o.t >= 0 && o.b < L.vh * 0.18, 'orb size/placement ' + JSON.stringify(o)); assert.ok(L.art[s].paths > 20, 'statue art missing'); }
       assert.ok(L.orbs[0].r < L.clock.l && L.clock.r < L.orbs[1].l, 'angel left, clock, demon right'); assert.match(L.art[0].label, /Good castle health \d+%/); assert.match(L.art[1].label, /Evil fortress health \d+%/);
@@ -225,10 +225,10 @@ async function suite(name, opts) {
     });
 
     await step('enemy research is read-only', async () => {
-      await page.evaluate(() => { for (const S of __strgl.sim.sides) { S.tech.delete('c1'); S.tech.delete('c2'); S.gold = 900; S.wood = 900; S.gems = 20; S.grain = 90; } }); // fixture: both could afford the last nodes
+      await page.evaluate(() => { for (const S of __strgl.sim.sides) { S.tech.delete('c1'); S.tech.delete('c2'); S.gold = 900; S.wood = 900; S.gems = 20; S.grain = 90; S.stone = 24; } }); // fixture: both could afford the last nodes
       await openKeep(1); const a = await state();
       const R = await page.evaluate(() => ({ mode: document.querySelector('#guide').dataset.mode, res: [...document.querySelectorAll('#gd-res b')].map(b => b.textContent).join(' '), title: document.querySelector('#gd-page h2').textContent }));
-      assert.equal(R.mode, 'readonly'); assert.equal(R.res, '90 900 900 20', 'the Guide shows the chosen faction\'s food, gold, wood and gems'); assert.match(R.title, /Evil: Research/);
+      assert.equal(R.mode, 'readonly'); assert.equal(R.res, '90 900 900 20 24', 'the Guide shows the chosen faction\'s food, gold, wood, gems and stone'); assert.match(R.title, /Evil: Research/);
       await press(node('c1')); await sleep(350); await press(node('c1')); await sleep(350); await press(node('c1')); await page.keyboard.press('1'); await page.keyboard.press('1');
       const b = await state(); assert.equal(b.sel, 'c1'); same(a, b, 'nothing may be bought from the Guide, for either side'); assert.match(b.status, /^Enemy town · battle paused · read only$/);
       await shot('7-enemy-readonly'); await closeOverview(page, press); await sleep(200);
@@ -236,7 +236,7 @@ async function suite(name, opts) {
 
     await step('spectator research is read-only', async () => {
       await press('#menu'); await press('#watch'); await page.waitForFunction(() => __strgl.sim.time > 0.3); await pause();
-      await page.evaluate(() => { for (const S of __strgl.sim.sides) { S.gold = 900; S.wood = 900; S.gems = 20; S.grain = 90; } });
+      await page.evaluate(() => { for (const S of __strgl.sim.sides) { S.gold = 900; S.wood = 900; S.gems = 20; S.grain = 90; S.stone = 24; } });
       for (const s of [0, 1]) {
         await openKeep(s); const a = await state(); await press(node('t1')); await sleep(350); await press(node('t1')); await page.keyboard.press('e'); await page.keyboard.press('e');
         const b = await state(); assert.equal(b.sel, 't1'); same(a, b, 'spectators buy nothing'); assert.match(b.status, /^Spectating/); await closeOverview(page, press); await sleep(200);
