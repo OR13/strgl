@@ -192,6 +192,13 @@ export function drawUnit(p, u, x, y, z, dir, t, alpha = 1) {
           p.box(0, .6, -.28, .32, .34, .24, s ? '#3a2c28' : '#b0793e').box(0, .78, -.28, .34, .04, .26, s ? '#2b2430' : '#8a5a30');
           for (let i = 0; i < Math.min(4, u.cargo.n); i++) p.box(-.1 + i * .07, .86, -.28 + (i % 2) * .06, .03, .1, .08, s ? '#4a4f3a' : '#b9c4cf', 0, 0, (i - 1.5) * .25);
         }
+        else if (k === 'seed') { // actual forestry job payload, carried to the chosen growing cell
+          p.box(0,.54,.31,.30,.23,.24,s?'#65504a':'#a57a40').box(0,.66,.31,.33,.035,.26,s?'#978273':'#c4a368');
+          for(const off of [-.09,.09]) {
+            if(s)p.put('blob',off,.72,.31,.12,.085,.12,'#9b614e');
+            else p.box(off,.75,.31,.025,.20,.028,'#7c5837').put('blob',off,.84,.31,.11,.12,.11,'#639447');
+          }
+        }
         else if (k === 'basket') { p.box(0, .5, .32, .4, .2, .28, '#b0793e').box(0, .62, .32, .44, .04, .32, '#8a5a30'); for (const f of [-.1, .1]) p.put('blob', f, .66, .32, .14, .12, .14, s ? '#7c3f8a' : '#d23a2a'); }
       }
       if (u.carry) { p.flat(); if (u.carryKind === 'gold') p.box(0, 0.62, -0.26, 0.34, 0.32, 0.24, '#e8a92c').glow(0, 0.8, -0.26, 0.16, 0.08, 0.14, '#ffd94f');
@@ -915,6 +922,61 @@ export function drawBuilding(p, b, t, night) {
       }
       break;
     }
+    case 'forestry': { // The forester's timber workshop and growing yard / Evil's fungal laboratory.
+      if (!s) {
+        // A low stone-footed timber workshop, open lean-to and little nursery beds.
+        p.box(-.31,.09,-.34,1.37,.18,1.18,'#8b8477')
+          .box(-.31,.53,-.34,1.29,.83,1.06,'#bba67d');
+        for(const yy of [.20,.40,.60,.80])p.box(-.31,yy,.20,1.30,.034,.026,'#795a39');
+        for(const xx of [-.93,.31])p.box(xx,.60,.21,.085,.86,.08,'#6b432a');
+        gable(-.31,.96,-.34,1.56,.43,1.35,'#627a48','#415a35');
+        door(-.55,.22,.31,.57);window_(.02,.61,.22,.22,.23);
+        p.box(.28,1.31,-.67,.13,.41,.14,'#837f78').box(.28,1.51,-.67,.19,.055,.19,'#5f5d5c');
+        // Sawing rack under a small cantilevered shelter, with the end grain visible.
+        p.box(.67,.56,-.52,.09,1.04,.09,'#775236').box(.67,.56,.11,.09,1.04,.09,'#775236');
+        for(let j=0;j<3;j++)p.box(.61,1.075,-.51+j*.31,.69,.087,.31,j%2?'#c2bba0':'#ded1ae',0,0,.16);
+        p.box(.93,1.025,-.20,.07,.07,.95,'#729061');
+        p.box(.64,.28,-.21,.47,.12,.69,'#6e4d30');
+        for(const [xx,yy] of [[.47,.37],[.72,.37],[.60,.52]])p.put('drum',xx,yy,-.22,.21,.71,.21,'#785334',Math.PI/2).put('drum',xx,yy,.145,.17,.025,.17,'#d3b47b',Math.PI/2);
+        // Nursery beds set into soil rather than on a square platform; a front path stays open.
+        for(const [xx,zz] of [[.65,.70],[-.10,.73]]){
+          p.box(xx,.05,zz,.57,.10,.42,'#765336').box(xx,.09,zz,.48,.015,.33,'#503f2d');
+          for(let j=0;j<3;j++){
+            const sx=xx+(j-1)*.15,h=.16+(j%2)*.08;
+            p.box(sx,.12+h*.5,zz,.037,h,.037,'#896042').put('cone',sx,.14+h,zz,.16,h*.72,.16,'#4f873a');
+          }
+        }
+        p.box(-.83,.18,.72,.22,.35,.22,'#9a7743').box(-.83,.37,.72,.25,.04,.25,'#c1b38b');
+      } else {
+        // A round half-buried laboratory under a split, oversized fungal hood.
+        p.put('drum',-.25,.11,-.21,1.52,.2,1.5,'#3c2d31')
+          .put('drum',-.25,.55,-.21,1.38,.87,1.16,'#5b4240');
+        p.put('cone',-.25,1.02,-.21,1.73,.27,1.63,'#c4a47a',Math.PI)
+          .put('blob',-.28,1.38,-.24,1.77,.83,1.63,'#775665');
+        // Ribbed spore vent lashed around the asymmetric bone tripod.
+        for(const [xx,zz,r] of [[-.64,-.35,.56],[-.11,-.57,-.36],[.10,.13,-.44]])
+          p.box(xx,1.63,zz,.085,.48,.085,'#bca88d',.22,0,r);
+        p.put('drum',-.28,1.74,-.23,.19,.15,.19,'#443440').put('drum',-.28,1.82,-.23,.22,.04,.22,'#987760');
+        for(const [xx,zz] of [[-.79,-.64],[.29,-.65],[.34,.25],[-.78,.22]])p.box(xx,.57,zz,.075,.78,.075,'#b4a083',0,0,xx<0?.11:-.11);
+        for(const [xx,zz] of [[-.50,-.30],[.12,-.60],[-.18,.30],[.04,-.06]])p.put('blob',xx,1.70-Math.hypot(xx+.28,zz+.24)*.24,zz,.16,.075,.15,'#c19c72');
+        door(-.35,.40,.32,.54);
+        p.box(-.35,.69,.43,.34,.075,.09,'#c9b699');
+        p.put('drum',.69,.37,-.49,.52,.62,.52,'#403038').put('drum',.69,.69,-.49,.58,.075,.58,'#896958');
+        p.put('drum',.69,.729,-.49,.42,.024,.42,'#6b9355');
+        p.box(.69,.89,-.49,.065,.33,.065,'#776052').box(.69,1.06,-.35,.07,.06,.33,'#776052');
+        // Irregular fungal culture pots, each with visible growth, and hanging spore sacks.
+        for(const [xx,zz,k] of [[-.76,.69,.32],[.13,.73,.42],[.70,.56,.49]]){
+          p.put('drum',xx,.10,zz,.37,.20,.36,'#5b4140')
+            .put('drum',xx,.22+k*.38,zz,.09,k*.76,.08,'#b7a080')
+            .put('blob',xx,.26+k*.82,zz,k*.65,k*.53,k*.65,'#aa8054')
+            .put('blob',xx-k*.16,.26+k*.82,zz+k*.24,.07,.08,.04,'#694c37')
+            .put('blob',xx+k*.14,.31+k*.82,zz+k*.24,.06,.07,.04,'#694c37');
+        }
+        p.put('blob',-.78,.75,.38,.17,.23,.14,'#a58a61').put('blob',.16,.74,.39,.14,.22,.14,'#ac9273');
+        p.glow(.69,.76,-.49,.11,.045,.10,'#7fc35a');
+      }
+      break;
+    }
     case 'lodge': { // the entrance is on the south face of the west half, above the doorstep cell (BUILDINGS.lodge.door)
       if (!s) { // Good: a steep A-frame log cabin under a mossy roof, antlers over the door, a hide on its stretching frame
         p.box(0, .06, 0, 1.95, .12, 1.95, '#6f5a3a');
@@ -1138,7 +1200,7 @@ export function drawBuilding(p, b, t, night) {
     }
   }
   if (b.type === 'home') home(p, b, t, lit, win);
-  if (b.w > 1 && !['keep', 'farm', 'dock', 'shipyard', 'navy'].includes(b.type)) streetProps(p.at(x, 0, z), b, t);
+  if (b.w > 1 && !['keep', 'farm', 'dock', 'shipyard', 'navy', 'forestry'].includes(b.type)) streetProps(p.at(x, 0, z), b, t);
   p.flash = 0;
 }
 
@@ -1381,6 +1443,41 @@ function drawSnag(p, k, side, twist, blight) {
     for(const f of [.48,.82]) for(let i=0;i<3;i++){
       const a=anchors[i], b=anchors[(i+1)%3]; limb(node[0]+(a[0]-node[0])*f,node[1]+(a[1]-node[1])*f,node[0]+(b[0]-node[0])*f,node[1]+(b[1]-node[1])*f,.013,silk,.055);
     }
+  }
+}
+// Stumps are small persistent cut cross-sections, not a claim that a tree still exists.
+// Evil's fungus has a ragged fibrous core, while timber has visible annual growth rings.
+export function drawStump(p,x,z,ry,k,blight,y=0){
+  const evil=blight>=.5,w=.23+k*.13,h=.14+k*.12;
+  const bark=evil?'#6d594b':'#64432e',cut=evil?'#b89d7a':'#d3ad77';
+  const s=.85+k*.4;
+  p.at(x,y,z,ry,s).put('drum',0,h*.47,0,w,h,w*.91,bark)
+    .put('drum',0,h,.01,w*.91,.039,w*.83,cut);
+  if(evil) {
+    p.box(.02,h+.022,.01,w*.39,.017,w*.10,'#856253',0,.47);
+    if(k>.65)p.put('blob',w*.45,h*.7,-.035,w*.38,.075,w*.33,'#9b896a');
+  } else {
+    p.put('drum',0,h+.022,.01,w*.51,.016,w*.48,'#a67a47');
+    if(k>.57)p.put('blob',-w*.43,.065,.025,w*.43,.07,w*.35,'#5c7543');
+  }
+  // Low broken surface root makes the stump legible without any collision footprint.
+  p.box(-w*.42,.035,.015,w*.64,.07,w*.32,bark,0,.34);
+}
+export function drawSapling(p,x,z,ry,k,s,progress,y=0){
+  const g=.16+.84*Math.max(0,Math.min(1,progress)),evil=s!==GOOD;
+  p.at(x,y,z,ry,g*(.85+k*.4));
+  if(evil){
+    const h=.5+k*.48,red=k>.94&&progress>.65;
+    p.put('drum',0,h*.48,0,.15,h,.14,'#b6a081');
+    if(red)p.put('blob',0,h+.17,.015,.72,.34,.64,'#a94743').put('blob',.05,h+.30,.11,.10,.035,.1,'#d7ccad');
+    else p.put('blob',0,h+.22,.015,.49,.60,.48,'#a27f51').put('blob',-.10,h+.20,.22,.08,.12,.045,'#72533a').put('blob',.12,h+.32,.18,.07,.10,.045,'#6e5037');
+  }else{
+    p.box(0,.39,0,.09,.78,.09,'#705438');
+    const growth=Math.max(.0,Math.min(1,(progress-.1)*2));
+    if(progress<.55) {
+      p.put('blob',-.18,.62,0,.28,.10+growth*.1,.19,'#679348',0,0,.4)
+        .put('blob',.19,.75,.02,.27,.12+growth*.12,.19,'#44823d',0,0,-.36);
+    } else p.put('cone',0,.63,0,.52,.62,.52,'#3c6d36').put('cone',.025,1.01,.025,.40,.57,.40,'#659453');
   }
 }
 export function treePerch(k, blight, ry) {

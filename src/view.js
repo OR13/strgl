@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawMine, drawMountain, drawTree, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
+import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
 import { drawMountainGoats } from './mountain-goats.js';
 import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, ALPINE_LEVELS, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
@@ -69,7 +69,7 @@ const BEYOND = '#0c1a16'; // the clear colour; the backdrop (mountains, wood and
 export const FIXED_CAP = 28000; // instances per fixed batch (trees, bridges, crags, ground dress): room for the whole valley, checked in tools/test.mjs
 // The backdrop: lattice step and reach past the map on every side, enough for a portrait phone's far view.
 export const BACK = { step: 3, x: 150, z: 240 };
-export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : b.type === 'home' ? 1.3 : b.type==='dock'?1.62:b.type==='shipyard'?2.15:b.type==='navy'?2.35:2.4; // drawn height of each building, for picking and markers
+export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : b.type === 'home' ? 1.3 : b.type==='dock'?1.62:b.type==='shipyard'?2.15:b.type==='navy'?2.35:b.type==='forestry'?1.91:2.4; // drawn height of each building, for picking and markers
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
 // Screen-relative impact locality, independent of pan and zoom. No shake beyond the central 55% of view radius.
@@ -247,13 +247,22 @@ const MAX_FX = 40; // rings, beams and pillars alive at once
 
 // Every tree on the battlefield and in its forest border, from the match's own dice. Returns, for each tree on the map,
 // where its top really is.
-export function forest(p, map) {
+export function forest(p,map,stumps,treePos,block) {
   const { cells, seed } = map, r = rng(seed + 77), tops = new Map();
   const T = map.terrain, bare = (x, y) => shoreDist(x, y) < 1.2 || (T && (T.beach(x, y) || y < T.ridge(x) + 0.8)); // no tree in the water, on the sand or on the rock
   for (let y = -PAD; y < H + PAD; y++) for (let x = -PAD; x < W + PAD; x++) {
     const a = r(), b = r(), c = r(), d = r(), out = x < 0 || y < 0 || x >= W || y >= H;
     const cx=x+.5+(b-.5)*.45, cz=y+.5+(c-.5)*.45;
     const elevation=groundY(T,cx,cz), hillside=T.mountain(cx,cz);
+    if(!out) {
+      const i=idx(x,y);
+      if(treePos) {const j=i*4;treePos[j]=cx;treePos[j+1]=cz;treePos[j+2]=a*.999;treePos[j+3]=d*6.28;}
+      // Drawing depends only on a genuine chopped cell. A regrown tree supersedes the stump.
+      if(stumps?.has(i)&&cells[i]===0&&!block?.[i]) {
+        const island=!!map.island?.[i],mix=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
+        drawStump(p,cx,cz,d*6.28,a*.999,mix+(d-.5)*.4,Math.max(0,elevation));
+      }
+    }
     const alpine= (out || (cells[idx(x,y)]===3)) && hillside>.65 && hillside<5.2 &&
       shoreDist(cx,cz)>1.2 && !T.beach(cx,cz) &&
       !T.flats.some(([fx,fz,fr])=>Math.hypot(cx-fx,cz-fz)<fr+1.3) &&
@@ -691,7 +700,10 @@ export class View {
   // Trees and bridges only change when lumber is felled.
   plant() {
     const p = this.fpen;
-    this.tops = forest(p, this.sim.map); // cell -> where the top of its tree really is, for perching birds
+    this.treePos ||= new Float32Array(W*H*4); // immutable seeded cell offsets, shared by stumps and saplings
+    this.tops = forest(p,this.sim.map,this.sim.stumps,this.treePos,this.sim.block); // real tree perches
+    this.forestRev = this.sim.forestRev;
+
     const r = rng(this.sim.map.seed + 1741), oak = ['#805334', '#8a5d38', '#91643e', '#795037', '#865b39'], wear = ['#67452f', '#9a6b42', '#765035'];
     for (const [k,[x,y,span=8]] of BRIDGES.entries()) {
       if(!bridgeOpen(k)){
@@ -1198,13 +1210,15 @@ export class View {
       case 'racked': this.burst(5, e.x - 0.4, 0.6, e.y - 0.6, 0.9, { c: e.s ? '#8a8a96' : '#cba56b', life: 0.4, size: 0.07 }); break;
       case 'chop': this.burst(2, e.x, 0.8, e.y, 1.5, { c: e.gold ? '#fcc84a' : e.mine === 'gem' ? '#7fd8f0' : e.mine === 'stone' ? '#a9a49a' : '#cba56b', life: 0.4, size: 0.08 }); break;
       case 'timber': this.burst(12, e.x, 1, e.y, 1.8, { c: '#6fa548', life: 0.8 }); this.fixedDirty = true; break;
+      case 'regrow': this.fixedDirty=true; break;
+      case 'plant': if(Number.isFinite(e.x)&&Number.isFinite(e.y))this.burst(4,e.x,.12,e.y,.38,{c:e.s?'#a48963':'#81a954',life:.5,size:.075}); break;
       default: wildEvent(this, e);
     }
   }
 
   // ---------- frame ----------
   render(alpha, dt) {
-    if (this.fixedDirty) this.plant();
+    if (this.fixedDirty || this.forestRev !== this.sim.forestRev) this.plant();
     const sim = this.sim, p = this.pen, t = this.t += dt, D = this.dyn;
     // Sunrise to moonlight and back.
     const ph = ((sim.time + 30) % DAY) / DAY, day = smooth(0, 0.08, ph) * (1 - smooth(0.62, 0.74, ph)), dusk = Math.max(smooth(0.5, 0.64, ph) * (1 - smooth(0.68, 0.76, ph)), smooth(0.96, 1, ph) + 1 - smooth(0, 0.1, ph)), night = 1 - day;
@@ -1247,12 +1261,22 @@ export class View {
       this.wearTex.needsUpdate = true;
     }
     const lamps = this.flashes.map(f => ({ ...f, power: f.power * (1 - f.age / f.life) }));
+    // Living saplings are the only dynamic nursery plants out in the woods. Exact cell
+    // position matches the mature tree's original seeded offset; height grows continuously.
+    for(const [cell,g] of sim.saplings || []) {
+      if(!this.treePos || sim.map.cells[cell]!==0 || sim.block[cell])continue;
+      const j=cell*4,x=this.treePos[j],z=this.treePos[j+1],k=this.treePos[j+2],ry=this.treePos[j+3];
+      drawSapling(p,x,z,ry,k,g.s,g.duration>0?g.age/g.duration:0,Math.max(0,groundY(sim.map.terrain,x,z)));
+    }
     // Buildings
     for (const S of sim.sides) for (const m of [S.mine, S.gemMine, S.stoneMine]) if (m) drawMine(p, m, S.s, t);
     for (const b of sim.buildings) {
       drawBuilding(p, b, t, night);
       const bx = b.x + b.w / 2, bz = b.y + b.h / 2, f = b.hp / b.max;
       if (b.done && f < 0.55 && Math.random() < dt * 14 * (1 - f)) { const o = { x: bx + (Math.random() - 0.5) * b.w * 0.7, y: 1 + Math.random(), z: bz + 0.3 }; this.bit({ ...o, vy: 1.4, life: 0.6, c: '#ff8a2a', k: 'glow', size: 0.2 }); this.bit({ ...o, vy: 1.1, life: 1.6, c: '#3a3646', size: 0.3, wind: 1 }); }
+      if(b.done && b.type==='forestry' && b.s===EVIL && Math.random()<dt*2.6) {
+        this.bit({x:bx+.69+(Math.random()-.5)*.12,y:.83,z:bz-.49,vy:.27,vx:.035,life:1.35,c:'#b39465',size:.045,wind:1});
+      }
       if (b.done && b.type === 'farm' && Math.random() < dt * 1.2) this.bit({ x: bx + 0.5, y: 1.9, z: bz - 0.5, vy: 0.7, vx: 0.25 * (1 - fx.wind), life: 1.8, c: '#a5a5b1', size: 0.16, wind: 1 });
       if (b.done && b.type === 'tavern' && Math.random() < dt * 2.2) this.bit({ x: bx + 0.45, y: 2.2, z: bz - 0.5, vy: 0.75, vx: 0.2 * (1 - fx.wind), life: 1.9, c: '#b3aeb8', size: 0.17, wind: 1 });
       if (b.done && b.type === 'home' && Math.random() < dt * 0.7) { const k = b.s ? 0 : ((b.look >>> 4) & 1 ? 0.24 : -0.24); this.bit({ x: bx + k, y: b.s ? 1.1 : 1.45, z: bz - (b.s ? 0.02 : 0.2), vy: 0.6, vx: 0.2 * (1 - fx.wind), life: 1.5, c: b.s ? '#6e6672' : '#b3aeb8', size: 0.12, wind: 1 }); } // chimney or smoke hole
