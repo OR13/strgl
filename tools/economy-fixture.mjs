@@ -171,8 +171,15 @@ async function suite(name, opts) {
     });
 
     await step('Space resumes the real clock; nothing threw', async () => {
-      const t = await page.evaluate(() => { for (const S of __strgl.sim.sides) S.think = 0.3; return __strgl.sim.time; });
-      await page.keyboard.press(' '); await page.waitForFunction(t => __strgl.sim.time > t + 0.5, t);
+      const t = await page.evaluate(() => {
+        for (const S of __strgl.sim.sides) S.think = 0.3;
+        // The last button used earlier in the fixture can still have focus. Space on a
+        // focused button is intentionally button activation; return focus to the field.
+        if (__strgl.radial.isOpen() || __strgl.panel >= 0) throw new Error('fixture left an overlay open');
+        document.activeElement?.blur(); return __strgl.sim.time;
+      });
+      await page.keyboard.press(' '); assert.notEqual(await page.evaluate(() => __strgl.speed), 0, 'Space did not restore speed');
+      await page.waitForFunction(t => __strgl.sim.time > t + 0.5, t, {timeout: 10000});
       assert.deepEqual(errors, []);
     });
     console.log(`ok   ${name} (${touch ? 'touch' : 'mouse'}): ${done.length} fixtures`); for (const d of done) console.log('       - ' + d);

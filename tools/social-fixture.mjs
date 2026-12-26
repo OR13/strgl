@@ -202,10 +202,10 @@ async function suite(name, opts) {
 
     await step('Hero: with a live camp on their own bank a hero hunts it (only a hero can wound a creep) and does not go after the enemy hero', async () => {
       const R = await until(async () => {
-        const g = __strgl.sim, fx = __fx;
+        const g = __strgl.sim, fx = __fx, { W } = await import('./src/map.js');
         g.units = g.units.filter(u => u.s !== 1 || u.type === 'worker'); // the Evil squad leaves the field between fixtures
         for (const s of [0, 1]) { const t = g.buildings.find(b => b.s === s && b.type === 'tavern'); if (t) Object.assign(t, { done: true, progress: 1, hp: t.max }); else g.place(s, 'tavern', 0, true); }
-        const a = fx.unit('champion', 0, 20, 18.5), b = fx.unit('champion', 1, 44, 18.5), camp = g.huntCamp(a), d0 = Math.hypot(camp.x - a.x, camp.y - a.y);
+        const a = fx.unit('champion', 0, 20, 18.5), b = fx.unit('champion', 1, W - 20, 18.5), camp = g.huntCamp(a), d0 = Math.hypot(camp.x - a.x, camp.y - a.y);
         globalThis.__h = { a, b }; fx.look(camp.x, camp.y); fx.creepsMayBleed = true;
         let hunted = 0, bled = null; const creeps = g.units.filter(u => u.s === 2 && u.camp === camp);
         await fx.run(500, () => { if (a.hunt || b.hunt) hunted++; bled = creeps.find(c => c.hp < c.max); return !!bled && a.hp < a.max; }, 12); await fx.frame();
@@ -217,23 +217,23 @@ async function suite(name, opts) {
 
     await step('Hero: with every camp cleared the two heroes seek each other out, meet in the open by the bridge and fight with real blows', async () => {
       const R = await until(async () => {
-        const g = __strgl.sim, fx = __fx, { a, b } = __h;
+        const g = __strgl.sim, fx = __fx, { a, b } = __h, { MID } = await import('./src/map.js');
         g.units = g.units.filter(u => u.s !== 2); g.reap(); // the camps are spent
         for (const u of [a, b]) Object.assign(u, { hp: u.max, hungry: false, rest: false, target: null, slot: null, cd: 0.3, look: 0 });
-        Object.assign(a, { x: 20, y: 18.5, px: 20, py: 18.5 }); Object.assign(b, { x: 44, y: 18.5, px: 44, py: 18.5 });
-        Object.assign(__h, { hits: 0, dive: 0, sought: 0 }); fx.look(32, 18.5, 14);
+        Object.assign(a, { x: MID - 12, y: 18.5, px: MID - 12, py: 18.5 }); Object.assign(b, { x: MID + 12, y: 18.5, px: MID + 12, py: 18.5 });
+        Object.assign(__h, { hits: 0, dive: 0, sought: 0 }); fx.look(MID, 18.5, 14);
         await fx.run(600, () => { __h.hits += fx.events(['hit']).hit || 0; if (a.hunt && b.hunt) __h.sought++; for (const u of [a, b]) if (g.covered(1 - u.s, u.x, u.y)) __h.dive++; return a.target === b && b.target === a && Math.max(a.hp / a.max, b.hp / b.max) < 0.85; }, 8);
         fx.look((a.x + b.x) / 2, (a.y + b.y) / 2 - 0.5, 10); await fx.frame();
-        return { cleared: g.camps.every(c => c.cleared), sought: __h.sought, hits: __h.hits, hp: [a.hp / a.max, b.hp / b.max], at: [a.x, b.x], y: [a.y, b.y], gap: g.dist(a, b), dive: __h.dive };
+        return { mid: MID, cleared: g.camps.every(c => c.cleared), sought: __h.sought, hits: __h.hits, hp: [a.hp / a.max, b.hp / b.max], at: [a.x, b.x], y: [a.y, b.y], gap: g.dist(a, b), dive: __h.dive };
       });
-      assert.ok(R.cleared && R.sought > 20, JSON.stringify(R)); assert.ok(R.hits >= 2 && R.hp[0] < 0.85 && R.hp[1] < 0.85, 'both are wounded: ' + JSON.stringify(R)); assert.ok(R.at.every(x => Math.abs(x - 32) < 6) && R.gap < 1, 'in the middle, toe to toe'); assert.equal(R.dive, 0);
+      assert.ok(R.cleared && R.sought > 20, JSON.stringify(R)); assert.ok(R.hits >= 2 && R.hp[0] < 0.85 && R.hp[1] < 0.85, 'both are wounded: ' + JSON.stringify(R)); assert.ok(R.at.every(x => Math.abs(x - R.mid) < 6) && R.gap < 1, 'in the middle, toe to toe'); assert.equal(R.dive, 0);
       await shot('10-hero-rival-fight');
     });
 
     await step('Hero: the badly hurt hero breaks off, walks home and recovers over a paid tavern meal; the other does not follow under the guns', async () => {
       const A = await until(async () => {
-        const g = __strgl.sim, fx = __fx, { a, b } = __h; let fled = null, low = 1, paid = 0, last = g.sides.map(S => S.grain);
-        await fx.run(900, () => { for (const u of [a, b]) { if (g.covered(1 - u.s, u.x, u.y)) __h.dive++; if (!fled && u.flee) { fled = u; low = u.hp / u.max; } } if (fled && fled.meal && !paid) paid = last[fled.s] - g.sides[fled.s].grain; last = g.sides.map(S => S.grain); return a.hp <= 0 || b.hp <= 0 || !!(fled && fled.meal && fled.meal.left < 4); }, 12);
+        const g = __strgl.sim, fx = __fx, { a, b } = __h, { W } = await import('./src/map.js'); let fled = null, low = 1, paid = 0, last = g.sides.map(S => S.grain);
+        await fx.run(900 + (W - 64) * 20, () => { for (const u of [a, b]) { if (g.covered(1 - u.s, u.x, u.y)) __h.dive++; if (!fled && u.flee) { fled = u; low = u.hp / u.max; } } if (fled && fled.meal && !paid) paid = last[fled.s] - g.sides[fled.s].grain; last = g.sides.map(S => S.grain); return a.hp <= 0 || b.hp <= 0 || !!(fled && fled.meal && fled.meal.left < 4); }, 12);
         if (!fled) return { fled: false, hp: [a.hp / a.max, b.hp / b.max] };
         __h.fled = fled; fx.look(fled.x, fled.y - 0.5, 10); await fx.frame();
         const other = fled === a ? b : a;
