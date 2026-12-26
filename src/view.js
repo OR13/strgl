@@ -179,24 +179,52 @@ export function waterPoison(x,z,clock,mouth){
 }
 // A translucent animated whitewater sheet lies over the real raised water mesh. Its per-vertex slope is
 // derived from the physical drops, so the froth travels over the cliffs and gathers at each plunge pool.
-export function waterfallGeometry() {
-  const vertices=[],crest=[],indices=[],cols=24,rows=112,z0=6.6,z1=17.25;
+// Bedrock in the actual mountain stream. These boulders are embedded into
+// measured riverbed, emerge a little over the water surface, and stay clear
+// of the banks and normal lower river/boat routes. Separate seed stream.
+export function streamBoulders(map){
+  const T=map.terrain,r=rng(map.seed*6991+1933),rocks=[];
+  const sites=[[7.15,-.52],[7.85,.38],[8.45,-.16],[9.35,.57],[9.80,-.64],[10.55,.07],
+    [11.28,-.48],[11.92,.50],[12.49,-.12],[13.25,.63],[14.05,-.56],[14.72,.18],[15.51,-.35],[16.39,.48]];
+  for(const [zz,uu]of sites){
+    const z=zz+(r()-.5)*.28,u=uu+(r()-.5)*.16,x=riverX(z)+u*bankHalf(z),cell=idx(x|0,z|0);
+    const water=alpineWaterLevel(z)-.3,bed=groundY(T,x,z);
+    const slope=Math.abs(alpineWaterLevel(z+.10)-alpineWaterLevel(z-.10))/.20;
+    const w=.78+r()*.57,l=(.54+r()*.42)/(1+.32*slope);
+    if(map.cells[cell]!==WATER||shoreDist(x,z)>-.65||bed>=water-.12||distToLane(x,z)<2.5+w*.45||
+      rocks.some(b=>Math.hypot(x-b.x,z-b.z)<(b.w+w)*.45))continue;
+    const y=bed-.11,h=water-y+.18+r()*.56+Math.min(.28,slope*.07);
+    rocks.push({x,z,y,w,l,h,ry:r()*6.28,kind:r()*3|0,side:u<0?-1:1,moss:r()*.55,water,bed});
+  }
+  return rocks;
+}
+export function waterfallGeometry(rocks=[]) {
+  const vertices=[],crest=[],eddies=[],indices=[],cols=32,rows=152,z0=6.6,z1=17.25;
   for(let j=0;j<=rows;j++){
-    const z=z0+(z1-z0)*j/rows, slope=Math.abs(alpineWaterLevel(z+.06)-alpineWaterLevel(z-.06))/.12;
+    const z=z0+(z1-z0)*j/rows,slope=Math.abs(alpineWaterLevel(z+.06)-alpineWaterLevel(z-.06))/.12;
     const pool=ALPINE_LEVELS.reduce((p,[,end])=>Math.max(p,Math.exp(-(((z-end-.35)/.65)**2))),0);
     for(let i=0;i<=cols;i++){
-      const u=i/cols*2-1,x=riverX(z)+u*bankHalf(z)*.89;
+      const u=i/cols*2-1,x=riverX(z)+u*bankHalf(z)*.94;
       vertices.push(x,alpineWaterLevel(z)-.235,z);crest.push(u,Math.min(1,slope*.39),pool);
+      let bow=0,wake=0;
+      for(const b of rocks){
+        const dx=x-b.x,dz=z-b.z,rx=b.w*.58,rz=b.l*.63,dd=Math.hypot(dx/rx,dz/Math.max(.22,rz));
+        // A narrow foamy collar upstream and to either side, and a widening
+        // V-shaped wake downstream; wash flows around the true rock center.
+        bow=Math.max(bow,(1-smooth(.90,1.55,dd))*smooth(.40,.85,dd)*(1-smooth(.12,.62,dz)));
+        const spread=rx*.62+Math.max(0,dz)*.24,arm=Math.abs(Math.abs(dx)-spread);
+        wake=Math.max(wake,(1-smooth(.10,.40,arm))*smooth(-.20,.24,dz)*(1-smooth(.8,1.85,dz)));
+      }
+      eddies.push(bow,wake);
       if(j&&i){const k=j*(cols+1)+i;indices.push(k-cols-2,k-1,k-cols-1,k-1,k,k-cols-1);}
     }
   }
-  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
-  geo.setAttribute('rapids',new THREE.Float32BufferAttribute(crest,3));geo.setIndex(indices);return geo;
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));geo.setAttribute('rapids',new THREE.Float32BufferAttribute(crest,3));geo.setAttribute('eddies',new THREE.Float32BufferAttribute(eddies,2));geo.setIndex(indices);return geo;
 }
 function waterfallMaterial(uniforms){
   return new THREE.ShaderMaterial({side:THREE.DoubleSide,transparent:true,depthWrite:false,uniforms,
-    vertexShader:`attribute vec3 rapids; varying vec3 vRapid; varying vec3 vFall; void main(){vRapid=rapids;vFall=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`uniform float flow,flash; uniform vec3 sun,mouth; varying vec3 vRapid; varying vec3 vFall;${POISON_FIELD}
+    vertexShader:`attribute vec3 rapids; attribute vec2 eddies; varying vec2 vEddy; varying vec3 vRapid; varying vec3 vFall; void main(){vRapid=rapids;vEddy=eddies;vFall=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+    fragmentShader:`uniform float flow,flash; uniform vec3 sun,mouth; varying vec2 vEddy; varying vec3 vRapid; varying vec3 vFall;${POISON_FIELD}
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       void main(){
         vec2 q=floor(vFall.xz*12.)/12.;float u=floor(vRapid.x*20.)/20.;
@@ -204,15 +232,19 @@ function waterfallMaterial(uniforms){
         float braid=u+.035*sin(q.y*2.5+u*6.)+.022*sin(q.y*6.2-u*21.);
         float ribbon=sin(braid*31.+sin(q.y*5.-flow*3.8)*.95)+.51*sin(braid*79.+q.y*3.1-flow*4.1);
         float froth=sin(q.y*23.-flow*12.+sin(u*23.)*2.)+hash(floor(q*10.))*1.35;
-        float white=smoothstep(.1,.9,ribbon*.49+froth*.32+strength*.37);
+        float white=smoothstep(.15,1.02,ribbon*.51+froth*.29+strength*.45);
+        float streak=smoothstep(.68,.97,sin(braid*48.+sin(q.y*13.-flow*10.)*.68));
+        float foamCells=smoothstep(.35,.82,hash(floor(vec2(q.x*11.,q.y*10.-flow*9.))));
+        float eddy=max(vEddy.x*.92,vEddy.y*(.46+.54*foamCells));
         float broken=hash(floor(vec2(u*36.,q.y*25.-flow*16.)));
         float banks=1.-smoothstep(.72,.99,abs(vRapid.x));
         float fade=smoothstep(6.6,7.7,q.y)*(1.-smoothstep(16.3,17.25,q.y));
         float brokenEdge=1.-smoothstep(.72,.99,abs(vRapid.x)+.10*sin(q.y*9.+u*21.));
-        float opacity=fade*banks*brokenEdge*clamp(strength*(.38+.53*white)+pool*(.24+.46*broken)+.08*white,0.,.92);
+        float plume=pool*(.39+.32*sin(q.x*5.1+sin(q.y*4.1-flow*3.))+.29*foamCells);
+        float opacity=fade*banks*brokenEdge*clamp(strength*(.40+.49*white+.13*streak)+plume*.74+.085*white+eddy*.80,0.,.95);
         float poison=poisonField(q,flow,mouth);
         vec3 blue=mix(vec3(.13,.50,.65),vec3(.16,.29,.095),poison),foam=mix(vec3(.73,.91,.92),vec3(.69,.78,.41),poison);
-        vec3 col=mix(blue,foam,clamp(white*.78+pool*.28+strength*.23,0.,1.));
+        vec3 col=mix(blue,foam,clamp(white*.74+plume*.38+strength*.29+eddy*.61,0.,1.));
         gl_FragColor=vec4(col*sun+vec3(.3,.42,.6)*flash*.22,opacity);
       }`});
 }
@@ -1347,7 +1379,7 @@ export class View {
       }`;
     this.water = new THREE.Mesh(waterSurface(T), new THREE.ShaderMaterial({
       side: THREE.DoubleSide, uniforms: this.waterU, vertexShader: 'attribute vec2 aEdge,aCoast; varying vec2 edge,vCoast; varying vec3 p; void main(){ edge = aEdge; vCoast=aCoast; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader:waterFrag }));
-    this.waterfall=new THREE.Mesh(waterfallGeometry(),waterfallMaterial(this.waterU));this.waterfall.renderOrder=2;
+    this.waterfall=new THREE.Mesh(waterfallGeometry(streamBoulders(this.sim.map)),waterfallMaterial(this.waterU));this.waterfall.renderOrder=2;
     this.backdrop=new THREE.Mesh(backdropGeometry(T),new THREE.MeshLambertMaterial({vertexColors:true})); this.backdrop.receiveShadow=true;
     this.scene.add(this.ground, this.water,this.backdrop,this.waterfall);
   }
@@ -1634,6 +1666,7 @@ export class View {
     // Large, seed-specific moraine boulders and rooted alpine groves frame the moving water.
     const gorge=gorgeDressing(map);
     for(const b of gorge.rocks)drawGorgeBoulder(p,b);
+    for(const b of streamBoulders(map))drawGorgeBoulder(p,b);
     for(const t of gorge.trees)drawTree(p,t.x,t.z,t.ry,t.k,t.blight,t.y);
     // The same split-slab, erratic and layered-crag forms recur across real rock blockers throughout
     // the valley. Each piece is bedded into its own world-space ground instead of floating at y=0.
