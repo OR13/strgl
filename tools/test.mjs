@@ -1665,27 +1665,26 @@ const tests = {
     }}
     assert.equal(migrants,1);assert.equal(births,1);assert.equal(rab().length,w.capacity(0,'rabbit'));
   },
-  'fish keep to the river and leap only over open water'() {
-    const g=new Sim({seed:5,wildlife:true}),w=g.wild,c=g.map.cells;g.waveAt=1e9;let leaps=0,under=0,rings=0;
-    for (const type of [1]) {
-      const cells = Array.from(g.map.isle.keys()).filter(i => g.map.isle[i] === type);
-      assert.ok(cells.length, 'expected arena ground');
-      for (const i of cells) assert.equal(w.swimmable(i % W + .5, Math.floor(i / W) + .5), false);
-    }
-    for (const f of w.fish) assert.ok(w.swimmable(f.x, f.y), 'fish spawned on land');
+  'fish keep to the river and surface on their own banks without jumping'() {
+    const g=new Sim({seed:5,wildlife:true}),w=g.wild,c=g.map.cells;g.waveAt=1e9;let rings=0,under=0;const surfaced=new Set();
+    for(const i of g.map.isle.keys())if(g.map.isle[i]===1)assert.equal(w.swimmable(i%W+.5,(i/W|0)+.5),false);
     assert.equal(w.fish.length,WILD.fish);const ids=w.fish.map(f=>f.id).join();
     for(let i=0;i<240*20;i++){
-      const had=new Set(w.ripples),were=w.fish.map(f=>!!f.jump);g.step();g.events.length=0;
-      w.fish.forEach((f,k)=>{
-        const cell=idx(f.x|0,f.y|0);assert.ok(Math.abs(f.x-riverX(f.y))<bankHalf(f.y)&&f.y>0&&f.y<H,'a fish left the river');
-        assert.ok(c[cell]===WATER||g.map.bridge[cell],'a fish is on land');assert.ok(Math.hypot(f.x-f.px,f.y-f.py)<.14,'a fish jumped position');assert.ok(Math.abs(f.alt-f.palt)<.2||!f.jump===were[k]);
-        if(f.jump){assert.equal(c[cell],WATER,'a fish leapt through a bridge');assert.ok(f.alt>=0&&f.alt<1);if(!were[k]){leaps++;assert.ok(w.ripples.some(r=>r.age<.06&&Math.hypot(r.x-f.px,r.y-f.py)<.2),'no ring where it left the water');}}
-        else{assert.equal(f.alt,-1);if(g.map.bridge[cell])under++;if(were[k])assert.ok(w.ripples.some(r=>r.age<.06&&Math.hypot(r.x-f.x,r.y-f.y)<.01),'no ring where it landed');}
-      });
-      // Count emitted objects, not net length: a previous ring can expire on the same tick.
-      rings+=w.ripples.filter(r=>!had.has(r)).length;assert.ok(w.ripples.length<=WILD.ripples);for(const r of w.ripples)assert.equal(c[idx(r.x|0,r.y|0)],WATER);
+      const had=new Set(w.ripples);g.step();g.events.length=0;
+      for(const f of w.fish){
+        const cell=idx(f.x|0,f.y|0);
+        assert.ok(w.swimmable(f.x,f.y),'fish on land');
+        assert.ok(Math.hypot(f.x-f.px,f.y-f.py)<.14,'fish teleported');
+        assert.equal(f.species,f.channel<0?'salmon':'catfish');
+        assert.ok((f.x-riverX(f.y))*f.channel>=-.05,'species crossed river');
+        assert.ok(!f.jump&&f.alt<=0&&f.alt>=-1,'never above water');
+        if(f.surface>.05){assert.equal(c[cell],WATER);assert.ok(bankHalf(f.y)-Math.abs(f.off)<3.05,'surface near bank');surfaced.add(f.species);}
+        if(g.map.bridge[cell])under++;
+      }
+      rings+=w.ripples.filter(r=>!had.has(r)).length;assert.ok(w.ripples.length<=WILD.ripples);
+      for(const r of w.ripples)assert.equal(c[idx(r.x|0,r.y|0)],WATER);
     }
-    assert.ok(leaps>=8,'leaps: '+leaps);assert.ok(rings>=leaps*2-WILD.fish,'rings '+rings+' for '+leaps+' leaps');assert.ok(under>0,'no fish ever swam under a bridge');assert.equal(w.fish.map(f=>f.id).join(),ids);
+    assert.equal(surfaced.size,2,'both species came up');assert.ok(rings>=8,'visible ripples');assert.ok(under>0,'swam beneath a bridge');assert.equal(w.fish.map(f=>f.id).join(),ids);
   },
   'birds perch on real trees, forage on open ground and fly between them'() {
     const g=new Sim({seed:5}),w=g.wild,c=g.map.cells;g.waveAt=1e9;const seen=new Set(),ids=w.birds.map(b=>b.id).join();let landings=0;

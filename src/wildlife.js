@@ -124,7 +124,7 @@ export class Wildlife {
     for (const b of this.birds) { b.px = b.x; b.py = b.y; }
     for (let n = 0; n < WILD.fish; n++) {
       const y=1.5+(H-3)*(n+r())/WILD.fish,side=n%2?1:-1,inner=isleHalf(y),outer=bankHalf(y)-.85,
-        off=side*Math.max(inner+.35,outer-(.3+r()*.8)),f={id:this.nextId++,y,off,channel:side,vy: (r() < 0.5 ? -1 : 1) * (0.45 + r() * 0.45), x: riverX(y) + off, alt: -1, dir: 0, jump: null, next: 2 + r() * 14 };
+        off=side*Math.max(inner+.35,outer-(.3+r()*.8)),f={id:this.nextId++,y,off,channel:side,species:side<0?'salmon':'catfish',surface:0,vy: (r() < 0.5 ? -1 : 1) * (0.45 + r() * 0.45), x: riverX(y) + off, alt: -1, dir: 0, jump: null, next: 2 + r() * 14 };
       // Island ground interrupts the river. Search at most one map height for a wet home.
       for (let i = 0; i < H && !this.swimmable(f.x, f.y); i++) {
         f.y = f.y > 1 ? f.y - 1 : H - 1;
@@ -480,14 +480,14 @@ export class Wildlife {
     return map.cells[i] === WATER || !!map.bridge[i];
   }
   stepFish(f, dt) {
-    f.px = f.x; f.py = f.y; f.palt = f.alt;
-    const j = f.jump, lim = bankHalf(f.y) - 0.9; // far enough from the bank that the cell they are over is always water
+    f.px = f.x; f.py = f.y; f.palt = f.alt; f.psurface=f.surface||0;
+    const lim = bankHalf(f.y) - 0.9; // far enough from the bank that the cell they are over is always water
     if (f.hook && !this.holds(f)) f.hook = null; // the line went slack: the fisher left, fled or fell, and the fish swims on
     if (f.hook) { // drawn toward the line in the water by the fisher's bank, thrashing at the surface; never out of the river
       const h = f.hook, dx = h.x - f.x, dy = h.y - f.y, d = Math.hypot(dx, dy), v = Math.min(d, WILD.hookPull * dt);
       if (d > 1e-6) { f.x += dx / d * v; f.y += dy / d * v; f.dir = Math.atan2(dx, dy) + Math.sin(this.sim.time * 14 + f.id) * 0.6; }
       if (!this.wet(f.x, f.y)) { f.x = f.px; f.y = f.py; f.hook = null; }
-      f.off = f.x - riverX(f.y); f.alt = -1; f.jump = null;
+      f.off = f.x - riverX(f.y); f.alt = -1; f.jump = null; f.surface=0;f.surfAt=null;
       return;
     }
     if ((f.y < 1 && f.vy < 0) || (f.y > H - 1 && f.vy > 0)) f.vy = -f.vy;
@@ -496,30 +496,37 @@ export class Wildlife {
     f.channel ||= Math.sign(f.off) || (f.id%2 ? 1 : -1);
     const reach=Math.max(.3,lim), inner=isleHalf(f.y);
     const target=f.channel*Math.max(inner+.35,reach-(.3+.55*(.5+.5*Math.sin(this.sim.time*.24+f.id))));
-    const nextOff=j?f.off:f.off+clamp(target-f.off,-.82*dt,.82*dt);
+    const nextOff=f.off+clamp(target-f.off,-.82*dt,.82*dt);
     const slope=(riverX(f.y+.05)-riverX(f.y-.05))/.1;
-    const nextY=f.y+f.vy*dt*(j?2.2:1)/Math.hypot(1,slope);
+    const nextY=f.y+f.vy*dt/Math.hypot(1,slope);
     const nextX=riverX(nextY)+nextOff;
-    if(this.swimmable(nextX,nextY)&&(!j||this.wet(nextX,nextY))){
+    if(this.swimmable(nextX,nextY)){
       f.x=nextX;f.y=nextY;f.off=nextOff;
-    }else if(!j&&this.swimmable(riverX(f.y)+nextOff,f.y)&&Math.abs(nextOff-f.off)>1e-6){
+    }else if(this.swimmable(riverX(f.y)+nextOff,f.y)&&Math.abs(nextOff-f.off)>1e-6){
       // A fish can work around a headland on the same stretch, never snapping across it.
       f.x=riverX(f.y)+nextOff;f.off=nextOff;
     }else{
       f.vy=-f.vy;f.off=f.x-riverX(f.y);
     }
     f.dir = Math.atan2(f.x - f.px, f.y - f.py);
-    if (j) {
-      j.k += dt / j.dur; f.alt = Math.sin(Math.min(1, j.k) * Math.PI) * 0.85;
-      if (j.k >= 1) { f.jump = null; f.alt = -1; f.next = this.sim.time + 8 + this.rand() * 18; this.ripple(f.x, f.y); this.sim.emit('splash', { x: f.x, y: f.y }); }
-      return;
-    }
-    f.alt = -1;
-    if (this.sim.time < f.next) return;
-    const dur = 0.75, ly = f.y + f.vy * 2.2 * dur;
-    const over = f.y + f.vy * 2.2 * (dur + 0.1); // the leap may end a tick late: that spot must be open water too
-    if (this.wet(f.x, f.y) && this.wet(riverX(ly) + f.off, ly) && this.wet(riverX(over) + f.off, over) && this.wet(riverX((f.y + ly) / 2) + f.off, (f.y + ly) / 2)) { f.jump = { k: 0, dur }; f.alt = 0; this.ripple(f.x, f.y); }
-    else f.next = this.sim.time + 1; // under a bridge: wait for open water
+    // Both species only rise gently at the outer bank. A visible surface wake is tied to the same
+    // animal, never a jump or a detached ornamental splash; no surfacing under bridges or on land.
+    const near=bankHalf(f.y)-Math.abs(f.off)<3.0&&this.wet(f.x,f.y);
+    f.jump=null;
+    if(f.surfAt!=null){
+      const age=this.sim.time-f.surfAt;
+      if(!near||age>=2.3){
+        if(near)this.ripple(f.x,f.y);
+        f.surfAt=null;f.surface=0;f.next=this.sim.time+8+this.rand()*14;
+      }else{
+        f.surface=Math.sin(Math.PI*age/2.3);
+        if(age>=1.1&&!f.wakeShown){this.ripple(f.x,f.y);f.wakeShown=true;}
+      }
+    }else if(near&&this.sim.time>=f.next&&this.wet(riverX(f.y+f.vy*2.3)+f.off,f.y+f.vy*2.3)){
+      f.surfAt=this.sim.time;f.surface=0;f.wakeShown=false;this.ripple(f.x,f.y);
+    }else if(this.sim.time>=f.next)f.next=this.sim.time+1;
+    f.alt=-1+Math.min(1,f.surface||0);
+
   }
 
   // ---------- angling (the fisher's side of it is sim.fisherJob) ----------
@@ -535,7 +542,7 @@ export class Wildlife {
   }
   // A line holds while its fisher is alive, at work at their house and still reeling this very fish.
   holds(f) { const u = f.hook && f.hook.u; return !!u && u.hp > 0 && !u.gone && u.state === 'job' && !!u.fishing && u.fishing.fish === f && u.fishing.phase === 'reel'; }
-  hook(f, u, x, y) { f.hook = { u, x, y }; f.jump = null; this.ripple(f.x, f.y); }
+  hook(f, u, x, y) { f.hook = { u, x, y }; f.jump = null; f.surface=0;f.surfAt=null; this.ripple(f.x, f.y); }
   // Out of the water and into the creel: gone from the river for good, and a replacement owed WILD.fishBack seconds on.
   land(f, s) {
     const i = this.fish.indexOf(f); if (i < 0 || !this.holds(f)) return false;
@@ -543,13 +550,13 @@ export class Wildlife {
     this.fishDue.push(this.sim.time + WILD.fishBack); this.ripple(f.x, f.y); this.sim.emit('splash', { x: f.x, y: f.y });
     return true;
   }
-  // A new fish swims in from the river's end, in the less densely stocked reach, on the centre line; no dice are rolled for it.
+  // A new fish swims in from the river's end, on the less populated bank and reach; no dice are rolled for it.
   restock() {
     while (this.fishDue.length && this.fishDue[0] <= this.sim.time && this.fish.length < WILD.fish) {
       this.fishDue.shift();
       const north = this.fish.filter(f => f.y < ISLE.y).length;
-      const top = north * H < this.fish.length * ISLE.y, y = top ? .6 : H-.6,side=this.nextId%2?1:-1,
-        off=side*Math.max(.1,bankHalf(y)-1.3),f={id:this.nextId++,y,off,channel:side,vy:top?.6:-.6,x:riverX(y)+off,alt:-1,dir:top?0:Math.PI,jump:null,next:this.sim.time+10};
+      const top = north * H < this.fish.length * ISLE.y, y = top ? .6 : H-.6,left=this.fish.filter(f=>f.channel<0).length,side=left*2<this.fish.length?-1:1,
+        off=side*Math.max(.1,bankHalf(y)-1.3),f={id:this.nextId++,y,off,channel:side,species:side<0?'salmon':'catfish',surface:0,vy:top?.6:-.6,x:riverX(y)+off,alt:-1,dir:top?0:Math.PI,jump:null,next:this.sim.time+10};
       if(!this.swimmable(f.x,f.y)){f.x=riverX(y);f.off=0;}
       f.px = f.x; f.py = f.y; f.palt = f.alt; this.fish.push(f);
     }
