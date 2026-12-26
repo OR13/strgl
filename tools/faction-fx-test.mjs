@@ -95,7 +95,7 @@ for(const s of [0,1]){
  const v=collect(m,()=>{m.attack(wizard,foe);for(let i=0;i<30&&m.shots.length;i++)m.stepShots(.05);return (s?foe.curse:ally.ward)>m.time&&m.events.some(e=>e.type==='boom'&&e.marks?.length);});
  assert.ok(v.fx.some(f=>f.k==='ring'&&f.grounded&&f.c===(s?'#dd372d':'#7cc4ff')&&f.x===marked.x&&f.z===marked.y));assert.ok(!v.fx.some(f=>f.k==='sigil'||f.k==='rune'),'actual mark uses no angular glyph');assert.ok(geometry(v)>0);
  const C=bs[s];m.sides[s].losses.melee=99;C.train='champion';const h=m.spawn(s,'champion',C);C.train=null;
- const level=collect(m,()=>{m.gainXp(h,45);return h.level>1;});assert.ok(level.fx.some(f=>f.k==='ring'&&f.grounded&&f.r1===.82));assert.ok(level.fx.every(f=>f.k==='ring'));assert.ok(geometry(level)>0);
+ const level=collect(m,()=>{m.gainXp(h,45);return h.level>1;});assert.ok(level.fx.some(f=>f.k==='ring'&&f.grounded&&f.r1===.69&&f.fine));assert.ok(level.fx.every(f=>f.k==='ring'));assert.equal(level.bits.length,3);assert.equal(level.flashes.length,0,'no level-up floodlight');assert.ok(geometry(level)>0);
 }
 // The natural founding champion duel was the reported square-on-stone animation.
 const duel=new Sim({seed:7});

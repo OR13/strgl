@@ -2509,9 +2509,9 @@ export class View {
       }
       const calm=this.weatherOpts?.reducedMotion;
       if (f.k === 'ring') {
-        const r = calm?f.r1:lerp(f.r0, f.r1, 1 - (1 - k) * (1 - k)), n = Math.max(10, Math.min(28, Math.round(r * 9)));
+        const r = calm?f.r1:lerp(f.r0, f.r1, 1 - (1 - k) * (1 - k)), n = f.fine?20:Math.max(10, Math.min(28, Math.round(r * 9)));
         p.at(f.x, f.lift??f.y, f.z);
-        for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + (f.spin || 0) * f.age, dx=Math.cos(a)*r,dz=Math.sin(a)*r; p.put('glow',dx,f.lift!=null?0:f.grounded&&this.sim?.map?.terrain?Math.max(0,meadowGroundY(this.sim.map.terrain,f.x+dx,f.z+dz)):this.unitGroundSampler?this.fxLift(f.x+dx,f.z+dz):0,dz, 6.2832 * r / n * 0.62, 0.05 + 0.06 * fade, 0.09 * fade + 0.02, f.c, 0, -a - 1.5708, 0); }
+        for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + (f.spin || 0) * f.age, dx=Math.cos(a)*r,dz=Math.sin(a)*r; p.put('glow',dx,f.lift!=null?0:f.grounded&&this.sim?.map?.terrain?Math.max(0,meadowGroundY(this.sim.map.terrain,f.x+dx,f.z+dz)):this.unitGroundSampler?this.fxLift(f.x+dx,f.z+dz):0,dz, 6.2832 * r / n * (f.fine?.98:.62), f.fine?.025:.05 + .06 * fade, f.fine?.012+.03*fade:.09 * fade + .02, f.c, 0, -a - 1.5708, 0); }
       } else if(f.k==='sigil'){
         // Already sampled on the actual analytic ground (or an absolute roof lift).
         // Future meadow relief belongs in groundY itself; do not add fxLift again.
@@ -2695,7 +2695,11 @@ export class View {
       case 'built':
         this.burst(16, e.x, 0.3, e.y, 2.5, { c: '#e6cb95', life: 0.7, size: 0.16 }); break;
       case 'meal': this.burst(e.first ? 9 : 3, e.x, 1.25, e.y, 1.1, { c: e.first ? '#fcc84a' : '#f6e7b0', life: 0.5, size: 0.07 }); break;
-      case 'level': { hot(1);const P=FX[e.s]||FX[0],good=e.s===GOOD;this.ring(e.x,e.y,.3,.82,good?P.alt:P.main,.8,{grounded:true});this.burst(10,e.x,.4,e.y,1.4,{c:good?P.main:P.alt,k:'glow',g:-2,life:.9,size:.09});this.light(e.x,1.6,e.y,P.main,16,.65);break; }
+      case 'level': { // quiet achievement, not the targeting reticle of an attack
+        const P=FX[e.s]||FX[0],good=e.s===GOOD;
+        this.ring(e.x,e.y,.42,.69,good?P.alt:P.main,1,{grounded:true,fine:true});
+        for(let i=0;i<3;i++){const a=i*2.0944;this.bit({x:e.x+.19*Math.cos(a),y:1.05+i*.08,z:e.y+.19*Math.sin(a),vy:.75,g:-.15,life:.75,c:good?P.main:P.alt,k:'glow',size:.055});}
+        break; }
       case 'errand': { const c = { forge: '#ffb14a', armory: '#d2d3d8', tavern: '#fcc84a', farm: '#e3c877', temple: '#fff0a0', guild: '#c58cff', academy: '#ff9a3a' }[e.building]; if (c) this.burst(4, e.x, 1.1, e.y, 0.9, { c, life: 0.5, size: 0.07 }); break; }
       case 'thud': this.burst(3, e.x, 0.7, e.y, 1.2, { c: '#e3c877', life: 0.35, size: 0.08 }); break;
       case 'tune': this.burst(4, e.x, 1.1, e.y, 0.5, { c: e.kind === 'beat' ? '#ff7a4a' : '#ffe67a', k: 'glow', g: -1, life: 0.8, size: 0.08 }); break; // a musician strikes up
