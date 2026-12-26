@@ -5,6 +5,7 @@ import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
 import { Pets } from './pets.js';
 import { Civilians } from './civilians.js';
+import { Naval, SHIPS } from './naval.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const SOLDIERS = ['melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy', 'bard'];
@@ -93,6 +94,7 @@ export class Sim {
     this.planStreets();
     this.camps=CAMPS.map((c,i)=>({...c,id:i,cleared:false}));
     for(const c of this.camps) for(let i=0;i<(c.type==='troll'?2:3);i++) this.spawnCreep(c,i);
+    this.naval=new Naval(this);
     this.wild = wildlife ? new Wildlife(this, seed) : null; // deer, rabbits, birds and fish: see wildlife.js
   }
 
@@ -162,13 +164,14 @@ export class Sim {
   // The player's purchase path: only at that side's own finished, standing building that hosts the upgrade.
   hostOk(s,b,id) { return !!b && !!TECH[id] && b.s===s && b.done && b.hp>0 && TECH[id].at===b.type && this.buildings.includes(b); }
   buyAt(s,b,id) {
+    if(typeof id==='string'&&id.startsWith('ship:'))return this.winner<0&&!!b&&b.s===s&&b.type==='shipyard'&&b.done&&b.hp>0&&this.buildings.includes(b)&&this.naval.order(s,id.slice(5));
     if (typeof id === 'string' && id.startsWith('hero:')) return !!HEROES[id.slice(5)] && this.recruit(s, b, id.slice(5), true); // the same route, rules and price as the AI's
     if (typeof id === 'string' && id.startsWith('trade:')) return this.tradeState(s, id.slice(6)) === 'pending' ? !!b && b.s === s && b.type === 'market' && this.cancelTrade(s) : this.orderTrade(s, b, id.slice(6));
     if (typeof id === 'string' && id.startsWith('up:')) return this.buyUpgrade(s, b, id.slice(3)); // one level, the same route and price as the AI's
     return this.hostOk(s,b,id) && this.buyTech(s,id);
   }
   // Something worth an exclamation mark: an upgrade at this finished building the side can buy right now.
-  canUpgrade(s,b) { return !!b && b.s===s && b.done && b.hp>0 && (this.localTech(b.type).some(id=>this.techState(s,id)==='ready') || UPGRADE_IDS.some(k=>UPGRADES[k].at===b.type&&this.upState(s,k)==='ready') || this.offers(b.type).some(id=>id.startsWith('hero:')&&this.offer(s,b,id).st==='ready')); }
+  canUpgrade(s,b) { return !!b && b.s===s && b.done && b.hp>0 && (this.localTech(b.type).some(id=>this.techState(s,id)==='ready') || UPGRADE_IDS.some(k=>UPGRADES[k].at===b.type&&this.upState(s,k)==='ready') || this.offers(b.type).some(id=>(id.startsWith('hero:')||id.startsWith('ship:'))&&this.offer(s,b,id).st==='ready')); }
 
   // ---------- local upgrades (UPGRADES) ----------
   // Levels bought, and the level in force: an effect counts only while a finished building of its kind stands.
@@ -693,9 +696,19 @@ export class Sim {
     for (let k = 0; k < n; k++) { const u = this.units[flip ? n - 1 - k : k]; u.px = u.x; u.py = u.y; if (u.hp > 0) this.stepUnit(u, dt); }
     this.separate(); this.stepWear(dt);
     for (const b of this.buildings) if (b.hp > 0) this.stepBuilding(b, dt);
-    this.stepShots(dt); this.stepFires(dt);
+    this.stepShots(dt); this.stepFires(dt); this.naval.step(dt);
     this.reap(); this.stepAnimals(dt); this.pets.step(dt); this.civ.step(dt);
     if (this.wild) this.wild.step(dt);
+  }
+
+  // Autonomous naval orders obey the same costs and access as the player's shipyard, and preserve land reserves.
+  aiFleet(S){
+    if(S.muster||S.wants||!this.finished(S.s,'shipyard')||this.waveAt-this.time<15||this.naval.queue[S.s].length)return;
+    for(const type of ['fishing','galley','shipping']){
+      if(type==='shipping'&&!this.finished(S.s,'market'))continue;
+      const st=this.naval.status(S.s,type);
+      if(st.available&&S.gold-(st.cost.gold||0)>=150&&S.wood-(st.cost.wood||0)>=95&&S.stone-(st.cost.stone||0)>=4){this.naval.order(S.s,type);break;}
+    }
   }
 
   launchWave() {
@@ -1932,10 +1945,19 @@ export class Sim {
   }
   loafHeal(s) { return JOBS.bakery.heal + UPGRADES.bakery.k * this.upLevel(s, 'bakery'); } // what one ration mends, eaten once it is worth that much
   // Options in a building's radial menu besides its research: heroes, the market's barter orders, local upgrades.
-  offers(type) { return [...this.localTech(type), ...Object.keys(HEROES).filter(t => UNITS[t].building === type).map(t => 'hero:' + t), ...(type === 'market' ? Object.keys(TRADES).map(k => 'trade:' + k) : []), ...UPGRADE_IDS.filter(k => UPGRADES[k].at === type).map(k => 'up:' + k)]; }
+  offers(type) { return [...this.localTech(type), ...(type==='shipyard'?Object.keys(SHIPS).map(t=>'ship:'+t):[]), ...Object.keys(HEROES).filter(t => UNITS[t].building === type).map(t => 'hero:' + t), ...(type === 'market' ? Object.keys(TRADES).map(k => 'trade:' + k) : []), ...UPGRADE_IDS.filter(k => UPGRADES[k].at === type).map(k => 'up:' + k)]; }
   // A non-research option, described for the radial menu: what it costs, its state and why.
   offer(s, b, id) {
     const S = this.sides[s];
+    if(id.startsWith('ship:')){
+      const type=id.slice(5),D=SHIPS[type];if(!D)return null;const n=this.naval.status(s,type),q=this.naval.queue[s];
+      const title=D.names[s],ownedTech=S.tech.has(D.tech),other=type==='fishing'?this.finished(s,'dock'):this.finished(s,'navy');
+      const st=!ownedTech||!other?'locked':n.count+n.queued>=n.cap?'owned':n.total>=6?'owned':n.available?'ready':'saving';
+      const note=q.find(x=>x.type===type);
+      const why=!ownedTech?('Requires '+TECH[D.tech].name[s]):!other?'Needs finished coastal infrastructure':st==='owned'?'Fleet capacity reached':note?'Paid build underway · '+Math.ceil(note.left)+'s':st==='saving'?'Not enough resources':'Ready to build';
+      const text={fishing:'Catches real fish in ocean shoals and returns to the dock.',shipping:'Trades surplus cargo for gold; needs a market.',galley:'Patrols the coast and fights ships in naval battles.'}[type];
+      return{name:title,text,cost:n.cost,st,why,req:n.count+' of '+n.cap+' launched · '+n.queued+' queued'};
+    }
     if (id.startsWith('trade:')) {
       const k = id.slice(6), T = TRADES[k], st = this.tradeState(s, k), list = c => Object.entries(c).map(([r, v]) => `${v} ${LABELS[r].toLowerCase()}`).join(' and ');
       const why = { pending: (S.trade && S.trade.auto ? 'Surplus sale · ' : '') + (S.trade && S.trade.stage === 'carry' ? 'On its way to the keep' : this.staff(b) ? 'Loading at the stall' : 'Waiting for a free trader'), busy: S.trade && S.trade.auto ? 'A surplus sale is open' : 'Another order is open', locked: 'Needs a finished market', cooldown: `Next order in ${Math.ceil(S.tradeAt - this.time)}s`, saving: 'Not enough resources yet', ready: '' }[st];

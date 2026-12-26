@@ -12,6 +12,7 @@ const unitOf = type => Object.keys(UNITS).find(u => UNITS[u].building === type &
 
 // What a staffed building's worker is doing and what it holds, in a line.
 function jobLine(g, b, F) {
+  if(b.type==='shipyard'&&b.done&&g.naval){const q=g.naval.queue[b.s],ships=g.naval.ships.filter(a=>a.s===b.s&&a.hp>0);return q.length?'Building '+q[0].type+' · '+Math.ceil(q[0].left)+'s · '+ships.length+' ships afloat':ships.length+' ships afloat';}
   const J = JOBS[b.type]; if (!J || !b.done) return '';
   if (!g.jobOpen(b)) return '';
   const w = g.staff(b), who = F.units.worker, c = w && w.cargo, out = [w ? `${who} at work${c ? ' · carrying ' + ({ flour: 'flour', loaf: 'a loaf', basket: 'a basket to the mill', goods: 'goods to the keep', bolt: 'a heavy bolt to a crossbowman', fish: 'fish home' }[c.kind] || c.kind) : ''}` : `Waiting for a free ${who.toLowerCase()}`];

@@ -62,7 +62,14 @@ const UPGRADE_ICONS = { // local upgrades (UPGRADES in data.js)
   hammer: ['............', '..ggssssss..', '.gsswwwssss.', '.gssssssss..', '..gg.nn.....', '.....nn.....', '.....nn.....', '.....nn.....', '.....nn.....', '.....nn.....', '.....yy.....', '............'],
 };
 Object.assign(A, UPGRADE_ICONS);
+Object.assign(A,{
+  pier:['............','............','nnnnnnnnnnnn','nynynynynynn','nnnnnnnnnnnn','..n.....n...','bbn..bb.n.bb','..n.....n...','bbbbbbbbbbbb','..bb..bb..bb','............','............'],
+  sail:['.....n......','....wn......','...wwn......','..wwwn......','.wwwwn......','wwwwwn......','.....n......','nnnnnnnnnnnn','.nyyyyyyynn.','..nnnnnnnn..','bb..bb..bb..','..bb..bb..bb'],
+  oars:['.....nn.....','....wwn.....','...wwwn.....','..wwwwn.....','.....n......','yynnnnnnnyy.','.nnyyyyynn..','..nnnnnnn...','n..n..n..n..','.n..n..n..n.','bb.bb.bb.bb.','............'],
+  anchor:['.....ss.....','....swss....','.....ss.....','.....ss.....','..ssssssss..','.....ss.....','s....ss....s','ss...ss...ss','.ss..ss..ss.','..ssssssss..','....ssss....','............']
+});
 const MAP = {
+  n1:'pier',n2:'sail',n3:'anchor',n4:'oars','ship:fishing':'sail','ship:shipping':'anchor','ship:galley':'oars','up:dock':'net','up:shipyard':'hammer','up:navy':'anchor',
   elvenArchers: 'arrow', goblinArchers: 'arrow', blizzardShards: 'gem', healingLight: 'heal', meteorStrike: 'meteor', raiseDead: 'skull',
   'up:melee': 'edge', 'up:pike': 'edge', 'up:ranged': 'edge', 'up:heavy': 'edge', 'up:caster': 'edge', 'up:wizard': 'edge',
   'up:keep': 'tower', 'up:tower': 'arrow', 'up:farm': 'sheaf', 'up:mill': 'tools', 'up:forge': 'hammer', 'up:armory': 'armor', 'up:guild': 'ray', 'up:tavern': 'mug',
