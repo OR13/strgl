@@ -101,7 +101,15 @@ export const TRADES = {
   gold: { give: { wood: 40 }, get: { gold: 30 } },
   food: { give: { gold: 40 }, get: { grain: 20 } },
   gems: { give: { gold: 90, wood: 30 }, get: { gems: 1 } },
+  timber: { give: { grain: 50 }, get: { wood: 20 } }, // food sold for wood: how a town with full granaries turns them to use
 };
+// The market also sells surplus on its own, for the player's town as for the AI's, through the same orders (payment on
+// ordering, the trader's cart, credit at the keep, cooldown, refund on the stall, loss on the road). Only while a trader
+// stands at a finished market with no order open and the cooldown over. `keep`: what the town always holds back. A trade
+// is placed only if every resource it gives stays at or above its reserve after paying, and every resource it brings is
+// still at or below its own reserve after delivery: what one sale delivers can never be sold back by the next, so no
+// two sales can feed each other, and every trade loses value (TRADES). Neediest output first (lowest share of its reserve).
+export const MARKET = { keep: { gold: 320, wood: 240, grain: 90, gems: 6 } };
 // A town has at most one of each building, standing or under construction. Farms and towers are the only exceptions.
 // A unique building that has been destroyed may be built again.
 export const REPEATABLE = ['farm', 'tower'];
@@ -161,17 +169,55 @@ export const TECH = {
 const insertAfter = (after, id, t) => { const e = Object.entries(TECH), i = e.findIndex(([k]) => k === after); e.splice(i + 1, 0, [id, t]); for (const k in TECH) delete TECH[k]; Object.assign(TECH, Object.fromEntries(e)); };
 insertAfter('h3', 'h4', tech(86,44,{gold:55,wood:35,gems:1},['h1'],"Fletcher's yard","A fletcher works at the archery range: 2 wood and 10 seconds make a bow, two on the rack. Each racked bow saves 5 wood on the next archer.",'range','range'));
 insertAfter('h4', 't5', tech(37,44,{gold:50,wood:30,gems:1},['t1'],'Orchard','Plant an orchard. An orchardist tends the trees, picks a basket of fruit and carries it to the mill: 9 food a crop.','orchard','mill'));
-insertAfter('m2', 't6', tech(63,40,{gold:60,wood:30,gems:2},['t1'],'Market','Build a market. A trader barters one order at a time, gold for wood, wood for gold, gold for food or a gem, and carts it to the keep.','market'));
+insertAfter('m2', 't6', tech(63,40,{gold:60,wood:30,gems:2},['t1'],'Market','Build a market. A trader barters one order at a time, gold for wood, wood for gold, gold for food or a gem, food for wood, sells surplus on its own, and carts it to the keep.','market'));
 insertAfter('t2', 't4', tech(61,56,{gold:55,wood:35,gems:1},['t1'],'Bakery','Build a bakery. A baker carries 3 food from the mill, bakes a loaf and hands it to a soldier in the ranks, who eats it when wounded: 20 health.','bakery','mill'));
 // Exclusive choices, one per group and per town, for the whole battle. `unit` is what each option lets the town train.
 TECH.m1.name[1] = 'Necromancers'; TECH.m1.text[1] = 'Build a dark chapel. Necromancers mend wounded allies with stolen life.';
 TECH.m4.name[1] = 'War drums'; TECH.m4.text[1] = 'Build a war drum lodge to train drummers. A drummer\'s beat quickens nearby marching soldiers. Warlocks need the lodge finished.';
 TECH.t5.name[1] = 'Fungus cellar'; TECH.t5.text[1] = 'Dig a fungus cellar. A thrall tends the beds, cuts a basket of mushrooms and carries it to the mill: 9 food a crop.';
-TECH.t6.name[1] = 'Black market'; TECH.t6.text[1] = 'Build a black market. A thrall barters one order at a time, gold for wood, wood for gold, gold for food or a gem, and carts it to the fortress.';
+TECH.t6.name[1] = 'Black market'; TECH.t6.text[1] = 'Build a black market. A thrall barters one order at a time, gold for wood, wood for gold, gold for food or a gem, food for wood, sells surplus on its own, and carts it to the fortress.';
 TECH.h4.name[1] = 'Crossbow wright'; TECH.h4.text[1] = 'A wright works at the range: 2 wood and 10 seconds make a heavy bolt, two on the rack, carried to a crossbowman. Its next shot at an enemy soldier deals 60% more damage.';
 TECH.t4.name[1] = 'Black oven'; TECH.t4.text[1] = 'Build a black oven. A thrall carries 3 food from the mill, bakes black bread and hands it to a soldier in the ranks, who eats it when wounded: 20 health.';
 TECH.m2.name[1] = 'Warlocks'; TECH.m2.text[1] = 'Build a warlock tower. Warlocks hurl area-damage hexes. Needs a finished war drum lodge.';
 export const GROUPS = { field: { name: 'Field arm', options: { h2: 'pike', a3: 'heavy' } } };
+// Research tier: 1 for a root, otherwise one more than the highest tier among its prerequisites (a list counts its lowest
+// member, the cheapest way to meet it). Military drill and Wizards are tier 3.
+export const TIER = {};
+{ const tier = id => TIER[id] ||= 1 + Math.max(0, ...TECH[id].req.map(r => Array.isArray(r) ? Math.min(...r.map(tier)) : tier(r))); for (const id in TECH) tier(id); }
+// Local upgrades: bought one level at a time, in the radial menu of the side's own finished building `at` (id 'up:'+key).
+// Each level's price: `cost` plus `stepPct` percent of it per level already owned, up to `maxPct` percent; whole numbers,
+// rounded up. `max`: levels on offer; null for the endless attack upgrades, whose effect saturates (ATTACK) so it stays
+// finite however long the battle. `req`: research the side must own (each attack upgrade needs a tier-3 one; none needs
+// an exclusive option). `units`: the classes whose blows an attack upgrade strengthens. `k`: the effect of one level.
+// An effect counts while a finished building of `at` stands (like research). Extension point: a new building (for example
+// a fisherman's house) gets its upgrade by adding an entry here with its own `at` and reading sim.upLevel(s, key) where
+// the effect applies; offers(), offer(), buyAt(), canUpgrade() and the radial pick it up with no other change.
+export const ATTACK = { max: 0.6, half: 6 }; // damage x (1 + max * n / (n + half)) for n levels: +8.6% at one, +30% at six, never +60%
+export const attackK = n => { n = Number.isFinite(n) && n > 0 ? n : 0; return 1 + ATTACK.max * n / (n + ATTACK.half); };
+const up = (at, cost, name, text, o = {}) => ({ at, cost, name: Array.isArray(name) ? name : [name, name], text: Array.isArray(text) ? text : [text, text], max: 3, stepPct: 50, maxPct: 200, req: [], k: 0, ...o });
+const edge = (at, units, cost, req, name) => up(at, cost, name, 'Sharper weapons: each level strengthens their attacks, with smaller gains as levels add up. No limit on levels; the price rises to a ceiling.', { max: null, stepPct: 25, maxPct: 400, req, units });
+export const UPGRADES = {
+  melee: edge('barracks', ['melee', 'champion'], { gold: 60, wood: 30, gems: 1 }, ['h3'], 'Swordsmen and champion: honed blades'),
+  pike: edge('pikehall', ['pike'], { gold: 55, wood: 35, gems: 1 }, ['h3'], 'Pikemen: tempered heads'),
+  ranged: edge('range', ['ranged', 'ranger'], { gold: 55, wood: 40, gems: 1 }, ['h3'], 'Archers and ranger: bodkin points'),
+  heavy: edge('stable', ['heavy'], { gold: 70, wood: 40, gems: 1 }, ['h3'], 'Cavalry: war lances'),
+  caster: edge('temple', ['caster'], { gold: 50, wood: 30, gems: 1 }, ['m2'], ['Clerics: searing smite', 'Necromancers: hungry bolts']),
+  wizard: edge('academy', ['wizard', 'archmage'], { gold: 65, wood: 40, gems: 2 }, ['m2'], ['Wizards and archmage: focused fire', 'Warlocks and doomcaller: focused hexes']),
+  keep: up('keep', { gold: 70, wood: 50 }, 'Keep archers', 'The keep\'s own arrows hit 50% harder per level.', { k: 0.5 }),
+  tower: up('tower', { gold: 60, wood: 40 }, 'Barbed arrows', 'Every watchtower\'s arrows hit 15% harder per level.', { k: 0.15 }),
+  farm: up('farm', { gold: 45, wood: 45 }, 'Cottages', 'Every finished farm houses one more per level.', { k: 1 }),
+  mill: up('mill', { gold: 60, wood: 40, gems: 1 }, 'Better tools', 'Workers carry 8% more gold and wood per trip per level.', { k: 0.08 }),
+  forge: up('forge', { gold: 65, wood: 35 }, 'Siege hammers', 'Soldiers deal 15% more damage to buildings per level.', { k: 0.15 }),
+  armory: up('armory', { gold: 70, wood: 40, gems: 1 }, 'Padded mail', 'Soldiers and heroes gain 6% more health per level.', { k: 0.06 }),
+  guild: up('guild', { gold: 70, wood: 35, gems: 1 }, 'Deep lore', 'Clerics\' and necromancers\' mending heals 15% more per level.', { k: 0.15 }),
+  tavern: up('tavern', { gold: 50, wood: 30, grain: 20 }, ['Hearty stew', 'Strong mead'], 'A hero\'s meal restores health 25% faster per level.', { k: 0.25 }),
+  lodge: up('lodge', { gold: 40, wood: 40 }, 'Hunting bows', 'Hunters reload 15% faster per level.', { k: 0.15 }),
+  musichall: up('musichall', { gold: 60, wood: 40, gems: 1 }, ['Practised refrains', 'Practised beats'], 'Musicians rest 15% less between performances per level.', { k: 0.15 }),
+  bakery: up('bakery', { gold: 45, wood: 30 }, ['Honey loaves', 'Blood bread'], 'Each loaf heals 5 more per level, from the same flour.', { k: 5 }),
+  orchard: up('orchard', { gold: 45, wood: 35 }, ['Pruning', 'Rich loam'], 'The crop ripens 20% faster per level under the worker\'s hand.', { k: 0.2 }),
+  market: up('market', { gold: 55, wood: 35 }, 'Swift carts', 'The next order can be placed 20% sooner after a delivery per level.', { k: 0.2 }),
+};
+export const UPGRADE_IDS = Object.keys(UPGRADES);
 export const reqOk = (has, r) => Array.isArray(r) ? r.some(has) : has(r); // has: id => boolean
 // The option of the same group a town already owns, which forfeits `id`; null when `id` is free to take.
 export const rival = (owned, id) => { const g = TECH[id] && TECH[id].group; return g ? Object.keys(GROUPS[g].options).find(o => o !== id && owned.has(o)) || null : null; };

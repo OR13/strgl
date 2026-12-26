@@ -359,7 +359,7 @@ export class Wildlife {
       const d = Math.hypot(p.x - u.x, p.y - u.y);
       if (p.hidden ? d <= HUNT.close : d <= HUNT.bow && sim.clearLine(u, p.x, p.y)) {
         face(p); h.aim += dt;
-        if (h.aim >= HUNT.aim && u.cd <= 0) { u.cd = HUNT.reload; u.swing = 0.35; h.aim = 0; this.arrows.push({ id: this.nextId++, s: u.s, by: u.id, prey: p, x0: u.x, y0: u.y, tx: p.x, ty: p.y, age: 0, life: Math.max(0.12, d / HUNT.arrow) }); sim.emit('loose', { x: u.x, y: u.y }); }
+        if (h.aim >= HUNT.aim && u.cd <= 0) { u.cd = HUNT.reload * sim.upCut(u.s, 'lodge'); u.swing = 0.35; h.aim = 0; this.arrows.push({ id: this.nextId++, s: u.s, by: u.id, prey: p, x0: u.x, y0: u.y, tx: p.x, ty: p.y, age: 0, life: Math.max(0.12, d / HUNT.arrow) }); sim.emit('loose', { x: u.x, y: u.y }); }
         return true;
       }
       h.aim = 0; sim.approach(u, { x: p.x, y: p.y, r: 0 }, dt);

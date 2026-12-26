@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Sim, WEAR, SOLDIERS } from '../src/sim.js';
 const Sim0 = Sim;
-import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
+import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
 import { W, H, idx, COURT, LANES, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
@@ -1897,6 +1897,190 @@ const tests = {
     assert.ok(html.includes(`href="style.css?v=${v}"`) && html.includes(`src="src/main.js?v=${v}"`));
     for (const f of [...readdirSync(at('src')).map(n => 'src/' + n), ...readdirSync(at('vendor')).map(n => 'vendor/' + n)].filter(n => n.endsWith('.js') && n !== 'src/main.js')) assert.equal(map['./' + f], `./${f}?v=${v}`, f);
   },
+  'local upgrades: every building type sells one, one level per purchase, only at the town\'s own finished building, at a rising price'() {
+    const icons = readFileSync(new URL('../src/icons.js', import.meta.url), 'utf8');
+    for (const type of Object.keys(BUILDINGS)) { assert.ok(UPGRADE_IDS.some(k => UPGRADES[k].at === type), type + ' sells an upgrade'); assert.ok(new Sim({ seed: 1 }).offers(type).length <= 6, type + ' radial fits six wedges'); }
+    for (const k of UPGRADE_IDS) {
+      const U = UPGRADES[k]; assert.ok(BUILDINGS[U.at], k);
+      assert.ok(U.name.length === 2 && U.text.length === 2 && [...U.name, ...U.text].every(t => typeof t === 'string' && t.length > 3), k + ' text');
+      assert.ok(icons.includes(`'up:${k}'`), k + ' has an icon'); assert.ok(U.units ? U.max === null : U.k > 0 && U.max >= 1, k + ' does something');
+      assert.ok(RESOURCES.some(r => U.cost[r] > 0) && U.stepPct > 0 && U.maxPct >= 100, k + ' is paid for, dearer each level');
+    }
+    for (const s of [0, 1]) for (const k of UPGRADE_IDS) {
+      const U = UPGRADES[k], id = 'up:' + k, g = new Sim({ seed: 6, human: s }), S = g.sides[s], res = () => RESOURCES.map(r => S[r]);
+      S.think = g.sides[1 - s].think = 1e9; g.waveAt = 1e9; for (const r of RESOURCES) S[r] = 1e5;
+      const site = U.at === 'keep' ? null : g.place(s, U.at, U.at === 'farm' ? 1 : 0), b = site || S.keep; assert.ok(b, k + ' host');
+      if (site) { const r0 = res(); assert.equal(g.buyAt(s, site, id), false, k + ': a building site sells nothing'); assert.equal(g.canUpgrade(s, site), false); assert.deepEqual(res(), r0); Object.assign(site, { done: true, progress: 1, hp: site.max }); }
+      if (U.req.length) {
+        assert.equal(g.offer(s, b, id).st, 'locked'); assert.match(g.offer(s, b, id).why, /tier 3/); const r0 = res(); assert.equal(g.buyAt(s, b, id), false); assert.deepEqual(res(), r0, 'refused for free');
+        for (const r of U.req) S.tech.add(r);
+      }
+      const o = g.offer(s, b, id); assert.equal(o.st, 'ready'); assert.deepEqual(o.cost, g.upCost(s, k)); assert.match(o.name, /level 1/); assert.ok(o.req && o.why && o.text);
+      assert.ok(g.canUpgrade(s, b), k + ': exclamation'); assert.equal(g.canUpgrade(1 - s, b), false);
+      const other = U.at === 'keep' ? g.buildings.find(x => x.s === s && x.type === 'farm') : S.keep;
+      let r0 = res(); assert.equal(g.buyAt(1 - s, b, id), false, 'bought at the enemy building'); assert.equal(g.buyAt(s, other, id), false, 'sold elsewhere'); assert.equal(g.buyAt(s, b, 'up:nothing'), false); assert.deepEqual(res(), r0);
+      let last = null; const levels = U.max ?? 25;
+      for (let n = 1; n <= levels; n++) {
+        const c = g.upCost(s, k); r0 = res(); g.events.length = 0;
+        assert.ok(g.buyAt(s, b, id), k + ' level ' + n); RESOURCES.forEach((r, i) => assert.equal(r0[i] - S[r], c[r] || 0, 'paid ' + r));
+        assert.equal(S.ups[k], n); assert.ok(g.events.some(e => e.type === 'upgrade' && e.id === id && e.level === n && e.s === s));
+        for (const r of RESOURCES) { assert.ok(Number.isInteger(c[r] || 0)); assert.ok((c[r] || 0) <= Math.ceil((U.cost[r] || 0) * U.maxPct / 100)); if (last) assert.ok((c[r] || 0) >= (last[r] || 0), 'never cheaper'); }
+        if (last && n <= 2) assert.ok(RESOURCES.some(r => (c[r] || 0) > (last[r] || 0)), 'the second level costs more');
+        last = c;
+      }
+      if (U.max != null) { assert.equal(g.upState(s, k), 'owned'); assert.match(g.offer(s, b, id).name, new RegExp(`${U.max}/${U.max}`)); r0 = res(); assert.equal(g.buyAt(s, b, id), false); assert.deepEqual(res(), r0, 'no level past the last'); }
+      else { assert.equal(g.upState(s, k), 'ready', 'endless'); assert.match(g.offer(s, b, id).name, /level 26/); for (const r of RESOURCES) assert.equal(g.upCost(s, k)[r] || 0, Math.ceil((U.cost[r] || 0) * U.maxPct / 100), 'the price stops rising at its ceiling'); }
+      if (b !== S.keep) { b.hp = 0; r0 = res(); assert.equal(g.buyAt(s, b, id), false, 'a fallen building sells nothing'); assert.equal(g.upLevel(s, k), U.at === 'farm' ? S.ups[k] : 0, 'effects need the building standing'); assert.deepEqual(res(), r0); b.hp = b.max; }
+      g.winner = 1 - s; assert.equal(g.buyAt(s, b, id), false, 'the battle is over');
+    }
+  },
+  'attack upgrades: endless but finite, tier-3 gated, class-exclusive, real damage in combat, heroes share their class, creeps stay hero-only'() {
+    assert.equal(attackK(0), 1); for (const n of [Infinity, -Infinity, NaN, -3, undefined, null, '9']) assert.equal(attackK(n), 1, String(n));
+    let last = 1; for (const n of [1, 2, 5, 10, 100, 1e6, 1e15, Number.MAX_SAFE_INTEGER, 1e300, Number.MAX_VALUE]) { const v = attackK(n); assert.ok(Number.isFinite(v) && v >= last && v < 1 + ATTACK.max + 1e-12, String(n)); last = v; }
+    const edges = UPGRADE_IDS.filter(k => UPGRADES[k].units), keyOf = t => edges.find(k => UPGRADES[k].units.includes(t));
+    const attackers = Object.keys(UNITS).filter(t => UNITS[t].building && UNITS[t].dmg > 0 && t !== 'worker');
+    assert.deepEqual(edges.flatMap(k => UPGRADES[k].units).sort(), attackers.sort(), 'every genuine attacker, and nothing else (no workers, no musicians)');
+    assert.equal(UNITS.bard.dmg, 0); assert.equal(TIER.h3, 3); assert.equal(TIER.m2, 3);
+    for (const k of edges) { const U = UPGRADES[k]; assert.equal(U.max, null); assert.ok(U.req.length); for (const r of U.req) { assert.ok(TIER[r] >= 3, k + ' unlocks at tier 3'); assert.ok(!TECH[r].group, 'no exclusive choice required'); } for (const t of U.units) assert.equal(UNITS[t].building, U.at, t + ' is trained where its upgrade is sold'); }
+    for (const s of [0, 1]) {
+      const g = new Sim({ seed: 8, human: s }), S = g.sides[s]; S.think = g.sides[1 - s].think = 1e9; g.waveAt = 1e9; for (const r of RESOURCES) S[r] = 1e6;
+      S.tech.add('h3'); S.tech.add('m2');
+      const blds = {}; for (const k of edges) blds[k] = g.place(s, UPGRADES[k].at, 0, true); g.place(s, 'musichall', 0, true);
+      const units = {}; for (const t of [...attackers, 'worker', 'bard']) { units[t] = hire(g, s, t, t === 'bard' ? g.standing(s, 'musichall') : blds[keyOf(t)] || S.keep); assert.ok(units[t], t); }
+      const base = {}; for (const t in units) base[t] = g.dmg(units[t]);
+      for (const k of edges) {
+        assert.ok(g.buyAt(s, blds[k], 'up:' + k), k);
+        for (const t in units) assert.ok(Math.abs(g.dmg(units[t]) - (UPGRADES[k].units.includes(t) ? base[t] * attackK(1) : base[t])) < 1e-9, k + ' on ' + t);
+        S.ups[k] = 0;
+      }
+      // Real blows on an enemy soldier, melee, missiles, smites and fireballs alike, scale with the level.
+      const foeB = g.place(1 - s, 'barracks', 0, true), v = g.spawn(1 - s, 'melee', foeB); v.max = v.hp = 5000;
+      const dealt = (t, n) => { const u = units[t]; S.ups[keyOf(t)] = n; Object.assign(v, { hp: v.max, ward: 0, x: u.x + 0.8, y: u.y }); u.cd = 0; u.curse = 0; g.shots.length = 0; g.attack(u, v); g.stepShots(10); g.fires.length = 0; S.ups[keyOf(t)] = 0; return v.max - v.hp; };
+      for (const t of attackers) { const d0 = dealt(t, 0), d4 = dealt(t, 4); assert.ok(d0 > 0, t); assert.ok(Math.abs(d4 / d0 - attackK(4)) < 1e-9, t + ' deals more in combat'); }
+      // Ordinary soldiers still never wound a neutral creep, however upgraded; a hero's upgraded blow does more to one.
+      for (const k of edges) S.ups[k] = 10;
+      const creep = g.units.find(c => c.s === 2 && c.hp > 0);
+      for (const t of ['melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy', 'worker']) { creep.hp = creep.max; units[t].cd = 0; g.attack(units[t], creep); g.stepShots(10); g.fires.length = 0; assert.equal(creep.hp, creep.max, t + ' cannot wound a creep'); }
+      creep.hp = creep.max; const champ = units.champion, want = g.dmg(champ); assert.ok(Math.abs(want - base.champion * attackK(10)) < 1e-9); g.attack(champ, creep); assert.ok(Math.abs(creep.max - creep.hp - want) < 1e-9, 'the champion strikes the creep harder');
+      // The training hall falls: its upgrade sleeps until one stands again. The enemy's levels are its own.
+      blds.melee.hp = 0; assert.equal(g.dmg(units.melee), base.melee); blds.melee.hp = blds.melee.max; assert.ok(g.dmg(units.melee) > base.melee);
+      const foeM = g.spawn(1 - s, 'melee', foeB); assert.equal(g.dmg(foeM), UNITS.melee.dmg * g.social.power(foeM) * (1 - s === 0 ? 1 : 1)); assert.equal(g.buyAt(1 - s, blds.melee, 'up:melee'), false);
+    }
+    // The field arm: the forfeited class's upgrade is never on sale; the chosen class's is.
+    for (const s of [0, 1]) for (const [pick, lost] of [['a3', 'pike'], ['h2', 'heavy']]) {
+      const g = new Sim({ seed: 9, human: s }), S = g.sides[s]; for (const r of RESOURCES) S[r] = 1e5; S.tech.add('h3'); S.tech.add(pick);
+      assert.equal(g.upState(s, lost), 'excluded'); assert.equal(g.upState(s, lost === 'pike' ? 'heavy' : 'pike'), 'ready');
+      assert.equal(g.place(s, UNITS[lost].building, 0, true), null, 'its hall cannot stand');
+    }
+    // The AI spends spare resources on upgrades once its research is done, keeping a reserve; the player's town never buys on its own.
+    const g = new Sim({ seed: 3, human: 0 }); for (const s of [0, 1]) { const S = g.sides[s]; for (const id of allTech(1)) S.tech.add(id); for (const r of RESOURCES) S[r] = 5000; g.place(s, 'barracks', 0, true); }
+    assert.ok(g.aiUpgrade(1)); assert.equal(Object.values(g.sides[1].ups).reduce((a, b) => a + b, 0), 1);
+    Object.assign(g.sides[1], { gold: 230, wood: 5000, gems: 50 }); assert.equal(g.aiUpgrade(1), false, 'keeps its recruiting reserve');
+    run(g, 20); assert.deepEqual(g.sides[0].ups, {}, 'the player buys for themselves');
+  },
+  'building upgrades really change play: keep and tower arrows, cottages, tools, siege hammers, mail, lore, meals, bows, music, loaves, pruning, carts'() {
+    for (const s of [0, 1]) {
+      const g = new Sim({ seed: 10, human: s }), S = g.sides[s], near = (a, b, m = '') => assert.ok(Math.abs(a - b) < 1e-9, `${m}: ${a} vs ${b}`);
+      S.think = g.sides[1 - s].think = 1e9; g.waveAt = 1e9; for (const r of RESOURCES) S[r] = 1e6;
+      const bar = g.place(s, 'barracks', 0, true), w = g.spawn(s, 'worker', S.keep), w2 = g.spawn(s, 'worker', S.keep), m = g.spawn(s, 'melee', bar);
+      // Keep and towers: the arrows they really loose.
+      const tower = g.place(s, 'tower', 0, true), k0 = g.guardDmg(S.keep), t0 = g.guardDmg(tower);
+      assert.ok(g.buyAt(s, S.keep, 'up:keep')); near(g.guardDmg(S.keep), k0 * 1.5, 'keep'); near(g.guardDmg(tower), t0, 'tower untouched');
+      assert.ok(g.buyAt(s, tower, 'up:tower')); near(g.guardDmg(tower), t0 * 1.15, 'tower');
+      const foeB = g.place(1 - s, 'barracks', 0, true), v = g.spawn(1 - s, 'melee', foeB); Object.assign(v, { x: g.cx(tower) + 1, y: g.cy(tower) }); tower.cd = 0; g.shots.length = 0; g.stepBuilding(tower, 0.05);
+      const arrow = g.shots.find(p => p.t === v); assert.ok(arrow); near(arrow.dmg, t0 * 1.15, 'tower arrow'); v.hp = 0; g.reap(); g.shots.length = 0;
+      // Farms: room for one more each, per level.
+      const farm = g.buildings.find(b => b.s === s && b.type === 'farm'), c0 = g.census(s).cap;
+      assert.ok(g.buyAt(s, farm, 'up:farm')); assert.equal(g.census(s).cap, c0 + 1); g.place(s, 'farm', 1, true); assert.equal(g.census(s).cap, c0 + 2 + BUILDINGS.farm.food);
+      // Mill: a fuller load each trip.
+      const mill = g.place(s, 'mill', 0, true), trip = () => { Object.assign(w, { state: 'gather', kind: 'gold', carry: 0, timer: 1.6, x: S.mine.x + 1, y: S.mine.y + 1 }); g.stepWorker(w, 0.05); return w.carry; };
+      const l0 = trip(); assert.ok(l0 > 0); assert.ok(g.buyAt(s, mill, 'up:mill')); near(trip() / l0, 1.08, 'tools'); w.carry = 0;
+      // Forge: soldiers, not workers, batter buildings harder.
+      const forge = g.place(s, 'forge', 0, true), foeFarm = g.buildings.find(b => b.s === 1 - s && b.type === 'farm'), bash = u => { foeFarm.hp = foeFarm.max; u.cd = 0; g.attack(u, foeFarm); return foeFarm.max - foeFarm.hp; };
+      const m0 = bash(m), w0 = bash(w2); assert.ok(g.buyAt(s, forge, 'up:forge')); near(bash(m) / m0, 1.15, 'siege'); near(bash(w2), w0, 'workers unchanged');
+      // Armory: soldiers and heroes, not workers, grow sturdier.
+      const armory = g.place(s, 'armory', 0, true), h0 = ['melee', 'champion', 'worker'].map(t => g.maxHp(s, t));
+      assert.ok(g.buyAt(s, armory, 'up:armory')); near(g.maxHp(s, 'melee'), h0[0] * 1.06, 'mail'); near(g.maxHp(s, 'champion'), h0[1] * 1.06, 'hero mail'); near(g.maxHp(s, 'worker'), h0[2], 'no worker mail');
+      // Guild: the clerics' and necromancers' mending.
+      const temple = g.place(s, 'temple', 0, true), guild = g.place(s, 'guild', 0, true), cl = g.spawn(s, 'caster', temple), pal = g.spawn(s, 'melee', bar);
+      const mend = () => { Object.assign(pal, { hp: 10, x: cl.x + 1, y: cl.y }); cl.cd = 0; assert.ok(g.clericHeal(cl)); return pal.hp - 10; };
+      const a0 = mend(); assert.ok(g.buyAt(s, guild, 'up:guild')); near(mend() / a0, 1.15, 'lore');
+      // Tavern: a hero's meal mends faster.
+      const tav = g.place(s, 'tavern', 0, true), hero = hire(g, s, 'champion', bar), front = { x: g.cx(tav) - 0.45, y: tav.y + tav.h + 0.5 }, seat = g.open(front.x | 0, front.y | 0) ? front : { x: tav.x - 0.5, y: g.cy(tav) };
+      const sip = () => { Object.assign(hero, { x: seat.x, y: seat.y, hp: 50, meal: { at: tav, left: 5, sip: 1 } }); g.heroMeal(hero, 0.05); return hero.hp - 50; };
+      const e0 = sip(); assert.ok(e0 > 0); assert.ok(g.buyAt(s, tav, 'up:tavern')); near(sip() / e0, 1.25, 'stew'); hero.meal = null;
+      // Lodge: hunters reload faster (wildlife.js reads the same factor).
+      const lodge = g.place(s, 'lodge', 0, true); near(g.upCut(s, 'lodge'), 1, 'lodge'); assert.ok(g.buyAt(s, lodge, 'up:lodge')); near(g.upCut(s, 'lodge'), 0.85, 'bows');
+      assert.match(readFileSync(new URL('../src/wildlife.js', import.meta.url), 'utf8'), /u\.cd = HUNT\.reload \* sim\.upCut\(u\.s, 'lodge'\)/);
+      // Music hall: musicians rest less between performances.
+      const mh = g.place(s, 'musichall', 0, true), bard = g.spawn(s, 'bard', mh), song = () => { bard.sing = g.time - 1; g.perform(bard); return bard.songAt - g.time; };
+      const r0 = song(); assert.ok(g.buyAt(s, mh, 'up:musichall')); near(song() / r0, 0.85, 'music');
+      // Bakery: one loaf from the same flour mends more, eaten once it is worth it.
+      const bak = g.place(s, 'bakery', 0, true), eater = g.spawn(s, 'melee', bar); assert.equal(g.loafHeal(s), JOBS.bakery.heal); assert.ok(g.buyAt(s, bak, 'up:bakery')); assert.equal(g.loafHeal(s), JOBS.bakery.heal + 5);
+      Object.assign(eater, { loaf: 1, hp: eater.max - 22 }); g.stepUnit(eater, 0.05); assert.equal(eater.loaf, 1, 'not yet worth a whole loaf');
+      eater.hp = eater.max - 25; g.stepUnit(eater, 0.05); assert.equal(eater.loaf, 0); assert.ok(eater.hp >= eater.max - 1e-6, 'healed 25');
+      // Orchard: the crop ripens faster under the worker's hand.
+      const orc = g.place(s, 'orchard', 0, true), grow = () => { Object.assign(w2, { state: 'job', job: orc, cargo: null, x: g.cx(orc), y: g.cy(orc) }); orc.grow = 0; g.orchardJob(w2, orc, 0.5); return orc.grow; };
+      const g0 = grow(); assert.ok(g0 > 0); assert.ok(g.buyAt(s, orc, 'up:orchard')); near(grow() / g0, 1.2, 'pruning');
+      // Market: the next order comes sooner after a delivery, never at a better rate.
+      const mk = g.place(s, 'market', 0, true); near(g.tradeCooldown(s), JOBS.market.cooldown, 'carts'); assert.ok(g.buyAt(s, mk, 'up:market')); near(g.tradeCooldown(s), JOBS.market.cooldown * 0.8, 'carts');
+      Object.assign(w2, { state: 'job', job: mk, x: g.cx(S.keep), y: g.cy(S.keep), cargo: { kind: 'goods', id: 'wood' } }); S.trade = { id: 'wood', stage: 'carry', load: 0 }; const wood = S.wood; g.marketJob(w2, mk, 0.05);
+      assert.equal(S.wood, wood + TRADES.wood.get.wood); near(S.tradeAt - g.time, JOBS.market.cooldown * 0.8, 'delivery cooldown');
+      // A fallen building's upgrade sleeps: bought levels stay, the effect waits for a standing one.
+      mill.hp = 0; assert.equal(g.upBought(s, 'mill'), 1); assert.equal(g.upLevel(s, 'mill'), 0); mill.hp = mill.max; assert.equal(g.upLevel(s, 'mill'), 1);
+    }
+  },
+  'market sells surplus on its own for both towns: reserves kept, delivered by the trader, never sold back, refunds and losses as usual'() {
+    const K = MARKET.keep, R = rng(77), g0 = new Sim({ seed: 12 }), S0 = g0.sides[0];
+    // What one surplus sale brings is never the next sale's payment, and the chain always ends.
+    for (let i = 0; i < 3000; i++) {
+      Object.assign(S0, { gold: R() * 900, wood: R() * 700, grain: R() * 200, gems: R() * 10 });
+      let prev = null, n = 0;
+      for (let id; (id = g0.surplusTrade(0)); n++) {
+        const T = TRADES[id]; assert.ok(n < 100, 'no endless chain');
+        for (const [r, v] of Object.entries(T.give)) { assert.ok(S0[r] - v >= K[r], 'reserve kept: ' + r); if (prev) assert.ok(!(r in TRADES[prev].get), `${prev} then ${id}: sold back`); }
+        for (const [r, v] of Object.entries(T.get)) assert.ok(S0[r] + v <= K[r], 'only what the town lacks: ' + r);
+        for (const [r, v] of Object.entries(T.give)) S0[r] -= v; for (const [r, v] of Object.entries(T.get)) S0[r] += v; prev = id;
+      }
+    }
+    Object.assign(S0, { gold: K.gold + 39, wood: 0, grain: 0, gems: 0 }); assert.equal(g0.surplusTrade(0), null, 'no sale below the reserve');
+    Object.assign(S0, { gold: 2000, wood: K.wood, grain: K.grain, gems: K.gems }); assert.equal(g0.surplusTrade(0), null, 'nothing needed: nothing sold');
+    Object.assign(S0, { gold: 2000, wood: 2000, grain: K.grain, gems: K.gems }); assert.equal(g0.surplusTrade(0), null);
+    Object.assign(S0, { gold: 2000, wood: 200, grain: 0, gems: K.gems }); assert.equal(g0.surplusTrade(0), 'food', 'neediest first');
+    Object.assign(S0, { gold: 2000, wood: 0, grain: 80, gems: K.gems }); assert.equal(g0.surplusTrade(0), 'wood', 'neediest first');
+    Object.assign(S0, { gold: 100, wood: 0, grain: 500, gems: K.gems }); assert.equal(g0.surplusTrade(0), 'timber', 'full granaries are sold for wood');
+    Object.assign(S0, { gold: 100, wood: 0, grain: K.grain + 49, gems: K.gems }); assert.equal(g0.surplusTrade(0), null, 'never below the food reserve');
+    for (const s of [0, 1]) for (const human of [s, 1 - s]) {
+      const g = new Sim({ seed: 12, human }), S = g.sides[s], dt = 0.05, res = () => RESOURCES.map(k => S[k]);
+      Object.assign(S, { gold: 500, wood: 0, grain: K.grain, gems: K.gems });
+      assert.equal(g.autoTrade(S), false, 'no market');
+      const b = g.place(s, 'market', 0, true); assert.equal(g.autoTrade(S), false, 'no trader at the stall');
+      const u = g.spawn(s, 'worker', S.keep); u.state = 'job'; u.job = b;
+      const step = (n, stop = () => false) => { for (let i = 0; i < n && !stop(); i++) { g.time += dt; g.stepUnit(u, dt); } };
+      let sold = 0;
+      while (true) {
+        g.time = Math.max(g.time, S.tradeAt); const r0 = res();
+        if (!g.autoTrade(S)) break;
+        sold++; assert.equal(S.trade.id, 'wood'); assert.ok(S.trade.auto); assert.deepEqual(res(), [r0[0] - 40, r0[1], r0[2], r0[3]], 'paid once, on ordering');
+        assert.equal(g.autoTrade(S), false, 'one order at a time'); assert.match(g.offer(s, b, 'trade:wood').why, /Surplus sale/);
+        step(600, () => S.trade && S.trade.stage === 'carry'); const r1 = res(); assert.deepEqual(r1, res(), 'nothing credited before arrival');
+        step(800, () => !S.trade); assert.equal(S.trade, null); assert.equal(S.wood, r1[1] + TRADES.wood.get.wood); assert.ok(g.dist(u, S.keep) < 0.5, 'credited at the keep');
+        assert.equal(g.autoTrade(S), false, 'cooled down');
+      }
+      assert.equal(sold, 4); assert.equal(S.gold, 340); assert.equal(S.wood, 120); assert.equal(S.econ.trades, 4);
+      // A surplus sale on the stall: cancelled, it is refunded whole; the stall falls, the input comes back; the cart is cut down, the goods are lost.
+      S.gold = 600; g.time = S.tradeAt; let r0 = res(); assert.ok(g.autoTrade(S)); assert.ok(g.buyAt(s, b, 'trade:wood'), 'cancel'); assert.deepEqual(res(), r0); assert.equal(S.trade, null);
+      assert.ok(g.autoTrade(S)); step(400, () => S.trade.stage === 'carry'); const r3 = res(), lost = S.econ.lost; u.hp = 0; g.reap(); assert.deepEqual(res(), r3); assert.equal(S.trade, null); assert.equal(S.econ.lost, lost + 1);
+      g.time = S.tradeAt; const u2 = g.spawn(s, 'worker', S.keep); u2.state = 'job'; u2.job = b; r0 = res(); assert.ok(g.autoTrade(S)); b.hp = 0; g.reap(); assert.deepEqual(res(), r0); assert.equal(S.trade, null); assert.equal(g.autoTrade(S), false);
+      // A player's order comes first: the market never sells over an open order.
+      const g2 = new Sim({ seed: 12, human }), S2 = g2.sides[s], b2 = g2.place(s, 'market', 0, true), u3 = g2.spawn(s, 'worker', S2.keep); u3.state = 'job'; u3.job = b2;
+      Object.assign(S2, { gold: 900, wood: 0 }); assert.ok(g2.buyAt(s, b2, 'trade:food')); const q0 = RESOURCES.map(k => S2[k]); assert.equal(g2.autoTrade(S2), false); assert.deepEqual(RESOURCES.map(k => S2[k]), q0);
+    }
+    // In a running battle the market sells on its own, for the player's town as for the AI's.
+    const g = new Sim({ seed: 12, human: 0 }); g.waveAt = 1e9;
+    for (const s of [0, 1]) { g.place(s, 'market', 0, true); Object.assign(g.sides[s], { gold: 3000, wood: 0 }); }
+    run(g, 30); assert.ok(g.sides[0].econ.trades > 0 || (g.sides[0].trade && g.sides[0].trade.auto), 'the player\'s market sold surplus'); assert.ok(g.sides[1].econ.trades > 0 || g.sides[1].trade, 'the AI\'s market traded');
+  },
   'text is complete'() { for (const id in TECH) assert.ok(TECH[id].name.length === 2 && TECH[id].text.length === 2); },
 };
 // Every research a town may own at once: all but the field arm it forfeits (k=0 keeps cavalry, k=1 keeps pikes).
@@ -1904,6 +2088,8 @@ const tests = {
 // (a hand hired for a post stays on if the building later falls).
 function wcap(g,s){return WORKFORCE.target+Object.keys(JOBS).filter(t=>g.sides[s].built.has(t)).length;}
 function allTech(k){return TECH_IDS.filter(id=>id!==(k?'a3':'h2'));}
+// A unit of any class straight out of b, heroes included (as if trained there after enough losses).
+function hire(g,s,type,b){if(!HEROES[type])return g.spawn(s,type,b);const S=g.sides[s],c=HEROES[type].class,l=S.losses[c],t=b.train;S.losses[c]=99;b.train=type;const u=g.spawn(s,type,b);S.losses[c]=l;b.train=t;return u;}
 function lodged(o){const g=new Sim0(o);for(const s of [0,1])assert.ok(g.place(s,'lodge',0,true)&&g.hasLodge(s));return g;} // a town whose lodge already stands, for the hunting rules
 let bad = 0;
 const only = process.argv.slice(2); // node tools/test.mjs wildlife lodge: run only the tests whose name contains one of these

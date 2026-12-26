@@ -1,5 +1,5 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS } from './data.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES } from './data.js';
 import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
@@ -19,6 +19,9 @@ export const WEAR = { res: 2, gain: 0.12, fade: 0.004, bare: 0.0004, tread: [0.2
 // Between drills a soldier has business in town: first their own hall, then the places their trade takes them.
 const HAUNTS = { bard: ['musichall', 'tavern', 'keep'], melee: ['barracks', 'forge', 'armory', 'tavern', 'farm', 'keep'], pike: ['pikehall', 'forge', 'armory', 'tavern', 'farm', 'tower'], ranged: ['range', 'mill', 'tavern', 'farm', 'tower', 'keep'],
   caster: ['temple', 'guild', 'farm', 'tavern', 'keep'], wizard: ['academy', 'guild', 'tavern', 'mill', 'keep'], heavy: ['stable', 'forge', 'farm', 'tavern', 'armory'], hero: ['keep', 'tavern', 'tower', 'forge'] };
+// The attack upgrade (UPGRADES key) that strengthens each class's blows, its ordinary soldiers and its hero alike. Workers
+// and musicians have none: workers are not soldiers, musicians carry no weapon.
+const EDGE = {}; for (const k of UPGRADE_IDS) for (const t of UPGRADES[k].units || []) EDGE[t] = k;
 const LEAVE = { from: 33, until: 15 }; // off duty while the next wave is between these many seconds away
 
 const ESCORT_BOOST = 0.3, ESCORT_MAX = 1.5; // a campaign worker who trails their wave hurries, never past 1.5x their own pace
@@ -42,7 +45,7 @@ export class Sim {
     this.sides = [0, 1].map(s => ({
       s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
       food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, recruited: 0, built: new Set(), razed: 0, spellAt: 0, think: 0.3 * s, picks: 0,
-      econ: { baked: 0, served: 0, eaten: 0, picked: 0, fruit: 0, trades: 0, made: 0, used: 0, lost: 0 }, trade: null, tradeAt: 0, // trade: the one open barter order // the staffed buildings' ledger: what was made, delivered and lost on the way
+      econ: { baked: 0, served: 0, eaten: 0, picked: 0, fruit: 0, trades: 0, made: 0, used: 0, lost: 0 }, trade: null, tradeAt: 0, ups: {}, // ups: levels bought of each local upgrade (UPGRADES) // trade: the one open barter order // the staffed buildings' ledger: what was made, delivered and lost on the way
       mine: { id: -1 - s, x: this.layout.mine[s][0], y: this.layout.mine[s][1], w: 2, h: 2 }, court: this.layout.court[s],
       plan: this.makePlan(),
     }));
@@ -87,10 +90,10 @@ export class Sim {
 
   // ---------- stats ----------
   // Research effects are gated by completed infrastructure.
-  maxHp(s,type) { return UNITS[type].hp * (s===GOOD && ['melee','pike','heavy'].includes(type) ? 1.1 : 1) * (type !== 'worker' && this.active(s,'a2') ? 1.35 : 1); }
+  maxHp(s,type) { return UNITS[type].hp * (s===GOOD && ['melee','pike','heavy'].includes(type) ? 1.1 : 1) * (type !== 'worker' && this.active(s,'a2') ? 1.35 : 1) * (type !== 'worker' ? this.upK(s,'armory') : 1); }
   buildingHp(s,type) { return BUILDINGS[type].hp * (this.active(s,'t3') ? 1.5 : 1); }
   dmg(u) {
-    let d=UNITS[u.type].dmg*this.heroK(u,'dmg');
+    let d=UNITS[u.type].dmg*this.heroK(u,'dmg')*this.edgeK(u.s,u.type);
     if (this.active(u.s,'a1') && ['melee','pike','heavy'].includes(u.type)) d*=1.4;
     if (this.active(u.s,'h3') && u.type==='ranged') d*=1.3;
     if (u.curse > this.time) d*=1-SPELLS.curse.cut; // an Evil hex or signature weakens this soldier's blows for a moment
@@ -126,10 +129,54 @@ export class Sim {
   buyAt(s,b,id) {
     if (typeof id === 'string' && id.startsWith('hero:')) return !!HEROES[id.slice(5)] && this.recruit(s, b, id.slice(5), true); // the same route, rules and price as the AI's
     if (typeof id === 'string' && id.startsWith('trade:')) return this.tradeState(s, id.slice(6)) === 'pending' ? !!b && b.s === s && b.type === 'market' && this.cancelTrade(s) : this.orderTrade(s, b, id.slice(6));
+    if (typeof id === 'string' && id.startsWith('up:')) return this.buyUpgrade(s, b, id.slice(3)); // one level, the same route and price as the AI's
     return this.hostOk(s,b,id) && this.buyTech(s,id);
   }
   // Something worth an exclamation mark: an upgrade at this finished building the side can buy right now.
-  canUpgrade(s,b) { return !!b && b.s===s && b.done && b.hp>0 && (this.localTech(b.type).some(id=>this.techState(s,id)==='ready') || this.offers(b.type).some(id=>id.startsWith('hero:')&&this.offer(s,b,id).st==='ready')); }
+  canUpgrade(s,b) { return !!b && b.s===s && b.done && b.hp>0 && (this.localTech(b.type).some(id=>this.techState(s,id)==='ready') || UPGRADE_IDS.some(k=>UPGRADES[k].at===b.type&&this.upState(s,k)==='ready') || this.offers(b.type).some(id=>id.startsWith('hero:')&&this.offer(s,b,id).st==='ready')); }
+
+  // ---------- local upgrades (UPGRADES) ----------
+  // Levels bought, and the level in force: an effect counts only while a finished building of its kind stands.
+  upBought(s, key) { const S = this.sides[s], n = S && S.ups[key]; return Number.isSafeInteger(n) && n > 0 ? n : 0; }
+  upLevel(s, key) { const n = this.upBought(s, key); return n && this.completed(s, UPGRADES[key].at) ? n : 0; }
+  upK(s, key) { return 1 + UPGRADES[key].k * this.upLevel(s, key); } // "k more per level"; the capped upgrades only (max levels)
+  upCut(s, key) { return Math.max(0, 1 - UPGRADES[key].k * this.upLevel(s, key)); } // "k less per level", for times
+  // The attack upgrade's factor on a soldier's or hero's blows: finite and below 1 + ATTACK.max at any level.
+  edgeK(s, type) { const k = EDGE[type]; return k && (s === GOOD || s === EVIL) ? attackK(this.upLevel(s, k)) : 1; }
+  // The price of the next level: `cost` plus stepPct percent per level owned, at most maxPct percent; whole numbers.
+  upCost(s, key) {
+    const U = UPGRADES[key], pct = Math.min(U.maxPct, 100 + U.stepPct * this.upBought(s, key)), c = {};
+    for (const r of RESOURCES) if (U.cost[r]) c[r] = Math.ceil(U.cost[r] * pct / 100 - 1e-9);
+    return c;
+  }
+  // 'owned' (every level on offer bought), 'excluded' (its classes given up with an exclusive choice), 'locked'
+  // (research missing), 'ready' or 'saving'.
+  upState(s, key) {
+    const U = UPGRADES[key], S = this.sides[s]; if (!U) return 'locked';
+    const n = this.upBought(s, key);
+    if (U.max != null && n >= U.max) return 'owned';
+    if (U.units && U.units.every(t => this.forfeitedUnit(s, t))) return 'excluded';
+    if (!U.req.every(r => reqOk(k => S.tech.has(k), r)) || !Number.isSafeInteger(n + 1)) return 'locked';
+    return canPay(S, this.upCost(s, key)) ? 'ready' : 'saving';
+  }
+  // The one paid way to raise an upgrade: at the side's own finished, standing building that hosts it, one level per
+  // call, the price debited once. A refused call charges nothing.
+  buyUpgrade(s, b, key) {
+    const U = UPGRADES[key];
+    if (this.winner >= 0 || !U || !b || b.s !== s || !b.done || b.hp <= 0 || b.type !== U.at || !this.buildings.includes(b) || this.upState(s, key) !== 'ready') return false;
+    const S = this.sides[s], n = this.upBought(s, key) + 1;
+    if (!pay(S, this.upCost(s, key))) return false;
+    S.ups[key] = n; this.emit('upgrade', { s, id: 'up:' + key, level: n, x: this.cx(b), y: this.cy(b) });
+    return true;
+  }
+  // With nothing left to research, an AI town spends what it can spare on local upgrades, cheapest first, keeping enough
+  // back to keep recruiting.
+  aiUpgrade(s) {
+    const S = this.sides[s], keep = { gold: 220, wood: 140, gems: 1 }, worth = c => (c.gold || 0) + (c.wood || 0) + (c.grain || 0) + 50 * (c.gems || 0);
+    const pick = UPGRADE_IDS.filter(k => this.upState(s, k) === 'ready' && this.finished(s, UPGRADES[k].at)).map(k => [k, this.upCost(s, k)])
+      .filter(([, c]) => ['gold', 'wood', 'gems'].every(r => S[r] - (c[r] || 0) >= keep[r])).sort((a, b) => worth(a[1]) - worth(b[1]))[0];
+    return !!pick && this.buyUpgrade(s, this.finished(s, UPGRADES[pick[0]].at), pick[0]);
+  }
   makePlan() {
     // The lodge is worth most while a young town is short of food, so it is every plan's first step (no dice rolled for it).
     // Six dice, as many as there were root upgrades before the field-arm choice, so a seed still plays out its battlefield.
@@ -160,6 +207,7 @@ export class Sim {
       if (TECH[id].group && this.aiPick(s,TECH[id].group)!==id) continue;
       const st=this.techState(s,id); if(st==='ready') { this.buyTech(s,id); return; } if(st==='saving') return;
     }
+    this.aiUpgrade(s);
   }
 
   // ---------- geometry & navigation ----------
@@ -383,10 +431,10 @@ export class Sim {
   // Head count as it stands this instant: population used and housed; ordinary soldiers in bodies (army) and per class
   // (roles), alive or in training; workers at work in town (town) and all of them, marching or in training (workers).
   census(s) {
-    let food = 0, cap = 0, army = 0, town = 0, workers = 0; const roles = {}; for (const t of SOLDIERS) roles[t] = 0;
+    let food = 0, cap = 0, army = 0, town = 0, workers = 0; const roles = {}, cottage = this.upLevel(s, 'farm') * UPGRADES.farm.k; for (const t of SOLDIERS) roles[t] = 0;
     const count = type => { if (type === 'worker') workers++; else if (!HEROES[type]) { army++; roles[type]++; } };
     for (const u of this.units) if (u.s === s && u.hp > 0) { food += UNITS[u.type].food; count(u.type); if (u.type === 'worker' && u.state !== 'march') town++; }
-    for (const b of this.buildings) if (b.s === s && b.hp > 0) { if (b.done) cap += BUILDINGS[b.type].food; if (b.train) { food += UNITS[b.train].food; count(b.train); } if (b.next) { food += UNITS[b.next].food; count(b.next); } } // b.next: a paid, queued hero
+    for (const b of this.buildings) if (b.s === s && b.hp > 0) { if (b.done) cap += BUILDINGS[b.type].food + (b.type === 'farm' ? cottage : 0); if (b.train) { food += UNITS[b.train].food; count(b.train); } if (b.next) { food += UNITS[b.next].food; count(b.next); } } // b.next: a paid, queued hero
     return { food, cap, army, town, workers, roles };
   }
   // The town's worker cap: the usual workforce and one more for each staffed building open for work.
@@ -471,7 +519,7 @@ export class Sim {
     this.time += dt;
     for (const S of this.sides) {
       S.grain += dt * this.buildings.filter(b=>b.s===S.s && b.type==='farm' && b.done && b.hp>0).length * (this.active(S.s,'t1') ? 1.5 : 1.2);
-      if ((S.think -= dt) <= 0) { S.think = 0.6; this.runTown(S); if (S.s !== this.human) { this.aiTech(S.s); this.aiTrade(S); } }
+      if ((S.think -= dt) <= 0) { S.think = 0.6; this.runTown(S); if (S.s !== this.human) { this.aiTech(S.s); this.aiTrade(S); } this.autoTrade(S); } // the market sells surplus for both towns
       if (this.active(S.s,'c2') && this.time >= S.spellAt) { S.spellAt = this.time + 20; this.capstoneSpell(S.s); }
     }
     if (this.time >= this.waveAt) this.launchWave();
@@ -585,6 +633,8 @@ export class Sim {
     S.siteOpen = siteOpen;
   }
 
+  // One arrow from a watchtower or the keep: Watchtowers research, and the tower's or keep's own upgrade.
+  guardDmg(b) { return (b.type === 'tower' ? BUILDINGS.tower.dmg : 9) * (this.has(b.s, 't2') ? 1.4 : 1) * this.upK(b.s, b.type === 'tower' ? 'tower' : 'keep'); }
   stepBuilding(b, dt) {
     if (b.flash > 0) b.flash -= dt;
     if (!b.done) return;
@@ -596,7 +646,7 @@ export class Sim {
       b.cd = 0.25;
       let best = null, bd = d.range;
       for (const u of this.units) if (u.s !== b.s && u.s !== 2 && u.hp > 0) { const q = Math.hypot(u.x - this.cx(b), u.y - this.cy(b)); if (q < bd) { bd = q; best = u; } }
-      if (best) { b.cd = d.cd; this.shoot({ s: b.s, x: this.cx(b), y: this.cy(b), h: b.type === 'keep' ? 3 : 2.6 }, best, d.dmg * (this.has(b.s, 't2') ? 1.4 : 1), 'arrow', 0.3); }
+      if (best) { b.cd = d.cd; this.shoot({ s: b.s, x: this.cx(b), y: this.cy(b), h: b.type === 'keep' ? 3 : 2.6 }, best, this.guardDmg(b), 'arrow', 0.3); }
     }
   }
 
@@ -611,7 +661,8 @@ export class Sim {
     const max=this.maxHp(u.s,u.type)*this.heroK(u,'hp'); if(max!==u.max){u.hp*=max/u.max;u.max=max;}
 
     const S = this.sides[u.s], foe = this.sides[1 - u.s];
-    if (u.loaf && u.hp <= u.max - JOBS.bakery.heal) { u.loaf = 0; u.hp += JOBS.bakery.heal; S.econ.eaten++; this.emit('loaf', { s: u.s, x: u.x, y: u.y }); } // the ration, eaten once it is worth a whole loaf
+    const loaf = this.loafHeal(u.s);
+    if (u.loaf && u.hp <= u.max - loaf) { u.loaf = 0; u.hp += loaf; S.econ.eaten++; this.emit('loaf', { s: u.s, x: u.x, y: u.y }); } // the ration, eaten once it is worth a whole loaf
     if(u.type==='champion') for(const a of this.units) if(a.s===u.s&&a!==u&&a.hp>0&&Math.hypot(a.x-u.x,a.y-u.y)<3.4) a.hp=Math.min(a.max,a.hp+2*dt);
     if(HEROES[u.type]) this.heroSignature(u);
     u.anchor = false; u.drill = null; if (u.meal && (u.state !== 'guard' || u.meal.at.hp <= 0)) u.meal = null;
@@ -701,7 +752,7 @@ export class Sim {
       if (this.time < u.sing) return true;
       const picks = this.audience(u);
       for (const a of picks) { if (!k) a.hp = Math.min(a.max, a.hp + MUSIC.heal); else a.haste = this.time + MUSIC.hasteFor; a.cheer = this.time + MUSIC.lock[k]; }
-      u.sing = 0; u.songAt = this.time + MUSIC.rest[k];
+      u.sing = 0; u.songAt = this.time + MUSIC.rest[k] * this.upCut(u.s, 'musichall');
       this.emit('perform', { s: u.s, x: u.x, y: u.y, kind: k ? 'beat' : 'refrain', to: picks.map(a => [a.x, a.y]) });
       return false;
     }
@@ -816,7 +867,7 @@ export class Sim {
       S.grain -= TAVERN.food; u.meal = { at: T, left: TAVERN.time, sip: 0 }; this.emit('meal', { s: u.s, unit: u.type, x: u.x, y: u.y, first: true });
     }
     if (Math.hypot(seat.x - u.x, seat.y - u.y) > 0.5) { this.approach(u, seat, dt, true); return true; }
-    u.dir = 1.5708; u.meal.left -= dt; u.hp = Math.min(u.max, u.hp + u.max * TAVERN.heal * dt);
+    u.dir = 1.5708; u.meal.left -= dt; u.hp = Math.min(u.max, u.hp + u.max * TAVERN.heal * this.upK(u.s, 'tavern') * dt);
     if ((u.meal.sip -= dt) <= 0) { u.meal.sip = 1.2; this.emit('meal', { s: u.s, unit: u.type, x: u.x, y: u.y }); }
     if (u.meal.left <= 0) { u.meal = null; u.hungry = false; u.mealAt = this.time + TAVERN.cooldown; u.meals = (u.meals || 0) + 1; }
     return true;
@@ -899,7 +950,7 @@ export class Sim {
       const f = a.hp / a.max; if (f < need && Math.hypot(a.x - u.x, a.y - u.y) < 5.5) { need = f; best = a; }
     }
     if (!best) return false;
-    const up = this.active(u.s,'m3'), amt = (up ? 28 : 20) * this.social.power(u);
+    const up = this.active(u.s,'m3'), amt = (up ? 28 : 20) * this.upK(u.s, 'guild') * this.social.power(u);
     u.cd = this.cooldown(u); u.swing = 0.35; u.dir = Math.atan2(best.x - u.x, best.y - u.y);
     this.heal(best, amt, u);
     if (u.s === GOOD) this.ward(best); // radiance: the healed soldier is briefly shielded (the necromancer's mending carries no ward)
@@ -913,14 +964,15 @@ export class Sim {
 
   attack(u, t) {
     u.calm = this.time; u.cd = this.cooldown(u); u.swing = 0.35; u.dir = Math.atan2(this.cx(t) - u.x, this.cy(t) - u.y);
-    const d = this.dmg(u) * (u.type==='pike' && t.type==='heavy' ? 2 : 1), from = { s: u.s, x: u.x, y: u.y, h: 0.9, siege: UNITS[u.type].siege, src: u };
+    const siege = (UNITS[u.type].siege ?? 1) * (u.type !== 'worker' ? this.upK(u.s, 'forge') : 1); // siege hammers: soldiers only
+    const d = this.dmg(u) * (u.type==='pike' && t.type==='heavy' ? 2 : 1), from = { s: u.s, x: u.x, y: u.y, h: 0.9, siege, src: u };
     const bolt = u.bolt && u.type === 'ranged' && !t.w && (t.s === GOOD || t.s === EVIL); // a heavy bolt is spent on an enemy soldier only
     if (bolt) { u.bolt = 0; this.sides[u.s].econ.used++; }
     if (u.type === 'ranged'||u.type==='ranger') { this.shoot(from,t,bolt?d*JOBS.range.bolt:d,bolt?'bolt':'arrow',.28);if(u.type==='ranger')for(const a of this.units.filter(a=>a!==t&&a.s!==u.s&&a.hp>0&&this.dist(u,a)<6).slice(0,2))this.shoot(from,a,d*.65,'arrow',.28); }
     else if (u.type === 'caster') { const p = this.shoot(from,t,d,'smite',.3); if (u.s === EVIL) p.drain = u; } // a necromancer's bolt steals what it deals
     else if (u.type === 'wizard'||u.type==='archmage') this.shoot(from,t,d,'fireball',.55);
     else {
-      this.hurt(t, d, u.s, UNITS[u.type].siege, HEROES[u.type] ? u : false);
+      this.hurt(t, d, u.s, siege, HEROES[u.type] ? u : false);
       if(u.type==='champion')this.blast(this.cx(t),this.cy(t),1.4,d*.5,u.s,t,.5,u);
       this.emit('hit', { x: (u.x + this.cx(t)) / 2, y: (u.y + this.cy(t)) / 2, heavy: u.type === 'champion', wood: !!t.w });
 
@@ -1002,7 +1054,7 @@ export class Sim {
     u.specialAt = this.time + C.every; u.sigs = (u.sigs || 0) + 1;
     const creeps = t.s === 2, good = u.s === GOOD;
     if (u.type === 'archmage') { // falls a second later: sigStrike
-      this.shots.push({ id: this.nextId++, s: u.s, kind: 'meteor', x0: t.x + 3, y0: t.y - 2, h0: 9, t: null, tx: t.x, ty: t.y, dmg: C.dmg * this.heroK(u, 'dmg'), siege: .6, age: 0, life: 1, hero: u, sig: true, creeps });
+      this.shots.push({ id: this.nextId++, s: u.s, kind: 'meteor', x0: t.x + 3, y0: t.y - 2, h0: 9, t: null, tx: t.x, ty: t.y, dmg: C.dmg * this.heroK(u, 'dmg') * this.edgeK(u.s, u.type), siege: .6, age: 0, life: 1, hero: u, sig: true, creeps });
       this.emit('sig', { s: u.s, unit: u.type, x: u.x, y: u.y, tx: t.x, ty: t.y, r: C.r, cast: true, hits: [], wards: [] });
       return true;
     }
@@ -1125,7 +1177,7 @@ export class Sim {
       else S.econ.lost++; }
     u.job = null; this.resumeGather(u);
   }
-  dropCargo(u) { const S = this.sides[u.s]; if (u.cargo.kind === 'goods') { S.trade = null; S.tradeAt = this.time + JOBS.market.cooldown; } u.cargo = null; S.econ.lost++; }
+  dropCargo(u) { const S = this.sides[u.s]; if (u.cargo.kind === 'goods') { S.trade = null; S.tradeAt = this.time + this.tradeCooldown(u.s); } u.cargo = null; S.econ.lost++; }
   stepJob(u, dt) {
     const b = u.job;
     if (!this.jobOpen(b)) return this.release(u);
@@ -1177,7 +1229,7 @@ export class Sim {
       return;
     }
     if (!this.at(u, b, dt)) return;
-    u.dir = Math.atan2(this.cx(b) - u.x, this.cy(b) - u.y); b.grow = Math.min(1, b.grow + dt / J.grow); // the crop ripens only under the orchardist's hand
+    u.dir = Math.atan2(this.cx(b) - u.x, this.cy(b) - u.y); b.grow = Math.min(1, b.grow + dt * this.upK(u.s, 'orchard') / J.grow); // the crop ripens only under the orchardist's hand
     if (u.cd <= 0) { u.cd = 1.1; u.swing = 0.35; this.emit('tend', { s: u.s, x: this.cx(b), y: this.cy(b) }); }
     if (b.grow >= 1 - 1e-9) { b.grow = 0; u.cargo = { kind: 'basket', n: J.basket }; }
   }
@@ -1232,7 +1284,7 @@ export class Sim {
     if (c && c.kind === 'goods') { // the cart to the keep; credited once, on arrival
       if (!this.at(u, S.keep, dt)) return;
       for (const [k, v] of Object.entries(TRADES[c.id].get)) S[k] += v;
-      u.cargo = null; S.trade = null; S.tradeAt = this.time + J.cooldown; S.econ.trades++;
+      u.cargo = null; S.trade = null; S.tradeAt = this.time + this.tradeCooldown(u.s); S.econ.trades++;
       this.emit('trade', { s: u.s, id: c.id, x: u.x, y: u.y });
       return;
     }
@@ -1251,14 +1303,34 @@ export class Sim {
     const id = S.wood < 50 && S.gold >= 200 ? 'wood' : S.gold < 50 && S.wood >= 200 ? 'gold' : S.grain < 15 && S.gold >= 200 ? 'food' : S.gems < 1 && S.gold >= 260 && S.wood >= 120 ? 'gems' : null;
     if (id) this.orderTrade(s, b, id);
   }
-  // Options in a building's radial menu besides its research: the market's barter orders.
-  offers(type) { return [...this.localTech(type), ...Object.keys(HEROES).filter(t => UNITS[t].building === type).map(t => 'hero:' + t), ...(type === 'market' ? Object.keys(TRADES).map(k => 'trade:' + k) : [])]; }
+  tradeCooldown(s) { return JOBS.market.cooldown * this.upCut(s, 'market'); } // seconds after a delivery (or a lost cart) before the next order
+  // The surplus sale (MARKET) the market would place now, or null: the trade must leave every resource it gives at or
+  // above its reserve, and bring only resources that stay at or below their reserve once delivered. Neediest output first.
+  surplusTrade(s) {
+    const S = this.sides[s], K = MARKET.keep;
+    let best = null, need = Infinity;
+    for (const [id, T] of Object.entries(TRADES)) {
+      if (!Object.entries(T.give).every(([r, v]) => S[r] - v >= K[r]) || !Object.entries(T.get).every(([r, v]) => S[r] + v <= K[r])) continue;
+      const n = Math.min(...Object.keys(T.get).map(r => S[r] / K[r])); if (n < need) { need = n; best = id; }
+    }
+    return best;
+  }
+  // Both towns, the player's too: a trader at the stall of a finished market, no order open, the cooldown over. The sale
+  // is an ordinary order (orderTrade): paid now, carted to the keep, refunded if the stall falls, lost with the cart.
+  autoTrade(S) {
+    const s = S.s, b = this.finished(s, 'market'); if (!b || S.trade || this.time < S.tradeAt || !this.staff(b)) return false;
+    const id = this.surplusTrade(s); if (!id || !this.orderTrade(s, b, id)) return false;
+    S.trade.auto = true; return true;
+  }
+  loafHeal(s) { return JOBS.bakery.heal + UPGRADES.bakery.k * this.upLevel(s, 'bakery'); } // what one ration mends, eaten once it is worth that much
+  // Options in a building's radial menu besides its research: heroes, the market's barter orders, local upgrades.
+  offers(type) { return [...this.localTech(type), ...Object.keys(HEROES).filter(t => UNITS[t].building === type).map(t => 'hero:' + t), ...(type === 'market' ? Object.keys(TRADES).map(k => 'trade:' + k) : []), ...UPGRADE_IDS.filter(k => UPGRADES[k].at === type).map(k => 'up:' + k)]; }
   // A non-research option, described for the radial menu: what it costs, its state and why.
   offer(s, b, id) {
     const S = this.sides[s];
     if (id.startsWith('trade:')) {
       const k = id.slice(6), T = TRADES[k], st = this.tradeState(s, k), list = c => Object.entries(c).map(([r, v]) => `${v} ${LABELS[r].toLowerCase()}`).join(' and ');
-      const why = { pending: S.trade && S.trade.stage === 'carry' ? 'On its way to the keep' : this.staff(b) ? 'Loading at the stall' : 'Waiting for a free trader', busy: 'Another order is open', locked: 'Needs a finished market', cooldown: `Next order in ${Math.ceil(S.tradeAt - this.time)}s`, saving: 'Not enough resources yet', ready: '' }[st];
+      const why = { pending: (S.trade && S.trade.auto ? 'Surplus sale · ' : '') + (S.trade && S.trade.stage === 'carry' ? 'On its way to the keep' : this.staff(b) ? 'Loading at the stall' : 'Waiting for a free trader'), busy: S.trade && S.trade.auto ? 'A surplus sale is open' : 'Another order is open', locked: 'Needs a finished market', cooldown: `Next order in ${Math.ceil(S.tradeAt - this.time)}s`, saving: 'Not enough resources yet', ready: '' }[st];
       return { name: `${list(T.give)} for ${list(T.get)}`, text: `Barter ${list(T.give)} for ${list(T.get)}, delivered to the keep by the trader.`, cost: T.give, st, why, cancel: st === 'pending' && S.trade.stage === 'wait' };
     }
     if (id.startsWith('hero:')) {
@@ -1272,6 +1344,15 @@ export class Sim {
       else if (have < need) { st = 'locked'; why = `Needs ${need - have} more fallen ${cls}s (${have}/${need})`; }
       else if (block) { st = block === 'Busy training' ? 'busy' : block === 'Not enough resources yet' ? 'saving' : 'locked'; why = block === 'Busy training' ? 'Another order is already queued here' : block; }
       return { name, text: `${h.ability}. Paid now, trained here, one at a time.`, cost, st, why, req: `Requires a finished tavern and ${need} fallen ${cls}s` };
+    }
+    if (id.startsWith('up:')) {
+      const key = id.slice(3), U = UPGRADES[key]; if (!U) return null;
+      const n = this.upBought(s, key), st = this.upState(s, key), nm = r => TECH[r].name[s] + ` (tier ${TIER[r]})`, label = r => Array.isArray(r) ? r.map(nm).join(' or ') : nm(r);
+      const missing = U.req.filter(r => !reqOk(k => S.tech.has(k), r)).map(label), have = n ? `Level ${n} owned` : 'No levels yet', of = U.max == null ? '' : ` of ${U.max}`;
+      const why = { owned: `All ${U.max} levels owned`, excluded: 'Forfeited with the field arm', locked: `Locked: needs ${missing.join(' + ')}`, saving: `${have} · not enough resources yet`, ready: `${have} · buys level ${n + 1}${of}` }[st];
+      const more = U.units ? ` Now ${Math.round((attackK(n) - 1) * 100)}% stronger; level ${n + 1} makes it ${Math.round((attackK(n + 1) - 1) * 100)}%.` : '';
+      return { name: st === 'owned' ? `${U.name[s]} ${n}/${U.max}` : `${U.name[s]} · level ${n + 1}${of}`, text: U.text[s] + more, cost: this.upCost(s, key), st, why, level: n, max: U.max,
+        req: U.req.length ? 'Requires ' + U.req.map(label).join(' + ') : `Requires a finished ${FACTIONS[s].buildings[U.at].toLowerCase()}` };
     }
     return null;
   }
@@ -1300,7 +1381,7 @@ export class Sim {
       if (this.dist(u, S.keep) > 0.35) return this.approach(u, S.keep, dt);
       S[u.carryKind] += u.carry * S.rate; if(u.carryKind==='gold') S.gems+=.14*S.rate; u.carry = 0; return;
     }
-    const haul = (this.active(u.s,'t1') ? 1.35 : 1) * this.social.labour(u);
+    const haul = (this.active(u.s,'t1') ? 1.35 : 1) * this.upK(u.s, 'mill') * this.social.labour(u);
     if (u.kind === 'gold') {
       if (this.dist(u, S.mine) > 0.35) { u.timer = 0; return this.approach(u, S.mine, dt); }
       if (this.work(u, S.mine, dt) > 1.6) { u.carry = 17 * haul; u.carryKind = 'gold'; u.timer = 0; }
