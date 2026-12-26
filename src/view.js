@@ -2081,6 +2081,7 @@ export class View {
   beam(x0, z0, x1, z1, c, core, life, o) { this.shape({ k: 'beam', x0, z0, x1, z1, c, core, life, y: 1, w: 0.22, ...o }); }
   pillar(x, z, c, core, life, o) { this.shape({ k: 'pillar', x, z, c, core, life, h: 5, w: 0.7, ...o }); }
   sigil(x,z,r,c,core,life,o={}) {this.shape({k:'sigil',x,z,r,c,core,life,sides:4,...o});}
+  rune(x,z,r,c,core,life,pattern,o={}) {this.shape({k:'rune',x,z,r,c,core,life,pattern,...o});}
   crystals(x,z,r,c,core,life,o={}) {this.shape({k:'crystals',x,z,r,c,core,life,n:5,...o});}
   // Short, legible sealed glyph on the actual researched building; no passive particles or invented unlocks.
   researchFlare(e) {
@@ -2105,7 +2106,14 @@ export class View {
       f.age += dt; if (f.age < 0 || f.age >= f.life) continue;
       const k = Math.min(1, f.age / f.life), fade = 1 - k;
       const cx=f.x??(f.x0+f.x1)/2,cz=f.z??(f.z0+f.z1)/2;
-      if(this.look&&this.zoom&&Math.hypot(cx-this.look.x,cz-this.look.y)>this.zoom*Math.max(1,this.lw/this.lh)+8)continue;
+      if(this.look&&this.zoom){
+        let dx=cx-this.look.x,dz=cz-this.look.y;
+        if(f.k==='beam'){
+          const bx=f.x1-f.x0,bz=f.z1-f.z0,q=Math.max(0,Math.min(1,((this.look.x-f.x0)*bx+(this.look.y-f.z0)*bz)/(bx*bx+bz*bz||1)));
+          dx=f.x0+bx*q-this.look.x;dz=f.z0+bz*q-this.look.y;
+        }
+        if(Math.hypot(dx,dz)>this.zoom*Math.max(1,this.lw/this.lh)+8+(f.r||0))continue;
+      }
       const calm=this.weatherOpts?.reducedMotion;
       if (f.k === 'ring') {
         const r = calm?f.r1:lerp(f.r0, f.r1, 1 - (1 - k) * (1 - k)), n = Math.max(10, Math.min(28, Math.round(r * 9)));
@@ -2120,6 +2128,30 @@ export class View {
           const len=Math.hypot(x1-x0,z1-z0)*(f.broken?.59:.94),ry=Math.atan2(z0-z1,x1-x0);
           p.at(x,h,z).put('glow',0,0,0,len,.035+.035*fade,.05+.045*fade,f.c,0,ry,0);
           p.at(x0,h+.018,z0).put('glow',0,0,0,.08+.1*fade,.04,.08+.1*fade,f.core,0,angle,0);
+        }
+      } else if(f.k==='rune'){
+        // Fragmented engraved marks: two-tone char/ice recess and emissive strokes following the terrain.
+        // All patterns use <=24 primitives. Geometric silhouettes survive palette changes and low zoom.
+        const r=f.r*(calm?1:.84+.16*Math.min(1,k*5)),turn=(f.spin||0)*f.age;
+        const ice=f.pattern==='frost',gate=f.pattern==='gate',claw=f.pattern==='claw',fire=f.pattern==='ember',soul=f.pattern==='soul',crown=f.pattern==='crown';
+        const n=ice?6:gate?4:claw?3:fire?8:soul?3:crown?4:4;
+        const stroke=(x0,z0,x1,z1,w,c,base=true)=>{
+          const x=(x0+x1)/2,z=(z0+z1)/2,h=f.lift??(this.sim?.map?.terrain?Math.max(0,groundY(this.sim.map.terrain,x,z))+.075:.075);
+          const len=Math.hypot(x1-x0,z1-z0),ry=Math.atan2(z0-z1,x1-x0);
+          if(base)p.at(x,h,z).put('flat',0,0,0,len+.035,.034,w*1.7,f.under||'#292f32',0,ry,0);
+          p.at(x,h+.028,z).put('glow',0,0,0,len,.035,w*(.46+.54*fade),c,0,ry,0);
+        };
+        for(let i=0;i<n;i++){
+          const a=turn+i*6.2832/n+(ice?Math.PI/6:Math.PI/4);
+          const ca=Math.cos(a),sa=Math.sin(a),tang=(v,u)=>[f.x+(ca*v-sa*u)*r,f.z+(sa*v+ca*u)*r];
+          const segment=(v,u,v1,u1,w,c,base=true)=>stroke(...tang(v,u),...tang(v1,u1),w,c,base);
+          if(ice){segment(.85,-.34,.85,.34,.065,f.c);segment(.70,0,1.02,0,.065,f.core,false);segment(.72,-.11,.62,0,.04,f.core,false);}
+          else if(gate){segment(.78,-.37,.93,-.14,.075,f.c);segment(.93,-.14,.93,.14,.075,f.core,false);segment(.93,.14,.78,.37,.075,f.c);}
+          else if(claw){segment(.40,-.32,.95,.14,.10,f.c);segment(.42,-.08,.74,.31,.055,f.core,false);}
+          else if(fire){segment(.94,-.20,.94,.20,.09,f.c);segment(.75,0,.89,0,.052,f.core,false);}
+          else if(soul){segment(.79,-.45,.96,0,.095,f.c);segment(.96,0,.79,.45,.075,f.c);segment(.79,0,.46,.13,.06,f.core,false);}
+          else if(crown){segment(.83,-.29,1.02,0,.07,f.c);segment(1.02,0,.83,.29,.07,f.c);segment(.68,-.11,.68,.11,.06,f.core,false);}
+          else {segment(.84,-.22,.84,.22,.075,f.c);segment(.64,0,.98,0,.055,f.core,false);}
         }
       } else if(f.k==='crystals'){
         const n=Math.min(6,f.n||5);
@@ -2144,25 +2176,27 @@ export class View {
     const P=FX[e.s]||FX[1],r=e.r||1.5,spots=(e.spots||[]).slice(0,8);
     switch(e.id){
       case 'elvenArchers': // blue crystal gateways and gilded diamond seals
-        for(const [x,y] of spots){this.pillar(x,y,P.alt,P.core,.72,{w:.29,h:3.6});this.sigil(x,y,.62,P.alt,P.main,.8);this.crystals(x,y,.48,P.deep,P.core,.72,{n:4});}
+        for(const [x,y] of spots){this.pillar(x,y,P.alt,P.core,.72,{w:.29,h:3.6});this.rune(x,y,.73,P.alt,P.main,.86,'gate',{under:'#375574'});}
         this.light(e.x,2,e.y,P.alt,25,.7);break;
       case 'goblinArchers': // earthen fissures, black dust and toxic green claw-marks
-        for(const [x,y] of spots){this.sigil(x,y,.7,P.deep,P.alt,.85,{sides:3,broken:true,spin:-.5});this.burst(8,x,.1,y,1.4,{c:'#4a3a26',g:5,life:.7,size:.15});this.burst(5,x,.35,y,.9,{c:P.smoke,g:-.8,life:1.3,size:.24});this.burst(4,x,.3,y,.9,{c:P.alt,k:'glow',g:-1,life:.65,size:.07});}
+        for(const [x,y] of spots){this.rune(x,y,.76,P.main,P.alt,.85,'claw',{under:'#382525'});this.burst(8,x,.1,y,1.4,{c:'#4a3a26',g:5,life:.7,size:.15});this.burst(5,x,.35,y,.9,{c:P.smoke,g:-.8,life:1.3,size:.24});this.burst(4,x,.3,y,.9,{c:P.alt,k:'glow',g:-1,life:.65,size:.07});}
         this.light(e.x,.7,e.y,P.alt,14,.6);break;
       case 'blizzardShards': // a stationary six-sided ice boundary; the actual shards rain down later
-        this.sigil(e.x,e.y,r,'#88caff','#f2fbff',2.7,{sides:6,spin:.2});
+        this.rune(e.x,e.y,r,'#88caff','#f2fbff',2.7,'frost',{under:'#537d9a'});
         this.crystals(e.x,e.y,r*.8,'#619ed9','#dff6ff',1.2,{n:6});
+        for(let i=0;i<8;i++){const a=i*2.39996,q=r*.74*Math.sqrt((i+.5)/8);this.bit({x:e.x+Math.cos(a)*q,y:.17,z:e.y+Math.sin(a)*q,vx:.24,vy:.16,life:1.4,c:'#a8c9dc',size:.18,wind:true});}
         for(let i=0;i<18;i++){const a=i*2.39996,q=r*.85*Math.sqrt((i+.5)/18);this.bit({x:e.x+Math.cos(a)*q,y:3+(i%4)*.4,z:e.y+Math.sin(a)*q,vy:-1.5,vx:-.35,life:1.8,c:'#f2fbff',size:.06,wind:true});}
         this.light(e.x,3,e.y,'#bfe9ff',18,2);break;
       case 'healingLight': // narrow sun column, sacred gold cross motes and blue wards at healed people
-        this.pillar(e.x,e.y,P.main,P.core,1.05,{w:Math.max(.45,r*.35),h:5.5});this.sigil(e.x,e.y,r,P.main,P.alt,1,{sides:4});
+        this.pillar(e.x,e.y,P.main,P.core,1.05,{w:Math.max(.45,r*.35),h:5.5});this.rune(e.x,e.y,r,P.main,P.alt,1,'ward',{under:'#524a33'});
         for(const [x,y] of spots){this.sigil(x,y,.48,P.alt,P.main,.65);for(let i=0;i<3;i++)this.bit({x:x+(i-1)*.12,y:.5+i*.14,z:y,vy:.85,g:-1,life:.8,c:i%2?P.alt:P.main,k:'glow',plus:i===1,size:.09});}
         this.light(e.x,2,e.y,P.main,35,.9);break;
       case 'meteorStrike': // a contracting broken warning ring, red-hot impact target, no false damage animation
-        this.ring(e.x,e.y,r+.8,r,'#e05232',1.2,{spin:-1.1});this.sigil(e.x,e.y,r*.83,'#a62925','#ffb06f',1.2,{sides:3,broken:true,spin:-.45});
+        this.rune(e.x,e.y,r,'#e05232','#ffb06f',1.2,'ember',{under:'#4c2722'});
         this.ring(e.x,e.y,.15,r*.38,'#ff903e',.8);break;
       case 'raiseDead': // a low necromantic seal, green soul tethers to the genuinely cursed targets and black smoke
-        this.sigil(e.x,e.y,r,P.deep,P.alt,1.1,{sides:3,broken:true,spin:-1});
+        this.rune(e.x,e.y,r,P.main,P.alt,1.3,'soul',{under:'#38252c'});
+        for(let i=0;i<9;i++){const a=i*2.39996,q=r*.76*Math.sqrt((i+.5)/9);this.bit({x:e.x+Math.cos(a)*q,y:.25,z:e.y+Math.sin(a)*q,vx:Math.cos(a)*.13,vz:Math.sin(a)*.13,vy:.55,g:-.1,life:1.1,c:i%3?P.alt:P.main,k:'glow',size:.065});}
         this.burst(11,e.x,.1,e.y,1.6,{c:P.smoke,g:-.6,life:1.4,size:.26});
         for(const [x,y] of spots){this.beam(e.x,e.y,x,y,P.deep,P.alt,.6,{w:.11,y:.55});this.sigil(x,y,.48,P.main,P.alt,.7,{sides:3,broken:true});}
         this.light(e.x,1,e.y,P.alt,19,.7);break;
@@ -2174,11 +2208,11 @@ export class View {
     const good = e.s === GOOD;
     if (e.unit === 'archmage') {
       if (e.cast) { // a sigil marks where the strike will fall; the caster gathers light or shadow
-        this.sigil(e.tx,e.ty,e.r+.2,good?P.alt:P.main,good?P.main:P.alt,1,{sides:good?6:3,broken:!good,spin:good?.3:-.8});
+        this.rune(e.tx,e.ty,e.r+.2,good?P.alt:P.main,good?P.main:P.alt,1,good?'crown':'claw');
         this.burst(8, e.x, 1.4, e.y, 0.8, { c: good ? P.core : P.main, k: 'glow', g: good ? -3 : -1, life: 0.9, size: 0.08 });
       } else {
         if (good) this.pillar(e.x, e.y, P.main, P.core, 0.7, { w: 0.9, h: 6 }); else this.pillar(e.x, e.y, P.deep, P.alt, 0.6, { w: 0.6, h: 3.5 });
-        this.sigil(e.x,e.y,e.r+.35,good?P.alt:P.main,good?P.main:P.alt,.72,{sides:good?6:3,broken:!good});this.crystals(e.x,e.y,e.r*.8,P.deep,good?P.core:P.alt,.7,{n:good?6:3});
+        this.rune(e.x,e.y,e.r+.35,good?P.alt:P.main,good?P.main:P.alt,.72,good?'crown':'claw');
       }
     } else if (e.unit === 'champion') { // Aegis (Good): a golden shockwave and a blue dome; Soul rend (Evil): a crimson tear and flying shards
       this.ring(e.x,e.y,.3,e.r+.3,P.main,.46);this.sigil(e.x,e.y,e.r,good?P.alt:P.deep,good?P.main:P.alt,.62,{sides:good?4:3,broken:!good,at:.06});

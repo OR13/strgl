@@ -203,8 +203,8 @@ export const researchStyle = (s,active=true) => !active?{state:'dormant',accent:
 function researchSocket(li,s,active) {
   const a=researchStyle(s,active);
   li.dataset.state=a.state;li.style.setProperty('--gold',a.accent);
-  if(a.background)li.style.background=a.background;
-  if(a.shadow)li.style.boxShadow=a.shadow;
+  li.style.background=a.background||'';
+  li.style.boxShadow=a.shadow||'';
 }
 const sides = [];
 export function mountHud() {

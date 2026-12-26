@@ -31,9 +31,10 @@ for(const id of GOD_POWER_IDS){
  const v=collect(g,()=>g.castPower(s,id,t.x,t.y));
  assert.ok(v.fx.length>0,'actual cast has a shape '+id);assert.ok(geometry(v)>0,'real geometry '+id);
  kinds[id]=v.fx.map(f=>f.k);
+ assert.ok(v.fx.some(f=>f.k==='rune'&&f.pattern===({elvenArchers:'gate',goblinArchers:'claw',blizzardShards:'frost',healingLight:'ward',meteorStrike:'ember',raiseDead:'soul'})[id]),'unique telegraph pattern ' + id);
 }
-assert.ok(kinds.elvenArchers.includes('crystals')&&kinds.elvenArchers.includes('pillar'));
-assert.ok(kinds.goblinArchers.every(k=>k==='sigil'));
+assert.ok(kinds.elvenArchers.includes('rune')&&kinds.elvenArchers.includes('pillar')&&!kinds.elvenArchers.includes('crystals'));
+assert.ok(kinds.goblinArchers.every(k=>k==='rune'));
 assert.ok(kinds.blizzardShards.includes('crystals')&&!kinds.blizzardShards.includes('pillar'));
 assert.ok(kinds.healingLight.includes('pillar')&&!kinds.healingLight.includes('crystals'));
 assert.ok(kinds.meteorStrike.includes('ring')&&!kinds.meteorStrike.includes('beam'));
@@ -64,7 +65,8 @@ for(const type of Object.keys(HEROES))for(const s of [0,1]){
  assert.ok(v.fx.length>0&&geometry(v)>0,'actual signature geometry '+type);
  sigKinds[type+':'+s]=v.fx.map(f=>[f.k,f.sides,f.c]);
  if(type==='ranger')assert.ok(v.fx.some(f=>f.k==='beam'));
- else assert.ok(v.fx.some(f=>f.k==='sigil'&&f.sides===(s?3:type==='archmage'?6:4)));
+ else if(type==='archmage')assert.ok(v.fx.some(f=>f.k==='rune'&&f.pattern===(s?'claw':'crown')));
+ else assert.ok(v.fx.some(f=>f.k==='sigil'&&f.sides===(s?3:4)));
 }
 for(const type of Object.keys(HEROES))assert.notDeepEqual(sigKinds[type+':0'],sigKinds[type+':1']);
 // Direct overlap stress: same event geometry still bounded, expires even when offscreen,
@@ -75,6 +77,11 @@ assert.ok(v.fx.length<=40&&v.bits.length<=900&&v.flashes.length<=48);
 assert.ok(v.fx.every(f=>f.spin===0));assert.ok(v.flashes.every(f=>f.power<=8.5));
 geometry(v);v.look={x:-1000,y:-1000};v.drawShapes({at(){throw Error('offscreen geometry submitted');}},.1);v.drawShapes({at(){throw Error('expired geometry submitted');}},10); // age/cull without geometry
 assert.equal(v.fx.length,0);
+// A long soul tether crossing the camera cannot be culled merely because its midpoint is distant.
+const tether=make(g);tether.look={x:0,y:0};tether.zoom=8;tether.lw=412;tether.lh=915;
+tether.beam(-4,0,100,0,'#913349','#8fe887',1);let visible=0;
+tether.drawShapes({at(){return this;},put(){visible++;return this;}},.15);assert.equal(visible,2);
+tether.look={x:-100,y:-100};tether.drawShapes({at(){throw Error('offscreen tether submitted');}},.1);
 assert.notEqual(researchStyle(0).background,researchStyle(1).background);
 assert.notEqual(researchStyle(0).accent,researchStyle(1).accent);
 assert.deepEqual(researchStyle(0,false),researchStyle(1,false),'dormant is neutral and readable');
