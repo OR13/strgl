@@ -882,8 +882,13 @@ function streetProps(p, b, t) {
 export function drawAnimal(p, a, x, y, z, dir, t) {
   const go = a.moving ? Math.sin(t * 9 + a.id) : 0, dip = a.peck ? Math.max(0, Math.sin(t * (a.kind === 'pig' ? 3 : 9) + a.id)) : 0;
   if (a.kind === 'pig') {
-    const c = a.s ? ['#d9788a', '#efa2ad', '#c96b7d', '#a8505e'] : ['#be8179', '#e3a39a', '#bd7672', '#815951'];
+    // Domestic pigs have pale rose skin even under Evil's cool, dim lighting; darker snout, ears and hooves.
+    const c = ['#f0a6b2', '#ffd2d2', '#df8394', '#9e666b'];
     p.at(x, y, z, dir, 1.15).box(0, .2, 0, .26, .24, .4, c[0]).box(0, .21 - dip * .07, .25, .2, .18, .16, c[1]).box(0, .18 - dip * .09, .35, .11, .08, .06, c[2]).box(-.07, .32 - dip * .05, .2, .05, .06, .05, c[2]).box(.07, .32 - dip * .05, .2, .05, .06, .05, c[2]).box(0, .26, -.22, .04, .04, .06, c[2]);
+    for (const k of [-1, 1]) {
+      p.box(k * .026, .18 - dip * .09, .382, .017, .019, .012, '#784952');
+      p.box(k * .102, .244 - dip * .07, .281, .016, .023, .021, '#432c30');
+    }
     for (const [lx, lz, k] of [[-.09, .13, 1], [.09, .13, -1], [-.09, -.13, -1], [.09, -.13, 1]]) p.bend(lx, .1, lz, go * k * .6).box(0, -.04, 0, .07, .13, .07, c[3]);
   } else {
     const c = a.s ? '#5a4a44' : '#f6e9c6';
