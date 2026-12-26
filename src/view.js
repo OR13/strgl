@@ -486,7 +486,7 @@ export class View {
     const pick = (set, k) => set[Math.min(k, set.length - 1)];
     const flag = [['#aaa193', '#948a7c', '#71695f'], ['#77716c', '#655e59', '#4b4542']].map(l => l.map(hex)), courts = this.sim.layout.court;
     const yards=[keepYardCells(this.sim,0),keepYardCells(this.sim,1)]; const portTrack=new Set((map.layout.harbor||[]).flatMap(h=>h.track));
-    const mineTrack=new Set((map.layout.mineTracks||[]).flat()),mineCore=new Set((map.layout.minePathCore||[]).flat()),forestryTrack=new Set((map.layout.forestryTracks||[]).flat());
+    const mineApron=new Set((map.layout.mineAprons||[]).flat()),forestryTrack=new Set((map.layout.forestryTracks||[]).flat());
     const mineHeads=[map.layout.mine,map.layout.gemMine,map.layout.stoneMine].flat().map(([x,y])=>[x+1,y+2.8]);
     const pixels = im.data, GW = W + PAD * 2, GH = H + PAD * 2;
     // Road distance is exact only near a road: one sample per tile first, and a tile more than 2.6 cells off every road
@@ -612,7 +612,8 @@ export class View {
           if(rad<1.82||rad>GARDEN.radius+.45)continue;
           const radial=Math.min(dx,dz)<GARDEN.walk*.72, edge=Math.abs(rad-GARDEN.radius)<.13||Math.abs(rad-2.24)<.11;
           const arc=!radial&&rad>2.16&&rad<GARDEN.radius+.10&&!edge;
-          const c0=side?pick(swamp,k):pick(meadow,k),path=side?pick(mire,k):pick(gravel,k);
+          const rear=radial&&dz<GARDEN.walk*.72&&(side?x>cx:x<cx);
+          const c0=side?pick(swamp,k):pick(meadow,k),path=rear?pick(side?clay:dirt,k):side?pick(mire,k):pick(gravel,k);
           if(radial||edge){c=mix(c,path,.95);turf=200;}
           else if(arc){c=mix(c,c0,.95);turf=side?128:255;}
           if(edge&&!radial)c=mix(c,side?[78,67,63]:[156,150,125],.65);
@@ -626,24 +627,22 @@ export class View {
           if(u>=0&&u<GARDEN.depth+.45&&v<GARDEN.walk*.8){c=mix(c,side?pick(mire,k):pick(gravel,k),.94);turf=200;}
 
         }
-        // The rear resource tracks exist from the start: broad packed earth shoulders, broken verge
-        // following neighbouring path cells rather than painting each logical tile as a square.
+        // Leave the cleared mining corridors as living meadow and scree. Actual worker tread produces
+        // their visible dirt over time. Only the excavated mouths show exposed earth at match start.
         if(x>=0&&x<W&&y>=0&&y<H){
-          const cell=idx(x|0,y|0),track=mineTrack.has(cell)?mineTrack:forestryTrack;
-          if(track.has(cell)&&!yards[evil?1:0].has(cell)){
-            const core=track===mineTrack?mineCore:forestryTrack;
+          const cell=idx(x|0,y|0);
+          if(mineApron.has(cell)){
+            let d=4;for(const [mx,my] of mineHeads)d=Math.min(d,Math.hypot(x-mx,(y-my)*.86));
+            const a=1-smooth(1.0,1.75,d+detail*.09+broadNoise*.08);
+            c=mix(c,pick(evil?clay:dirt,k),a*.86);if(a>.4)turf=200;
+          }else if(forestryTrack.has(cell)&&!yards[evil?1:0].has(cell)){
             const cx=x|0,cy=y|0;let dist=4;
-            for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
-              if(!core.has(idx(cx+dx,cy+dy)))continue;
-              const gx=cx+dx+.5+.12*Math.sin((cx+dx)*.81+(cy+dy)*1.23),gy=cy+dy+.5+.12*Math.cos((cx+dx)*1.09-(cy+dy)*.58);
-              dist=Math.min(dist,Math.hypot(x-gx,y-gy));
+            for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
+              if(!forestryTrack.has(idx(cx+dx,cy+dy)))continue;
+              dist=Math.min(dist,Math.hypot(x-cx-dx-.5,y-cy-dy-.5));
             }
-            if(track===mineTrack)for(const [mx,my]of mineHeads){const d=Math.hypot(x-mx,(y-my)*.85);dist=Math.min(dist,d*.58);}
-            const width=track===mineTrack?1.34:.67;
-            const edge=1-smooth(width-.40,width+.04,dist+detail*.10+broadNoise*.09);
-            const dirtTone=pick(evil?clay:dirt,k);
-            c=mix(c,dirtTone,edge*(.82+.13*q));if(q>.94&&edge>.65)c=mix(c,pick(evil?mire:gravel,k),.42);
-            if(edge>.42)turf=200;
+            const edge=1-smooth(.27,.71,dist+detail*.1+broadNoise*.09);
+            c=mix(c,pick(evil?clay:dirt,k),edge*.82);if(edge>.42)turf=200;
           }
         }
         if(x>=0&&x<W&&y>=0&&y<H&&portTrack.has(idx(x|0,y|0))){

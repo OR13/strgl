@@ -15,11 +15,14 @@ for(let seed=1;seed<=60;seed++){
   for(const S of g.sides){
     const mines=[S.mine,S.gemMine,S.stoneMine],s=S.s;
     assert.ok(S.mine.y<TY&&S.gemMine.y>TY&&S.stoneMine.y<TY,'top and side mountains are separate');
+    for(const m of mines)assert.ok(s?m.x>=S.keep.x+S.keep.w+2:m.x+m.w<=S.keep.x-2,'every shaft lies entirely behind the castle');
+    const [gx,gy]=g.layout.mineGate[s];assert.equal(gy,Math.floor(S.court.axis));assert.equal(gx,s?S.keep.x+5:S.keep.x-3);
+    assert.ok(g.layout.mineTracks[s].includes(idx(gx,gy)),'all dirt access feeds rear gate');
     for(const m of mines){
       assert.ok(reachable(idx(m.x,m.y+2)),'mine mouth');
       for(let dy=2;dy<=4;dy++)for(let dx=-1;dx<=2;dx++)assert.ok(M.cells[idx(m.x+dx,m.y+dy)]===OPEN&&reachable(idx(m.x+dx,m.y+dy)),'clear mine apron');
     }
-    for(const i of g.layout.mineTracks[s]){assert.ok(reachable(i)&&!footprint.has(i),'clear unobstructed mining corridor');tracks++;}
+    for(const i of g.layout.mineTracks[s]){assert.ok(reachable(i)&&!footprint.has(i),'clear unobstructed mining corridor');assert.ok(s?i%W>=S.keep.x+S.keep.w+1:i%W<=S.keep.x-2,'mining corridors preserve both town frontages');tracks++;}
     assert.equal(PLOTS.forestry.length,1);
     const [x,y]=g.layout.plots[s].forestry[0];assert.ok(reachable(idx(x+1,y+2)),'forest workshop door');
     forestry++;

@@ -873,7 +873,7 @@ function carve(cells, from, goal, blocked = new Set(), track = new Set()) {
 // valley, each with its mouth on open ground and a cleared track to the high road. Both sides are searched in the same
 // (mirrored) frame with the same dice, so the two towns' sites match. Then the range is dressed with crags to draw.
 function allocateResources(seed, layout, cells, lane, terrain) {
-  layout.gemMine = []; layout.stoneMine = []; layout.mountains = []; layout.mineTracks=[[],[]]; layout.minePathCore=[[],[]]; layout.mineAprons=[[],[]];
+  layout.gemMine = []; layout.stoneMine = []; layout.mountains = []; layout.mineTracks=[[],[]]; layout.minePathCore=[[],[]]; layout.mineAprons=[[],[]]; layout.mineGate=[];
   for (const side of [0, 1]) {
     const random = rng(seed * 107 + 237);
     const T = (x, y) => idx(side ? W - 1 - x : x, y); // mirrored east to west: both towns' mines are in the north
@@ -885,15 +885,20 @@ function allocateResources(seed, layout, cells, lane, terrain) {
       for(let dy=0;dy<b.h;dy++)for(let dx=0;dx<b.w;dx++)blocked.add(idx(x+dx,y+dy));
     }
     const K=layout.plots[side].keep[0],gate=idx(side?K[0]+5:K[0]-3,Math.floor(layout.court[side].axis));
-    const sites={mine:[REAR+8,TY-6],gemMine:[4,TY+8],stoneMine:[REAR-4,TY-7]};
+    const rearKeepX=side?W-K[0]-BUILDINGS.keep.w:K[0],maxRear=rearKeepX-4;
+    layout.mineGate[side]=[gate%W,Math.floor(gate/W)];
+    // All shafts and their approach corridors stay behind the rear wall of the castle. The entire north/south
+    // frontage of the settlement remains free for its buildings, gardens, forests and civic paths.
+    for(let y=0;y<H;y++)for(let x=rearKeepX-1;x<W;x++)blocked.add(T(x,y));
+    const sites={mine:[maxRear+.25,TY-6],gemMine:[4,TY+9],stoneMine:[9.7,TY-10]};
     const rr = rng(seed * 929 + 27);
     for(const k of Object.keys(sites)){sites[k][0]+=(rr()-.5)*5;sites[k][1]+=(rr()-.5)*3;}
     for (const kind of ['mine','gemMine', 'stoneMine']) {
       let best = null;
       for (let pass = 0; pass < 3 && !best; pass++) {
         let bs = Infinity;
-        for (let y = (kind==='gemMine'?TY+1:TY-13); y <= (kind==='gemMine'?TY+13:TY-3); y++) for (let x = 2; x <= REAR+18; x++) {
-          if(kind==='gemMine' ? (x>9 || terrain.flank(side?W-x-1:x+1,y+1)<.7) : (x<11 || (kind==='mine'?x<REAR+4:x>REAR+2)))continue;
+        for (let y = (kind==='gemMine'?TY+1:TY-16); y <= (kind==='gemMine'?TY+16:TY-2); y++) for (let x = 2; x <= maxRear; x++) {
+          if(kind==='gemMine' ? (x>8 || terrain.flank(side?W-x-1:x+1,y+1)<.7) : (kind==='mine' ? x<Math.max(13,maxRear-5) : x<7 || x>Math.min(13,maxRear-6)))continue;
           const foot = [T(x, y), T(x + 1, y), T(x, y + 1), T(x + 1, y + 1)], front = [T(x, y + 2), T(x + 1, y + 2)], back = [T(x, y - 1), T(x + 1, y - 1)];
           if (foot.some(i => cells[i] === WATER || lane[i] < 2.2 || blocked.has(i)||tracks.has(i)) || front.some(i => cells[i] === WATER||blocked.has(i)) || back.some(i=>blocked.has(i)||tracks.has(i)||cells[i]===WATER||lane[i]<2.4)) continue;
           if (pass < 2 && back.some(i => cells[i] !== ROCK)) continue; // set into the rock face
@@ -929,13 +934,20 @@ function allocateResources(seed, layout, cells, lane, terrain) {
     // Clear shoulders for a generous dirt track. Keep hills and cliffs at the edges instead of turning
     // the whole range into an artificial trench; never clear the rear face or a reserved footprint.
     const corridor=new Set(tracks);
-    for(const i of tracks){
-      const x=i%W,y=i/W|0;
-      for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
-        if(Math.abs(dx)+Math.abs(dy)>1||!inside(x+dx,y+dy))continue;
-        const j=idx(x+dx,y+dy);if(blocked.has(j)||cells[j]===WATER||cells[j]===ROCK)continue;
-        cells[j]=OPEN;corridor.add(j);
+    // Two connected shoulder rings free the original single-file routes into broad usable clearings.
+    // Cardinal expansion guarantees every additional tile connects to the actual mining corridor.
+    let frontier=[...tracks];
+    for(let ring=0;ring<2;ring++){
+      const next=[];
+      for(const i of frontier){
+        const x=i%W,y=i/W|0;
+        for(const [dx,dy]of DIRS8.slice(0,4)){
+          if(!inside(x+dx,y+dy))continue;
+          const j=idx(x+dx,y+dy);if(corridor.has(j)||blocked.has(j)||cells[j]===WATER||cells[j]===ROCK)continue;
+          cells[j]=OPEN;corridor.add(j);next.push(j);
+        }
       }
+      frontier=next;
     }
     layout.mineTracks[side]=[...corridor];layout.minePathCore[side]=[...tracks].filter(i=>!aprons.has(i));layout.mineAprons[side]=[...aprons];
   }
