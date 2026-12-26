@@ -401,6 +401,33 @@ export function mountainRGB(h,x,z,seed,grain=0,slope=.85,evil=false,aspect=0) {
   const snow=smooth(12.6,16.8,h+folds*1.38)*smooth(-.58,.66,folds+.41*strata),ice=[198+relief*.25,207+relief*.22,210+relief*.20];
   return a.map((v,i)=>Math.round(lerp(lerp(v,talus[i],soil*.65*(1-exposed*.55)),ice[i],snow*.85)));
 }
+// High mountain mineral and seasonal snow follow actual elevation,
+// slope and wind shelter. Exposed ribs retain fractured rock; snow gathers
+// selectively on broad shelves/gullies rather than a uniform white band.
+export function alpineRockRGB(h,x,z,seed,grain=0,slope=.85,evil=false,aspect=0,absolute=h){
+  const base=mountainRGB(h,x,z,seed,grain,slope,evil,aspect);
+  const cold=1-smooth(8.5,16.0,z);
+  if(cold<.001)return base;
+  const nearLake=z<6.6?(1-smooth(4.6,6.6,z))*(1-smooth(.42,2.55,Math.abs(shoreDist(x,z)))):0;
+  const above=absolute-(alpineWaterLevel(z)-.30);
+  const iceSupport=nearLake*smooth(.18,.65,h)*smooth(-.04,.33,above)*(1-smooth(1.15,2.25,above));
+  if(h<4.4&&iceSupport<.001)return base;
+  const p=(seed%997)*.031;
+  const shelter=1-smooth(.64,2.15,slope-.16*aspect);
+  const fold=.58*Math.sin(x*.57+z*.31+p+.9*Math.sin(z*.38+p))+.30*Math.sin(x*.26-z*.82+p*1.7)+.12*Math.sin(x*1.34+z*.92+p);
+  const snowline=8.25+2.30*fold+1.1*smooth(.65,2.2,slope)-.65*shelter;
+  const snow=smooth(snowline-.32,snowline+2.25,h)*cold*(.29+.71*shelter);
+  const mineral=.46+.38*Math.sin(h*1.7+x*.25-z*.37+fold*1.3)+.16*grain;
+  const fractured=(1-smooth(.045,.24,Math.abs(Math.sin(h*1.9+x*.54+z*.29+fold*1.55))))*smooth(-.26,.65,fold+.22*grain);
+  const exposed=smooth(4.4,6.2,h)*cold;
+  const rock=base.map((v,i)=>v+exposed*((mineral-.5)*[15,17,20][i]-fractured*[11,13,15][i]));
+  // A thin broken ice/mineral glaze clings only to actual high-loch
+  // shoreline rock above its water level. The gorge and river stay liquid.
+  const ice=iceSupport*
+    smooth(-.55,.72,fold+.18*grain)*(.44+.56*shelter);
+  const frost=[200+grain*7,214+grain*6,226+grain*4],glaze=[126+grain*7,166+grain*6,184+grain*5];
+  return rock.map((v,i)=>Math.round(Math.max(0,Math.min(255,lerp(lerp(v,glaze[i],ice*.74),frost[i],snow*.91)))));
+}
 // Exposed littoral bedrock has its own mineral palette. Use the actual
 // rock surface above water, not a mainland-shore coordinate or a minimum
 // mountain height: the detached stacks receive the same weathering as the
@@ -453,7 +480,7 @@ export function backdropGeometry(T) {
       y+=(.55+.25*n)*hinter; // fade the distant canopy into scree and sand
     }
     if(rock>.001){
-      const slope=terrainGrade(T,x,z,1),aspect=terrainAspect(T,x,z,1),rgb=mountainRGB(Math.max(m,cape*3.5),x,z,T.seed,n*.4,slope,evil,aspect);
+      const slope=terrainGrade(T,x,z,1),aspect=terrainAspect(T,x,z,1),rgb=alpineRockRGB(Math.max(m,cape*3.5),x,z,T.seed,n*.4,slope,evil,aspect,ground);
       if(cape>.015){
         const coastRGB=coastalRockRGB(ground,x,z,T.seed,n*.4,slope,evil,aspect),f=smooth(.02,.68,cape);
         for(let k=0;k<3;k++)rgb[k]=Math.round(lerp(rgb[k],coastRGB[k],f));
@@ -664,6 +691,87 @@ function drawGorgeBoulder(p,b) {
       .put('pyr',-w*.17,h*.81,l*.09,w*.48,h*.43,l*.60,stone,.02,.14,.08);
   }
   if(moss>.44&&w>1.1)p.put('blob',-w*.16,h*.53,l*.30,w*.38,h*.095,l*.29,side>0?'#65684e':'#687b4e',0,.14,-.12);
+}
+// Extra upper scree is anchored to actual mineral cells and the detailed
+// heightfield, not the coarse distant backdrop. Seeded clusters break into
+// smaller fragments; roads, mine approaches, lower trees and water are kept.
+export function upperAlpineBoulders(map,gorge=gorgeDressing(map)){
+  const T=map.terrain,r=rng(map.seed*11939+731),out=[],clusters=[];
+  const existing=[...(map.layout.boulders||[]),...(map.layout.ecotoneScree||[]),...(map.layout.slopeGroves||[]),...gorge.rocks,...gorge.trees];
+  const legal=(x,z)=>{
+    if(x<-7.2||x>W+7.2||z<-7.2||z>12.0||shoreDist(x,z)<1.55||T.mountain(x,z)<5.4)return false;
+    if(x>=0&&x<W&&z>=0&&z<H&&map.cells[idx(x|0,z|0)]!==3)return false;
+    return terrainGrade(T,x,z,.45)<2.55&&distToLane(x,z)>3;
+  };
+  const put=(x,z,w,l,h,small)=>{
+    const rad=Math.max(w,l)*.49;
+    if(!legal(x,z)||![[-rad,0],[rad,0],[0,-rad],[0,rad],[-rad*.71,-rad*.71],[rad*.71,rad*.71],[-rad*.71,rad*.71],[rad*.71,-rad*.71]].every(([dx,dz])=>legal(x+dx,z+dz)))return false;
+    if(existing.some(b=>Math.hypot(b.x-x,b.z-z)<(b.w||.52)*.52+rad*.78)||out.some(b=>Math.hypot(b.x-x,b.z-z)<Math.max(b.w,b.l)*.42+rad*.55))return false;
+    const ground=groundY(T,x,z),m=T.mountain(x,z),snow=smooth(7.6,13.0,m+.65*Math.sin(x*.62+z*.71+map.seed))*(.46+.54*r());
+    out.push({x,z,y:ground-h*(small?.36:.30),w,l,h,ry:r()*6.28,kind:r()*3|0,side:x<MID?-1:1,moss:0,snow,ground});return true;
+  };
+  for(let k=0;k<280&&clusters.length<36;k++){
+    const z=-5.9+r()*17.0,side=r()<.5?-1:1,bank=bankHalf(z),d=3+r()*41,x=riverX(z)+side*(bank+d);
+    if(!legal(x,z)||clusters.some(c=>Math.hypot(c.x-x,c.z-z)<3.1))continue;
+    const w=1.1+r()*1.35,l=w*(.63+r()*.58),h=.72+r()*1.3;
+    if(!put(x,z,w,l,h,false))continue;
+    clusters.push({x,z});
+    for(let j=0;j<4;j++){
+      const a=r()*6.28,reach=.65+r()*2.1,xx=x+Math.cos(a)*reach,zz=z+Math.sin(a)*reach;
+      const w=.35+r()*.76;put(xx,zz,w,w*(.58+r()*.45),.25+r()*.59,true);
+    }
+  }
+  return out;
+}
+// Static floating scenery at the measured high-lake plane, well upstream
+// of the waterfall lip. Vary tabular floes and jagged calved bergs, with
+// asymmetric shapes and a submerged blue base. No simulation cells change.
+export function alpineIcebergs(map){
+  const T=map.terrain,r=rng(map.seed*16127+219),out=[];
+  const legal=(x,z,rad)=>{
+    if(z+rad>5.9||z-rad<-28)return false;
+    const water=alpineWaterLevel(z)-.30;
+    for(const [dx,dz] of [[0,0],[-rad,0],[rad,0],[0,-rad],[0,rad],[-rad*.71,-rad*.71],[rad*.71,rad*.71],[-rad*.71,rad*.71],[rad*.71,-rad*.71]]){
+      const xx=x+dx,zz=z+dz;
+      if(shoreDist(xx,zz)>-1.1||groundY(T,xx,zz)>water-.38||Math.abs(alpineWaterLevel(zz)-alpineWaterLevel(z))>.001)return false;
+    }
+    return true;
+  };
+  const put=(x,z,w,l,h,kind)=>{
+    const rad=Math.max(w,l)*.57;if(!legal(x,z,rad)||out.some(b=>Math.hypot(b.x-x,b.z-z)<Math.max(b.w,b.l)*.64+rad+.36))return false;
+    out.push({x,z,y:alpineWaterLevel(z)-.30,w,l,h,kind,ry:r()*6.28,seed:r(),rad});return true;
+  };
+  // A few larger calved bergs float on the wider loch, accompanied by
+  // scattered chips. Avoid even rows/spacing or a barrier across the outlet.
+  for(let i=0;i<140&&out.length<17;i++){
+    const z=-21+r()*25,x=riverX(z)+(r()*1.62-.81)*bankHalf(z),large=out.length<9;
+    const w=large?1.65+r()*2.15:.4+r()*1.1,l=w*(.64+r()*.70),kind=r()*3|0,h=large?(kind===0?.34+r()*.35:.64+r()*1.05):.17+r()*.42;
+    put(x,z,w,l,h,kind);
+  }
+  return out;
+}
+function drawIceberg(p,b){
+  const {x,z,y,w,l,h,kind,ry,seed}=b,deep='#639eb9',side='#91c2d6',pale='#bdd9e6',top='#e4edf1',shade='#7aa9c4';
+  p.at(x,y-.09,z,ry);
+  // Blue, partly submerged waterline mass. The opaque lake hides the
+  // lower portion naturally; no painted circular ice platform.
+  p.put('blob',0,h*.06,0,w,h*.57+.16,l,deep,.02,.21,.05);
+  if(kind===0){
+    p.put('blob',-w*.06,h*.34,-l*.03,w*.94,h*.60,l*.88,pale,0,.09,-.06)
+      .put('blob',w*.05,h*.61,l*.04,w*.74,h*.18,l*.69,top,.02,-.12,.04)
+      .put('pyr',w*.29,h*.34,-l*.18,w*.37,h*.46,l*.44,side,0,.5,.19);
+  }else if(kind===1){
+    p.put('blob',-w*.11,h*.27,l*.05,w*.85,h*.75,l*.88,side,.11,.15,-.12)
+      .put('pyr',-w*.11,h*.72,-l*.07,w*.61,h*.96,l*.63,top,.02,.3,-.21)
+      .put('blob',w*.25,h*.48,l*.16,w*.44,h*.66,l*.52,pale,.22,.38,.15)
+      .put('pyr',w*.28,h*.27,-l*.17,w*.38,h*.58,l*.44,shade,0,.12,.23);
+  }else{
+    p.put('blob',-w*.14,h*.30,-l*.12,w*.68,h*.73,l*.75,pale,.21,.24,-.13)
+      .put('pyr',w*.15,h*.69,l*.1,w*.60,h*.90,l*.71,top,0,.28,.17)
+      .put('blob',w*.31,h*.17,-l*.15,w*.39,h*.36,l*.52,shade,.12,0,-.08)
+      .put('blob',-w*.13,h*.66,-l*.09,w*.46,h*.23,l*.48,top,.04,.11,.04);
+  }
+  if(w>1.8&&seed>.42)p.put('blob',w*.04,h*.37,l*.34,w*.28,h*.12,l*.13,deep,0,.11,.14);
 }
 // Rockfall at the *landward* cliff-to-beach seam, separate from the offshore
 // rubble and mountain forest scree. The largest pieces sit on existing mineral
@@ -1273,7 +1381,7 @@ export class View {
           const lower=1-smooth(.62,4.1,high),patch=.53*Math.sin(x*.33+Math.sin(y*.36+map.seed*.07)*2.4)+.26*Math.sin(y*.46+x*.16+map.seed*.13)+.21*broadNoise;
           const tongues=lower*smooth(-.42,.58,patch)*(.38+.62*shelter)*(1-smooth(.55,3.55,high));
           const rock=smooth(.06,2.7,high+.32*broadNoise+.10*detail)*(1-.70*tongues);
-          const rocky=mountainRGB(high,x,y,map.seed,detail*.72+(q-.5)*.38,slope,evil,facing);
+          const rocky=alpineRockRGB(high,x,y,map.seed,detail*.72+(q-.5)*.38,slope,evil,facing,y<6.6&&Math.abs(shoreDist(x,y))<2.6?groundY(T,x,y,high):high);
           c=mix(c,rocky,rock);
           // Vegetated pockets extend up the sheltered hollow and mossy scree bleeds downhill.
           // Keep the high bare face and exposed capes mineral, not uniformly green.
@@ -1949,6 +2057,23 @@ export class View {
     for(const b of gorge.rocks)drawGorgeBoulder(p,b);
     for(const b of streamBoulders(map))drawGorgeBoulder(p,b);
     for(const t of gorge.trees)drawTree(p,t.x,t.z,t.ry,t.k,t.blight,t.y);
+    // This scenery depends only on immutable rocky cells, lake topology
+    // and their seeded layout. Forestry changes TREE/OPEN, never ROCK or
+    // the high lake. Reuse the plan across every static forest rebuild.
+    if(this.alpineArtMap!==map){
+      this.alpineArtMap=map;
+      this.alpineArtPlan={rocks:upperAlpineBoulders(map,gorge),bergs:alpineIcebergs(map)};
+    }
+    for(const b of this.alpineArtPlan.rocks){
+      drawGorgeBoulder(p,b);
+      // A small irregular snow cap on sheltered erratics, not a second
+      // snow-coated geometric boulder. Embedded mineral remains exposed.
+      if(b.snow>.36&&b.w>.72){
+        p.at(b.x,b.y,b.z,b.ry);
+        p.put('blob',-b.w*.09,b.h*.88,-b.l*.03,b.w*(.42+.30*b.snow),b.h*.14,b.l*.56,'#cddde5',.05,.12,-.10);
+      }
+    }
+    for(const b of this.alpineArtPlan.bergs)drawIceberg(p,b);
     // The same split-slab, erratic and layered-crag forms recur across real rock blockers throughout
     // the valley. Each piece is bedded into its own world-space ground instead of floating at y=0.
     for(const b of map.layout.boulders||[]){
