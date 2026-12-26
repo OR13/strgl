@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {Worker,isMainThread,parentPort,workerData} from 'node:worker_threads';
 import {Sim,WATCH_DEVELOPMENT} from '../src/sim.js';
 import {BUILDINGS,TECH,RULES,RESOURCES} from '../src/data.js';
+import {SHIPS} from '../src/naval.js';
 const snapshot=(g,s)=>Object.fromEntries(RESOURCES.map(k=>[k,g.sides[s][k]]));
 const paid=(a,b,c)=>{for(const k of RESOURCES)assert(Math.abs(a[k]-b[k]-(c[k]||0))<1e-7,'actual paid '+k);};
 if(!isMainThread){
@@ -47,6 +48,21 @@ if(!isMainThread){
  P.gold=220;P.wood=220;P.stone=0;P.muster={gold:55,wood:25};
  port.aiFleet(P);assert.equal(port.naval.queue[1][0].type,'fishing');assert.equal(P.gold,180);assert.equal(P.wood,160);assert.equal(P.stone,0);
  // Role changes take effect on the same world, no altered stats or artificial damage immunity.
+ // Working fleet + completed naval academy permits a bounded paid first hull reserve.
+ const save=new Sim({seed:6,human:-1,wildlife:false}),S=save.sides[1];
+ save.time=500;save.waveAt=1000;
+ for(const type of ['dock','shipyard','navy','market'])save.place(1,type,0,true);
+ for(const id of ['n1','n2','n3','n4'])S.tech.add(id);
+ for(const type of ['fishing','shipping'])save.naval.launch(1,type,save.naval.berths[1][type==='fishing'?0:1]);
+ S.gold=154;S.wood=155;S.stone=14;S.grain=48;S.muster=null;S.wants=null;
+ assert(save.watchGalleySaving(S)); save.aiFleet(S);assert.equal(save.naval.queue[1].length,0);
+ assert.equal(S.gold,154);
+ S.gold=155;const beforeHull=snapshot(save,1);save.aiFleet(S);
+ assert.equal(save.naval.queue[1][0].type,'galley');paid(beforeHull,snapshot(save,1),SHIPS.galley);
+ assert(!save.watchGalleySaving(S),'first hull charged once');
+ S.watchGalleyPaid=false;save.human=0;assert(!save.watchGalleySaving(S),'ordinary opponent unchanged');
+ save.human=-1;S.muster={gold:35};assert(!save.watchGalleySaving(S),'muster takes precedence');
+ S.muster=null;save.time+=181;assert(!save.watchGalleySaving(S),'savings delay is bounded');
  const g=new Sim({seed:3,human:-1,wildlife:false}),K=g.sides[1].keep;
  g.time=600;g.hurt(K,100,0,1);assert.equal(K.max-K.hp,100,'base damage applies during watch development');
  const hp=K.hp,identity=g.sides[1].keep;g.human=0;assert(!g.watchingDevelopment());assert.equal(identity,K);

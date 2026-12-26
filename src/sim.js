@@ -348,6 +348,7 @@ export class Sim {
     const S=this.sides[s];
     if (!this.completed(s,'barracks') || S.wants || S.muster || this.buildings.some(b=>b.s===s&&!b.done)) return; // mustering: soldiers first (runTown)
     if(this.watchingTown()){
+      if(this.watchGalleySaving(S))return;
       if(this.watchCivicUpgrade(S))return;
       const id=this.watchResearch(S);if(id){if(this.techState(s,id)==='ready')this.buyTech(s,id);return;}
       if(UPGRADE_IDS.some(k=>this.completed(s,UPGRADES[k].at)&&this.upBought(s,k)===0&&!['excluded','locked'].includes(this.upState(s,k))))return;
@@ -832,7 +833,7 @@ export class Sim {
   // for (S.wants), no muster, more than the minimum workforce at work, the allowance not yet reached, HOMES.gap seconds
   // since the last one, and HOMES.spare still left over after paying. Returns the new site or null.
   raiseHome(S) {
-    const s = S.s; if (this.winner >= 0 || S.muster || S.wants || this.time < Math.max(HOMES.warm,S.homeAt||0)) return null;
+    const s = S.s; if (this.winner >= 0 || S.muster || S.wants || this.watchGalleySaving(S) || this.time < Math.max(HOMES.warm,S.homeAt||0)) return null;
     const mine = this.buildings.filter(b => b.s === s && b.hp > 0);
     if (mine.some(b => !b.done) || mine.filter(b => b.type === 'home').length >= this.homeAllowance(s)) return null;
     if (this.units.filter(u => u.s === s && u.type === 'worker' && u.hp > 0 && u.state !== 'march').length <= WORKFORCE.min) return null;
@@ -904,11 +905,23 @@ export class Sim {
     }
   }
 
+  // One bounded investment in a first warship, only after the town has an actual working fleet.
+  // The hull is still charged at the shipyard. Emergency farms, workers, defense and real repairs take priority.
+  watchGalleySaving(S) {
+    if(!this.watchingTown()||S.watchGalleyPaid||!S.tech.has('n4')||
+       !this.finished(S.s,'shipyard')||!this.finished(S.s,'navy')||
+       !this.naval.ships.some(a=>a.s===S.s&&a.type==='fishing'&&a.hp>0)||
+       !this.naval.ships.some(a=>a.s===S.s&&a.type==='shipping'&&a.hp>0))return false;
+    S.watchGalleyAt??=this.time;
+    return this.time-S.watchGalleyAt<180&&(!this.watchFinished||this.time-this.watchSiegeAt<240)&&
+      !S.wants&&!S.muster&&!this.urgentRepair(S.keep)&&S.grain>=24;
+  }
+
   // Autonomous naval orders obey the same costs and access as the player's shipyard, and preserve land reserves.
   aiFleet(S){
     const watch=this.watchingTown();
     if(!this.finished(S.s,'shipyard')||this.waveAt-this.time<12||this.naval.queue[S.s].length)return;
-    const types=watch?['fishing','shipping','galley']:['fishing','galley','shipping'];
+    const saving=this.watchGalleySaving(S),types=saving?['galley']:watch?['fishing','shipping','galley']:['fishing','galley','shipping'];
     for(const type of types){
       if(type==='shipping'&&!this.finished(S.s,'market'))continue;
       const st=this.naval.status(S.s,type);
@@ -917,7 +930,7 @@ export class Sim {
       if(this.watchingDevelopment()&&!first)continue; // build one of each hull before strengthening the fleet in the siege phase
       const critical=S.wants===BUILDINGS.farm||S.wants===BUILDINGS.barracks;
       const gold=Math.max(first?35:150,S.muster?.gold||0,first&&!critical?0:S.wants?.gold||0),wood=Math.max(first?25:95,S.muster?.wood||0,first&&!critical?0:S.wants?.wood||0);
-      if(st.available&&S.gold-(st.cost.gold||0)>=gold&&S.wood-(st.cost.wood||0)>=wood&&S.stone-(st.cost.stone||0)>=(type!=='galley'?0:4)){this.naval.order(S.s,type);break;}
+      if(st.available&&S.gold-(st.cost.gold||0)>=gold&&S.wood-(st.cost.wood||0)>=wood&&S.stone-(st.cost.stone||0)>=(type!=='galley'?0:4)){if(this.naval.order(S.s,type)&&type==='galley')S.watchGalleyPaid=true;break;}
     }
   }
 
@@ -1021,7 +1034,8 @@ export class Sim {
     // 3. Train.
     if(s!==this.human)this.aiFleet(S);
     const planned = S.s===this.human ? null : this.watchingTown()?this.watchResearch(S):S.plan.find(id=>['ready','saving'].includes(this.techState(s,id))&&(!TECH[id].group||this.aiPick(s,TECH[id].group)===id));
-    const reserve = guard ? {} : S.wants || (this.watchHomeWanted(S)?HOMES:null) || (planned ? TECH[planned].cost : S.tech.size<TECH_IDS.length ? {gold:70,wood:35} : {}); // mustering: soldiers before savings
+    const galleySave=this.watchGalleySaving(S);
+    const reserve = guard ? {} : S.wants || (galleySave?SHIPS.galley:null) || (this.watchHomeWanted(S)?HOMES:null) || (planned ? TECH[planned].cost : S.tech.size<TECH_IDS.length ? {gold:70,wood:35} : {}); // mustering: soldiers before savings
     const spare = (c,type) => canPay(S,c) && (type==='worker' || HEROES[type] || !this.watchingDevelopment()&&this.time<40 || (S.gold-(reserve.gold||0)>=c.gold && S.wood-(reserve.wood||0)>=c.wood));
     const patrolCap=this.watchingDevelopment()?Math.min(R.armyCap,6+Math.floor(S.tech.size/5)):R.armyCap;
     const start = (b, type) => spare(this.unitCost(s, type), type) && this.recruit(s, b, type); // the AI only decides when; recruit() holds the rules and takes the money
