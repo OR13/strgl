@@ -2,14 +2,14 @@
 // The palette is an old console's: pulse waves at 12.5, 25 and 50% duty, a 4-bit stepped triangle bass, 1-bit noise for
 // drums, and arpeggios where a band would have chords. No samples, no reverb; one short echo on the lead.
 // Good, "Hearthlight": D major, 4/4 at 126. A rising pulse tune over a harp-like arpeggio and a bouncing triangle bass; A A' B A''.
-// Evil, "Hollow Crown": E minor with a Phrygian F natural and a harmonic-minor D#, 4/4 at 116. A descending pulse motif
-// over a plucked pulse arpeggio, a stepped triangle bass and a sparse march with accented toms; A A' B A''.
+// Evil, "Ashen Procession": Grok-designed original motif arranged as a slower 108 BPM half-time chiptune.
+// E minor/Phrygian F, cadential D#, pulse melody, sparse arpeggio, low triangle and noise/tom drums.
 // The game (audio.js) and the offline preview (render, below) both play the same bars through the same voices.
 const SCALE = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10]];
 const hz = (th, base, d, acc = 0) => { const o = Math.floor(d / 7); return 440 * 2 ** ((base + o * 12 + SCALE[th][d - o * 7] + acc - 69) / 12); };
 // "4 - 7 - 8 . 4b 6#": one token per sixteenth. A number is a scale degree (b flattens it, # raises it), - holds the note, . rests.
 const line = s => { const out = []; let cur; s.split(' ').forEach((k, i) => { if (k === '-') cur && cur[1]++; else if (k === '.' || !k) cur = null; else out.push(cur = [i, 1, parseInt(k), k.endsWith('b') ? -1 : k.endsWith('#') ? 1 : 0]); }); return out; };
-const S = [60 / 126 / 4, 60 / 116 / 4]; // one sixteenth of each score, seconds
+const S = [60 / 126 / 4, 60 / 108 / 4]; // one sixteenth of each score, seconds
 
 // ---------- Good: 32 bars, A A' B A''; the second pass re-voices every section ----------
 const G = {
@@ -43,47 +43,50 @@ function good(n) {
   return ev;
 }
 
-// ---------- Evil: 32 bars in four 8-bar sections, a four-bar intro at the top and a coda at the end; the second pass re-voices them ----------
+// ---------- Evil: original Grok four-bar motif, arranged into a 64-bar console score ----------
 const E = {
-  root: [0, 0, 5, 4, 0, 5, 2, 6, 0, 5, 4, 0, 5, 6, 0, 0, 5, 6, 4, 4, 0, 5, 2, 6, 0, 5, 4, 0, 0, 5, 4, 0], // E minor: i VI III VII, with v and a Phrygian F in the tune
-  tune: ['. . . . . . . . . . . . . . . .',
-    '7 - 6 - 4 - 2 - 0 - - - . . . .', '7 - 6 - 4 - 2 - 0 - - - 2 - 4 -', '6 - 1b - 4 - 3 - 0 - - - . . . .', // the descending opening motif
-    '0 - - - 3 - 4 - 4 - - - 3 - 2 -', '4 - - - 6 - 4 - 2 - - - 0 - - -', '7 - 6 - 4 - 2 - 4 - - - 2 - 4 -', '6 - - - 4 - 2 - 0 - - - . . . .',
-    '0 - 2 - 3 - 4 - 4 - 3 - 2 - 0 -', '4 - - - 5 - 4 - 3 - - - 2 - - -', '6# - - - 4 - 3 - 2 - - - 4 - - -', '0 - - - - - 2 - 4 - - - . . . .',
-    '9 - - - 8 - 7 - 7 - - - 5 - - -', '10 - - - 9 - 8 - 7 - - - 5 - - -', '11 - - - 10 - 9 - 8 - - - 7 - - -', '11 - - 10 9 - 7 - 7 - - - . . . .',
-    '12 - - - 11 - 9 - 9 - - - 7 - - -', '12 - - - 11 - 10 - 9 - - - 7 - - -', '11 - - - 10 - 9 - 8 - 3# - 6# - - -', '6# - - - 4 - 3 - 2 - - - 0 - - -',
-    '0 - - - 3 - 4 - 4 - - - 6 - 4 -', '4 - - - 6 - 4 - 2 - - - 0 - - -', '7 - 6 - 4 - 2 - 4 - - - 6 - 7 -', '8 - - - 7 - 6 - 4 - - - . . . .',
-    '0 - 2 - 3 - 4 - 6 - 4 - 3 - 2 -', '4 - - - 5 - 4 - 3 - - - 2 - - -', '6# - - - 4 - 3 - 2 - - - 0 - - -', '0 - - - - - 2 - 4 - - - . . . .',
-    '7 - 6 - 4 - 2 - 0 - - - . . . .', '7 - 6 - 4 - 2 - 0 - - - 2 - 4 -', '6# - - - 4 - 3 - 2 - - - 0 - - -', '0 - - - - - - - . . . . . . . .'],
-  arp: { a: [0, null, 4, null, 7, null, 4, null, 0, null, 4, null, 7, null, 9, null], b: [0, null, null, 4, null, null, 7, null, null, 4, null, null, 0, null, 7, null],
-    c: [0, null, 4, null, 7, null, 9, null, 11, null, 9, null, 7, null, 4, null], d: [7, null, 4, null, 2, null, 0, null, 4, null, 2, null, 0, null, 6, null] },
-  bass: ['0 - - - . . 0 - . . 4 - . . 0 -', '0 - - - 4 - - - 0 - - - 4 - 0 -', '0 - 0 - 4 - 7 - 0 - 4 - 7 - 4 -', '0 - - - . . 4 - . . 7 - . . 4 -'],
-  drum: { // kick and snare, then hats; L/M are accented toms
-    none: ['................', '................'], soft: ['K.......K.......', '....h.......h...'],
-    march: ['K...S...K...S...', 'h.h.h.h.h.h.h.h.'], march2: ['K...S...K..lS...', 'h.h.h.h.h.h.h.h.'],
-    tom: ['K...S...K..L.M..', 'h.h.h.h.h.h.h...'], fill: ['K...S...K.S.LMS.', 'h.h.h.h.........'],
-    end: ['K...S...K...S...', 'h.h.h.h.........'] },
-  // per pass and section: lead duty (from, to), lead shift, harmony shift, arpeggio and its shift, bass, whether the drums open up
-  plan: [[[[1, 1], 0, 0, 'b', 0, 0, 0], [[1, 2], 0, 0, 'a', 0, 0, 0], [[2, 2], 0, 0, 'c', 0, 1, 1], [[1, 1], 0, -2, 'd', 0, 2, 0]],
-    [[[1, 2], 0, 0, 'b', 2, 0, 0], [[2, 2], 0, -2, 'a', 0, 1, 1], [[1, 2], 0, 0, 'c', 2, 2, 1], [[1, 2], 0, -2, 'd', 0, 3, 0]]],
-  hit: { K: ['kick', 0, 1, 0], S: ['snare', 0, 1, 0], l: ['tom', 82, 0.9, 0], m: ['tom', 110, 0.9, 0], u: ['tom', 147, 0.9, 0], L: ['tom', 82, 1.15, 0], M: ['tom', 110, 1.15, 0], U: ['tom', 147, 1.15, 0], h: ['hat', 0, 0.6, 0], H: ['hat', 0, 0.8, 0.15] },
+  root: [0, 6, 5, 0],
+  tune: ["5 . 3 1b . 0 - . 6 . 5 - 3 . . .", "3 . 2 0 . 1b - . 5 . 3 - 1b . . .", "7 . 6 5 . 3 - . 1b . 0 - . . . .", "0 . . 1b . 0 - . 3 . 2 0 . . . ."],
+  bass: ["0 - - - - - - - . . 0 - - - - -", "6 - - - - - - - . . 6 - 5 - - -", "5 - - - - - - - . . 5 - 3 - - -", "0 - - - 1b - - - 0 - - - - - - -"],
+  drums: ["K.H...H.S.H...H.", "K.H.K.H.S.H....."],
 };
 function evil(n) {
-  const k = n % 32, pass = (n >> 5) & 1, sec = k >> 3, j = k & 7, s = S[1], ev = [], r = [].concat(E.root[k]), at = i => r[i < 8 ? 0 : r.length - 1];
-  const [duty, shift, harm, arp, up, bass, open] = E.plan[pass][sec], s0 = sec === 0, s1 = sec === 1, s2 = sec === 2;
-  const bk = s0 ? (pass ? (j < 2 ? 'soft' : j < 4 ? 'march' : j < 7 ? 'march2' : 'fill') : j < 1 ? 'none' : j < 2 ? 'soft' : j < 3 ? 'march' : 'fill')
-    : s1 ? (j === 7 ? 'fill' : j === 3 || j === 6 ? 'march2' : 'march')
-      : s2 ? (j === 7 ? 'fill' : j === 1 || j === 5 ? 'tom' : 'march2') : (j === 7 ? 'end' : j === 3 || j === 5 ? 'march2' : 'march');
-  for (const [i, len, d, a] of line(E.tune[k])) {
-    ev.push([i * s, 'lead', hz(1, 52, d + shift, a), 1, len * s * 0.92, duty]);
-    if (harm && len > 1) ev.push([i * s, 'lead', hz(1, 52, d + harm, a), 0.45, len * s * 0.88, [0, 0]]); // a sparse third under the tune
+  const k = n % 32, pass = (n >> 5) & 1, sec = k >> 3, j = k & 7, m = j & 3, s = S[1], ev = [];
+  const duty = [[1,1],[0,1],[2,1],[1,2]][(sec + pass) % 4];
+  let tune = E.tune[m];
+  const change = (str, from, to) => str.split(' ').map((x,i) => i === from ? to : x).join(' ');
+  if (j === 7) tune = change(tune, 9, '6#');
+  else if (sec === 2 && j >= 4) tune = change(tune, 6, m === 3 ? '2' : '4');
+  const shift = sec === 1 ? -7 : sec === 2 && j < 4 ? 7 : pass && sec === 3 ? -7 : 0;
+  for (const [i, len, d, a] of line(tune)) {
+    if (sec === 1 && j < 2 && i % 4 !== 0) continue;
+    ev.push([i*s, 'lead', hz(1, 64, d+shift, a), sec === 2 ? .82 : 1, len*s*.86, duty]);
+    if ((sec === 3 || pass) && len > 1 && i % 4 === 0) ev.push([i*s,'lead',hz(1,52,d+shift,a),.3,len*s*.82,[0,0]]);
   }
-  E.arp[arp].forEach((o, i) => { if (o != null) ev.push([i * s, 'chime', hz(1, 52, at(i) + o + up), i % 4 ? 0.7 : 1, s * 1.7, pass]); });
-  for (const [i, len, d] of line(E.bass[bass])) ev.push([i * s, 'tri', hz(1, 40, at(i) + d), 1, len * s * 0.9]);
-  E.drum[bk].forEach((row, hats) => [...row].forEach((c, i) => {
-    const h = E.hit[c]; if (!h) return;
-    ev.push([i * s, h[0], h[1], h[2] * (hats && i % 4 === 0 ? 1.3 : 1) * (c === 'K' && open && i % 8 === 0 ? 1.15 : 1), h[3]]);
-  }));
+  // The original root sequence supports sparse broken chords, varied between phrases.
+  const root = E.root[m], chord = root > 4 ? root - 7 : root;
+  const arp = [[0,4,7,4],[0,2,4,7],[0,7,4,2],[0,4,2,4]][(sec+pass)%4];
+  for (let q=0; q<4; q++) {
+    const i = 2+q*4;
+    if (sec===1 && q===3 && j<4) continue;
+    ev.push([i*s,'chime',hz(1,52,chord+arp[q]+(j>=4?7:0)),.75,s*1.5,pass]);
+  }
+  for (const [i,len,d,a] of line(E.bass[m])) {
+    const low=d>4?d-7:d;
+    ev.push([i*s,'tri',hz(1,40,low,a),.95,len*s*.91]);
+    if(sec===2 && i===0)ev.push([i*s,'tri',hz(1,40,low+7,a),.25,len*s*.8]);
+  }
+  const drums=E.drums[(j+pass)&1];
+  [...drums].forEach((c,i)=>{
+    if(c==='K')ev.push([i*s,'kick',0,1.12,0]);
+    if(c==='S')ev.push([i*s,'snare',0,1.02,0]);
+    if(c==='H')ev.push([i*s,'hat',0,sec===1?.82:1.05,0]);
+  });
+  if(j===3||j===7) {
+    ev.push([12*s,'tom',82,.86,0],[14*s,'tom',110,.74,0]);
+    if(sec===3 || pass)ev.push([15*s,'tom',147,.62,0]);
+  }
+  if(pass && j===6)ev.push([15*s,'kick',0,.84,0]);
   return ev;
 }
 export const BAR = [16 * S[0], 16 * S[1]], BARS = [64, 64]; // seconds in a bar; bars before a score repeats exactly
