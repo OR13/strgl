@@ -85,7 +85,7 @@ async function suite(name, opts) {
         for (const S of g.sides) { S.think = 1e9; S.gold = 500; S.wood = 500; S.grain = 200; } // town AI off: nothing trains, builds or researches by itself
         for (const b of g.buildings) b.train = null;
         g.units = g.units.filter(u => u.s === 2);
-        g.social.quiet = true; g.social.next = [1e9, 1e9]; // pairs are made only when a fixture asks the planner for one
+        g.social.quiet = true; g.social.next = [1e9, 1e9]; g.duel.nextChallenge=1e9; // pairs are made only when a fixture asks the planner for one
         return { seed: g.map.seed, creeps: g.units.length, pairs: g.social.pairs.length, bonds: g.social.bonds.size };
       });
       assert.deepEqual(S, { seed: 5, creeps: 20, pairs: 0, bonds: 0 });
@@ -244,13 +244,23 @@ async function suite(name, opts) {
       const R = await until(async () => {
         const g = __strgl.sim, fx = __fx, { a, b } = __h;
         g.units = g.units.filter(u => u.s !== 2); g.reap();
-        for (const u of [a, b]) Object.assign(u, { hp: u.max, hungry: false, rest: false, target: null, slot: null, look: 0 });
+        for (const u of [a, b]) Object.assign(u, { hp: u.max, hungry: false, rest: false, flee:false, meal:null, target: null, slot: null, look: 0 });
+        // A real sanctioned duel now requires both heroes and other real diners to feast.
+        // The isolated rivalry fixture otherwise has no army and not enough spare workers
+        // to attend. Give both sides actual soldiers at their stand, with paid provisions.
+        for(const s of [0,1]){
+          g.sides[s].grain=Math.max(100,g.sides[s].grain);
+          for(let i=0;i<2;i++){const p=g.standSlots(s)[i+1];fx.unit('melee',s,p.x,p.y);}
+        }
+        g.wild.hunting=false; // the separate wildlife ceremony fixture proves the real hunt ledger
+        if(!g.callDuel(0))throw Error('eligible heroes could not call a sanctioned duel after camps cleared');
         let hits = 0, met = false, bound = 0;
-        await fx.run(3000, () => {
+        await fx.run(6000, () => {
           if ([a, b].some(u => g.covered(1 - u.s, u.x, u.y))) throw Error('hero entered enemy cover');
           hits += fx.events(['hit']).hit || 0;
           if (g.duel.seat[0] === a && g.duel.seat[1] === b && g.duel.phase !== 'fight') bound++;
           if (g.duel.phase === 'fight' && g.sealed(a) && g.sealed(b) && a.target === b && b.target === a) {
+            if(!g.duel.challenge?.consumers?.every((diners,s)=>diners.size>=2&&diners.has([a,b][s].id)))throw Error('fight began before both real feasts');
             met = true;
             fx.look((a.x + b.x) / 2, (a.y + b.y) / 2, 10);
           }
@@ -280,27 +290,30 @@ async function suite(name, opts) {
 
     await step('Hero: the badly hurt hero breaks off, walks home and recovers over a paid tavern meal; the other does not follow under the guns', async () => {
       const A = await until(async () => {
-        const g = __strgl.sim, fx = __fx, { W, H } = await import('./src/map.js');
-        // A separate encounter: two rival hunters already in sight on the middle bridge.
+        const g = __strgl.sim, fx = __fx, { LANES, riverX } = await import('./src/map.js');
+        // A separate encounter: the northern crossing is outside the sanctioned central island arena.
         for (const u of [__h.a, __h.b]) g.unseat(u);
-        g.units = g.units.filter(u => u !== __h.a && u !== __h.b);
-        const [a, b] = [0, 1].map(side => fx.unit('champion', side, ...g.openNear(W / 2 + (side ? 3.2 : -3.2), H / 2)));
+        g.units = g.units.filter(u => u!==__h.a&&u!==__h.b&&u.type!=='melee'); // audience exits between independent fixtures
+        g.duel.nextChallenge=1e9;
+        const y=LANES[0][5][1],x=riverX(y);
+        const [a, b] = [0, 1].map(side => fx.unit('champion', side, ...g.openNear(x+(side?3.2:-3.2),y)));
         a.hunt = { t: b }; b.hunt = { t: a };
         Object.assign(__h, { a, b, dive: 0 });
-        let fled = null, low = 1, paid = 0, last = g.sides.map(S => S.grain), met = false;
+        const ledger=S=>S.grain+S.econ.spoiled-S.econ.subsistence-S.econ.harvestDelivered;
+        let fled = null, low = 1, paid = 0, last = g.sides.map(ledger), met = false;
         await fx.run(4800, () => { if (g.duel.phase === 'fight') throw Error('expected an off-isle encounter');
           if (a.target === b && b.target === a) met = true;
-          for (const u of [a, b]) { if (g.covered(1 - u.s, u.x, u.y)) __h.dive++; if (!fled && u.flee) { fled = u; low = u.hp / u.max; } } if (fled && fled.meal && !paid) paid = last[fled.s] - g.sides[fled.s].grain; last = g.sides.map(S => S.grain); return a.hp <= 0 || b.hp <= 0 || !!(fled && fled.meal && fled.meal.left < 4); }, 12);
+          for (const u of [a, b]) { if (g.covered(1 - u.s, u.x, u.y)) __h.dive++; if (!fled && u.flee) { fled = u; low = u.hp / u.max; } } if (fled && fled.meal && !paid) paid = last[fled.s] - ledger(g.sides[fled.s]); last = g.sides.map(ledger); return a.hp <= 0 || b.hp <= 0 || !!(fled && fled.meal && fled.meal.left < 4); }, 12);
         if (!fled) return { fled: false, hp: [a.hp / a.max, b.hp / b.max] };
         __h.fled = fled; fx.look(fled.x, fled.y - 0.5, 10); await fx.frame();
         const other = fled === a ? b : a;
         return { fled: true, met, side: fled.s, low, eating: !!fled.meal, hp: fled.hp / fled.max, paid, alive: a.hp > 0 && b.hp > 0, dive: __h.dive, otherTarget: other.target === fled, home: fled.meal?.at === g.tavern(fled.s) && g.dist(fled, g.tavern(fled.s)) < 1 };
       });
-      assert.ok(A.fled && A.met && A.alive && A.eating, JSON.stringify(A)); assert.ok(A.low < 0.4 && A.low > 0.1, 'broke off hurt, not dead: ' + A.low); assert.ok(A.paid > 19 && A.paid <= 20, 'the meal costs 20 food: ' + A.paid); assert.ok(A.home && !A.otherTarget, JSON.stringify(A)); assert.equal(A.dive, 0, 'a hero followed under the enemy guns');
+      assert.ok(A.fled && A.met && A.alive && A.eating, JSON.stringify(A)); assert.ok(A.low < 0.4 && A.low > 0.1, 'broke off hurt, not dead: ' + A.low); assert.ok(Math.abs(A.paid-20)<1e-6, 'the meal costs exactly 20 food after stored-food decay: ' + A.paid); assert.ok(A.home && !A.otherTarget, JSON.stringify(A)); assert.equal(A.dive, 0, 'a hero followed under the enemy guns');
       await shot('11-hero-tavern-recovery');
       const B = await until(async () => {
         const g = __strgl.sim, fx = __fx, { a, b, fled } = __h;
-        await fx.run(500, () => { for (const u of [a, b]) if (g.covered(1 - u.s, u.x, u.y)) __h.dive++; return !fled.meal && fled.hp > fled.max * 0.9 && g.duel.seat[fled.s] === fled; }, 20);
+        await fx.run(1600, () => { for (const u of [a, b]) if (g.covered(1 - u.s, u.x, u.y)) __h.dive++; return !fled.meal && fled.hp > fled.max * 0.9 && g.duel.seat[fled.s] === fled; }, 20);
         return { hp: fled.hp / fled.max, rest: !!fled.rest, flee: !!fled.flee, seated: g.duel.seat[fled.s] === fled, dive: __h.dive, levels: [a.level, b.level], heroes: g.units.filter(u => ['champion', 'ranger', 'archmage'].includes(u.type)).length };
       });
       assert.ok(B.hp > 0.9 && !B.rest && !B.flee && B.seated, 'recovered and out again: ' + JSON.stringify(B)); assert.equal(B.dive, 0); assert.equal(B.heroes, 2);
