@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim, WEAR, SOLDIERS } from '../src/sim.js';
 const Sim0 = Sim;
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
-import { W, H, MID, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane, ISLE } from '../src/map.js';
+import { W, H, MID, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane, ISLE, isleHalf } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
 import { SOCIAL } from '../src/social.js';
@@ -31,8 +31,27 @@ const tests = {
     let differ = 0;
     for (let seed = 1; seed <= 150; seed++) {
       const g = new Sim({ seed }), c = g.map.cells, B = g.map.bridge;
-      for (let i = 0; i < c.length; i++) { assert.equal(c[i] === 1, c[W * H - 1 - i] === 1, 'water must mirror'); assert.equal(B[i], B[W * H - 1 - i], 'bridges must mirror'); if (c[i] !== c[W * H - 1 - i]) differ++; }
       const f = g.fieldTo(g.sides[0].keep);
+      for (let i = 0; i < c.length; i++) {
+        const j = c.length - 1 - i, cx = i % W + 0.5, cy = Math.floor(i / W) + 0.5;
+        const offset = Math.abs(cx - riverX(cy)), inRiver = offset < riverHalf;
+        const ground = inRiver && Math.abs(cy - ISLE.y) < ISLE.len && offset < isleHalf(cy);
+        const stone = inRiver && Math.floor(cy) === ISLE.row && !ground;
+        assert.equal(g.map.isle[i], ground ? 1 : stone ? 2 : 0, 'exact island and stone footprint');
+        assert.equal(B[i], B[j], 'bridges must mirror');
+        if (ground || stone) {
+          assert.equal(c[i], OPEN);
+          assert.equal(c[j], WATER, 'opposite the island the river is unbroken');
+          assert.ok(f[i] < 1e9, 'island reachable from town');
+          if (stone) {
+            const bank = i + Math.sign(cx - riverX(cy));
+            assert.ok(!g.map.isle[bank] && c[bank] === OPEN && f[bank] < 1e9, 'stone meets reachable bank');
+          }
+        } else if (!g.map.isle[j]) {
+          assert.equal(c[i] === WATER, c[j] === WATER, 'water must mirror');
+          if (c[i] !== c[j]) differ++;
+        }
+      }
       assert.ok(f[idx(W - 12, 18)] < 1e9, 'enemy keep reachable');
       const occupied=new Set();
       for (const s of [0,1]) for (const t in PLOTS) PLOTS[t].forEach((_,i)=>{const [x,y]=g.plot(s,t,i),d=BUILDINGS[t];assert.ok(f[idx(x,y)]<1e9||g.block[idx(x,y)],`${t} ${i} seed ${seed}`);for(let dy=0;dy<d.h;dy++)for(let dx=0;dx<d.w;dx++){const k=idx(x+dx,y+dy);assert.ok(!occupied.has(k)&&c[k]===0,'no overlap or blocked footprint');occupied.add(k);}});

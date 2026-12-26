@@ -330,10 +330,19 @@ export class Sim {
       if (!inside(nx, ny) || (k > 3 && !(this.open(nx, y) && this.open(x, ny)))) continue;
       const v = f[idx(nx, ny)];
       if (v < best) { best = v; bx = nx; by = ny; }
-      if (held && v < free && !held.some(a => Math.hypot(a.x - nx - 0.5, a.y - ny - 0.5) < 0.75)) { free = v; fx = nx; fy = ny; }
+      if (held?.length && v < free) {
+        const sx = nx + 0.5 - u.x, sy = ny + 0.5 - u.y;
+        const blocked = held.some(a => {
+          const ax = a.x - u.x, ay = a.y - u.y;
+          const t = Math.min(1, (ax * sx + ay * sy) / (sx * sx + sy * sy));
+          // An overlapping soldier can step away, but never steer deeper into the held body.
+          return t > 0 && (ax - t * sx) ** 2 + (ay - t * sy) ** 2 < (u.r + a.r) ** 2;
+        });
+        if (!blocked) { free = v; fx = nx; fy = ny; }
+      }
     }
     if (bx < 0) return;
-    if (held && fx >= 0 && (fx !== bx || fy !== by)) return this.steer(u, fx + 0.5, fy + 0.5, dt);
+    if (fx >= 0) return this.steer(u, fx + 0.5, fy + 0.5, dt);
     if (wide && best > 0 && u.type !== 'worker') { // soldiers hold their own file across the road's width
       const px = -(by - y), py = bx - x, n = Math.hypot(px, py);
       for (const off of [u.jit * 4, u.jit * 2]) {
