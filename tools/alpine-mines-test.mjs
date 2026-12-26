@@ -12,13 +12,13 @@ for(let seed=1;seed<=60;seed++){
    const f=g.fieldTo(S.keep),rear=m=>S.s?W-m.x-m.w:m.x;
    for(const m of locations){
      const front=idx(m.x,m.y+2);
-     assert.ok((m.kind==='gem'?m.y<TY+19:m.y<TY) && g.open(m.x,m.y+2) && R[front]===g.mainRegion && f[front]<1e9, 'mine mouth seed '+seed);
+     assert.ok(m.y+.5>=g.map.terrain.ridge(m.x+1)+.7 && g.open(m.x,m.y+2) && R[front]===g.mainRegion && f[front]<1e9, 'mine mouth seed '+seed);
      assert.ok(g.map.terrain.mountain(m.x+1,m.y+1)<.01, 'flat mine footprint');
-     for(const n of locations)if(n!==m)assert.ok(Math.hypot(m.x-n.x,m.y-n.y)>=7.5);
+     for(const n of locations)if(n!==m)assert.ok(Math.hypot(m.x-n.x,m.y-n.y)>=6.5 && Math.hypot(m.x-n.x,m.y-n.y)<=24);
    }
-   assert.ok(rear(S.mine)>=9 && rear(S.gemMine)<=6 && rear(S.stoneMine)>=3 && rear(S.stoneMine)<=8);
+   assert.ok(locations.every(m=>rear(m)>=1&&rear(m)<=7));
    for(const m of locations)assert.ok(S.s?m.x+m.w/2>=S.keep.x+S.keep.w+20:m.x+m.w/2<=S.keep.x-20,'every mine at least twenty world units behind the castle wall');
-   assert.ok(g.map.terrain.flank(S.gemMine.x+1,S.gemMine.y+1)>.5,'gem mine cuts side range');
+   assert.ok(locations.every(m=>g.map.terrain.flank(m.x+1,m.y+1)>.55),'all three workings cut the side range');
    const dist=f[idx(S.mine.x,S.mine.y+2)]; assert.ok(dist>=150&&dist<=500,'rear gold haul');min=Math.min(min,dist);max=Math.max(max,dist);
  }
  assert.ok(bankHalf(0)>4*bankHalf(17)&&bankHalf(-30)>bankHalf(0),'a broad northwest loch');

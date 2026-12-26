@@ -273,7 +273,8 @@ export function makeTerrain(seed) {
     const edge=Math.min(x,W-x),foot=shoreY(x)-1.8,north=1-smooth(TY-8,H-9,z);
     // Broad curling buttresses near the back corners gradually become lower knolls and then dunes near
     // the southern coast. Deep, scalloped coves open the rear meadow rather than a straight side wall.
-    const arc=9.6*(1-smooth(1,TY+22,z))+2.3*(1-smooth(TY+12,H-10,z));
+    const arc=9.6*(1-smooth(1,TY+22,z))+2.3*(1-smooth(TY+12,H-10,z))
+      +6.5*Math.exp(-(((z-(TY+22))/12.8)**2)); // scalloped side-range mining shoulder, below the northern crest
     const lobes=(1.65*Math.sin(z*.16+p[2])+1.1*Math.sin(z*.38+p[3])+.48*Math.sin(z*.91+p[4]))*(1-smooth(38,H-9,z));
     const outer=Math.max(.1,arc+lobes+.9)*smooth(0,13,foot-z);
     const depth=outer-edge;
@@ -1224,14 +1225,14 @@ function carve(cells, from, goal, blocked = new Set(), track = new Set()) {
   return true;
 }
 
-// The gold mine, gem mine and stone quarry of each town, cut into the foot of the northern range on the town's own side of the
-// valley, each with its mouth on open ground and a cleared track to the high road. Both sides are searched in the same
-// (mirrored) frame with the same dice, so the two towns' sites match. Then the range is dressed with crags to draw.
+// All three mineral mouths cluster along each town's own rear side-range shoulder, below the northern ridge.
+// The mirrored frame keeps both routes fair, while local terrain and seeded variation distinguish each entrance.
+// Clear access feeds the rear gate; only workers' actual footprints create dirt tracks.
 function allocateResources(seed, layout, cells, lane, terrain) {
   layout.gemMine = []; layout.stoneMine = []; layout.mountains = []; layout.mineTracks=[[],[]]; layout.minePathCore=[[],[]]; layout.mineAprons=[[],[]]; layout.mineGate=[];
   for (const side of [0, 1]) {
     const random = rng(seed * 107 + 237);
-    const T = (x, y) => idx(side ? W - 1 - x : x, y); // mirrored east to west: both towns' mines are in the north
+    const T = (x, y) => idx(side ? W - 1 - x : x, y); // mirrored east to west: both towns' mines are on side flanks
     const chosen = [], blocked=new Set(), tracks=new Set(), aprons=new Set();
     // Reserve the town's building lots; the rear mining tracks cannot tunnel
     // through a future building, or cross the other mine mouths.
@@ -1245,21 +1246,25 @@ function allocateResources(seed, layout, cells, lane, terrain) {
     // All shafts and their approach corridors stay behind the rear wall of the castle. The entire north/south
     // frontage of the settlement remains free for its buildings, gardens, forests and civic paths.
     for(let y=0;y<H;y++)for(let x=rearKeepX-1;x<W;x++)blocked.add(T(x,y));
-    const sites={mine:[maxRear+.2,TY-6],gemMine:[3.3,TY+12],stoneMine:[5.9,TY-2.8]};
+    const upper=Math.max(TY+10,Math.ceil(Math.max(...[2,3,4,5,6].map(x=>terrain.ridge(x)))+1.8));
+    const sites={mine:[3.9,upper+1.5],gemMine:[3.1,upper+10.0],stoneMine:[3.8,upper+18.5]};
     const rr = rng(seed * 929 + 27);
-    for(const k of Object.keys(sites)){sites[k][0]+=(rr()-.5)*5;sites[k][1]+=(rr()-.5)*3;}
+    for(const k of Object.keys(sites)){sites[k][0]+=(rr()-.5)*2;sites[k][1]+=(rr()-.5)*2;}
     for (const kind of ['mine','gemMine', 'stoneMine']) {
       let best = null;
       for (let pass = 0; pass < 3 && !best; pass++) {
         let bs = Infinity;
-        for (let y = (kind==='gemMine'?(pass===0?TY+8:TY+1):TY-16); y <= (kind==='gemMine'?TY+18:kind==='stoneMine'?TY-1:TY-2); y++) for (let x = kind==='gemMine'?1:2; x <= maxRear; x++) {
-          if(kind==='gemMine' ? (x>6 || terrain.flank(side?W-x-1:x+1,y+1)<.7) : (kind==='mine' ? x<Math.max(9,maxRear-1) : x<3 || x>Math.min(8,maxRear-4)))continue;
+        for (let y = Math.max(upper-1,Math.floor(sites[kind][1]-1)-(pass?5:3)); y <= Math.min(TY+35,Math.floor(sites[kind][1]-1)+(pass?5:3)); y++) for (let x = 1; x <= Math.min(maxRear,7); x++) {
+          const wx=side?W-x-1:x+1;
+          // Even in fallback, never mine the top range or coastal headland: a positive flank and position
+          // south of the local northern ridge are mandatory.
+          if(y+.5<terrain.ridge(wx)+.7||terrain.flank(wx,y+1)<.55)continue;
           const foot = [T(x, y), T(x + 1, y), T(x, y + 1), T(x + 1, y + 1)], front = [T(x, y + 2), T(x + 1, y + 2)], back = [T(x, y - 1), T(x + 1, y - 1)];
           if (foot.some(i => cells[i] === WATER || lane[i] < 2.2 || blocked.has(i)||tracks.has(i)) || front.some(i => cells[i] === WATER||blocked.has(i)) || back.some(i=>blocked.has(i)||tracks.has(i)||cells[i]===WATER||lane[i]<2.4)) continue;
           if (pass < 2 && back.some(i => cells[i] !== ROCK)) continue; // set into the rock face
           if (pass < 1 && Math.min(lane[front[0]], lane[front[1]]) > 65) continue;
-          if (pass === 2 && kind!=='gemMine' && y + 0.5 < terrain.ridge(x + 1) - 3.5) continue; // never deep in the range
-          if (chosen.some(([cx, cy]) => Math.hypot(x - cx, y - cy) < 7.5)) continue;
+          // Flat entrance, rocky back wall, separated neighboring workings.
+          if (chosen.some(([cx, cy]) => Math.hypot(x - cx, y - cy) < 6.5)) continue;
           if (CAMPS.some(c => Math.hypot(c.x - (side ? W - 1 - x : x) - 1, c.y - y - 1) < 7)) continue;
           const apron=[];for(let dy=1;dy<=4;dy++)for(let dx=-1;dx<=2;dx++)if(!(dy===1&&(dx===0||dx===1)))apron.push(T(x+dx,y+dy));
           if(apron.some(i=>blocked.has(i)||tracks.has(i)||cells[i]===WATER))continue;

@@ -14,7 +14,7 @@ for(let seed=1;seed<=60;seed++){
   const R=g.region(),reachable=i=>g.open(i%W,i/W|0)&&R[i]===g.mainRegion;
   for(const S of g.sides){
     const mines=[S.mine,S.gemMine,S.stoneMine],s=S.s;
-    assert.ok(S.mine.y<TY&&S.gemMine.y>TY&&S.stoneMine.y<TY,'top and side mountains are separate');
+    for(const m of mines){const x=m.x+1,y=m.y+1;assert.ok(y>M.terrain.ridge(x)&&M.terrain.flank(x,y)>.55,'all mouths on side range below north ridge');for(const n of mines)if(n!==m)assert.ok(Math.hypot(m.x-n.x,m.y-n.y)>=6.5&&Math.hypot(m.x-n.x,m.y-n.y)<=24,'distinct clustered mouths');}
     for(const m of mines)assert.ok(s?m.x+m.w/2>=S.keep.x+S.keep.w+20:m.x+m.w/2<=S.keep.x-20,'every shaft lies at least twenty world units behind the castle wall');
     const [gx,gy]=g.layout.mineGate[s];assert.equal(gy,Math.floor(S.court.axis));assert.equal(gx,s?S.keep.x+5:S.keep.x-3);
     assert.ok(g.layout.mineTracks[s].includes(idx(gx,gy)),'all dirt access feeds rear gate');
