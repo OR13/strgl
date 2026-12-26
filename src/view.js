@@ -275,6 +275,72 @@ const MAX_FX = 40; // rings, beams and pillars alive at once
 
 // Every tree on the battlefield and in its forest border, from the match's own dice. Returns, for each tree on the map,
 // where its top really is.
+// Seeded gorge habitats. Large crags occupy the actual rocky banks; the steep waterfall margin is free of trees,
+// apart from gently sloping shelves above the water. The last sparse conifers end below the high loch.
+export function gorgeDressing(map){
+  const T=map.terrain,r=rng(map.seed*7297+61),rocks=[],trees=[];
+  const slope=(x,z)=>Math.max(Math.abs(groundY(T,x+.4,z)-groundY(T,x-.4,z)),Math.abs(groundY(T,x,z+.4)-groundY(T,x,z-.4)));
+  const rockAt=(z,side,d,large)=>{
+    const x=riverX(z)+side*(bankHalf(z)+d),cell=idx(Math.floor(x),Math.floor(z));
+    const w=large?1.7+r()*1.25:.45+r()*.95,h=large?1.15+r()*1.65:.32+r()*.65,l=w*(.68+r()*.6);
+    const ground=groundY(T,x,z),water=alpineWaterLevel(z);
+    if(distToLane(x,z)<2.25+w*.42||map.cells[cell]===TREE||map.layout.mineTracks?.some(a=>a.includes(cell)))return null;
+    // Wet shelf stones may sit in the shallows; the large boulders stay on bedrock, away from walkable dirt.
+    if(large&&map.cells[cell]!==3&&!(d<.25&&map.cells[cell]===WATER))return null;
+    if(d>.2&&ground<water-.24)return null;
+    if(rocks.some(b=>Math.hypot(b.x-x,b.z-z)<(b.w+w)*.34))return null;
+    const b={x,z,y:d<.15?Math.max(ground,water-.58):ground-.24*h,w,h,l,ry:r()*6.28,kind:(r()*3)|0,side,moss:r()};rocks.push(b);return b;
+  };
+  // Three groups on each side, with different orientations, widths, slabs and smaller broken fragments.
+  for(const side of [-1,1]){
+    for(const [z0,d0] of [[7.2,1.25],[9.8,1.85],[12.1,.10],[14.3,.06]]){
+      for(let k=0;k<9;k++)rockAt(z0+(r()-.5)*2.2,side,Math.max(-.21,d0+(r()-.5)*2.6),true);
+    }
+    for(let z=7.35;z<15.75;z+=.37+r()*.7)rockAt(z,side,-.11+r()*.8,false);
+    for(const b of [...rocks].filter(b=>b.side===side&&b.w>1.7))for(let n=0;n<2;n++){
+      const z=b.z+(r()-.5)*b.l*1.6,x0=b.x+side*(r()-.35)*b.w;
+      const d=Math.abs(x0-riverX(z))-bankHalf(z);rockAt(z,side,d,false);
+    }
+  }
+  // Cluster groves on sheltered ledges below the highest drop. Use actual cell occupancy and measured gradient;
+  // no ornamental tree can float in the water, encroach on a large rock, or stand on a vertical cliff.
+  for(const side of [-1,1])for(let z=8.9;z<15.7;z+=.49){
+    for(let d=1.45;d<11.5;d+=.65){
+      const zz=z+(r()-.5)*.48,x=riverX(zz)+side*(bankHalf(zz)+d+(r()-.5)*.45),y=groundY(T,x,zz),cell=idx(Math.floor(x),Math.floor(zz));
+      if(map.cells[cell]!==3||shoreDist(x,zz)<1.2||y<alpineWaterLevel(zz)+.12||slope(x,zz)>1.55||distToLane(x,zz)<2.8)continue;
+      const mature=smooth(8.8,11.5,zz),copse=.63+.37*Math.sin(zz*1.17+d*.66+side*2+map.seed)**2;
+      if(r()>(.35+.52*mature)*copse||rocks.some(b=>Math.hypot(x-b.x,zz-b.z)<b.w*.57+.45)||trees.some(t=>Math.hypot(x-t.x,zz-t.z)<.88))continue;
+      // Higher conifers withstand the cold on both banks; lowest eastern groves retain their fungal character.
+      const blight=side===1?.14+.56*smooth(11.9,15.7,zz):.08;
+      trees.push({x,z:zz,y,ry:r()*6.28,k:.53+r()*.46,blight});
+    }
+  }
+  return {rocks,trees};
+}
+function drawGorgeBoulder(p,b) {
+  const {x,y,z,w,h,l,ry,kind,moss,side}=b;
+  const wet=side>0?'#4c5152':'#555d58',stone=side>0?'#77706b':'#85857b',edge='#a1a097',dark='#44494a';
+  p.at(x,y,z,ry);
+  if(kind===0){
+    // Massive split slab, with an exposed lighter bedding face and a dark undercut.
+    p.put('blob',0,h*.23,0,w,h*.78,l,wet,0,.11,.18)
+      .put('blob',-w*.08,h*.57,l*.02,w*.88,h*.58,l*.84,stone,.07,.08,-.17)
+      .put('pyr',w*.12,h*.79,-l*.07,w*.51,h*.43,l*.76,stone,0,.2,-.13)
+      .put('blob',w*.02,h*.42,l*.35,w*.73,h*.11,l*.21,edge,.05,.14,.20);
+  }else if(kind===1){
+    // Rounded erratic with offset broken summit and sharp little flake.
+    p.put('blob',0,h*.38,0,w,h*.83,l,wet,.15,.19,-.12)
+      .put('blob',-w*.11,h*.64,-l*.08,w*.68,h*.68,l*.76,stone,.22,.29,.18)
+      .put('pyr',w*.24,h*.45,l*.04,w*.43,h*.75,l*.57,dark,0,-.2,.28);
+  }else{
+    // Angular stack of thin strata, low knuckle on the downhill face.
+    p.put('blob',0,h*.2,0,w,h*.52,l,wet,.10,0,-.18)
+      .put('blob',w*.04,h*.45,l*.03,w*.92,h*.37,l*.93,edge,.16,-.2,.16)
+      .put('blob',-w*.12,h*.65,-l*.04,w*.78,h*.41,l*.81,stone,.20,.33,-.18)
+      .put('pyr',-w*.17,h*.81,l*.09,w*.48,h*.43,l*.60,stone,.02,.14,.08);
+  }
+  if(moss>.44&&w>1.1)p.put('blob',-w*.16,h*.53,l*.30,w*.38,h*.095,l*.29,side>0?'#65684e':'#687b4e',0,.14,-.12);
+}
 export function forest(p,map,stumps,treePos,block) {
   const { cells, seed } = map, r = rng(seed + 77), tops = new Map();
   const T = map.terrain, bare = (x, y) => shoreDist(x, y) < 1.2 || (T && (T.beach(x, y) || y < T.ridge(x) + 0.8)); // no tree in the water, on the sand or on the rock
@@ -297,7 +363,7 @@ export function forest(p,map,stumps,treePos,block) {
       a < .30*(.36+.64*Math.sin(cx*.49+cz*.44+seed)**2) &&
       Math.max(Math.abs(groundY(T,cx+.45,cz)-groundY(T,cx-.45,cz)),Math.abs(groundY(T,cx,cz+.45)-groundY(T,cx,cz-.45)))<1.7;
     if(!alpine && (out ? bare(x+.5,y+.5)||a<.62||hillside>.65 : cells[idx(x,y)]!==TREE)) continue;
-    if(alpine){drawTree(p,cx,cz,d*6.28,a*.999,blightAt(x,y)+(d-.5)*.4,elevation);continue;}
+    if(alpine){if((cz>=15.8||shoreDist(cx,cz)>11.5))drawTree(p,cx,cz,d*6.28,a*.999,blightAt(x,y)+(d-.5)*.4,elevation);continue;}
     const island=!out&&!!map.island?.[idx(x,y)],mixed=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
     const burn=island ? islandScorch(cx,cz,seed) : 0;
     if (burn > .20 || (burn > .10 && d<.32)) {
@@ -311,10 +377,11 @@ export function forest(p,map,stumps,treePos,block) {
       tops.set(idx(x,y),[cx-lean*h*.65*Math.cos(d*6.28),h*1.1,cz+lean*h*.65*Math.sin(d*6.28)]);
       continue;
     }
-    drawTree(p, cx, cz, d * 6.28, a * 0.999, mixed + (d - 0.5) * 0.4, 0);
+    const treeY=cz<17&&shoreDist(cx,cz)<9?Math.max(0,elevation):0;
+    drawTree(p, cx, cz, d * 6.28, a * 0.999, mixed + (d - 0.5) * 0.4, treeY);
     if (!out) {
       const [dx, by, dz] = treePerch(a * .999, mixed + (d - .5) * .4, d * 6.28);
-      tops.set(idx(x, y), [x + .5 + (b - .5) * .45 + dx, by, y + .5 + (c - .5) * .45 + dz]);
+      tops.set(idx(x, y), [x + .5 + (b - .5) * .45 + dx, by+treeY, y + .5 + (c - .5) * .45 + dz]);
     }
   }
   return tops;
@@ -989,22 +1056,10 @@ export class View {
       }
     }
     dress(p, map, { plotMask: () => reserved });
-    // Water-carved rocky shoulders closely follow the cascades; embedded ledges and scree have real elevations.
-    const fallsDice=rng(map.seed*7297+61);
-    for(let z=7.25;z<15.9;z+=.48)for(const side of [-1,1]){
-      const x=riverX(z)+side*(bankHalf(z)+.17+fallsDice()*.9),y=groundY(map.terrain,x,z);
-      if(distToLane(x,z)<2.5)continue;
-      p.at(x,y-.12,z,fallsDice()*6.28);
-      p.put('blob',0,.13,0,.49+fallsDice()*.55,.36+fallsDice()*.58,.52+fallsDice()*.38,fallsDice()<.4?'#777d76':'#555d5e');
-      if(fallsDice()>.55)p.put('blob',side*.3,.07,-.23,.34,.25,.37,'#92918a');
-    }
-    // Uneven rock shelves intrude into the sides of the falls without blocking the water's channel.
-    for(const [a,b] of ALPINE_LEVELS)for(const side of [-1,1]){
-      const z=a+.17+(b-a)*.24+fallsDice()*.35,x=riverX(z)+side*bankHalf(z)*(.82+fallsDice()*.14);
-      const y=alpineWaterLevel(z)-.52;
-      p.at(x,y,z,fallsDice()*6.28);p.put('blob',0,.18,0,.85+fallsDice()*.58,.72,.67+fallsDice()*.5,'#696c65');
-      p.put('blob',side*.37,.31,.12,.56,.46,.73,'#858780');
-    }
+    // Large, seed-specific moraine boulders and rooted alpine groves frame the moving water.
+    const gorge=gorgeDressing(map);
+    for(const b of gorge.rocks)drawGorgeBoulder(p,b);
+    for(const t of gorge.trees)drawTree(p,t.x,t.z,t.ry,t.k,t.blight,t.y);
     for (const m of this.sim.layout.mountains ?? []) drawMountain(p, m.x - 1, m.y - 1, m.height, m.seed, m.x >= MID ? 1 : 0);
     const scorchPen={x:0,z:0,at(x,y,z,...args){this.x=x;this.z=z;p.at(x,y,z,...args);return this;},
       color(x,z,c){
