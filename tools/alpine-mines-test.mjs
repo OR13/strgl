@@ -12,13 +12,13 @@ for(let seed=1;seed<=60;seed++){
    const f=g.fieldTo(S.keep),rear=m=>S.s?W-m.x-m.w:m.x;
    for(const m of locations){
      const front=idx(m.x,m.y+2);
-     assert.ok(m.y<TY && g.open(m.x,m.y+2) && R[front]===g.mainRegion && f[front]<1e9, 'mine mouth seed '+seed);
+     assert.ok((m.kind==='gem'?m.y<TY+14:m.y<TY) && g.open(m.x,m.y+2) && R[front]===g.mainRegion && f[front]<1e9, 'mine mouth seed '+seed);
      assert.ok(g.map.terrain.mountain(m.x+1,m.y+1)<.01, 'flat mine footprint');
      for(const n of locations)if(n!==m)assert.ok(Math.hypot(m.x-n.x,m.y-n.y)>=7.5);
    }
-   assert.ok(rear(S.mine)>=REAR+6 && rear(S.gemMine)<=10 && rear(S.stoneMine)>=11 && rear(S.stoneMine)<=REAR+4);
+   assert.ok(rear(S.mine)>=REAR+4 && rear(S.mine)<=REAR+18 && rear(S.gemMine)<=9 && rear(S.stoneMine)>=11 && rear(S.stoneMine)<=REAR+2);
    assert.ok(g.map.terrain.flank(S.gemMine.x+1,S.gemMine.y+1)>.5,'gem mine cuts side range');
-   const dist=f[idx(S.mine.x,S.mine.y+2)]; assert.ok(dist>=150&&dist<=450,'rear gold haul');min=Math.min(min,dist);max=Math.max(max,dist);
+   const dist=f[idx(S.mine.x,S.mine.y+2)]; assert.ok(dist>=150&&dist<=500,'rear gold haul');min=Math.min(min,dist);max=Math.max(max,dist);
  }
  assert.ok(bankHalf(0)>4*bankHalf(17)&&bankHalf(-30)>bankHalf(0),'a broad northwest loch');
  assert.ok(alpineWaterLevel(0)>11 && alpineWaterLevel(17)===0 && ALPINE_LEVELS.length===3,'the high source falls down three distinct cascades');

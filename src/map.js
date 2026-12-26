@@ -170,11 +170,13 @@ const RUIN_ZONE = { x: 3, y: 4 }; // past each end of the fallen span, and eithe
 export const ruinZone = (x, y) => { for (const k of RUINED) { const [bx, by, span] = BRIDGES[k]; if (Math.abs(y - by) < RUIN_ZONE.y && Math.abs(x - bx) < span / 2 + RUIN_ZONE.x) return true; } return false; };
 
 // How many of each building a town may ever raise. Where they stand is decided per match by makeLayout.
-const SLOTS = { keep: 1, barracks: 1, stable: 1, temple: 1, pikehall: 1, range: 1, academy: 1, mill: 1, forge: 1, armory: 1, guild: 1, tavern: 1, lodge: 1, musichall: 1, bakery: 1, orchard: 1, market: 1, fishery: 1, farm: 8, tower: 6, dock:1, shipyard:1, navy:1 };
+const SLOTS = { keep: 1, barracks: 1, stable: 1, temple: 1, pikehall: 1, range: 1, academy: 1, mill: 1, forge: 1, armory: 1, guild: 1, tavern: 1, lodge: 1, musichall: 1, bakery: 1, orchard: 1, market: 1, fishery: 1, farm: 8, forestry:1, tower: 6, dock:1, shipyard:1, navy:1 };
 export const PLOTS = Object.fromEntries(Object.entries(SLOTS).map(([t, n]) => [t, Array.from({ length: n }, (_, i) => i)]));
 // Neutral camps stand in the wild forest between each town and the river; Evil's are Good's turned half a circle.
 export const CAMPS = [{ x: west(42), y: TY + 11.5, type: 'bandit' }, { x: west(42), y: TY + 24.5, type: 'troll' }];
 CAMPS.push(...CAMPS.map(c => ({ x: W - c.x, y: H - c.y, type: c.type })));
+const southernCampY=H-YT-3;
+for(const side of [-1,1])CAMPS.push({x:riverX(southernCampY)+side*14,y:southernCampY,type:'bandit',southern:true});
 
 export function distToLane(x, y) {
   let best = 1e9;
@@ -542,7 +544,10 @@ export function makeMap(seed) {
   for (const C of layout.court) { const lo = Math.floor(C.axis - COURT.half) + 1, hi = Math.floor(C.axis + COURT.half) - 1, d = Math.ceil(COURT.depth); clear(C.dir > 0 ? C.face : C.face - d, lo, d, hi - lo + 1); } // the forecourt, where it runs past the clearing
   for (const c of CAMPS) clear(Math.floor(c.x) - 1, Math.floor(c.y) - 1, 3, 3);
   // A trail from each camp to the middle road, so no camp is sealed in by forest.
-  for (const c of CAMPS) for (let y = Math.min(c.y | 0, H >> 1); y <= Math.max(c.y | 0, H >> 1); y++) clear(c.x | 0, y, 1, 1);
+  for (const c of CAMPS) {
+    const destination=c.southern?Math.floor(H-YT):H>>1;
+    for(let y=Math.min(c.y|0,destination);y<=Math.max(c.y|0,destination);y++)clear(c.x|0,y,1,1);
+  }
   // A small ruined watchpost at the north/south forest seam. A stable seeded search keeps its smoke out of the
   // arena, spectator stands and road; render-only debris, compact footprint, reachable approaches.
   let sanctuaryRuin=null,best=Infinity;
@@ -574,11 +579,18 @@ export function makeMap(seed) {
     if(!carve(cells,[closed],i=>seen[i]===1,islandEdge))throw new Error('Isolated island clearing, seed '+seed);
   }
   markRuin(layout, cells, bridge, lane, ruin);
+  // The two abandoned low-road camps are reachable from each bank without reopening the bridge.
+  for(const c of CAMPS.filter(c=>c.southern)){
+    const start=idx(Math.floor(c.x),Math.floor(c.y)),blocked=new Set();
+    for(let i=0;i<cells.length;i++)if(cells[i]===ROCK||ruin[i]||(i%W<MID)!==(c.x<MID))blocked.add(i);
+    if(cells[start]===WATER||cells[start]===ROCK||!carve(cells,[start],i=>lane[i]<1.5&&!bridge[i],blocked))throw new Error('Southern camp unreachable '+seed);
+  }
   allocateResources(seed, layout, cells, lane, terrain);
   allocateHarbors(seed, layout, cells, lane, terrain);
   placeShoreRocks(seed, layout, cells, lane, terrain);
   placeTowers(seed, layout, cells, lane, terrain);
   planEvilGraph(seed,layout,cells,lane,terrain);
+  placeForestry(seed,layout,cells,lane,terrain);
   return { cells, bridge, ruin, isle, island, lane, seed, layout, terrain, openLanes: OPEN_LANES };
 }
 
@@ -593,6 +605,7 @@ function planEvilGraph(seed,layout,cells,lane,terrain) {
   const mark=(x,y,w,h,set,gap=0)=>{for(let dy=-gap;dy<h+gap;dy++)for(let dx=-gap;dx<w+gap;dx++)if(inside(x+dx,y+dy))set.add(idx(x+dx,y+dy));};
   for(const [t,a] of Object.entries(plots))if(!moving.has(t))for(const [x,y]of a){const b=BUILDINGS[t];mark(x,y,b.w,b.h,occupied);mark(x,y,b.w,b.h,reserve,1);}
   for(const m of [layout.mine[s],layout.gemMine[s],layout.stoneMine[s]])mark(m[0],m[1],2,2,reserve,2);
+  for(const i of layout.mineTracks[s])reserve.add(i);
   const portTrack=new Set(layout.harbor[s].track);for(const i of portTrack)reserve.add(i);
   for(const i of reserveCells(C))reserve.add(i);
   const radial=(x,y)=>{const dx=Math.abs(x+.5-kc[0]),dy=Math.abs(y+.5-kc[1]);return Math.min(dx,dy)<.72&&!(x+.5>kc[0]&&dy<.72);};
@@ -702,6 +715,51 @@ function planEvilGraph(seed,layout,cells,lane,terrain) {
   return true;
 }
 
+// One forestry workshop per bank: a real 2x2 plot beside a live forest margin, connected by a dirt footpath
+// before the settlement starts. Pick after naval, mining and graph lots are finalized, so none can overlap.
+function placeForestry(seed,layout,cells,lane,terrain){
+  layout.forestryTracks=[[],[]];
+  for(const side of [0,1]){
+    const r=rng(seed*8191+side*991+23),K=layout.plots[side].keep[0],kx=K[0]+1.5,ky=K[1]+1.5;
+    const blocked=new Set(),reserved=new Set(layout.mineTracks[side]),street=new Set(layout.streets.filter(i=>(i%W<MID)===(side===0)));
+    const mark=(x,y,w,h,rad,set)=>{for(let dy=-rad;dy<h+rad;dy++)for(let dx=-rad;dx<w+rad;dx++)if(inside(x+dx,y+dy))set.add(idx(x+dx,y+dy));};
+    for(const [t,pts]of Object.entries(layout.plots[side]))for(const [x,y] of pts){
+      const b=BUILDINGS[t];if(!b)continue;
+      mark(x,y,b.w,b.h,0,blocked);mark(x,y,b.w,b.h,1,reserved);
+      const d=b.door||[b.w/2,b.h+.5];mark(x+Math.floor(d[0]),y+Math.floor(d[1]),1,2,0,reserved);
+    }
+    for(const m of [layout.mine[side],layout.gemMine[side],layout.stoneMine[side]]){mark(m[0],m[1],2,2,1,blocked);mark(m[0],m[1],2,2,2,reserved);}
+    for(const i of reserveCells(layout.court[side]))reserved.add(i);
+    for(const i of layout.harbor[side].track)reserved.add(i);
+    for(const i of layout.evilGraph?.floorCells||[])reserved.add(i);
+    for(const i of street)reserved.add(i);
+    for(let i=0;i<cells.length;i++)if(cells[i]===ROCK||cells[i]===WATER||(i%W<MID)!==(side===0))blocked.add(i);
+    const cand=[];
+    for(let y=TY-1;y<TY+TH+5;y++)for(let x=2;x<W-3;x++){
+      const cx=x+1,cy=y+1,d=Math.hypot(cx-kx,cy-ky),rear=side?W-cx:cx;
+      if(rear>REAR+23||rear<5||d<6.5||d>25)continue;
+      let ok=true;for(let dy=-1;dy<=3;dy++)for(let dx=-1;dx<=2;dx++){const i=idx(x+dx,y+dy);
+        if(blocked.has(i)||(dx>=0&&dx<2&&dy>=0&&dy<3&&(reserved.has(i)||lane[i]<2.5)))ok=false;
+      }
+      if(!ok||terrain.mountain(cx,cy)>.18||terrain.beach(cx,cy)||riverDist(cx,cy)<4.5)continue;
+      let forest=0;for(let dy=-5;dy<=5;dy++)for(let dx=-5;dx<=5;dx++)if(inside(x+dx,y+dy)&&Math.hypot(dx-.5,dy-.5)<5&&cells[idx(x+dx,y+dy)]===TREE)forest++;
+      if(forest<7)continue;
+      cand.push({x,y,v:Math.abs(d-12)*.9+Math.abs(forest-28)*.11+r()*3});
+    }
+    cand.sort((a,b)=>a.v-b.v);
+    let chosen=null;
+    for(const {x,y} of cand){
+      const B=new Set(blocked);mark(x,y,2,2,0,B);
+      const track=new Set(),trial=new Uint8Array(cells),door=idx(x+1,y+2);
+      if(!carve(trial,[door],i=>street.has(i)||layout.mineTracks[side].includes(i)||lane[i]<1.6,B,track))continue;
+      for(let dy=-1;dy<=3;dy++)for(let dx=-1;dx<=2;dx++){const i=idx(x+dx,y+dy);if(trial[i]===TREE)trial[i]=OPEN;}
+      layout.plots[side].forestry=[[x,y]];layout.forestryTracks[side]=[...track];cells.set(trial);chosen=[x,y];break;
+    }
+    if(!chosen)throw new Error('No forestry plot seed '+seed+' side '+side);
+  }
+  layout.groves=layout.groves.filter(i=>cells[i]===TREE);
+}
+
 // Public layout callers get the same sites as makeMap, including terrain-dependent mines and towers.
 export function makeLayout(seed) {
   return makeMap(seed).layout;
@@ -724,7 +782,7 @@ function laneDist(L, x, y) {
 // Where each road, seen from Good's bank, first meets the river's outer bank: its bridge approach.
 const APPROACH = [YT, H / 2, H - YT].map(y => riverX(y) - bankHalf(y));
 function placeTowers(seed, layout, cells, lane, terrain) {
-  const placed = [], mines = [layout.mine, layout.gemMine, layout.stoneMine].flat().map(([x, y]) => [x + 1, y + 1]);
+  const mineTrack=new Set(layout.mineTracks.flat()), placed = [], mines = [layout.mine, layout.gemMine, layout.stoneMine].flat().map(([x, y]) => [x + 1, y + 1]);
   const near = (x, y, r, kind) => { for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (inside(x + i, y + j) && cells[idx(x + i, y + j)] === kind) return true; return false; };
   for (const side of [0, 1]) {
     const r = rng(sideSeed(seed, side) * 389 + 53), plots = [];
@@ -735,7 +793,7 @@ function placeTowers(seed, layout, cells, lane, terrain) {
         let best=null,score=Infinity;
         for(let y=H-20;y<H-2;y++)for(let x=1;x<W-1;x++){
           const cx=x+.5,cy=y+.5,i=idx(x,y),coast=terrain.shoreY(cx)-cy;
-          if((cx<MID)!==(side===0)||coast<1.0||coast>3.5||cells[i]===WATER||cells[i]===ROCK||blocked.has(i)||track.has(i)||lane[i]<1.3||riverDist(cx,cy)<4||placed.some(([px,py])=>Math.hypot(px-x,py-y)<4.8))continue;
+          if((cx<MID)!==(side===0)||coast<1.0||coast>3.5||cells[i]===WATER||cells[i]===ROCK||blocked.has(i)||track.has(i)||mineTrack.has(i)||lane[i]<1.3||riverDist(cx,cy)<4||placed.some(([px,py])=>Math.hypot(px-x,py-y)<4.8))continue;
           const d=Math.hypot(cx-(h.dock[0]+1.5),cy-(h.dock[1]+1));
           if(d>22||d<3.5)continue;
           const sc=d+Math.abs(coast-1.8)*1.3+r()*.8;
@@ -751,7 +809,7 @@ function placeTowers(seed, layout, cells, lane, terrain) {
       let best = null, bs = 1e9;
       for (let gy = 2; gy < H - 3; gy++) for (let gx = TOWN.edge + 3; gx < MID - 6; gx++) {
         const x = side ? W - 1 - gx : gx, y = side ? H - 1 - gy : gy, i = idx(x, y), cx = x + 0.5, cy = y + 0.5, own = laneDist(road, cx, cy);
-        if (own < 2.3 || own > 3.4 || lane[i] < 2.3 || cells[i] === WATER || cells[i] === ROCK) continue;
+        if (own < 2.3 || own > 3.4 || lane[i] < 2.3 || cells[i] === WATER || cells[i] === ROCK || mineTrack.has(i)) continue;
         if (riverDist(cx, cy) < 4 || standEdge(cx, cy) < 3) continue;
         if (CAMPS.some(c => Math.hypot(c.x - cx, c.y - cy) < 5.5 || (Math.abs(c.x - cx) < 2.5 && cy > Math.min(c.y, H / 2) - 1 && cy < Math.max(c.y, H / 2) + 1))) continue;
         if (mines.some(([mx, my]) => Math.hypot(mx - cx, my - cy) < 4.5) || placed.some(([px, py]) => Math.hypot(px - x, py - y) < 4)) continue;
@@ -812,33 +870,36 @@ function carve(cells, from, goal, blocked = new Set(), track = new Set()) {
 // valley, each with its mouth on open ground and a cleared track to the high road. Both sides are searched in the same
 // (mirrored) frame with the same dice, so the two towns' sites match. Then the range is dressed with crags to draw.
 function allocateResources(seed, layout, cells, lane, terrain) {
-  layout.gemMine = []; layout.stoneMine = []; layout.mountains = [];
+  layout.gemMine = []; layout.stoneMine = []; layout.mountains = []; layout.mineTracks=[[],[]]; layout.minePathCore=[[],[]]; layout.mineAprons=[[],[]];
   for (const side of [0, 1]) {
     const random = rng(seed * 107 + 237);
     const T = (x, y) => idx(side ? W - 1 - x : x, y); // mirrored east to west: both towns' mines are in the north
-    const chosen = [], blocked=new Set(), tracks=new Set();
+    const chosen = [], blocked=new Set(), tracks=new Set(), aprons=new Set();
     // Reserve the town's building lots; the rear mining tracks cannot tunnel
     // through a future building, or cross the other mine mouths.
     for(const [type,plots] of Object.entries(layout.plots[side])) for(const [x,y] of plots) {
       const b=BUILDINGS[type]; if(!b)continue;
       for(let dy=0;dy<b.h;dy++)for(let dx=0;dx<b.w;dx++)blocked.add(idx(x+dx,y+dy));
     }
-    const sites={mine:[REAR+16,TY-2],gemMine:[5,TY-4],stoneMine:[REAR-3,TY-4]};
+    const K=layout.plots[side].keep[0],gate=idx(side?K[0]+5:K[0]-3,Math.floor(layout.court[side].axis));
+    const sites={mine:[REAR+8,TY-6],gemMine:[4,TY+8],stoneMine:[REAR-4,TY-7]};
     const rr = rng(seed * 929 + 27);
     for(const k of Object.keys(sites)){sites[k][0]+=(rr()-.5)*5;sites[k][1]+=(rr()-.5)*3;}
     for (const kind of ['mine','gemMine', 'stoneMine']) {
       let best = null;
       for (let pass = 0; pass < 3 && !best; pass++) {
         let bs = Infinity;
-        for (let y = TY-10; y <= TY - 2; y++) for (let x = 3; x <= REAR+26; x++) {
-          if(kind==='gemMine' ? (x>10 || terrain.flank(side?W-x-1:x+1,y+1)<.6) : (x<11 || (kind==='mine'?x<REAR+6:x>REAR+4)))continue;
+        for (let y = (kind==='gemMine'?TY+1:TY-13); y <= (kind==='gemMine'?TY+13:TY-3); y++) for (let x = 2; x <= REAR+18; x++) {
+          if(kind==='gemMine' ? (x>9 || terrain.flank(side?W-x-1:x+1,y+1)<.7) : (x<11 || (kind==='mine'?x<REAR+4:x>REAR+2)))continue;
           const foot = [T(x, y), T(x + 1, y), T(x, y + 1), T(x + 1, y + 1)], front = [T(x, y + 2), T(x + 1, y + 2)], back = [T(x, y - 1), T(x + 1, y - 1)];
           if (foot.some(i => cells[i] === WATER || lane[i] < 2.2 || blocked.has(i)||tracks.has(i)) || front.some(i => cells[i] === WATER||blocked.has(i)) || back.some(i=>blocked.has(i)||tracks.has(i)||cells[i]===WATER||lane[i]<2.4)) continue;
           if (pass < 2 && back.some(i => cells[i] !== ROCK)) continue; // set into the rock face
           if (pass < 1 && Math.min(lane[front[0]], lane[front[1]]) > 65) continue;
-          if (pass === 2 && y + 0.5 < terrain.ridge(x + 1) - 1.5) continue; // never deep in the range
+          if (pass === 2 && kind!=='gemMine' && y + 0.5 < terrain.ridge(x + 1) - 3.5) continue; // never deep in the range
           if (chosen.some(([cx, cy]) => Math.hypot(x - cx, y - cy) < 7.5)) continue;
           if (CAMPS.some(c => Math.hypot(c.x - (side ? W - 1 - x : x) - 1, c.y - y - 1) < 7)) continue;
+          const apron=[];for(let dy=1;dy<=4;dy++)for(let dx=-1;dx<=2;dx++)if(!(dy===1&&(dx===0||dx===1)))apron.push(T(x+dx,y+dy));
+          if(apron.some(i=>blocked.has(i)||tracks.has(i)||cells[i]===WATER))continue;
           const rock = foot.filter(i => cells[i] === ROCK).length;
           const v = Math.abs(x + 1 - sites[kind][0]) + Math.abs(y + 1 - sites[kind][1]) + rock * .7 + random() * 3;
           if (v < bs) { bs = v; best = [x, y]; }
@@ -848,13 +909,34 @@ function allocateResources(seed, layout, cells, lane, terrain) {
       const [x, y] = best; chosen.push(best);
       const at = side ? [W - 2 - x, y] : [x, y];
       if(kind==='mine')layout.mine[side]=at;else layout[kind].push(at);
+      const prior=new Set(tracks);
       for (let dy = 0; dy <= 2; dy++) for (let dx = 0; dx <= 1; dx++) { const i = T(x + dx, y + dy); if (cells[i] !== WATER) cells[i] = OPEN; }
-      for (let dx = 0; dx <= 1; dx++) { const i = T(x + dx, y - 1); cells[i] = ROCK; blocked.add(i); for(let dy=0;dy<2;dy++)blocked.add(T(x+dx,y+dy)); tracks.add(T(x+dx,y+2)); } // the rock face over the mouth
-      if (!carve(cells, [T(x, y + 2), T(x + 1, y + 2)], i => lane[i] < 1.6,blocked,tracks)) throw new Error('No track to ' + kind + ', seed ' + seed);
-      terrain.flats.push([at[0] + 1, at[1] + 1, 1.25]);
-      for(const i of tracks)if(terrain.mountain(i%W+.5,Math.floor(i/W)+.5)>.25)terrain.flats.push([i%W+.5,Math.floor(i/W)+.5,.76]);
+      for (let dx = 0; dx <= 1; dx++) { const i = T(x + dx, y - 1); cells[i] = ROCK; blocked.add(i); for(let dy=0;dy<2;dy++)blocked.add(T(x+dx,y+dy)); } // the rock face over the mouth
+      // An obvious flat forecourt is kept clear from the first frame, not left hidden by decorative woods.
+      for(let dy=1;dy<=4;dy++)for(let dx=-1;dx<=2;dx++){
+        if(dy===1&&(dx===0||dx===1))continue;
+        const i=T(x+dx,y+dy); if(blocked.has(i)||cells[i]===WATER)continue;
+        cells[i]=OPEN;aprons.add(i);
+      }
+      if (!carve(cells, [T(x, y + 2), T(x + 1, y + 2)], i => i===gate||prior.has(i),blocked,tracks)) throw new Error('No rear track to ' + kind + ', seed ' + seed);
+      terrain.flats.push([at[0] + 1, at[1] + 1, 1.25],[at[0]+1,at[1]+3.12,1.85]);
+      for(const i of tracks)if(terrain.mountain(i%W+.5,Math.floor(i/W)+.5)>.25)terrain.flats.push([i%W+.5,Math.floor(i/W)+.5,.8]);
+      for(const i of aprons)tracks.add(i);
     }
+    // Clear shoulders for a generous dirt track. Keep hills and cliffs at the edges instead of turning
+    // the whole range into an artificial trench; never clear the rear face or a reserved footprint.
+    const corridor=new Set(tracks);
+    for(const i of tracks){
+      const x=i%W,y=i/W|0;
+      for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+        if(Math.abs(dx)+Math.abs(dy)>1||!inside(x+dx,y+dy))continue;
+        const j=idx(x+dx,y+dy);if(blocked.has(j)||cells[j]===WATER||cells[j]===ROCK)continue;
+        cells[j]=OPEN;corridor.add(j);
+      }
+    }
+    layout.mineTracks[side]=[...corridor];layout.minePathCore[side]=[...tracks].filter(i=>!aprons.has(i));layout.mineAprons[side]=[...aprons];
   }
+  layout.groves=layout.groves.filter(i=>cells[i]===TREE);
   // Crags to draw on the range inside the map: one on a jittered three-cell lattice wherever the rock runs deep
   // enough, never over a mine's mouth. Each: world centre x, y; variation seed; height; scale.
   const pr = rng(seed * 313 + 7), mouths = [...layout.mine,...layout.gemMine, ...layout.stoneMine].map(([x, y]) => [x + 1, y + 1]);

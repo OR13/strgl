@@ -390,6 +390,8 @@ export class View {
     const pick = (set, k) => set[Math.min(k, set.length - 1)];
     const flag = [['#aaa193', '#948a7c', '#71695f'], ['#77716c', '#655e59', '#4b4542']].map(l => l.map(hex)), courts = this.sim.layout.court;
     const yards=[keepYardCells(this.sim,0),keepYardCells(this.sim,1)]; const portTrack=new Set((map.layout.harbor||[]).flatMap(h=>h.track));
+    const mineTrack=new Set((map.layout.mineTracks||[]).flat()),mineCore=new Set((map.layout.minePathCore||[]).flat()),forestryTrack=new Set((map.layout.forestryTracks||[]).flat());
+    const mineHeads=[map.layout.mine,map.layout.gemMine,map.layout.stoneMine].flat().map(([x,y])=>[x+1,y+2.8]);
     const pixels = im.data, GW = W + PAD * 2, GH = H + PAD * 2;
     // Road distance is exact only near a road: one sample per tile first, and a tile more than 2.6 cells off every road
     // keeps that sample (it moves at most 0.71 within the tile and the wobble at most 0.47, while the widest road blending radius is 1.34).
@@ -520,6 +522,26 @@ export class View {
           }
           if(u>=0&&u<GARDEN.depth+.45&&v<GARDEN.walk*.8){c=mix(c,side?pick(mire,k):pick(gravel,k),.94);turf=200;}
 
+        }
+        // The rear resource tracks exist from the start: broad packed earth shoulders, broken verge
+        // following neighbouring path cells rather than painting each logical tile as a square.
+        if(x>=0&&x<W&&y>=0&&y<H){
+          const cell=idx(x|0,y|0),track=mineTrack.has(cell)?mineTrack:forestryTrack;
+          if(track.has(cell)&&!yards[evil?1:0].has(cell)){
+            const core=track===mineTrack?mineCore:forestryTrack;
+            const cx=x|0,cy=y|0;let dist=4;
+            for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){
+              if(!core.has(idx(cx+dx,cy+dy)))continue;
+              const gx=cx+dx+.5+.12*Math.sin((cx+dx)*.81+(cy+dy)*1.23),gy=cy+dy+.5+.12*Math.cos((cx+dx)*1.09-(cy+dy)*.58);
+              dist=Math.min(dist,Math.hypot(x-gx,y-gy));
+            }
+            if(track===mineTrack)for(const [mx,my]of mineHeads){const d=Math.hypot(x-mx,(y-my)*.85);dist=Math.min(dist,d*.58);}
+            const width=track===mineTrack?1.34:.67;
+            const edge=1-smooth(width-.40,width+.04,dist+detail*.10+broadNoise*.09);
+            const dirtTone=pick(evil?clay:dirt,k);
+            c=mix(c,dirtTone,edge*(.82+.13*q));if(q>.94&&edge>.65)c=mix(c,pick(evil?mire:gravel,k),.42);
+            if(edge>.42)turf=200;
+          }
         }
         if(x>=0&&x<W&&y>=0&&y<H&&portTrack.has(idx(x|0,y|0))){
           const edge=Math.min(x%1,1-x%1,y%1,1-y%1),amount=smooth(.005,.20,edge+detail*.055);
@@ -858,6 +880,7 @@ export class View {
     // Reserve the packed yards and their entrances from grass, deadfall and rock scatter.
     const map = this.sim.map;
     const reserved = new Uint8Array(this.sim.plotMask());
+    for(const i of [...(map.layout.mineTracks||[]).flat(),...(map.layout.forestryTracks||[]).flat()])reserved[i]=1;
     for(const i of map.layout.evilGraph?.floorCells||[])reserved[i]=1;
     for (let i = 0; i < reserved.length; i++) {
       if (standEdge(i % W + 0.5, Math.floor(i / W) + 0.5) < 0.8 || map.isle[i]) reserved[i] = 1;

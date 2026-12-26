@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim, WEAR, PAVE, SOLDIERS, MINING, TOWN_LOTS, DEFEND, WATCH } from '../src/sim.js';
 const Sim0 = Sim;
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, LABELS, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
-import { W, H, MID, REAR, idx, inside, COURT, courtCells, LANES, BRIDGES, bridgeOpen, OPEN_LANES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge } from '../src/map.js';
+import { W, H, MID, REAR, TY, idx, inside, COURT, courtCells, LANES, BRIDGES, bridgeOpen, OPEN_LANES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge } from '../src/map.js';
 import { WILD, HUNT, SPIT, KINDS, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
 import { SOCIAL, FIGHTERS } from '../src/social.js';
@@ -95,7 +95,7 @@ const tests = {
       assert.ok(island>=750&&arena>=30&&mountain>100&&sea>100);
       for(const s of [0,1]){
         for(const t in PLOTS) PLOTS[t].forEach((_,slot)=>{const [x,y]=g.plot(s,t,slot),d=BUILDINGS[t];for(let dy=0;dy<d.h;dy++)for(let dx=0;dx<d.w;dx++){const k=idx(x+dx,y+dy);assert.ok(!occupied.has(k)&&m.cells[k]===OPEN,'no overlap or blocked footprint');occupied.add(k);}});
-        for(const a of [g.layout.gemMine[s],g.layout.stoneMine[s]]){assert.ok(a&&a[1]<25,'rear mountain mine');}
+        assert.ok(g.layout.gemMine[s][1]<TY+14&&g.layout.stoneMine[s][1]<TY,'rear mountain mines');
       }
     }
   },
@@ -224,7 +224,7 @@ const tests = {
     for (const s of seen) for (const t of Object.keys(UNITS).filter(t=>UNITS[t].building&&!HEROES[t])) assert.ok(s.has(t), t);
   },
   'neutral camps pay rewards only on death, and only to a hero'(){
-    const g=new Sim({seed:4,human:0});assert.equal(g.camps.length,CAMPS.length);assert.equal(g.units.filter(u=>u.s===2).length,CAMPS.reduce((n,c)=>n+(c.type==='troll'?2:3),0));
+    const g=new Sim({seed:4,human:0});assert.equal(CAMPS.length,6);assert.equal(g.camps.length,CAMPS.length);assert.equal(g.units.filter(u=>u.s===2).length,CAMPS.reduce((n,c)=>n+(c.type==='troll'?2:3),0));
     const c=g.units.find(u=>u.type==='bandit'); const before=g.sides[0].gold,gems=g.sides[0].gems;
     g.hurt(c,c.hp+1,0);g.reap();assert.equal(c.hp,c.max);assert.equal(g.sides[0].gold,before); // not hero-origin: no wound, no reward
     g.hurt(c,c.hp-1,0,1,true);g.reap();assert.equal(g.sides[0].gold,before);assert.ok(g.units.includes(c)); // wounded pays nothing
@@ -271,8 +271,8 @@ const tests = {
     const g=new Sim({seed:3,human:0}),S=g.sides[0];g.waveAt=1e9;g.sides[1].gold=0;S.losses.melee=99;
     const b=g.place(0,'barracks',0,true);b.train='champion';const hero=g.spawn(0,'champion',b);b.train=null;
     const gold=S.gold,mine=g.camps.filter(c=>c.x<W/2);let paid=0,seen=new Set();
-    for(let i=0;i<240*20&&!mine.every(c=>c.cleared);i++){g.step();for(const e of g.events)if(e.type==='death'&&e.s===2){paid+=e.unit==='troll'?35:18;}g.events.length=0;if(hero.hp>0&&hero.rest)seen.add('rest');assert.ok(hero.hp>0,'hero died hunting at '+g.time);}
-    assert.ok(mine.every(c=>c.cleared),'hero did not clear both camps on their bank in 240s: '+mine.map(c=>c.cleared));assert.equal(paid,3*18+2*35);
+    for(let i=0;i<420*20&&!mine.every(c=>c.cleared);i++){g.step();for(const e of g.events)if(e.type==='death'&&e.s===2){paid+=e.unit==='troll'?35:18;}g.events.length=0;if(hero.hp>0&&hero.rest)seen.add('rest');assert.ok(hero.hp>0,'hero died hunting at '+g.time);}
+    assert.ok(mine.every(c=>c.cleared),'hero did not clear all camps on their bank in 420s: '+mine.map(c=>c.cleared));assert.equal(paid,6*18+2*35);
     assert.ok(g.camps.filter(c=>c.x>W/2).every(c=>!c.cleared),'a hero must not cross the river to hunt');
   },
   'a marching crowd surrounds its target and everyone gets to fight'(){
