@@ -2145,6 +2145,88 @@ export function drawAnimal(p, a, x, y, z, dir, t) {
   p.flat();
 }
 
+// Stable animals are persistent unmounted beasts, not mounted troop models or
+// farm livestock. Caller supplies interpolated world coordinates and ground Y;
+// animation only reads actual roaming and grazing state. Origin is at the feet,
+// with the same +z forward convention as every land model.
+const STABLE_COATS=Object.freeze([
+  ['#9b623f','#b47c53','#523729','#3d302b'], // bay
+  ['#c1b9a5','#e1d7c1','#8d8273','#5b524d'], // grey
+  ['#ac694c','#c18b61','#784836','#4f3830'], // chestnut
+  ['#624c3c','#8c6b50','#3a2d29','#322b2b'], // dark bay
+]);
+const BOAR_COATS=Object.freeze([
+  ['#514039','#6b4d3d','#2d2828','#58453d'],
+  ['#453738','#59443d','#292529','#4f3e3b'],
+  ['#665044','#80634c','#3a302d','#6f5545'],
+]);
+export function drawStableAnimal(p,a,x,y,z,dir,t){
+  if(a.kind!=='horse'&&a.kind!=='boar')return;
+  const horse=a.kind==='horse',id=(a.id||0)>>>0,phase=t*(horse?9:8)+id;
+  const walk=a.moving?Math.sin(phase):0;
+  const graze=a.peck?(.78+.22*Math.sin(t*3.6+id)):0;
+  const wag=Math.sin(t*(a.moving?5:2.7)+id)*.25;
+  const C=horse?STABLE_COATS[id%STABLE_COATS.length]:BOAR_COATS[id%BOAR_COATS.length];
+  const lift=a.moving?Math.abs(walk)*.026:0;
+  p.flash=0;p.at(x,y+lift,z,dir);
+  // Four separate limbs, diagonally phased in a trot. Low joint angles keep
+  // hooves close to the ground and no idle bob makes an animal levitate.
+  const lx=horse?.15:.205, lz=horse?.32:.31, hip=horse?.40:.26;
+  for(let j=0;j<4;j++){
+    const side=(j&1)?1:-1,front=j<2?1:-1,swing=side*front*walk*(horse?.34:.29);
+    p.bend(lx*side,hip,lz*front,swing);
+    p.box(0,-hip*.30,0,horse?.12:.16,hip*.66,horse?.12:.17,C[0])
+      .box(0,-hip*.72,0,horse?.095:.13,hip*.32,horse?.10:.15,C[2])
+      .box(0,-hip+.038,.028,horse?.135:.18,.076,horse?.16:.20,C[horse?3:2]);
+  }
+  p.flat();
+  if(horse){
+    // Full chest and rounded rump close into a single long silhouette.
+    p.put('blob',0,.57,-.03,.46,.37,.90,C[0])
+      .put('blob',0,.57,-.30,.45,.39,.40,C[0])
+      .put('blob',0,.61,.28,.42,.43,.39,C[1]);
+    p.put('blob',0,.68,-.06,.36,.16,.68,C[1]);
+    const headPitch=graze*1.27+.035*Math.sin(t*2.4+id);
+    p.bend(0,.64,.24,headPitch)
+      .box(0,.18,.105,.24,.48,.26,C[0],.43)
+      .put('blob',0,.38,.29,.24,.27,.35,C[1],.13)
+      .box(0,.31,.48,.19,.18,.25,C[0],.16)
+      .box(0,.27,.60,.17,.13,.07,C[3],.16);
+    for(const s of [-1,1]){
+      p.put('cone',s*.082,.56,.22,.075,.16,.085,C[2],-.12,0,-s*.16)
+        .box(s*.113,.414,.36,.026,.035,.042,'#312927');
+    }
+    if(id%3!==0)p.box(0,.392,.47,.075,.16,.045,'#e8d9c0',.18);
+    // Mane follows the bend of the neck; a stable tail, not a saddle/rider.
+    p.box(0,.23,-.02,.09,.44,.13,C[2],.43)
+      .box(0,.44,.10,.13,.17,.17,C[2],.22)
+      .box(0,.48,.30,.12,.09,.15,C[2]);
+    p.flat().bend(0,.65,-.45,-.35,0,wag)
+      .box(0,-.20,-.045,.10,.41,.12,C[2])
+      .box(0,-.37,-.07,.14,.18,.14,C[2]);
+  }else{
+    // A stocky dark war boar, distinct from the little rosy domestic pigs.
+    p.put('blob',0,.42,-.09,.67,.47,.86,C[0])
+      .put('blob',0,.49,.22,.73,.55,.53,C[1])
+      .put('blob',0,.40,-.35,.57,.43,.41,C[0]);
+    for(let j=0;j<5;j++)p.put('cone',0,.66+j*.035,-.39+j*.145,.13,.24,.14,C[2],-.30);
+    p.bend(0,.48,.38,graze*.54+.025*Math.sin(t*2.6+id))
+      .put('blob',0,-.01,.18,.47,.43,.45,C[0])
+      .put('blob',0,-.13,.39,.35,.25,.31,C[1])
+      .box(0,-.145,.535,.29,.13,.075,C[2]);
+    for(const s of [-1,1]){
+      p.put('cone',s*.17,.225,.12,.12,.23,.12,C[2],-.10,0,-s*.34)
+        .box(s*.198,.035,.33,.031,.044,.035,'#ad794e')
+        .box(s*.065,-.15,.578,.034,.028,.014,'#201d20')
+        .put('cone',s*.17,-.095,.45,.105,.29,.105,'#d7c7a2',.83,0,-s*.22);
+    }
+    p.flat().bend(0,.46,-.49,-.65,0,wag)
+      .box(0,-.065,-.04,.064,.16,.07,C[2])
+      .box(0,-.12,-.09,.072,.075,.115,C[2]);
+  }
+  p.flat();
+}
+
 // Town pets (sim.pets): Good dogs and cats, Evil wolves and bats. Origin at their feet, facing +z.
 export function drawPet(p, a, x, y, z, dir, t) {
   const go = a.moving ? Math.sin(t * 12 + a.id) : 0, wag = Math.sin(t * (a.state === 'nuzzle' ? 16 : 5) + a.id);
