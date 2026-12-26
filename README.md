@@ -6,6 +6,12 @@ A tiny pixel-art strategy game. Two autonomous towns, Good and Evil, gather, bui
 
 `npm start` then open http://localhost:8080. No install or build required.
 
+## The battlefield
+
+The longer seeded map has a stone forecourt on each side, civic streets that expand as buildings finish, and worker-worn dirt approaches to mines. Farms and hunting lodges remain near forest edges. Evil's rounded tribal settlements sit among giant fungal trees.
+
+When there is no camp to hunt, healthy heroes can challenge one another to a sanctioned one-on-one duel on the island in the river. While a hero waits there, ordinary waves fight units but cannot damage opposing buildings; normal siege resumes when the waiting state ends. A faction's first actual duel win unlocks its three god powers: Good's elven archers, blizzard shards and healing light, and Evil's goblin archers, meteor strike and raise dead. Each has its own long cooldown. Select a power beneath your health statue, then tap a valid battlefield target. No power targets the duelling island. The main menu's parchment Guide documents research, recruitment and heroes; purchases still happen at buildings.
+
 ## The war economy
 
 Both sides spend **food, gold, wood and gems**; a faction's counts are shown on its research screen. Farms produce food and support population; workers gather wood and gold, with small gem yields from mining. Neutral bandit and troll camps sit beside the roads and reward whoever clears them, which only a hero can do: creeps fight heroes and nothing else, ordinary soldiers, towers and battle magic neither target nor wound them, and between waves a healthy hero hunts the camps on their own bank. Research spends resources on an interconnected graph. Learned production research queues a paid construction site, built by workers; only complete buildings train their associated class, paying resources and training time.
