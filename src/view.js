@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
 import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
-import { W, H, MID, TREE, idx, rng, distToLane, riverX, riverHalf, BRIDGES, COURT, courtCells } from './map.js';
+import { W, H, MID, TREE, idx, rng, distToLane, riverX, riverHalf, BRIDGES, COURT, PIT, courtCells } from './map.js';
 import { GOOD, EVIL, RULES } from './data.js';
 import { dress } from './dress.js';
 import { shore } from './shore.js';
@@ -233,6 +233,12 @@ export class View {
           c = flag[evil ? 1 : 0][joint ? 2 : (Math.floor(brick) + row) & 1];
           turf = 128;
         }
+        const px = x - (courts[1].face - PIT.offset), py = y - courts[1].axis;
+        if (Math.abs(px) < PIT.radius && px*px + py*py < PIT.radius*PIT.radius &&
+            !pavement[idx(Math.floor(x), Math.floor(y))]) {
+          c = mix(sand[1], clay[0], .42 + .14 * broadNoise + .18 * q);
+          turf = 128;
+        }
         const offset = (j * gw + i) * 4;
         pixels[offset] = c[0]; pixels[offset + 1] = c[1]; pixels[offset + 2] = c[2]; pixels[offset + 3] = turf;
       }
@@ -349,6 +355,23 @@ export class View {
     shore(p, this.sim.map);
     // Each forecourt is marked out: banner poles at its mouth and by the gate, low stones along its edges.
     for (const [s, C] of this.sim.layout.court.entries()) {
+      if (s === 1) {
+        const dice = rng(this.sim.map.seed + 701);
+        for (let k = 0; k < 34; k++) {
+          const a = (k + .25*dice()) * Math.PI * 2 / 34;
+          if (Math.abs(Math.sin(a)) < .37) continue;
+          const radius = PIT.radius - .27 + .12*dice();
+          p.at(C.face - PIT.offset + radius*Math.cos(a), 0, C.axis + radius*Math.sin(a), -a);
+          p.box(0,.1,0,.32,.15+.18*dice(),.46+.13*dice(),dice()<.5?'#685959':'#4f4546');
+          if (k % 3 === 0) {
+            const height = .65 + .55*dice();
+            p.box(0,height/2,0,.13,height,.14,'#563a2e',.13);
+            p.put('cone',0,height,.06,.16,.31,.16,k%2?'#cab798':'#81563b');
+            if (k%2 === 0) p.glow(0,height+.16,.07,.1,.22,.1,'#ff982c');
+          }
+        }
+        continue;
+      }
       const at = (u, v) => p.at(C.face + C.dir * u, 0, C.axis + v), stone = s ? '#443a41' : '#8f93a0';
       for (const v of [-1, 1]) {
         for (const u of [3.6, 6.6, 9.6]) at(u, v * (COURT.half - 0.1)).box(0, 0.16, 0, 0.3, 0.32, 0.3, stone).box(0, 0.36, 0, 0.2, 0.1, 0.2, s ? '#5a4f55' : '#7d818f');

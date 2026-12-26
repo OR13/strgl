@@ -17,11 +17,45 @@ export const COURT = { depth: 13.5, half: 3.2 }; // the forecourt: open ground f
 export const TOWN = { edge: 28, apron: 2 }; // buildings stand west of x = edge (Good's frame); a door keeps this many cells clear before it
 
 // Reserve whole tiles at the fractional boundary of the drill square.
-export function* courtCells({ face, axis, dir }) {
+function* reserveCells({ face, axis, dir }) {
   for (let u = 0; u < COURT.depth; u++) {
     const x = Math.floor(face + dir * (u + 0.5));
     for (let y = Math.floor(axis - COURT.half); y <= Math.floor(axis + COURT.half); y++) yield idx(x, y);
   }
+}
+
+export const PIT = { offset: 7.5, radius: 3.5 };
+export function* courtCells(court) {
+  if (court.approach) yield* court.approach;
+  else yield* reserveCells(court);
+}
+
+// The stone lip and short entrance sills form one four-way loop. Join every
+// frontage touching the military reserve to it without paving the sand.
+function pitApproach(court, streets) {
+  const reserve = new Set(reserveCells(court)), stone = new Set();
+  const cx = court.face - PIT.offset;
+  for (const i of reserve) {
+    const x = i % W + .5, y = Math.floor(i / W) + .5;
+    const d = Math.hypot(x - cx, y - court.axis);
+    if (d >= PIT.radius - .8 && d <= PIT.radius + .2) stone.add(i);
+  }
+  const parent = new Map(), queue = [...stone];
+  for (let h = 0; h < queue.length; h++) {
+    const i = queue[h];
+    for (const j of [i-1,i+1,i-W,i+W]) {
+      if (!reserve.has(j) || stone.has(j) || parent.has(j)) continue;
+      parent.set(j,i);
+      queue.push(j);
+    }
+  }
+  function connect(i) {
+    while (parent.has(i) && !stone.has(i)) { stone.add(i); i = parent.get(i); }
+  }
+  connect(idx(court.face-1, Math.floor(court.axis)));
+  connect(idx(Math.floor(eastMouth[0]), Math.floor(eastMouth[1])));
+  for (const i of streets) for (const j of [i-1,i+1,i-W,i+W]) connect(j);
+  return [...stone];
 }
 
 const E = x => W - x; // measured from the east edge, where Evil's town stands
@@ -101,10 +135,13 @@ export function makeLayout(seed) {
   }
   const [A, B] = out, turn = ([x, y], w, h) => [W - x - w, H - y - h], dim = t => BUILDINGS[t];
   const evil = {}; for (const t in B.plots) evil[t] = B.plots[t].map(p => turn(p, dim(t).w, dim(t).h));
+  const evilCourt = { face: W - B.face, axis: H - B.axis, dir: -1 };
+  const evilStreets = B.streets.map(i => idx(W - 1 - i % W, H - 1 - Math.floor(i / W)));
+  evilCourt.approach = pitApproach(evilCourt, evilStreets);
   return { plots: [A.plots, evil], mine: [A.mine, turn(B.mine, 2, 2)], walk: [A.walk, B.walk],
-    court: [{ face: A.face, axis: A.axis, dir: 1 }, { face: W - B.face, axis: H - B.axis, dir: -1 }],
+    court: [{ face: A.face, axis: A.axis, dir: 1 }, evilCourt],
     groves: [...A.groves, ...B.groves.map(i => idx(W - 1 - i % W, H - 1 - ((i / W) | 0)))],
-    streets: [...A.streets, ...B.streets.map(i => idx(W - 1 - i % W, H - 1 - ((i / W) | 0)))] };
+    streets: [...A.streets, ...evilStreets] };
 }
 const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 // One town in Good's frame. south: its doors open toward +y here (Good); Evil's town is drawn with doors toward -y,
@@ -162,7 +199,7 @@ function tryLayout(r, ground, LD, south, otherColumn) {
   const kx = 4 + ((r() * 3) | 0), ky = 16 + ((r() * 3) | 0);
   if (!fits(kx, ky, 3, 3, 1, 0)) return null;
   const keep = put('keep', kx, ky), face = kx + 3, axis = ky + 1.5, kcx = kx + 1.5;
-  for (const cell of courtCells({ face, axis, dir: 1 })) occ[cell] = 2;
+  for (const cell of reserveCells({ face, axis, dir: 1 })) occ[cell] = 2;
   // One avenue crosses the square. Each cross street grows from that avenue
   // only as far as contiguous clear ground allows.
   const avenue = face + 9, paving = new Set();
@@ -181,11 +218,13 @@ function tryLayout(r, ground, LD, south, otherColumn) {
   for (let row = 2 + Math.floor(r()*4); row < H-2; row += 4) {
     if (!paving.has(idx(avenue,row))) continue;
     for (const dx of [-1,1]) {
+      const frontage = south ? row : row + (dx < 0 ? 1 : 0);
+      if (!paving.has(idx(avenue,frontage))) continue;
       for (let x = avenue+dx; x >= column && x < TOWN.edge; x += dx) {
-        if (!pave(x,row)) break;
+        if (!pave(x,frontage)) break;
       }
     }
-    for (let x = column; x < TOWN.edge; x += 4) lots.push({x,row});
+    for (let x = column; x < TOWN.edge; x += 4) lots.push({x,row: !south && x < avenue ? row+1 : row});
   }
   for (let i = lots.length-1; i > 0; i--) {
     const j = Math.floor(r()*(i+1));
@@ -195,7 +234,13 @@ function tryLayout(r, ground, LD, south, otherColumn) {
     const {w,h} = dim(type);
     for (const {x,row} of candidates) {
       const y = south ? row-h : row+1;
-      if (x+w > TOWN.edge || !paving.has(idx(x+(w>>1),row))) continue;
+      const frontageClear = left => paving.has(idx(left,row)) && paving.has(idx(left+w-1,row));
+      if (!south && !['mine','tower'].includes(type)) {
+        const offset = (row + x + type.length) % 2 ? 1 : -1;
+        const sx = x + offset;
+        if (sx >= 1 && sx+w <= TOWN.edge && frontageClear(sx) && fits(sx,y,w,h,1,lane)) return put(type,sx,y);
+      }
+      if ((!south && !frontageClear(x)) || x+w > TOWN.edge || !paving.has(idx(x+(w>>1),row))) continue;
       if (fits(x,y,w,h,1,lane)) return put(type,x,y);
     }
     return null;

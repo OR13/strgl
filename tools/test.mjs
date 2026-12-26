@@ -415,19 +415,30 @@ const tests = {
     assert.ok(mean(stat.farm)<mean(stat.hall)-.5&&med(stat.farm)<=3,'farms should keep to the forest edge');assert.ok(mean(stat.lodge)<=3.2&&mean(stat.lodge)<mean(stat.hall),'the lodge should stand at the forest edge');
     assert.ok(stat.farmCourt<=stat.farms*.05,'farms crowd the forecourt: '+stat.farmCourt);assert.ok(lodgeSpots.size>=24,'the lodge stood in only '+lodgeSpots.size+' places');
   },
-  'paved lots share rows and columns, and the first tower slots take the forward line'(){
+  'paved lots follow Good’s grid and stagger on Evil’s bank, with forward towers'(){
     for(let seed=1;seed<=32;seed++){
       const L=makeLayout(seed);
       for(const [side,plots] of L.plots.entries()){
+        const columns=new Set(),rows=new Set();
         const [bx,by]=plots.barracks[0],front=by+BUILDINGS.barracks.h;
         for(const [type,points] of Object.entries(plots)){
           if(['keep','farm','lodge'].includes(type))continue;
           const {w,h}=BUILDINGS[type];
           for(const [x,y] of points){
+            columns.add((x+w)%4); rows.add((y+h)%4);
+            if(side)continue;
             assert.equal(Math.abs((y+h-front)%4),0,type+' street row');
             const corner=side?x+w:x,base=side?bx+BUILDINGS.barracks.w:bx;
             assert.equal(Math.abs((corner-base)%4),0,type+' lot column');
           }
+        }
+        if(side){
+          assert.ok(columns.size>=2 && rows.size>=2,'Evil frontages stagger in both directions');
+          const court=[...courtCells(L.court[side])],streets=L.streets.filter(i=>i%W>MID);
+          const available=new Set([...court,...streets]),queue=[court[0]];
+          available.delete(queue[0]);
+          for(const i of queue)for(const j of [i-W,i+W,i-1,i+1])if(available.delete(j))queue.push(j);
+          assert.equal(available.size,0,'every planned street joins the fighting pit');
         }
         const depth=plots.tower.map(([x])=>side?W-x-1:x);
         assert.deepEqual(depth,[...depth].sort((a,b)=>b-a));
@@ -536,7 +547,7 @@ const tests = {
       assert.equal(g.streetLog.length,g.sides[0].laid+g.sides[1].laid);
     }
   },
-  async 'the terrain raster paves both forecourts; the street mask shows only worker-laid stone'(){
+  async 'the terrain raster draws the plaza and earthen fighting pit; street mask shows only worker-laid stone'(){
     const {View}=await import('../src/view.js'),sim=new Sim({seed:3});
     let raster;
     const view={sim,scene:{add(){}},burst(){}};
@@ -554,16 +565,29 @@ const tests = {
     for(let j=0;j<raster.height;j++)for(let i=0;i<raster.width;i++){
       const x=(i+.5)/scale-pad,y=(j+.5)/scale-pad;
       if(!inside(Math.floor(x),Math.floor(y)))continue;
-      if(!sim.layout.court.some(c=>{
+      if(!sim.layout.court.slice(0,1).some(c=>{
         const u=(x-c.face)*c.dir;return u>=0&&u<COURT.depth&&Math.abs(y-c.axis)<=COURT.half;
       }))continue;
       const offset=4*(j*raster.width+i);
       assert.equal(raster.data[offset+3],128,'permanent stone surface');
       shades.add(raster.data[offset]);
     }
-    assert.ok(shades.size>=6,'mortar and two flagstone shades on each bank');
+    assert.ok(shades.size>=3,'mortar and two flagstone shades on Good’s bank');
     const mask=view.pavement.mask, ground=view.ground, tex=view.streetTex;
     const court=new Set(sim.layout.court.flatMap(c=>[...courtCells(c)]));
+    const evil=sim.layout.court[1],px=evil.face-7.5,py=evil.axis;
+    const tiles=new Set(courtCells(evil)),queuePit=[[...tiles][0]],visited=new Set(queuePit);
+    for(const i of queuePit)for(const j of [i-W,i+W,i-1,i+1])if(tiles.has(j)&&!visited.has(j)){visited.add(j);queuePit.push(j);}
+    assert.equal(visited.size,tiles.size,'continuous pit rim and approaches');
+    for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++)if(Math.hypot(dx,dy)<=2){
+      assert.equal(mask[idx(Math.floor(px+dx),Math.floor(py+dy))],0,'open pit floor');
+      const o=4*(Math.floor((py+dy+pad)*scale)*raster.width+Math.floor((px+dx+pad)*scale));
+      assert.ok(raster.data[o]>raster.data[o+2] && raster.data[o+3]===128,'worn earth');
+    }
+    for(let a=0;a<360;a+=15){
+      const t=a*Math.PI/180;
+      assert.ok(tiles.has(idx(Math.floor(px+3.2*Math.cos(t)),Math.floor(py+3.2*Math.sin(t)))),'round stone lip');
+    }
     for(let i=0;i<mask.length;i++)assert.equal(mask[i],court.has(i)?255:0,'opening square only');
     // A finished building only queues its branch in the sim: nothing appears in the view until a tile is laid.
     const plot=Object.entries(sim.layout.plots[0]).find(([type,[[x,y]]])=>
