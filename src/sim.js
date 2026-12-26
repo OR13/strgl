@@ -221,7 +221,12 @@ export class Sim {
     const dice=[0,1,2,3,4,5].map(()=>this.rand());
     const roots=TECH_IDS.filter(k=>!TECH[k].req.length&&k!=='l1').map((k,i)=>[k,dice[i]+(['h1','m1','t1'].includes(k)?.4:0)]).sort((a,b)=>a[1]-b[1]).map(a=>a[0]);
     roots.unshift('l1');
-    const plan=[...roots,...TECH_IDS.filter(k=>!roots.includes(k))];
+    const rest=TECH_IDS.filter(k=>!roots.includes(k));
+    // The viable coastal branch must not wait behind every mutually exclusive late-game upgrade.
+    // Preserve military priority in aiTech; open fishing after the first town/economy steps.
+    const coast=['t7','n1','n2','n3','n4'], land=rest.filter(k=>!coast.includes(k));
+    const split=Math.min(4,land.length);
+    const plan=[...roots,...land.slice(0,split),...coast,...land.slice(split)];
     if (this.lean()<.5) { const i=plan.indexOf('h2'), j=plan.indexOf('a3'); [plan[i],plan[j]]=[plan[j],plan[i]]; } // which field arm this town leans to
     return plan;
   }
@@ -703,11 +708,13 @@ export class Sim {
 
   // Autonomous naval orders obey the same costs and access as the player's shipyard, and preserve land reserves.
   aiFleet(S){
-    if(S.muster||S.wants||!this.finished(S.s,'shipyard')||this.waveAt-this.time<15||this.naval.queue[S.s].length)return;
+    if(S.muster||!this.finished(S.s,'shipyard')||this.waveAt-this.time<12||this.naval.queue[S.s].length)return;
     for(const type of ['fishing','galley','shipping']){
       if(type==='shipping'&&!this.finished(S.s,'market'))continue;
       const st=this.naval.status(S.s,type);
-      if(st.available&&S.gold-(st.cost.gold||0)>=150&&S.wood-(st.cost.wood||0)>=95&&S.stone-(st.cost.stone||0)>=4){this.naval.order(S.s,type);break;}
+      const first=type==='fishing'&&!this.naval.ships.some(u=>u.s===S.s&&u.type==='fishing'&&u.hp>0);
+      const gold=Math.max(first?65:150,S.wants?.gold||0),wood=Math.max(first?45:95,S.wants?.wood||0);
+      if(st.available&&S.gold-(st.cost.gold||0)>=gold&&S.wood-(st.cost.wood||0)>=wood&&S.stone-(st.cost.stone||0)>=4){this.naval.order(S.s,type);break;}
     }
   }
 
@@ -799,6 +806,7 @@ export class Sim {
     this.assignMiners(S, workers);
 
     // 3. Train.
+    if(s!==this.human&&!guard)this.aiFleet(S);
     const planned = S.s===this.human ? null : S.plan.find(id=>['ready','saving'].includes(this.techState(s,id))&&(!TECH[id].group||this.aiPick(s,TECH[id].group)===id));
     const reserve = guard ? {} : S.wants || (planned ? TECH[planned].cost : S.tech.size<TECH_IDS.length ? {gold:70,wood:35} : {}); // mustering: soldiers before savings
     const spare = (c,type) => canPay(S,c) && (type==='worker' || HEROES[type] || this.time<40 || (S.gold-(reserve.gold||0)>=c.gold && S.wood-(reserve.wood||0)>=c.wood));

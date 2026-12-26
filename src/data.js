@@ -288,4 +288,4 @@ export const reqOk = (has, r) => Array.isArray(r) ? r.some(has) : has(r); // has
 // The option of the same group a town already owns, which forfeits `id`; null when `id` is free to take.
 export const rival = (owned, id) => { const g = TECH[id] && TECH[id].group; return g ? Object.keys(GROUPS[g].options).find(o => o !== id && owned.has(o)) || null : null; };
 export const TECH_IDS = Object.keys(TECH);
-export const HOTKEYS = { a1:'Q',h1:'W',t1:'E',m1:'R',a2:'A',h2:'S',t2:'D',m2:'F',a3:'Z',h3:'X',t3:'C',m3:'V',c1:'1',c2:'2',l1:'T',m4:'G',t4:'H',t5:'Y',t6:'J',h4:'U',t7:'K' };
+export const HOTKEYS = { a1:'Q',h1:'W',t1:'E',m1:'R',a2:'A',h2:'S',t2:'D',m2:'F',a3:'Z',h3:'X',t3:'C',m3:'V',c1:'1',c2:'2',l1:'T',m4:'G',t4:'H',t5:'Y',t6:'J',h4:'U',t7:'K',n1:'3',n2:'4',n3:'5',n4:'6' };
