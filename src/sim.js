@@ -28,6 +28,63 @@ export const WATCH = { front: 2.2, gap: 0.92, files: 3, ranks: 9, spill: 2.6 };
 // walked. fade, bare: share and flat amount regrown each second. tread: wear at which a cell counts as path, then road.
 // pave: seconds of road-level traffic, net of quiet spells, after which a cell is laid with cobbles that stay for good.
 export const WEAR = { res: 2, gain: 0.12, fade: 0.0035, bare: 0.0004, tread: [0.28, 0.6], pave: 90 }; // fade: worn tracks linger a while after the traffic stops, then grass over
+// Farm trampling is purely visual; unlike soldier tread it cannot change
+// pathfinding, harvest output, or lay roads. Sample actual grazing/walking
+// positions sparsely and keep a bounded set of gradually recovering patches.
+export const PASTURE_WEAR = { res:3, sample:.25, refresh:1, fade:.004, bare:.0009, cells:3200, manure:96, manureLife:100 };
+export class PastureWear {
+  constructor(){
+    this.bytes=new Uint8Array(W*H*PASTURE_WEAR.res**2);
+    this.patches=new Map();this.drops=[];this.clock=0;this.refresh=0;this.rev=0;
+  }
+  tick(sim,dt){
+    const C=PASTURE_WEAR,K=C.res,WW=W*K;
+    if((this.clock+=dt)<C.sample-1e-8)return;
+    const elapsed=this.clock;this.clock=0;
+    const plots=sim.plotMask();
+    const legal=(x,z)=>{
+      if(x<0||z<0||x>=W||z>=H)return false;
+      const i=idx(x|0,z|0);return !plots[i]&&!sim.street[i]&&sim.open(x|0,z|0);
+    };
+    for(const a of sim.animals){
+      if(a.hp===0||!legal(a.x,a.y))continue;
+      const graze=!a.moving&&a.wait>0&&a.peck;
+      if(!graze&&!a.moving)continue;
+      const pig=a.kind==='pig',r=graze?(pig?.62:.43):(pig?.37:.27);
+      const cx=a.x+(graze?Math.sin(a.dir)*.14:0),cz=a.y+(graze?Math.cos(a.dir)*.14:0);
+      const gain=(graze?(pig?.31:.26):(pig?.13:.08))*elapsed;
+      for(let j=Math.floor((cz-r)*K);j<=Math.floor((cz+r)*K);j++)for(let i=Math.floor((cx-r)*K);i<=Math.floor((cx+r)*K);i++){
+        const x=(i+.5)/K,z=(j+.5)/K,d=Math.hypot(x-cx,z-cz);
+        if(d>=r||!legal(x,z))continue;
+        const key=j*WW+i,old=this.patches.get(key)||0;
+        if(!old&&this.patches.size>=C.cells)continue;
+        const weight=(1-d/r)**.72;
+        this.patches.set(key,Math.min(1,old+gain*weight*(1-old*.65)));
+      }
+      // An accumulating meal produces a small deposit at the actual animal,
+      // on an independent deterministic cycle. Never add a free resource.
+      if(graze){
+        a.grazed=(a.grazed||0)+elapsed;
+        const target=5+(a.id*7%11)*.48;
+        if(a.grazed>=target){
+          a.grazed-=target;
+          if(this.drops.length>=C.manure)this.drops.shift();
+          this.drops.push({x:a.x,z:a.y,s:a.s,kind:a.kind,id:a.id,at:sim.time,life:C.manureLife});
+        }
+      }
+    }
+    if((this.refresh+=elapsed)<C.refresh-1e-8)return;
+    const span=this.refresh;this.refresh=0;let changed=false;
+    for(const [cell,val] of this.patches){
+      const x=(cell%WW+.5)/K,z=((cell/WW|0)+.5)/K;
+      const v=legal(x,z)?Math.max(0,val-(val*C.fade+C.bare)*span):0;
+      const px=v>.002?Math.round(v*255):0;if(this.bytes[cell]!==px){this.bytes[cell]=px;changed=true;}
+      if(v>.002)this.patches.set(cell,v);else {this.patches.delete(cell);this.bytes[cell]=0;}
+    }
+    this.drops=this.drops.filter(d=>sim.time-d.at<d.life&&legal(d.x,d.z));
+    if(changed)this.rev++;
+  }
+}
 // Stone streets are laid by hand, one tile at a time, outward from the civic square toward each finished building's
 // door. secs: labour per tile, hammering; beat: seconds between hammer blows; keep: gatherers that must stay on the
 // gold and wood after the crew is taken; giveUp, rest: a crew that cannot reach its tile goes back to gathering for a
@@ -74,7 +131,7 @@ export class Sim {
     this.wood = new Map(); this.stumps = new Map(); this.saplings = new Map(); this.forestRev = 0;                          // lumber left per tree cell
     this.wear = new Float32Array(W * H * WEAR.res * WEAR.res); this.tread = new Uint8Array(W * H); this.paved = new Uint8Array(W * H); this.paveAge = new Uint16Array(W * H); this.wearRev = 0; this.wearT = 0; this.wfields = new Map();
     this.erand = rng(seed * 53 + 411); // errands roll their own dice
-    this.animals = []; this.arand = rng(seed * 31 + 977); // farm animals wander on their own dice, so they never change a battle
+    this.animals = []; this.pasture=new PastureWear(); this.arand = rng(seed * 31 + 977); // farm animals wander on their own dice, so they never change a battle
     this.fields = new Map(); this.waveAt = R.waveFirst; this.waveNo = 0;
     this.social = new Social(this, seed); // friendships and feuds, on their own dice (see social.js)
     this.pets = new Pets(this, seed);     // dogs and cats, wolves and bats, on their own dice (see pets.js)
@@ -754,7 +811,7 @@ export class Sim {
     this.separate(); this.stepWear(dt);
     for (const b of this.buildings) if (b.hp > 0) this.stepBuilding(b, dt);
     this.stepShots(dt); this.stepFires(dt); this.naval.step(dt); this.stepForest(dt);
-    this.reap(); this.stepAnimals(dt); this.pets.step(dt); this.civ.step(dt);
+    this.reap(); this.stepAnimals(dt); this.pasture.tick(this,dt); this.pets.step(dt); this.civ.step(dt);
     if (this.wild) this.wild.step(dt);
   }
 

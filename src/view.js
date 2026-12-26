@@ -12,7 +12,7 @@ import { GOOD, EVIL, RULES } from './data.js';
 import { dress } from './dress.js';
 import { shore, shoreProfile, marshProfile, marshBank, swampCoast } from './shore.js';
 import * as WX from './weather.js';
-import { WEAR } from './sim.js';
+import { WEAR, PASTURE_WEAR } from './sim.js';
 import { NAVAL } from './naval.js';
 
 // The stone street mask is the simulation's: the civic squares from the start, then only tiles a worker has
@@ -966,11 +966,14 @@ export class View {
     const R = WEAR.res, lin = h => new THREE.Color(h);
     this.wearPx = new Uint8Array(W * R * H * R); this.wearRev = -1;
     this.wearTex?.dispose(); this.wearTex = new THREE.DataTexture(this.wearPx, W * R, H * R, THREE.RedFormat); this.wearTex.magFilter = this.wearTex.minFilter = THREE.LinearFilter; this.wearTex.needsUpdate = true;
+    this.pastureTex?.dispose();
+    this.pastureTex=new THREE.DataTexture(this.sim.pasture.bytes,W*PASTURE_WEAR.res,H*PASTURE_WEAR.res,THREE.RedFormat);
+    this.pastureTex.magFilter=this.pastureTex.minFilter=THREE.LinearFilter;this.pastureTex.needsUpdate=true;this.pastureRev=this.sim.pasture.rev;
     const mat = new THREE.MeshLambertMaterial({ map: tex }), wearTex = this.wearTex;
     mat.onBeforeCompile = sh => {
-      Object.assign(sh.uniforms, { streetMap: { value: this.streetTex }, streetSoft:{value:this.streetSoft}, wearMap: { value: wearTex }, wearA: { value: [lin('#7f9a4c'), lin('#6b5349')] }, wearB: { value: [lin('#a37c4e'), lin('#7a5146')] }, wearC: { value: [lin('#8a6538'), lin('#62403a')] }, cobA: { value: [lin('#9a958a'), lin('#5b5357')] }, cobB: { value: [lin('#b3ab98'), lin('#6e6266')] }, cobM: { value: [lin('#6d6658'), lin('#3a3236')] } });
+      Object.assign(sh.uniforms, { streetMap: { value: this.streetTex }, streetSoft:{value:this.streetSoft}, wearMap: { value: wearTex }, pastureMap:{value:this.pastureTex}, wearA: { value: [lin('#7f9a4c'), lin('#6b5349')] }, wearB: { value: [lin('#a37c4e'), lin('#7a5146')] }, wearC: { value: [lin('#8a6538'), lin('#62403a')] }, cobA: { value: [lin('#9a958a'), lin('#5b5357')] }, cobB: { value: [lin('#b3ab98'), lin('#6e6266')] }, cobM: { value: [lin('#6d6658'), lin('#3a3236')] } });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWear = (modelMatrix * vec4(transformed, 1.)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear; uniform sampler2D wearMap, streetMap, streetSoft; uniform vec3 wearA[2], wearB[2], wearC[2], cobA[2], cobB[2], cobM[2];').replace('#include <map_fragment>', `#include <map_fragment>
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear; uniform sampler2D wearMap, streetMap, streetSoft, pastureMap; uniform vec3 wearA[2], wearB[2], wearC[2], cobA[2], cobB[2], cobM[2];').replace('#include <map_fragment>', `#include <map_fragment>
         { vec2 wuv = vWear.xz / vec2(${W}., ${H}.);
           if (wuv.x > 0. && wuv.x < 1. && wuv.y > 0. && wuv.y < 1. && vWear.y > -.2) {
             float n = fract(sin(dot(floor(vWear.xz * 8.), vec2(12.9898, 78.233))) * 43758.5453);
@@ -1070,6 +1073,18 @@ export class View {
               diffuseColor.rgb=mix(diffuseColor.rgb,paved,gardenClip*civicClip*gardenWeather);
             } else {
               float w = texture2D(wearMap, wuv).r;
+              float eaten=texture2D(pastureMap,wuv).r;
+              // Dry roots and fine chicken scratches vs dark pig-churned mud.
+              // The rounded kernel and bilinear sample keep edges organic.
+              if(eaten>.001){
+                float dry=smoothstep(.025,.27,eaten+(n-.5)*.04);
+                float bare=smoothstep(.14,.72,eaten+(n-.5)*.06);
+                vec3 scratch=mix(wearA[0],wearB[0],.46+.35*n);
+                vec3 root=mix(wearB[1]*.77,wearC[1]*.68,.36+.52*n);
+                vec3 picked=mix(scratch,root,e);
+                diffuseColor.rgb=mix(diffuseColor.rgb,picked,dry*.64);
+                diffuseColor.rgb=mix(diffuseColor.rgb,mix(wearB[0],root,e),bare*.89);
+              }
               if (diffuseColor.a > .9 && w > .05 + n * .18) diffuseColor.rgb = mix(wearA[0], wearA[1], e);
               if (diffuseColor.a > .9 && w > .18 + n * .42) diffuseColor.rgb = mix(wearB[0], wearB[1], e);
               if (diffuseColor.a > .6 && w > .68 + n * .5) diffuseColor.rgb = mix(wearC[0], wearC[1], e);
@@ -1858,6 +1873,7 @@ export class View {
       this.wearRev = sim.wearRev; wearTexels(sim.wear, this.wearPx);
       this.wearTex.needsUpdate = true;
     }
+    if(sim.pasture.rev!==this.pastureRev){this.pastureRev=sim.pasture.rev;this.pastureTex.needsUpdate=true;}
     const lamps = this.flashes.map(f => ({ ...f, power: f.power * (1 - f.age / f.life) }));
     // Living saplings are the only dynamic nursery plants out in the woods. Exact cell
     // position matches the mature tree's original seeded offset; height grows continuously.
@@ -1917,10 +1933,28 @@ export class View {
     for (const S of sim.sides) for (const b of sim.butts(S.s)) p.at(b.x, 0, b.y, S.s ? 0.9 : -0.9).box(0, 0.4, -0.12, 0.09, 0.8, 0.09, '#6b432a', 0.25).put('drum', 0, 0.72, 0, 0.72, 0.14, 0.72, '#d8c08a', Math.PI / 2).put('drum', 0, 0.72, 0.05, 0.46, 0.08, 0.46, S.s ? '#a33326' : '#2f5fa8', Math.PI / 2).put('drum', 0, 0.72, 0.08, 0.18, 0.06, 0.18, '#f6f1e2', Math.PI / 2);
     // Neutral camp remnants persist after the defenders are defeated.
     for(const c of sim.camps){p.at(c.x,0,c.y).box(0,.10,0,.72,.18,.72,'#514138').box(.65,.33,-.5,.76,.64,.65,'#69503a').put('pyr',.65,.86,-.5,.94,.48,.82,'#815740');if(!c.cleared)p.glow(0,.28,0,.23,.36,.23,'#ffad46');}
+    // Tiny actual animal deposits settle into the soil, shrinking as they weather.
+    // No static manure scatter or broad circular pads.
+    for(const d of sim.pasture.drops){
+      const remain=1-(sim.time-d.at)/d.life;if(remain<=0)continue;
+      const q=Math.min(1,remain*2.8),z=groundY(sim.map.terrain,d.x,d.z);
+      p.at(d.x,z+.012,d.z,d.id*1.618,q);
+      if(d.kind==='pig')p.put('blob',-.022,.035,0,.13,.07,.11,'#514035').put('blob',.037,.030,.03,.085,.06,.08,'#675039');
+      else p.put('flat',0,.01,0,.078,.012,.061,'#695b42').put('flat',-.018,.017,.012,.037,.009,.031,'#c0b59a');
+    }
     // Farm animals
     for (const a of sim.animals) {
       const x = lerp(a.px, a.x, alpha), z = lerp(a.py, a.y, alpha); let turn = a.dir - (a.face ??= a.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); a.face += turn * Math.min(1, dt * 8);
       drawAnimal(p, a, x, 0, z, a.face, t);
+      if(a.peck&&!a.moving&&a.wait>0){
+        const pig=a.kind==='pig',pulse=Math.max(0,Math.sin(t*(pig?3:9)+a.id));
+        // Two small flecks lift only while the snout/beak is actually at work.
+        if(pulse>.42){const h=(1-pulse)*.11;
+          p.at(x,groundY(sim.map.terrain,x,z)+.025,z,a.face);
+          p.box(-.06,h,pig?.22:.10,pig?.055:.026,.022,pig?.046:.027,pig?'#6d5446':'#ad9869',.12)
+            .box(.055,h*.75,pig?.25:.12,.031,.019,.034,pig?'#43392f':'#c2a572',.24);
+        }
+      }
     }
     // Town pets
     for (const a of sim.pets.list) {
