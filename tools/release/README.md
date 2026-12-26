@@ -16,3 +16,5 @@ After one passing unit run, preflight schedules browser-test, browser-townlife, 
 Run all 21 browser jobs against the final combined candidate after research, menu options, pet and weather integration. Both device profiles must pass keep picking, radial purchase, pause, overview, resume and layout checks.
 
 Preflight also checks every newly reachable outgoing commit tree, not only the tip and deployed artifact. This catches private files added and later deleted. Findings are classified without printing paths or contents.
+
+The CPU-only deterministic unit suite runs concurrently with at most two isolated browser workers. Every required result must pass before publication; independent evidence is retained even on a failed check.

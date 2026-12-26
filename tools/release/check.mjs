@@ -67,14 +67,14 @@ async function preflight(base,out){
     execFileSync('tar',['-xf','-','-C',snapshot],{input:archive});
     let playwrightVersion='unknown';try{playwrightVersion=createRequire(import.meta.url)('playwright/package.json').version}catch{}
     const build=browserBuild(),config={candidate,base,node:process.version,platform:process.platform,arch:process.arch,playwrightVersion,build,paths:sha256(JSON.stringify([process.env.NODE_PATH,process.env.PLAYWRIGHT_BROWSERS_PATH,process.env.STRGL_CHROME_CHANNEL,process.env.STRGL_ANGLE,process.env.STRGL_GPU])),gateVersion:3};
-    const unit=await cachedRun(snapshot,sha256(JSON.stringify({...config,job:'unit'})),['tools/test.mjs'],path.join(dir,'unit'),'unit',build);
-    const jobs=matrix(),browser=[];
-    if(unit.passed){let cursor=0,problem=null;
-      async function worker(){while(!problem&&!stopped&&cursor<jobs.length){const j=jobs[cursor++],jobDir=path.join(dir,j.suite,j.device);try{const key=sha256(JSON.stringify({...config,...j}));const result=await cachedRun(snapshot,key,[`tools/${j.suite}.mjs`,'0'],jobDir,j.device,build,{STRGL_ONLY:j.device,STRGL_PART:'',STRGL_PREVIEWS:path.join(jobDir,'previews'),STRGL_SHOTS:path.join(jobDir,'shots')});browser.push({...j,...result});}catch(e){problem=e;stopAll();}}}
-      // Distinct frozen-snapshot device jobs use isolated ephemeral ports and receipts.
-      // Keep the GPU load bounded to at most two browser workers.
-      await Promise.all([worker(),worker()]); if(problem)throw problem;
-    }
+    const jobs=matrix(),browser=[];let cursor=0,problem=null,unit;
+    // CPU-only deterministic unit suite overlaps the two isolated browser workers.
+    // A failed suite still blocks publication; retaining the independent evidence avoids idle rechecks.
+    const unitRun=cachedRun(snapshot,sha256(JSON.stringify({...config,job:'unit'})),['tools/test.mjs'],path.join(dir,'unit'),'unit',build)
+      .then(result=>{unit=result;}).catch(e=>{problem=e;stopAll();});
+    async function worker(){while(!problem&&!stopped&&cursor<jobs.length){const j=jobs[cursor++],jobDir=path.join(dir,j.suite,j.device);try{const key=sha256(JSON.stringify({...config,...j}));const result=await cachedRun(snapshot,key,[`tools/${j.suite}.mjs`,'0'],jobDir,j.device,build,{STRGL_ONLY:j.device,STRGL_PART:'',STRGL_PREVIEWS:path.join(jobDir,'previews'),STRGL_SHOTS:path.join(jobDir,'shots')});browser.push({...j,...result});}catch(e){problem=e;stopAll();}}}
+    // Keep GPU load bounded to at most two browsers; wait for every exact candidate receipt.
+    await Promise.all([unitRun,worker(),worker()]); if(problem)throw problem;
     clean();if(head()!==candidate)throw new Error('candidate changed while running (frozen snapshot results retained)');
     const passed=!stopped&&unit.passed&&browser.length===jobs.length&&browser.every(j=>j.passed);
     const receipt={schema:2,base,candidate,changed:delta,selected,config,unit,browser,manifest:m.files,version:m.version,node:process.version,passed};
