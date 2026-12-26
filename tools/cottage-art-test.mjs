@@ -11,7 +11,7 @@ function inspect(b){
    return Math.abs(scale.x-D.doorWidth)<1e-5&&Math.abs(scale.y-D.doorHeight)<1e-5&&Math.abs(p.x-cx)<1e-5&&p.z>cz&&p.z<cz+b.h/2;
  });assert(front,'adult opening centred on its actual south entrance');
  const roof=parts.filter(({m})=>m.elements[13]>D.eave+.12).map(({k,m})=>[k,...m.elements.map(n=>Math.round(n*1000))]);
- const goodLeaves=new Set(['3b602f','568039','82a44b']),evilLeaves=new Set(['4f543a','606047','76734b']);
+ const goodLeaves=new Set(['3b602f','568039','82a44b']),evilLeaves=new Set(['5e573b','77734c','8e8154']);
  const leaves=parts.filter(o=>o.k==='blob'&&(b.s?evilLeaves:goodLeaves).has(o.c));
  assert(parts.length<=80,'bounded model even at maximum seeded detail');
  if(!b.s){

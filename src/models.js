@@ -1830,7 +1830,7 @@ function home(p,b,t,lit,win) {
   // Narrow plots keep the frontal adult doorway free. Stable seed determines
   // height, side, and color, never animation time or simulation random state.
   const vine=(blight=false)=>{
-    const leaves=blight?['#4f543a','#606047','#76734b']:['#3b602f','#568039','#82a44b'];
+    const leaves=blight?['#5e573b','#77734c','#8e8154']:['#3b602f','#568039','#82a44b'];
     const stem=blight?'#5d4d38':'#59492f',d=side;
     const lowZ=wallD*[.31,.12,-.10,.22][k2];
     const n=4+(k4&1),reach=(blight?.68:.88)+(k2%3)*.045;
@@ -1845,12 +1845,20 @@ function home(p,b,t,lit,win) {
         p.box(x,y,pz-.025,.034,.23,.033,stem,0,0,Math.sin(i+k1)*.18)
           .put('blob',x,y+.045,pz,.20,.22,.125,leaves[(i+k2)%3],0,0,(i%2?1:-1)*.18)
           .put('blob',x-d*.075,y-.02,pz,.16,.14,.115,leaves[(i+k2+1)%3]);
+      }else if(blight){
+        // Blighted vines cling to the exposed timber entrance post rather than
+        // hiding behind the elliptical hide wall. Dull olive/moss gives the
+        // Evil hut a readable material detail without healthy emerald ivy.
+        const x=d*Math.min(width*.5-.079,dw*.5+.115+Math.sin(i*.8+k2)*.022),
+          pz=Math.min(depth*.5-.070,front+.080);
+        p.box(x,y,pz-.022,.028,.21,.03,stem,0,0,Math.sin(i+k1)*.18)
+          .put('blob',x,y+.045,pz,.135,.21,.115,leaves[(i+k2)%3])
+          .put('blob',x+d*.016,y-.035,pz,.123,.14,.115,leaves[(i+k2+1)%3]);
       }else{
-        const wallX=d*(wallW*.5*(blight?Math.sqrt(Math.max(.25,1-(z/(wallD*.5))**2)):1)+.024);
-        p.box(wallX,y,z,.025,.21,.035,stem,(z-prevZ)*3);
-        const x=d*Math.min(width*.5-(blight?.061:.071),Math.abs(wallX)+.013);
-        p.put('blob',x,y+.04,z,blight?.105:.14,blight?.18:.22,blight?.15:.21,leaves[(i+k2)%3],0,0,(i%2?1:-1)*.23)
-         .put('blob',x,y-.035,z+(i%2?.065:-.055),blight?.09:.13,blight?.10:.14,blight?.12:.17,leaves[(i+k2+1)%3]);
+        const x=d*Math.min(width*.5-.071,wallW*.5+.037);
+        p.box(d*(wallW*.5+.024),y,z,.025,.21,.035,stem,(z-prevZ)*3);
+        p.put('blob',x,y+.04,z,.14,.22,.21,leaves[(i+k2)%3],0,0,(i%2?1:-1)*.23)
+         .put('blob',x,y-.035,z+(i%2?.065:-.055),.13,.14,.17,leaves[(i+k2+1)%3]);
       }
       prevZ=z;
     }
@@ -2016,8 +2024,16 @@ function home(p,b,t,lit,win) {
   p.box(0,.10+dh*.5,front+.04,dw+.085,dh+.06,.075,'#422a28')
     .box(0,.10+dh*.5,front+.088,dw,dh,.03,'#1b1518')
     .box(side*(dw*.5+.022),.57,front+.09,.07,.98,.032,'#842c29');
-  for(const j of [-1,1])p.box(j*(dw*.5+.045),.57,front+.06,.045,1.02,.055,cord);
-  p.box(0,1.10,front+.07,dw+.10,.065,.07,'#9b653d');
+  for(const j of [-1,1]){
+    const post=j*(dw*.5+.066),pz=Math.min(depth*.5-.047,front+.077);
+    // Two rough timber posts and low fitted stone shoulders give the
+    // otherwise dark slit of doorway a visibly built, grounded threshold.
+    p.box(post,.58,pz,.105,.98,.085,'#927252')
+      .box(post,.83,pz+.025,.11,.055,.05,cord)
+      .box(post,.29,pz,.125,.18,.11,'#807063');
+    p.put('blob',post+j*.014,.095,pz,.16,.18,.13,'#908072');
+  }
+  p.box(0,1.10,front+.07,dw+.14,.085,.085,'#9b7852');
   p.put('blob',0,1.14,front+.095,.12,.10,.07,bone);
   for(const r of [-.5,.5])p.box(rx,ridge+.055,rz,.035,.26+(r>0?.035:0),.035,cord,r*.7,0,r);
   p.glow(rx,ridge-.015,rz,.10,.04,.09,'#ff6a1c');
