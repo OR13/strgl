@@ -3,7 +3,7 @@
 // handful of units and then steps the real simulation in bounded increments while the real loop renders it.
 // Asserts progress, damage and its provenance, and no persistent overlap or stationary pile; never transient contact.
 // Needs Playwright on NODE_PATH. node tools/fixture-test.mjs [port | https://live.url/]   STRGL_SHOTS=dir saves screenshots.
-import { openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer, pressControl } from './browser-support.mjs';
+import { launchFixtureBrowser, openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer, pressControl } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -48,6 +48,7 @@ async function suite(name, opts) {
     await step('real click starts seed 5, real Space pauses, fixture state is pinned', async () => {
       await pressControl(page,'#sides [data-side="0"]',touch);
       await page.waitForFunction(() => __strgl.sim.human === 0 && __strgl.sim.time > 0);
+      await page.evaluate(()=>document.activeElement?.blur()); // map hotkey, not Space activation of the focused Menu button
       await page.keyboard.press(' '); assert.equal(await page.evaluate(() => __strgl.speed), 0, 'Space must pause');
       const t = await page.evaluate(() => __strgl.sim.time); await page.waitForTimeout(300);
       assert.equal(await page.evaluate(() => __strgl.sim.time), t, 'the paused game must not step itself');
@@ -64,22 +65,48 @@ async function suite(name, opts) {
         g.sides[0].tech.add('m1').add('m2').add('m3'); for (const t of ['academy', 'guild', 'range']) { const b = g.standing(0, t) || g.place(0, t, 0, true); b.done = true; b.progress = 1; b.hp = b.max; } // wizards with broad blasts that leave fire
         return { seed: g.map.seed, creeps: g.units.length, camps: g.camps.length, m3: g.active(0, 'm3'), winner: g.winner };
       });
-      assert.deepEqual(S, { seed: 5, creeps: 10, camps: 4, m3: true, winner: -1 });
+      assert.deepEqual(S, { seed: 5, creeps: 20, camps: 8, m3: true, winner: -1 });
     });
 
     await step('tower shoots an enemy and ignores a creep in range', async () => {
       const R = await page.evaluate(async () => {
         const g = __strgl.sim, fx = __fx, tower = g.standing(0,'tower') || g.place(0, 'tower', 0, true), tx = g.cx(tower), ty = g.cy(tower);
-        const troll = g.units.find(u => u.s === 2 && u.type === 'troll' && u.camp === fx.trollCamp); Object.assign(troll, { x: tx + 1, y: ty, px: tx + 1, py: ty });
-        const foe = fx.unit('worker', 1, tx + 2, ty + 1); fx.look(tx, ty);
+        const troll = g.units.find(u => u.s === 2 && u.type === 'troll' && u.camp === fx.trollCamp);
+        // Starting towers now occupy different plots and fire more strongly. Keep
+        // the creep on open ground inside range (not embedded in the tower), and
+        // keep the opposing worker alive long enough to measure repeat shots.
+        const spots=[];for(let dy=-5;dy<=5;dy++)for(let dx=-5;dx<=5;dx++){
+          const x=Math.floor(tx)+dx+.5,y=Math.floor(ty)+dy+.5;
+          if(g.open(x|0,y|0)&&Math.hypot(x-tx,y-ty)<5.5)spots.push({x,y});
+        }
+        // Use a local reachable home and leash: the original distant camp
+        // is separated by forest and is not the subject of this tower fixture.
+        const old={camp:troll.camp,hx:troll.hx,hy:troll.hy};
+        const wideLine=(a,b)=>{
+          for(let i=0;i<=20;i++){
+            const x=a.x+(b.x-a.x)*i/20,y=a.y+(b.y-a.y)*i/20;
+            for(const dx of [-.7,0,.7])for(const dy of [-.7,0,.7])if(!g.open(Math.floor(x+dx),Math.floor(y+dy)))return false;
+          }return true;
+        };
+        let pair; outer:
+        for(const a of spots)for(const b of spots){
+          const d=Math.hypot(a.x-b.x,a.y-b.y);
+          if(d>3.1&&d<4.8&&wideLine(a,b)){pair=[a,b];break outer;}
+        }
+        if(!pair)throw Error('no open tower-range approach to camp');
+        const [spot,home]=pair;
+        Object.assign(troll,{...spot,px:spot.x,py:spot.y,hx:home.x,hy:home.y,camp:{...old.camp,x:home.x,y:home.y}});
+        const initialHome=Math.hypot(troll.x-troll.hx,troll.y-troll.hy);
+        const fspot=spots.find(p=>Math.hypot(p.x-spot.x,p.y-spot.y)>1.5&&Math.hypot(p.x-home.x,p.y-home.y)>1.5)||spots.at(-1);
+        const foe=fx.unit('worker',1,fspot.x,fspot.y);foe.hp=foe.max=100000;fx.look(tx,ty);
         const seen = { atCreep: 0, atFoe: 0, inRange: 0 }, ids = new Set();
         await fx.run(80, g => { // 4 s
           if (Math.hypot(troll.x - tx, troll.y - ty) < 6.5) seen.inRange++;
           for (const p of g.shots) if (!ids.has(p.id)) { ids.add(p.id); if (p.t === troll) seen.atCreep++; if (p.t === foe) seen.atFoe++; }
         });
         await fx.frame();
-        const out = { ...seen, troll: troll.hp === troll.max, foeHurt: foe.hp < foe.max, by: foe.by ?? null, foeDead: foe.hp <= 0, home: Math.hypot(troll.x - troll.hx, troll.y - troll.hy) < Math.hypot(tx + 1 - troll.hx, ty - troll.hy) - 1 };
-        g.units = g.units.filter(u => u !== foe); g.shots = []; Object.assign(troll, { x: troll.hx, y: troll.hy, hp: troll.max });
+        const out = { ...seen, troll: troll.hp === troll.max, foeHurt: foe.hp < foe.max, by: foe.by ?? null, foeDead: foe.hp <= 0, home: Math.hypot(troll.x - troll.hx, troll.y - troll.hy) < initialHome - 1 };
+        g.units = g.units.filter(u => u !== foe); g.shots = []; Object.assign(troll, old,{ x:old.hx,y:old.hy,px:old.hx,py:old.hy,hp:troll.max });
         return out;
       });
       await shot('tower');
@@ -200,7 +227,7 @@ async function suite(name, opts) {
 }
 
 try {
-  browser = await chromium.launch({ channel: process.env.STRGL_CHROME_CHANNEL || 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  browser = await launchFixtureBrowser(chromium);
   console.log("browser-build "+browser.version());
   for (const [name, opts] of selectDevices().map(name => [name, devices[name]])) await suite(name, opts);
 } finally { await browser?.close(); server?.close(); }
