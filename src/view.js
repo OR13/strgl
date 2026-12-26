@@ -507,6 +507,10 @@ export class View {
     const peat = ['#443b3b', '#514343', '#393538', '#5c4945'].map(hex), dust = ['#66564e', '#725e53', '#594a47', '#7b6658'].map(hex);
     const dirt = ['#a37c4e', '#96703f', '#b08a5a'].map(hex), clay = ['#7a5146', '#6d473f', '#875c4e'].map(hex), sand = ['#c4a872', '#b4965f'].map(hex), gravel = ['#a89468', '#93805a', '#b5a170'].map(hex);
     const wet = ['#756d55', '#84775b', '#696650'].map(hex), mire = ['#61584d', '#6d6152', '#514c46'].map(hex);
+    // Dried grass, dusty leaf-mould and worn soil provide a natural shoulder between
+    // bright turf and masonry; there is no hard bright-green strip hugging the flagstones.
+    const vergeSoil=['#857a57','#796f4f','#908368','#706b55'].map(hex);
+    const vergeAsh=['#645c50','#736659','#554e4a','#857463'].map(hex);
     const litter = [['#82974d', '#3b6a31'], ['#79695a', '#49413f']].map(l => l.map(hex));
     const cinder = ['#343135', '#3d3739', '#2c2b2e', '#4a4140'].map(hex);
     // Packed basalt chips and old ash in the contested dueling floor. This palette
@@ -545,12 +549,14 @@ export class View {
     // Road distance is exact only near a road: one sample per tile first, and a tile more than 2.6 cells off every road
     // keeps that sample (it moves at most 0.71 within the tile and the wobble at most 0.47, while the widest road blending radius is 1.34).
     const coarse = new Float32Array(GW * GH); for (let b = 0; b < GH; b++) for (let a = 0; a < GW; a++) coarse[b * GW + a] = distToLane(a - PAD + 0.5, b - PAD + 0.5);
-    const pavement = new Uint8Array(W * H);
     this.pavement = townPavement(this.sim);
     this.streetTex?.dispose();
     this.streetTex = new THREE.DataTexture(this.pavement.mask, W, H, THREE.RedFormat);
     this.streetTex.needsUpdate = true;
-    for (const court of courts) for (const cell of courtCells(court)) if(!this.pavement.garden.has(cell)) pavement[cell] = 1;
+    this.streetSoft?.dispose();
+    this.streetSoft=new THREE.DataTexture(this.pavement.mask,W,H,THREE.RedFormat);
+    this.streetSoft.magFilter=this.streetSoft.minFilter=THREE.LinearFilter;
+    this.streetSoft.needsUpdate=true;
     for (let j = 0; j < gh; j++) {
       const y = j / K - PAD + 0.5 / K, rowRiverX = riverX(y), outerBank = bankHalf(y), innerBank = isleHalf(y), cb = Math.min(GH - 1, (j / K) | 0) * GW;
       const shoreBands=[shoreProfile(y,-1,map.seed),shoreProfile(y,1,map.seed),shoreProfile(y,-3,map.seed),shoreProfile(y,3,map.seed)];
@@ -567,6 +573,13 @@ export class View {
         // The sediment width breathes with the same low-frequency habitat field used to place
         // reeds, gravel outcrops and muddy banks. No constant tan fringe or continuous wall.
         const isInner=Math.abs(x-rowRiverX)<innerBank;
+        if(isInner){
+          const biome=smooth(-3.6,3.2,x-rowRiverX+broadNoise*.30+detail*.10);
+          if(biome>.02&&biome<.98){
+            const middle=1-Math.abs(biome*2-1),soil=pick(biome>.5?vergeAsh:vergeSoil,k);
+            c=mix(c,soil,smooth(.06,.65,middle)*.90);
+          }
+        }
         if(shore<2.8||isInner){
           const eco=shoreBands[(isInner?2:0)+(x>rowRiverX?1:0)];
           // Inland pools have their own irregular bank offset, not a rectangular halo.
@@ -625,11 +638,14 @@ export class View {
           const worn = travelled * smooth(0.45, 1.35, broadNoise * 0.35 + detail) * 0.13;
           c = mix(c, evil ? dust[0] : sand[1], worn);
         }
-        if (!evil && x >= 0 && x < W && y >= 0 && y < H && pavement[idx(Math.floor(x), Math.floor(y))]) {
-          const row = Math.floor(y*2), brick = x*1.6 + (row & 1)*0.5;
-          const joint = brick%1 < 0.13 || (y*2)%1 < 0.16;
-          c = flag[evil ? 1 : 0][joint ? 2 : (Math.floor(brick) + row) & 1];
-          turf = 128;
+        // Compact soil under the Good civic square. The true paid stone mask supplies
+        // the flags in the shader; baking square tile edges here created a triangular
+        // wedge of grass where the old painted squares met worn dirt.
+        if(!evil){
+          const C=courts[0],u=(x-C.face)*C.dir,v=Math.abs(y-C.axis);
+          const d=Math.max(GARDEN.depth-u,u-COURT.depth,v-COURT.half)+.12*broadNoise+.07*detail;
+          const amount=1-smooth(-.48,1.0,d);
+          if(amount>.01&&u>GARDEN.depth-.8){c=mix(c,pick(vergeSoil,k),amount*.90);if(amount>.65)turf=200;}
         }
         const px = x - (courts[1].face - PIT.offset), py = y - courts[1].axis;
         // The pit's earth is a true circular surface, independent of the square pathfinding tiles around it.
@@ -668,22 +684,30 @@ export class View {
         }
         for(const side of [0,1]){
           const keep=this.sim.sides[side].keep,cx=keep.x+keep.w*.5,cz=keep.y+keep.h*.5,dx=Math.abs(x-cx),dz=Math.abs(y-cz),rad=Math.hypot(dx,dz);
-          if(rad<1.82||rad>GARDEN.radius+.45)continue;
-          const radial=Math.min(dx,dz)<GARDEN.walk*.72, edge=Math.abs(rad-GARDEN.radius)<.13||Math.abs(rad-2.24)<.11;
-          const arc=!radial&&rad>2.16&&rad<GARDEN.radius+.10&&!edge;
-          const rear=radial&&dz<GARDEN.walk*.72&&(side?x>cx:x<cx);
+          if(rad<1.72||rad>GARDEN.radius+.77)continue;
+          const irregular=.06*detail+.065*broadNoise,outer=1-smooth(GARDEN.radius+.06,GARDEN.radius+.72,rad+irregular);
+          const radial=(1-smooth(GARDEN.walk*.51,GARDEN.walk*.98,Math.min(dx,dz)+irregular))*outer;
+          const edge=(1-smooth(.045,.28,Math.min(Math.abs(rad-GARDEN.radius),Math.abs(rad-2.24))+irregular))*outer;
+          const arc=smooth(2.08,2.35,rad)*(1-smooth(GARDEN.radius-.05,GARDEN.radius+.40,rad))*(1-radial)*(1-edge);
+          const rear=dz<GARDEN.walk*.82&&(side?x>cx:x<cx);
           const c0=side?pick(swamp,k):pick(meadow,k),path=rear?pick(side?clay:dirt,k):side?pick(mire,k):pick(gravel,k);
-          if(radial||edge){c=mix(c,path,.95);turf=200;}
-          else if(arc){c=mix(c,c0,.95);turf=side?128:255;}
-          if(edge&&!radial)c=mix(c,side?[78,67,63]:[156,150,125],.65);
+          if(arc>.01)c=mix(c,c0,arc*.95);
+          const shoulder=Math.max(radial,edge);
+          if(shoulder>.01){c=mix(c,path,shoulder*.95);if(shoulder>.48)turf=200;}
+          if(edge>.01&&radial<.45)c=mix(c,side?[78,67,63]:[156,150,125],edge*(1-radial)*.65);
         }
         // The central walk stretches from the ring to the civic square, but the square itself starts beyond it.
         for(const side of [0,1]){
           const C=courts[side],u=(x-C.face)*C.dir,v=Math.abs(y-C.axis);
-          if(u>=0&&u<GARDEN.depth&&v>GARDEN.walk&&v<COURT.half&&Math.hypot(x-(this.sim.sides[side].keep.x+1.5),y-(this.sim.sides[side].keep.y+1.5))>GARDEN.radius+.45){
-            c=mix(c,side?pick(ash,k):pick(grass,k),.95);turf=255;
+          if(u>-.45 && u<GARDEN.depth+.8 && v<COURT.half+.5){
+            const rad=Math.hypot(x-(this.sim.sides[side].keep.x+1.5),y-(this.sim.sides[side].keep.y+1.5));
+            const irreg=.09*detail+.08*broadNoise;
+            const corridor=smooth(-.40,.20,u)*(1-smooth(GARDEN.depth-.18,GARDEN.depth+.72,u+irreg));
+            const lawn=corridor*smooth(GARDEN.walk*.68,GARDEN.walk*1.30,v)*(1-smooth(COURT.half-.20,COURT.half+.5,v+irreg))*smooth(GARDEN.radius+.24,GARDEN.radius+.8,rad);
+            if(lawn>.01)c=mix(c,side?pick(ash,k):pick(grass,k),lawn*.83);
+            const walk=smooth(-.35,.18,u)*(1-smooth(GARDEN.depth+.15,GARDEN.depth+.72,u+irreg))*(1-smooth(GARDEN.walk*.56,GARDEN.walk*1.05,v+irreg));
+            if(walk>.01){c=mix(c,side?pick(mire,k):pick(gravel,k),walk*.94);if(walk>.48)turf=200;}
           }
-          if(u>=0&&u<GARDEN.depth+.45&&v<GARDEN.walk*.8){c=mix(c,side?pick(mire,k):pick(gravel,k),.94);turf=200;}
 
         }
         // Leave the cleared mining corridors as living meadow and scree. Actual worker tread produces
@@ -744,6 +768,33 @@ export class View {
             if(fill>.45)turf=128;
           }
         }
+        // Feather the grass at mixed-material junctions, particularly the wedge between
+        // a spectator bank, arena apron and road. Work in continuous world distances,
+        // not logical cell corners. Dry grass and dusty earth occupy the intermediate
+        // band, while the forest and intentionally cultivated gardens stay saturated.
+        if(c[1]>c[0]+4&&c[1]>c[2]+8&&high<.25&&shore>.30&&!T.beach(x,y)){
+          const dRoad=lane+.11*detail+.08*broadNoise;
+          let treadMargin=1-smooth(1.14,2.72,dRoad);
+          const ad=Math.hypot(x-ISLE.x,y-ISLE.y),irreg=.17*broadNoise+.12*detail;
+          if(isInner){
+            const ringHalo=1-smooth(ISLE.len+.2,ISLE.len+2.05,ad+irreg);
+            const standHalo=1-smooth(.06,1.70,yard+irreg);
+            const charHalo=smooth(.01,.16,islandScorch(x,y,map.seed));
+            treadMargin=Math.max(treadMargin,ringHalo,standHalo,charHalo*.87);
+          }
+          for(const C of courts){
+            const u=(x-C.face)*C.dir,v=Math.abs(y-C.axis);
+            const courtD=Math.max(GARDEN.depth-u,u-COURT.depth,v-COURT.half)+irreg;
+            if(u>GARDEN.depth-.1)treadMargin=Math.max(treadMargin,1-smooth(.10,1.27,courtD));
+          }
+          // Rich green only returns beyond the soft trodden verge. Noise modulates
+          // intensity but never punches a bright one-pixel hole inside the joining band.
+          if(treadMargin>.01){
+            const dry=pick(evil?vergeAsh:vergeSoil,k);
+            c=mix(c,dry,Math.min(1,treadMargin*(.88+.12*q)));
+            if(treadMargin>.61)turf=200;
+          }
+        }
         const offset = (j * gw + i) * 4;
         pixels[offset] = c[0]; pixels[offset + 1] = c[1]; pixels[offset + 2] = c[2]; pixels[offset + 3] = turf;
       }
@@ -764,9 +815,9 @@ export class View {
     this.wearTex?.dispose(); this.wearTex = new THREE.DataTexture(this.wearPx, W * R, H * R, THREE.RedFormat); this.wearTex.magFilter = this.wearTex.minFilter = THREE.LinearFilter; this.wearTex.needsUpdate = true;
     const mat = new THREE.MeshLambertMaterial({ map: tex }), wearTex = this.wearTex;
     mat.onBeforeCompile = sh => {
-      Object.assign(sh.uniforms, { streetMap: { value: this.streetTex }, wearMap: { value: wearTex }, wearA: { value: [lin('#7f9a4c'), lin('#6b5349')] }, wearB: { value: [lin('#a37c4e'), lin('#7a5146')] }, wearC: { value: [lin('#8a6538'), lin('#62403a')] }, cobA: { value: [lin('#9a958a'), lin('#5b5357')] }, cobB: { value: [lin('#b3ab98'), lin('#6e6266')] }, cobM: { value: [lin('#6d6658'), lin('#3a3236')] } });
+      Object.assign(sh.uniforms, { streetMap: { value: this.streetTex }, streetSoft:{value:this.streetSoft}, wearMap: { value: wearTex }, wearA: { value: [lin('#7f9a4c'), lin('#6b5349')] }, wearB: { value: [lin('#a37c4e'), lin('#7a5146')] }, wearC: { value: [lin('#8a6538'), lin('#62403a')] }, cobA: { value: [lin('#9a958a'), lin('#5b5357')] }, cobB: { value: [lin('#b3ab98'), lin('#6e6266')] }, cobM: { value: [lin('#6d6658'), lin('#3a3236')] } });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWear = (modelMatrix * vec4(transformed, 1.)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear; uniform sampler2D wearMap, streetMap; uniform vec3 wearA[2], wearB[2], wearC[2], cobA[2], cobB[2], cobM[2];').replace('#include <map_fragment>', `#include <map_fragment>
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear; uniform sampler2D wearMap, streetMap, streetSoft; uniform vec3 wearA[2], wearB[2], wearC[2], cobA[2], cobB[2], cobM[2];').replace('#include <map_fragment>', `#include <map_fragment>
         { vec2 wuv = vWear.xz / vec2(${W}., ${H}.);
           if (wuv.x > 0. && wuv.x < 1. && wuv.y > 0. && wuv.y < 1. && vWear.y > -.2) {
             float n = fract(sin(dot(floor(vWear.xz * 8.), vec2(12.9898, 78.233))) * 43758.5453);
@@ -778,11 +829,14 @@ export class View {
             float civicD = e>.5?pitD:distance(vWear.xz,vec2(${(courts[0].face+9.2).toFixed(3)},${courts[0].axis.toFixed(3)}));
             ${(map.layout.evilGraph?.pits||[]).filter(p=>!p.main).map(p=>`if(e>.5)civicD=min(civicD,distance(vWear.xz,vec2(${p.x.toFixed(3)},${p.y.toFixed(3)}))+.8);`).join('\n')}
             float civic = 1.-smoothstep(4.8,16.,civicD+.8*sin(vWear.x*.8+vWear.z*.37));
+            float paid=texture2D(streetMap,wuv).r;
+            float softPaid=texture2D(streetSoft,wuv).r;
+            float paidEdge=smoothstep(.16,.78,softPaid+(n-.5)*.09);
             if (pitD < pitEdge) { // round earthen floor, not the square corner pixels of the logical paving mask
               float chip = fract(sin(dot(floor(vWear.xz*14.),vec2(19.71,32.13)))*25753.5);
               vec3 pitStone = mix(cobM[1]*.92,cobB[1]*1.1,.42+.4*chip);
               diffuseColor.rgb = mix(diffuseColor.rgb*(.92+.08*n),pitStone,.24+step(.69,chip)*.35);
-            } else if (e > .5 && (texture2D(streetMap, wuv).r > .5 || pitD < ${(PIT.radius+.85).toFixed(3)})) {
+            } else if (e > .5 && (paid > .5 || pitD < ${(PIT.radius+.85).toFixed(3)})) {
               // Evil lays packed gravel, not mason-cut flags. Fine mineral fragments and worn ruts sit on earthen fill.
               float loose = fract(sin(dot(floor(vWear.xz * 13.), vec2(48.27, 71.19))) * 31415.9265);
               float coarse = fract(sin(dot(floor(vWear.xz * 4.5), vec2(19.13, 84.31))) * 16753.72);
@@ -795,7 +849,7 @@ export class View {
               vec2 edgeDir = vec2(local.x<.5?-1.:1., local.y<.5?-1.:1.);
               float edgex = min(local.x,1.-local.x), edgey=min(local.y,1.-local.y);
               float connected = 0.;
-              if (texture2D(streetMap,wuv).r > .5) {
+              if (paid > .5) {
                 float sx = texture2D(streetMap,wuv+vec2(edgeDir.x/${W}.,0.)).r;
                 float sy = texture2D(streetMap,wuv+vec2(0.,edgeDir.y/${H}. )).r;
                 connected = (sx > .5 ? 1. : smoothstep(.02,.48,edgex+(n-.5)*.21)) *
@@ -806,13 +860,13 @@ export class View {
               vec2 pd=abs(vWear.xz-vec2(${(courts[1].face-PIT.offset).toFixed(3)},${courts[1].axis.toFixed(3)}));
               float throat=1.-smoothstep(.58,1.2,min(pd.x,pd.y)+(n-.5)*.16);
               float nearPit=1.-smoothstep(${(PIT.radius+1.5).toFixed(3)},${(PIT.radius+3.3).toFixed(3)},pitD);
-              connected*=mix(1.,throat,nearPit);
+              connected=max(connected*.75,paidEdge)*mix(1.,throat,nearPit);
               // Outer gravel is mixed with packed earth and a scattering of remaining mineral chips.
               float fragments = smoothstep(.02,.26,(.16+.84*civic)-loose+.12);
               vec3 earth = wearB[1]*(.82+.25*coarse);
               vec3 agedGravel = mix(earth,gravel,max(civic*.65,fragments));
               diffuseColor.rgb = mix(diffuseColor.rgb,mix(agedGravel,gravel,apron),max(connected,apron));
-            } else if (texture2D(streetMap, wuv).r > .5) {
+            } else if (paid > .5) {
               // Good lays hand-set slabs: stagger, irregular width, chipped corners and darker mortar.
               vec2 q = vWear.xz * vec2(3.20, 4.05);
               float row = floor(q.y);
@@ -834,13 +888,13 @@ export class View {
               float width = .15 + .10 * slab;
               float fx = nx>.5 ? 1. : smoothstep(.005,width,dx+(n-.5)*.10);
               float fy = ny>.5 ? 1. : smoothstep(.005,width,dy+(n-.5)*.10);
-              vec3 shoulder = mix(wearA[0],wearB[0],.47+.35*slab);
+              vec3 shoulder=mix(wearB[0],cobM[0],.24+.25*slab);
               if (n < .17) shoulder *= .77;
               // Whole pavers survive near the square and increasingly broken individual flags farther out.
               float survivors = smoothstep(.02,.22,(.18+.82*civic)-slab+.13);
               vec3 wornDirt = mix(wearB[0],wearC[0],.34+.31*n);
               vec3 aged = mix(wornDirt,laid,max(civic*.62,survivors));
-              diffuseColor.rgb = mix(shoulder, aged, fx*fy);
+              diffuseColor.rgb=mix(shoulder,aged,max(fx*fy*.72,paidEdge));
             } else {
               float w = texture2D(wearMap, wuv).r;
               if (diffuseColor.a > .9 && w > .05 + n * .18) diffuseColor.rgb = mix(wearA[0], wearA[1], e);
@@ -849,15 +903,13 @@ export class View {
               if (diffuseColor.a > .6 && w > .985) { // cobbles: staggered rows of stones, each its own shade, in mortar; pale grey for Good, slate for Evil
                 vec2 q = vWear.xz * vec2(4., 5.); q.x += step(1., mod(floor(q.y), 2.)) * .5; vec2 f = fract(q); float h = fract(sin(dot(floor(q), vec2(7.13, 31.7))) * 917.3);
                 diffuseColor.rgb = f.x < .13 || f.y < .16 ? mix(cobM[0], cobM[1], e) : mix(mix(cobA[0], cobA[1], e), mix(cobB[0], cobB[1], e), h); }
-              if (e < .5) {
-                vec2 t = fract(vWear.xz), dir = vec2(t.x<.5?-1.:1.,t.y<.5?-1.:1.);
-                float dx = min(t.x,1.-t.x), dy = min(t.y,1.-t.y);
-                float nx = dx < .25 ? texture2D(streetMap,wuv+vec2(dir.x/${W}.,0.)).r : 0.;
-                float ny = dy < .25 ? texture2D(streetMap,wuv+vec2(0.,dir.y/${H}.)).r : 0.;
-                float fringe = max(nx*(1.-smoothstep(.02,.25,dx)),ny*(1.-smoothstep(.02,.25,dy)));
-                diffuseColor.rgb = mix(diffuseColor.rgb,wearB[0],fringe*.30);
-                if (fringe>.20 && n>.84) diffuseColor.rgb = mix(diffuseColor.rgb,cobA[0],fringe*.65);
-              }
+              // Bilinear street coverage feathers diagonal corners as well as cardinal
+              // neighbours. Unpaid terrain stays earth; a few sparse mineral chips
+              // soften the flag/grass boundary without painting another street tile.
+              float fringe=smoothstep(.025,.44,softPaid+(n-.5)*.035);
+              vec3 dusty=mix(mix(wearB[0],wearB[1],e),mix(cobM[0],cobM[1],e),.24+.28*n);
+              diffuseColor.rgb=mix(diffuseColor.rgb,dusty,fringe*.85);
+              if(fringe>.18&&n>.92)diffuseColor.rgb=mix(diffuseColor.rgb,mix(cobA[0],cobA[1],e),fringe*.41);
             }
           } diffuseColor.a = 1.; }`);
       Object.assign(sh.uniforms, { uWet: this.wU.uWet, uRain: this.wU.uRain, uLightning: this.wU.uLightning, uTime: this.wU.uTime });
@@ -1576,7 +1628,7 @@ export class View {
       Q.uClock.value = w.splashClock; Q.uRain.value = fx.rain; Q.uSwell.value = fx.swell; Q.uTexel.value = tx; Q.uAlpha.value = lerp(0.5, 0.4, night) * fx.rain;
     }
 
-    if (this.pavement.sync()) this.streetTex.needsUpdate = true; // stone only where a worker finished laying it
+    if (this.pavement.sync()) {this.streetTex.needsUpdate=true;this.streetSoft.needsUpdate=true;} // stone only where a worker finished laying it
     if (sim.wearRev !== this.wearRev) { // walking only ever wears earth: worn texels stop short of the cobble level
       this.wearRev = sim.wearRev; wearTexels(sim.wear, this.wearPx);
       this.wearTex.needsUpdate = true;
