@@ -3311,7 +3311,7 @@ const tests = {
     assert.deepEqual(g.buildings.map(x => x.hp), hp, 'no building was touched');
     for (const [s, W0] of waves.entries()) for (const u of W0) {
       const st = DUEL_STANDS[s], side = Math.sign(u.x - riverX(u.y));
-      assert.equal(side, s ? 1 : -1, 'on its own bank'); assert.ok(Math.abs(u.x - riverX(u.y)) > bankHalf(u.y));
+      assert.equal(side, s ? 1 : -1, 'on its own island stand'); assert.ok(g.map.island[idx(u.x|0,u.y|0)] && !g.map.isle[idx(u.x|0,u.y|0)]);
       assert.ok(Math.hypot(u.x - st.x, u.y - st.y) <= st.radius + WATCH.spill + 0.2, 'at the stand');
       assert.ok(Math.sign(Math.sin(u.dir)) === (s ? -1 : 1), 'facing the isle');
     }

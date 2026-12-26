@@ -897,11 +897,12 @@ export class Sim {
         return;
       }
       const queued = s && s.rank > 0 && Math.hypot(this.cx(t) + s.ox - u.x, this.cy(t) + s.oy - u.y) < 0.4;
-      if (u.still > 1.5 && !queued && !fight) { // going nowhere: give this target up for a while and look again (never the rival in a 1v1)
+      if (u.still > 1.5 && !queued && !fight && u.defend?.foe === t && t.hp > 0) { u.slot=null; u.still=0; } // a defender refreshes its approach without abandoning a live raider
+      else if (u.still > 1.5 && !queued && !fight) { // going nowhere: give this target up for a while and look again (never the rival in a 1v1)
         this.giveUp(u, t, 5); u.slot = null; u.still = 0; u.target = this.findTarget(u);
         return;
       }
-      if (s) this.toSlot(u, t, dt); else this.approach(u, t, dt);
+      if (u.slot) this.toSlot(u, t, dt); else this.approach(u, t, dt);
       return;
     }
     if (u.summon) { u.still = 0; if (Math.hypot(u.hx - u.x, u.hy - u.y) > 0.6) this.approach(u, { x: u.hx, y: u.hy, r: 0 }, dt); return; } // conjured: hold the spot they were called to
@@ -1157,7 +1158,7 @@ export class Sim {
     const st = DUEL_STANDS[s], dir = Math.sign(ISLE.x - st.x), list = [];
     for (let r = 0; r < WATCH.ranks; r++) for (let f = 0; f <= 2 * WATCH.files; f++) { // front rank first, each rank from its middle file outward
       const o = f & 1 ? (f + 1) / 2 : -f / 2, x = st.x + dir * (WATCH.front - r * WATCH.gap), y = st.y + o * WATCH.gap;
-      if (Math.hypot(x - st.x, y - st.y) > st.radius + WATCH.spill || !this.open(x | 0, y | 0) || this.regionAt(x, y) !== this.mainRegion) continue;
+      if (Math.hypot(x - st.x, y - st.y) > st.radius + WATCH.spill || !this.map.island[idx(x|0,y|0)] || this.map.isle[idx(x|0,y|0)] || !this.open(x | 0, y | 0) || this.regionAt(x, y) !== this.mainRegion) continue;
       list.push({ x, y, r: 0, rank: r, key: x.toFixed(2) + ',' + y.toFixed(2) });
     }
     C[s] = { v: this.version, list };
