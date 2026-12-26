@@ -419,11 +419,23 @@ export class Sim {
   // Distance field outward from a set of cells; shared by everyone heading there.
   // worn: a trodden cell is a little cheaper to cross, so those going about their business keep to existing paths
   // where that costs them at most a quarter more walking. Soldiers marching or fighting always take the plain field.
+  _edgeMask() {
+    const e = this._edges;
+    if (e && e.version === this.version) return e;
+    const N = W * H, pass = new Uint8Array(N), mask = new Uint8Array(N);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) pass[idx(x, y)] = this.open(x, y) ? 1 : 0;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const i = idx(x, y), ea = x < W - 1 && pass[i + 1], wa = x > 0 && pass[i - 1], sa = y < H - 1 && pass[i + W], na = y > 0 && pass[i - W];
+      mask[i] = (ea ? 1 : 0) | (wa ? 2 : 0) | (sa ? 4 : 0) | (na ? 8 : 0) | (ea && sa && pass[i + W + 1] ? 16 : 0) | (ea && na && pass[i - W + 1] ? 32 : 0) | (wa && sa && pass[i + W - 1] ? 64 : 0) | (wa && na && pass[i - W - 1] ? 128 : 0);
+    }
+    return (this._edges = { version: this.version, mask, off: [1, -1, W, -W, W + 1, 1 - W, W - 1, -W - 1] });
+  }
   field(key, seeds, worn = false) {
     const cache = worn ? this.wfields : this.fields, T = this.tread;
     let f = cache.get(key);
     if (f) return f;
     if (cache.size > 160) cache.clear();
+    const { mask, off } = this._edgeMask();
     f = new Int32Array(W * H).fill(1e9);
     const buckets = [[]];
     for (const i of seeds) { f[i] = 0; buckets[0].push(i); }
@@ -431,11 +443,10 @@ export class Sim {
       const b = buckets[d]; if (!b) continue;
       for (const i of b) {
         if (f[i] !== d) continue;
-        const x = i % W, y = (i / W) | 0;
+        const bits = mask[i];
         for (let k = 0; k < 8; k++) {
-          const [dx, dy] = DIRS[k], nx = x + dx, ny = y + dy;
-          if (!this.open(nx, ny) || (k > 3 && !(this.open(x + dx, y) && this.open(x, y + dy)))) continue;
-          const j = idx(nx, ny), nd = d + (k > 3 ? 14 : 10) - (worn ? T[j] * (k > 3 ? 1.5 : 1) | 0 : 0);
+          if (!(bits & (1 << k))) continue;
+          const j = i + off[k], nd = d + (k > 3 ? 14 : 10) - (worn ? T[j] * (k > 3 ? 1.5 : 1) | 0 : 0);
           if (nd < f[j]) { f[j] = nd; (buckets[nd] ||= []).push(j); }
         }
       }
