@@ -518,15 +518,15 @@ export function makeMap(seed) {
   for (const c of CAMPS) for (let y = Math.min(c.y | 0, H >> 1); y <= Math.max(c.y | 0, H >> 1); y++) clear(c.x | 0, y, 1, 1);
   // A small ruined watchpost at the north/south forest seam. A stable seeded search keeps its smoke out of the
   // arena, spectator stands and road; render-only debris, compact footprint, reachable approaches.
-  let ruin=null,best=Infinity;
+  let sanctuaryRuin=null,best=Infinity;
   for(let y=Math.floor(midY-14);y<Math.floor(midY-8);y++)for(let x=Math.floor(MID-7);x<Math.ceil(MID+7);x++){
     const cx=x+.5,cy=y+.5,i=idx(x,y);
     if(!island[i]||cells[i]===WATER||distToLane(cx,cy)<2.6||shoreDist(cx,cy)<2.1||standEdge(cx,cy)<2||Math.hypot(cx-ISLE.x,cy-ISLE.y)<ISLE.len+3)continue;
     if([[-1,0],[1,0],[0,1],[0,-1]].some(([dx,dy])=>cells[idx(x+dx,y+dy)]===WATER))continue;
     const score=Math.abs(x+.5-riverX(cy))+.35*Math.abs(cy-(midY-11))+dice[i];
-    if(score<best){best=score;ruin=[x,y];}
+    if(score<best){best=score;sanctuaryRuin=[x,y];}
   }
-  if(ruin){const [x,y]=ruin;layout.islandRuin={x:x+.5,y:y+.5};cells[idx(x,y)]=ROCK;
+  if(sanctuaryRuin){const [x,y]=sanctuaryRuin;layout.islandRuin={x:x+.5,y:y+.5};cells[idx(x,y)]=ROCK;
    for(const [dx,dy]of DIRS8)if(island[idx(x+dx,y+dy)]&&cells[idx(x+dx,y+dy)]===TREE)cells[idx(x+dx,y+dy)]=OPEN;
   }
   // A planted river island remains one walkable glade. Thin only the few trees that enclose an isolated
