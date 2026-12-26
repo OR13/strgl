@@ -8,7 +8,7 @@ import { BUILDINGS } from './data.js';
 //
 // Each town keeps its own bank's frame: its clearing, keep, forecourt and lots are drawn in a 37-row band (TY .. TY +
 // TH) centred on the valley, exactly the frame the town rules were tuned on, and moved onto the map afterwards.
-export const REAR = 8; // extra playable columns outside each town’s original frame
+export const REAR = 18; // rear countryside, including the outer flank of the valley beyond each town
 const valleyWidth = 144;
 export const W = valleyWidth + 2 * REAR, H = 87, MID = W / 2;
 export const OPEN = 0, WATER = 1, TREE = 2, ROCK = 3;
@@ -87,8 +87,8 @@ export const isleHalf = y => {
 // The estuary: below the low road the stream widens out over the sand into the sea.
 const ESTUARY = H - 13;
 export const bankHalf = y => {
-  const v = Math.abs(y - H / 2) / (ISLAND.len + 5), wide = 1-smooth(.55,1,v);
-  return riverHalf + isleHalf(y) + (ISLAND.channel-riverHalf)*wide + .37*wide*Math.sin(y*.39) + (y > ESTUARY ? 0.42 * (y - ESTUARY) ** 1.25 : 0);
+  const distance=Math.abs(y-H/2),v=distance/(ISLAND.len+7),wide=1-smooth(.51,1,v), flare=2.5*(1-smooth(17,27,distance));
+  return riverHalf + isleHalf(y) + (ISLAND.channel-riverHalf)*wide + flare + .37*wide*Math.sin(y*.39) + (y > ESTUARY ? 0.42 * (y - ESTUARY) ** 1.25 : 0);
 };
 // Backwaters on the island's north half: an inlet off the west channel into a reed pond, and two still pools. Each is a
 // capsule [ax, ay, bx, by, r]; their cells are water. None comes within six cells of the middle road.
@@ -147,7 +147,7 @@ export const BRIDGES = [
 const SLOTS = { keep: 1, barracks: 1, stable: 1, temple: 1, pikehall: 1, range: 1, academy: 1, mill: 1, forge: 1, armory: 1, guild: 1, tavern: 1, lodge: 1, musichall: 1, bakery: 1, orchard: 1, market: 1, fishery: 1, farm: 8, tower: 6 };
 export const PLOTS = Object.fromEntries(Object.entries(SLOTS).map(([t, n]) => [t, Array.from({ length: n }, (_, i) => i)]));
 // Neutral camps stand in the wild forest between each town and the river; Evil's are Good's turned half a circle.
-export const CAMPS = [{ x: west(46), y: TY + 11.5, type: 'bandit' }, { x: west(46), y: TY + 24.5, type: 'troll' }];
+export const CAMPS = [{ x: west(42), y: TY + 11.5, type: 'bandit' }, { x: west(42), y: TY + 24.5, type: 'troll' }];
 CAMPS.push(...CAMPS.map(c => ({ x: W - c.x, y: H - c.y, type: c.type })));
 
 export function distToLane(x, y) {
@@ -189,15 +189,22 @@ export function makeTerrain(seed) {
   };
   const beachW = x => 3.4 + 1.6 * (0.5 + 0.5 * Math.sin(Math.abs(x - MID) * 0.17 + p[5]));
   const T = { seed, ridge, shoreY, beachW, flats: [], p };
+  T.flank = (x,z) => {
+    const edge=Math.min(x,W-x),north=1-smooth(TY-6, H-12,z);
+    const outer=1.8+8.4*(1-smooth(0,TY+8,z))+.75*Math.sin(z*.24+p[2])+.55*Math.sin(z*.67+p[3]);
+    const depth=outer-edge;
+    if(depth<=0||z>shoreY(x)-1.8)return 0;
+    return Math.min(17,Math.pow(depth,.83)*1.8)*(.28+.72*north)*smooth(0,4,shoreY(x)-z);
+  };
   T.mountain = (x, z) => { // height of the range above the valley floor (0 off the mountains)
     const depth = ridge(x) - z;
-    if (depth <= 0) return 0;
+    if (depth <= 0) return T.flank(x,z);
     let h = Math.min(14, 1.3 * depth ** 0.9) + (Math.sin(x * 0.37 + z * 0.21 + p[6]) + 0.6 * Math.sin(x * 0.91 - z * 0.67 + p[7])) * Math.min(1, depth / 3) * 1.15
       + 6 * smooth(8, 30, depth) * (0.5 + 0.5 * Math.sin(x * 0.083 + p[8]) * Math.sin(z * 0.097 + p[9])); // far peaks and saddles
 
     h *= smooth(0.3, 5, riverDist(x, z)); // the river's gorge
     for (const [fx, fz, fr] of T.flats) h *= smooth(fr, fr + 1.6, Math.hypot(x - fx, z - fz));
-    return Math.max(0, h);
+    return Math.max(0, h,T.flank(x,z));
   };
   T.sea = (x, z) => z > shoreY(x);
   T.beach = (x, z) => z > shoreY(x) - beachW(x);
@@ -475,8 +482,9 @@ export function makeMap(seed) {
                dice[i]<.34*(.58+.42*Math.sin(cx*.59+cy*.42)**2)) cells[i]=TREE; // seeded riparian copses, outside all assembly areas
       continue;
     }
-    if (cy < terrain.ridge(cx)) { cells[i] = ROCK; continue; } // the northern range
+    if (cy < terrain.ridge(cx)||terrain.flank(cx,cy)>.7) { cells[i] = ROCK; continue; } // north and outer mountain flanks
     if (terrain.beach(cx, cy)) continue; // open sand down to the sea
+    if((x>=5&&x<REAR&&Math.abs(cy-layout.court[0].axis)<4.25)||(x<W-5&&x>=W-REAR&&Math.abs(cy-layout.court[1].axis)<4.25))continue; // open rear town growth meadow
     if (groves.has(i)) { cells[i] = TREE; continue; }
     if (d < 2.1 || (band(y) && (towns[0](cx - REAR, cy - TY) || towns[1](W - cx - REAR, H - cy - TY)))) continue;
     if (riverDist(cx, cy) < 1.8) continue; // a towpath along each outer bank

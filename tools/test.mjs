@@ -100,7 +100,7 @@ const tests = {
     }
   },
   'rear countryside stays connected to both built towns and the valley'() {
-    assert.ok(REAR >= 8 && REAR <= 10);
+    assert.ok(REAR >= 14 && REAR <= 20);
     assert.deepEqual([W - 2 * REAR, H], [144, 87]);
     for (let seed = 1; seed <= 40; seed++) {
       const g = new Sim({ seed });
@@ -136,7 +136,7 @@ const tests = {
       for (const S of g.sides) {
         const setback = S.s ? W - S.keep.x - S.keep.w : S.keep.x;
         assert.ok(setback >= REAR + 4 && setback <= REAR + 6);
-        for (let col = 0; col < REAR; col++) for (let dy = -3; dy <= 3; dy++) {
+        for (let col = 5; col < REAR; col++) for (let dy = -3; dy <= 3; dy++) {
           reachable(S.s ? W - 1 - col : col, Math.floor(S.court.axis) + dy, 'rear meadow');
         }
       }
