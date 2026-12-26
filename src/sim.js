@@ -1,6 +1,6 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
 import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES, GOD_POWERS, GOD_POWER_IDS, GOD } from './data.js';
-import { W, H, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, riverHalf, ISLE, courtCells } from './map.js';
+import { W, H, MID, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, riverHalf, ISLE, courtCells } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
 import { Pets } from './pets.js';
@@ -27,6 +27,7 @@ export const PAVE = { secs: 3, beat: 0.6, keep: 3, giveUp: 25, rest: 12, stone: 
 // back to gold and wood. gemsLow: a spare hand mines gems while the stock is below this.
 export const MINING = { gold: { work: 1.6, load: 17 }, gems: { work: 3, load: 1.25, least: 1, most: 2 }, stone: { work: 2.4, load: 11, least: 10, most: 14 }, stoneWant: 8, stonePlenty: 30, gemsLow: 6 };
 const STREETLESS = new Set(['keep', 'farm', 'lodge']);
+export const TOWN_LOTS = ['barracks', 'range', 'stable', 'tavern', 'fishery', 'pikehall', 'mill', 'bakery', 'orchard', 'temple', 'academy', 'forge', 'armory', 'guild', 'market', 'musichall'];
 // Between drills a soldier has business in town: first their own hall, then the places their trade takes them.
 const HAUNTS = { bard: ['musichall', 'tavern', 'keep'], melee: ['barracks', 'forge', 'armory', 'tavern', 'farm', 'keep'], pike: ['pikehall', 'forge', 'armory', 'tavern', 'farm', 'tower'], ranged: ['range', 'mill', 'tavern', 'farm', 'tower', 'keep'],
   caster: ['temple', 'guild', 'farm', 'tavern', 'keep'], wizard: ['academy', 'guild', 'tavern', 'mill', 'keep'], heavy: ['stable', 'forge', 'farm', 'tavern', 'armory'], hero: ['keep', 'tavern', 'tower', 'forge'] };
@@ -532,7 +533,31 @@ export class Sim {
   build(s, type) {
     if (this.winner >= 0 || !this.canBuild(s, type)) return null;
     const slot = this.freeSlot(s, type);
-    return pay(this.sides[s], BUILDINGS[type]) ? this.place(s, type, slot) : null;
+    if (!pay(this.sides[s], BUILDINGS[type])) return null;
+    this.claimLot(s, type);
+    return this.place(s, type, slot);
+  }
+  // Street steps from a cell to its side's drill square along the planned street tree; Infinity off the tree.
+  streetSteps(c) {
+    let n = 0;
+    while (c >= 0 && !this.square[c] && n <= W * H) { c = this.streetParent[c]; n++; }
+    return c >= 0 && this.square[c] ? n : Infinity;
+  }
+  // A purchased hall or trade takes the free town lot of its footprint nearest the drill square (the forecourt, or the
+  // fighting pit's stone) along the streets, so each town fills outward from it and the paving follows. The type whose
+  // nominal lot it takes swaps lots with it; no lot moves, so every lot keeps its footprint, doorstep and street.
+  claimLot(s, type, reserveTavern = true) {
+    if (!TOWN_LOTS.includes(type)) return;
+    const P = this.layout.plots[s], d = BUILDINGS[type];
+    let best = null, bv = Infinity;
+    for (const t of TOWN_LOTS) {
+      if(reserveTavern && type!=='tavern' && t==='tavern' && !this.standing(s,'tavern')) continue;
+      const e = BUILDINGS[t]; if (e.w !== d.w || e.h !== d.h) continue;
+      const [x, y] = P[t][0]; if (this.buildings.some(b => b.s === s && b.x === x && b.y === y)) continue;
+      const door = this.door({ type: t, x, y, w: e.w, h: e.h }), v = this.streetSteps(idx(Math.floor(door.x), Math.floor(door.y)));
+      if (v < bv || (v === bv && t === type)) { bv = v; best = t; }
+    }
+    if (best && best !== type) [P[type][0], P[best][0]] = [P[best][0], P[type][0]];
   }
   // Puts a building on its plot. Never a second unique building for a town that still has one.
   place(s, type, slot, done = false) {
@@ -1711,10 +1736,43 @@ export class Sim {
   planStreets() {
     this.street = new Uint8Array(W * H); this.streetPlan = new Uint8Array(W * H); this.streetParent = new Int32Array(W * H).fill(-1);
     this.streetLog = []; this.streetRev = 0;
-    const planned = new Set(this.layout.streets), q = [];
-    for (const court of this.layout.court) for (const cell of courtCells(court)) { this.street[cell] = 1; q.push(cell); }
+    const planned = new Set(this.layout.streets), q = []; this.square = new Uint8Array(W * H);
+    for (const court of this.layout.court) for (const cell of courtCells(court)) { this.street[cell] = 1; this.square[cell] = 1; q.push(cell); }
     for (let h = 0; h < q.length; h++) for (const n of [q[h] - W, q[h] + W, q[h] - 1, q[h] + 1]) if (planned.delete(n)) { this.streetParent[n] = q[h]; q.push(n); }
-    for (const S of this.sides) { S.paveQ = []; S.laid = 0; S.paveAt = 0; }
+    // The circular pit cuts corners from the older rectangular square. Reconnect any hall doorstep
+    // omitted by that trim, using only walkable ground outside every reserved footprint. These are
+    // planned tiles, not free paving; crews will lay them after construction.
+    const reserved = new Uint8Array(W * H);
+    const reserve = (x,y,w,h) => { for(let j=0;j<h;j++) for(let i=0;i<w;i++) reserved[idx(x+i,y+j)] = 1; };
+    for (const S of this.sides) {
+      for (const [t,points] of Object.entries(this.layout.plots[S.s])) for (const [x,y] of points) reserve(x,y,BUILDINGS[t].w,BUILDINGS[t].h);
+      for(const m of [S.mine,S.gemMine,S.stoneMine]) reserve(m.x,m.y,m.w,m.h);
+    }
+    for (const S of this.sides) for (const t of TOWN_LOTS) {
+      const [x,y] = this.plot(S.s,t,0), d = this.door({type:t,x,y,w:BUILDINGS[t].w,h:BUILDINGS[t].h}), start=idx(d.x|0,d.y|0);
+      if(this.square[start] || this.streetParent[start]>=0) continue;
+      const todo=[start], parent=new Int32Array(W*H).fill(-2); parent[start]=-1;
+      let end=-1;
+      for(let h=0;h<todo.length&&end<0;h++){
+        const i=todo[h], cx=i%W, cy=i/W|0;
+        if(this.square[i]||this.streetParent[i]>=0){end=i;break;}
+        for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
+          const nx=cx+dx,ny=cy+dy;if(!inside(nx,ny)||(nx<MID)!==(S.s===0))continue;
+          const j=idx(nx,ny);if(parent[j]!==-2||reserved[j]||this.map.cells[j]!==OPEN)continue;
+          parent[j]=i;todo.push(j);
+        }
+      }
+      if(end<0) continue;
+      for(let i=end;parent[i]>=0;i=parent[i]){
+        const prev=parent[i];this.streetParent[prev]=i;
+        if(!this.layout.streets.includes(prev))this.layout.streets.push(prev);
+      }
+    }
+    for (const S of this.sides) {
+      // The gathering place gets first claim to the nearest street-fronting 3x2 site, even if researched late.
+      this.claimLot(S.s,'tavern',false);
+      S.paveQ = []; S.laid = 0; S.paveAt = 0;
+    }
   }
   // A building just finished: queue its branch, from the nearest stone already laid or queued out to its doorstep, in
   // laying order, on its own side's list. Returns how many tiles were queued.
