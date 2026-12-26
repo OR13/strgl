@@ -13,7 +13,7 @@ const head=()=>git('rev-parse','HEAD');
 const full=/^[a-f0-9]{40}$/;
 const exact=x=>{if(!full.test(x))throw new Error('full 40-character commit required');return x;};
 const clean=()=>{if(git('status','--porcelain'))throw new Error('candidate must be clean and committed');};
-const suites=['browser-test','browser-townlife','drill-fixture','fixture-test','orb-hud-test','music-test','radial-test','economy-fixture','social-fixture','browser-wildlife'];
+const suites=['browser-test','browser-townlife','drill-fixture','fixture-test','orb-hud-test','music-test','radial-test','economy-fixture','social-fixture','browser-wildlife','fishing-fixture'];
 const changed=(base,candidate)=>git('diff','--name-only',base,candidate).split('\n').filter(Boolean);
 function matrix() {
   return suites.flatMap(suite => (suite === 'music-test' ? ['desktop','android','previews'] : ['desktop','android'])
