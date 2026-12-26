@@ -114,7 +114,7 @@ const BEYOND = '#0c1a16'; // the clear colour; the backdrop (mountains, wood and
 export const FIXED_CAP = 28000; // instances per fixed batch (trees, bridges, crags, ground dress): room for the whole valley, checked in tools/test.mjs
 // The backdrop: lattice step and reach past the map on every side, enough for a portrait phone's far view.
 export const BACK = { step: 3, x: 150, z: 240 };
-export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : b.type === 'home' ? homeRoofHeight(b) : b.type==='dock'?1.78:b.type==='shipyard'?2.38:b.type==='navy'?2.35:b.type==='forestry'?1.91:b.type==='academy'?3.34:b.type==='mill'?(b.s?4.23:5.39):2.4; // drawn height of each building, for picking and markers
+export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : b.type === 'home' ? homeRoofHeight(b) : b.type==='dock'?1.78:b.type==='shipyard'?2.38:b.type==='navy'?2.35:b.type==='forestry'?1.91:b.type==='academy'?3.34:b.type==='wall'?1.30:b.type==='mill'?(b.s?4.23:5.39):2.4; // drawn height of each building, for picking and markers
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
 // Screen-relative impact locality, independent of pan and zoom. No shake beyond the central 55% of view radius.
@@ -2358,6 +2358,7 @@ export class View {
         if (e.spots[0]) this.light(e.spots[0][0], 3, e.spots[0][1], '#fff0b0', 60, 1); break;
       case 'death': hot(1); this.burst(9, e.x, 0.6, e.y, 2.2, { c: e.s ? '#7a9a3a' : '#bd3427', life: 0.7 }); this.burst(4, e.x, 0.6, e.y, 1.6, { c: e.s ? '#8f2320' : '#2a5bb4', life: 0.9, size: 0.18 }); break;
       case 'razed': hot(8); this.impact(e,0.35); this.burst(40, e.x, 0.8, e.y, 4.5, { c: '#7c7a8a', life: 1.2, size: 0.3 }); this.burst(20, e.x, 0.8, e.y, 3, { c: '#ff8a2a', k: 'glow', life: 0.8, size: 0.24 }); this.burst(16, e.x, 0.6, e.y, 1.5, { c: '#3a3646', g: -1.2, life: 2.2, size: 0.45 }); this.light(e.x, 2, e.y, '#ff8a40', 90, 0.8); break;
+      case 'wallDown': this.impact(e,.12);this.burst(8,e.x,.40,e.y,1.6,{c:e.s?'#71543d':'#a29d8d',life:.6,size:.15});this.burst(4,e.x,.2,e.y,1.0,{c:e.s?'#544539':'#9b917c',life:.9,size:.08});break;
       case 'repair': this.burst(5,e.x,.6,e.y,1.5,{c:'#ffd184',life:.35,size:.075}); this.burst(3,e.x,.4,e.y,.9,{c:'#b89b71',life:.45,size:.09}); break;
       case 'paved': this.burst(6, e.x, 0.15, e.y, 1.2, { c: '#b8ae9c', life: 0.5, size: 0.08 }); break; // a street tile set
       case 'built':
@@ -2664,7 +2665,7 @@ export class View {
     }
 
     const bx = b.x + b.w / 2, bz = b.y + b.h / 2, f = b.hp / b.max;
-    if (b.done && f < 0.55 && Math.random() < dt * 14 * (1 - f)) { const o = { x: bx + (Math.random() - 0.5) * b.w * 0.7, y: base+1+Math.random(), z: bz + 0.3 }; this.bit({ ...o, vy: 1.4, life: 0.6, c: '#ff8a2a', k: 'glow', size: 0.2 }); this.bit({ ...o, vy: 1.1, life: 1.6, c: '#3a3646', size: 0.3, wind: 1 }); }
+    if (b.done && b.type!=='wall' && f < 0.55 && Math.random() < dt * 14 * (1 - f)) { const o = { x: bx + (Math.random() - 0.5) * b.w * 0.7, y: base+1+Math.random(), z: bz + 0.3 }; this.bit({ ...o, vy: 1.4, life: 0.6, c: '#ff8a2a', k: 'glow', size: 0.2 }); this.bit({ ...o, vy: 1.1, life: 1.6, c: '#3a3646', size: 0.3, wind: 1 }); }
     if(b.done && b.type==='forestry' && b.s===EVIL && Math.random()<dt*2.6) {
       this.bit({x:bx+.69+(Math.random()-.5)*.12,y:base+.83,z:bz-.49,vy:.27,vx:.035,life:1.35,c:'#b39465',size:.045,wind:1});
     }
@@ -2673,7 +2674,7 @@ export class View {
     if (b.done && b.type === 'home' && Math.random() < dt * 0.55) { const [x,y,z]=homeVent(b); this.bit({ x: bx+x, y:base+y, z: bz+z, vy: 0.6, vx: 0.2 * (1 - fx.wind), life: 1.5, c: b.s ? '#6e6672' : '#b3aeb8', size: 0.095, wind: 1 }); } // chimney or smoke hole
     if (b.done && b.type === 'tavern' && night > 0.3) lamps.push({ x: bx - 0.3, y: base+1, z: bz + 1.2, c: '#ffb860', power: 2 + night * 7 });
     if(!b.done&&b.accessWaiting&&b.progress>=.9){p.at(bx,base+roofOf(b)+.32,bz,0,1,-PITCH).put('flat',0,0,0,.50,.36,.02,'#27242a').put('flat',-.12,.045,.03,.18,.13,.02,'#a6a099').put('flat',.08,-.055,.035,.22,.13,.02,'#c7b88a');}
-    if (b.done && f < 0.999) this.bar(bx, base+(b.type === 'keep' ? 4.6 : b.type === 'tower' ? 3.5 : ['home','mill','academy'].includes(b.type) ? roofOf(b)+.18 : 2.6), bz, b.w * 0.8, f, b.s);
+    if (b.done && f < 0.999) this.bar(bx, base+(b.type === 'keep' ? 4.6 : b.type === 'tower' ? 3.5 : ['home','mill','academy','wall'].includes(b.type) ? roofOf(b)+.18 : 2.6), bz, b.w * 0.8, f, b.s);
     if (this.cues.has(b.id) && b.s === this.me) { // an upgrade here can be bought now: a small outlined exclamation mark above the roof
       const y=base+roofOf(b)+1.1+(this.weatherOpts.reducedMotion?0:Math.sin(t*2)*.05),good=b.s===GOOD,P=FX[b.s];
       // Keep the familiar exclamation silhouette, but put it in a faction-shaped enamel seal.

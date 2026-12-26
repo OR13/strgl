@@ -679,9 +679,63 @@ export function drawBuildingFooting(p,art,progress=1){
     const o=art.parts[i];p.at(o.x,o.y,o.z,o.tilt).put(o.kind,0,0,0,o.w,o.h,o.d,o.c);
   }
 }
+// A paid wall cell is one actual section, not a cosmetic fence stretching
+// across unbuilt territory. Its cardinal links are owned by the simulation.
+export function drawWall(p,b,base=0){
+  p.at(b.x+.5,base,b.y+.5);
+  const mask=b.wallLinks||((b.wallAxis===0)?3:12),g=b.done?1:Math.max(.07,b.progress||0),
+    health=b.max?b.hp/b.max:1,damage=b.done&&health<.47;
+  const seed=(Math.imul(b.x+1,1433)^Math.imul(b.y+1,2939)^Math.imul(b.id||0,1973))>>>0;
+  const palette=b.s?['#5b4032','#694c38','#765541']:['#a49e91','#b5afa2','#92948b'];
+  const color=palette[seed%3],shade=b.s?'#463335':'#787b76',edge=b.s?'#98714e':'#c2baaa';
+  // Center post closes elbows and tee junctions; low feet are seated in
+  // native soil. Piece heights rise with actual construction progress.
+  if(!b.s){
+    p.box(0,.09*g,0,.44,.18*g,.44,shade)
+      .box(0,.52*g,0,.31,.82*g,.31,color)
+      .box(0,.97*g,0,.37,.14*g,.37,edge);
+    if(!damage&&g>.72)p.box(0,1.12*g,0,.24,.16*g,.25,color);
+  }else{
+    p.put('blob',0,.055*g,0,.42,.11*g,.42,shade)
+      .box(0,.52*g,0,.25,1.04*g,.25,color)
+      .put('cone',0,1.105*g,0,.27,.24*g,.27,edge);
+    if(g>.66)p.box(0,.56*g,0,.29,.065*g,.29,shade);
+  }
+  for(const [bit,dx,dz] of [[1,1,0],[2,-1,0],[4,0,1],[8,0,-1]]){
+    if(!(mask&bit))continue;
+    const x=dx*.25,z=dz*.25;
+    const beam=(u,y,w,h,c)=>p.box(dx*u,y*g,dz*u,dx?.50:w,h*g,dx?w:.50,c);
+    if(!b.s){
+      beam(.25,.09,.39,.18,shade);beam(.25,.48,.24,.65,color);
+      beam(.25,.80,.28,.08,shade);beam(.25,.90,.32,.10,edge);
+      // Small offset masonry faces and crenel variation are deliberately
+      // sparse so 48 full sections add only a bounded number of instances.
+      const chipped=damage&&((seed^bit)&2)!==0;
+      if(g>.69&&!chipped)p.box(dx*.37,1.065*g,dz*.37,dx?.21:.22,.22*g,dx?.22:.21,color);
+      if(g>.39)p.box(dx*.24,.36*g,dz*.24,dx?.054:.27,.075*g,dx?.27:.054,shade);
+    }else{
+      beam(.25,.10,.31,.20,shade);
+      beam(.25,.48,.25,.12,shade); // lashed timber rail joins adjacent cell
+      for(const [j,u]of [[0,.19],[1,.40]]){
+        const q=(seed+(bit*7)+(j*11))%3,hh=(.76+q*.075)-(damage&&j===1?.21:0);
+        p.box(dx*u,hh*.5*g,dz*u,dx?.22:.19,hh*g,dx?.19:.22,palette[q]);
+        if(g>.24)p.put('cone',dx*u,(hh+.105)*g,dz*u,.18,.21*g,.18,edge);
+      }
+      if(g>.57)p.box(x,.57*g,z,dx?.49:.28,.07*g,dx?.28:.49,'#8a6347');
+    }
+  }
+  // Visible incomplete framing still occupies only the paid cell. No false
+  // wall is drawn across a neighboring unbought gap or through a lane.
+  if(!b.done&&g<.92){
+    for(const dx of [-.37,.37])p.box(dx,.39,.28,.055,.78,.055,'#95704c');
+    p.box(0,.62,.28,.79,.055,.06,'#a77d51');
+  }
+  return p;
+}
 export function drawBuilding(p, b, t, night, art=null, base=0) {
   const s = b.s, x = b.x + b.w / 2, z = b.y + b.h / 2, lit = night > 0.35 || s, win = s ? '#ff7a2a' : '#ffd873';
   p.flash = b.flash > 0 ? 0.14 : 0;
+  if(b.type==='wall'){drawWall(p,b,base);p.flash=0;return;}
   art ||= base?buildingArt(b,0,()=>base,base):buildingArt(b);
   if(EARTHEN_BUILDINGS.includes(b.type)&& (b.done||b.progress>.02))drawBuildingFooting(p,art,b.done?1:Math.min(1,b.progress*3));
   if (!b.done) { // foundations rise inside scaffolding
