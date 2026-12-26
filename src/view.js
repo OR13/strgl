@@ -272,8 +272,28 @@ export class View {
             float pitEdge = ${(PIT.radius-.38).toFixed(3)} + .035 * sin(vWear.x*23. + vWear.z*17.);
             if (pitD < pitEdge) { // round earthen floor, not the square corner pixels of the logical paving mask
               diffuseColor.rgb *= .92 + .08 * n;
-            } else if (texture2D(streetMap, wuv).r > .5 || pitD < ${(PIT.radius+.06).toFixed(3)}) {
-              // Hand-set slabs: stagger, irregular width, chipped corners, mottled wear and darker mortar.
+            } else if (e > .5 && (texture2D(streetMap, wuv).r > .5 || pitD < ${(PIT.radius+.85).toFixed(3)})) {
+              // Evil lays packed gravel, not mason-cut flags. Fine mineral fragments and worn ruts sit on earthen fill.
+              float loose = fract(sin(dot(floor(vWear.xz * 13.), vec2(48.27, 71.19))) * 31415.9265);
+              float coarse = fract(sin(dot(floor(vWear.xz * 4.5), vec2(19.13, 84.31))) * 16753.72);
+              vec3 gravel = mix(cobM[1] * .84, cobA[1] * 1.1, .32 + .52*coarse);
+              if (loose > .66) gravel = mix(gravel, cobB[1]*1.17, .45 + .4*n);
+              else if (loose < .18) gravel *= .64;
+              // A loose apron's outer edge weathers into the dirt rather than meeting it in a square paving grid.
+              float apron = 1. - smoothstep(${(PIT.radius+.34).toFixed(3)}, ${(PIT.radius+.85).toFixed(3)}, pitD + (n-.5)*.19);
+              vec2 local = fract(vWear.xz);
+              vec2 edgeDir = vec2(local.x<.5?-1.:1., local.y<.5?-1.:1.);
+              float edgex = min(local.x,1.-local.x), edgey=min(local.y,1.-local.y);
+              float connected = 0.;
+              if (texture2D(streetMap,wuv).r > .5) {
+                float sx = texture2D(streetMap,wuv+vec2(edgeDir.x/${W}.,0.)).r;
+                float sy = texture2D(streetMap,wuv+vec2(0.,edgeDir.y/${H}. )).r;
+                connected = (sx > .5 ? 1. : smoothstep(.01,.23,edgex+(n-.5)*.10)) *
+                            (sy > .5 ? 1. : smoothstep(.01,.23,edgey+(n-.5)*.10));
+              }
+              diffuseColor.rgb = mix(diffuseColor.rgb,gravel,max(connected,apron));
+            } else if (texture2D(streetMap, wuv).r > .5) {
+              // Good lays hand-set slabs: stagger, irregular width, chipped corners and darker mortar.
               vec2 q = vWear.xz * vec2(1.85, 2.35);
               float row = floor(q.y);
               q.x += mod(row, 2.) * .5 + .21 * fract(sin(row * 47.27) * 43758.54);
