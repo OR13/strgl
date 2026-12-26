@@ -22,10 +22,10 @@ async function suite(name, opts) {
     const advance = (secs, until = 'false') => page.evaluate(([secs, until]) => { const g = __strgl.sim, f = new Function('g', 'w', 'return ' + until); for (let i = 0; i < secs * 20; i++) { if (f(g, g.wild)) return true; g.step(); g.events.length = 0; } return !!f(g, g.wild); }, [secs, until]);
     const look = async (x, y, zoom) => { await page.evaluate(([x, y, zoom]) => { const v = __strgl.view; v.auto = false; v.setZoom(zoom); v.aim(x, y, true); }, [x, y, zoom * (touch ? 1.75 : 1)]); await frames(3); };
     const onScreen = async (x, h, y, what) => { const [sx, sy] = await page.evaluate(([x, h, y]) => __strgl.view.screen(x, h, y), [x, h, y]); assert.ok(sx > 8 && sx < VW - 8 && sy > 50 && sy < VH - 30, `${what} is off screen at ${sx | 0},${sy | 0}`); };
-    await page.goto(url); await page.waitForFunction(() => globalThis.__strgl?.sim);
-    await pressControl(page,'#sides [data-side="0"]',touch); await page.waitForFunction(() => __strgl.sim.time > 0.2);
+    await page.goto(url); await page.waitForFunction(() => globalThis.__strgl?.sim&&!__strgl.loading);
+    await pressControl(page,'#setup-open',touch); await pressControl(page,'#sides [data-side="0"]',touch); await page.waitForFunction(() => __strgl.sim.time > 0.2);
     const press = selector => pressControl(page,selector,touch);
-    await press('#menu'); await press('[data-speed="0"]'); await press('#resume');
+    await press('#menu'); await press('#setup-open'); await press('[data-speed="0"]'); await press('#menu-setup [data-menu-home]'); await press('#resume');
     assert.equal(await page.evaluate(() => __strgl.speed), 0);
     await page.evaluate(() => { __strgl.sim.waveAt = __strgl.sim.time + 900; });
     // This fixture exercises the hunt itself, with a completed lodge; economy-fixture verifies the real paid construction path.
