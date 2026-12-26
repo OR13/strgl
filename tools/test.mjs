@@ -966,8 +966,9 @@ const tests = {
   },
   async 'the terrain raster draws the plaza and earthen fighting pit; street mask shows only worker-laid stone'(){
     const {View}=await import('../src/view.js'),sim=new Sim({seed:3});
-    let raster;
-    const view={sim,scene:{add(){}},burst(){},wU:Object.fromEntries(['uWet','uRain','uLightning','uTime'].map(k=>[k,{value:0}]))};
+    let raster;const bursts=[];
+    // Use the actual view methods (including grounded-event dispatch), stubbing only renderer/particle sinks.
+    const view=Object.assign(Object.create(View.prototype),{sim,scene:{add(){}},burst(...args){bursts.push(args);},wU:Object.fromEntries(['uWet','uRain','uLightning','uTime'].map(k=>[k,{value:0}]))});
     const context={createImageData:(width,height)=>({width,height,data:new Uint8ClampedArray(width*height*4)}),putImageData(im){raster=im;}};
     const previous=globalThis.document;
     try{
@@ -1024,7 +1025,8 @@ const tests = {
       !mask[idx(x+(BUILDINGS[type].w>>1),y+BUILDINGS[type].h)]);
     const b=sim.place(0,plot[0],0,true),door=sim.door(b),cell=idx(door.x|0,door.y|0);
     assert.ok(sim.planStreet(b)>=1,'a branch is queued');
-    View.prototype.onEvent.call(view,{type:'built',building:b.type,s:b.s});
+    view.onEvent({type:'built',building:b.type,s:b.s,x:sim.cx(b),y:sim.cy(b)});
+    assert.deepEqual(bursts.map(args=>args.slice(0,4)),[[16,sim.cx(b),.3,sim.cy(b)]],'real building event reaches the particle sink');
     assert.equal(mask[cell],0,'no stone pops in when the building finishes');
     assert.equal(view.pavement.sync(),false,'nothing laid, nothing to upload');
     // The sim lays the head tile (as a crew finishing its hammering would): the view copies just that tile.
