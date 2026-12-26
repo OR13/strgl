@@ -8,6 +8,14 @@ try{
  const page=await browser.newPage({viewport:{width:1000,height:600}}),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+server.address().port+'/?seed=7');
  await pressControl(page,'#sides [data-side="1"]');await page.waitForFunction(()=>__strgl.audio.track==='Graveyard Groove'&&__strgl.audio.voices>0);
  await pressControl(page,'#menu');await pressControl(page,'#settings-open');
+ // Both new tracks must actually be available in the shuffle selector and play.
+ for(const [r,name] of [[.13,'Silver Circuit'],[.12,'Iron Ritual']]){
+  await page.evaluate(r=>{globalThis.__originalRandom=Math.random;Math.random=()=>r;},r);
+  await pressControl(page,'#shuffle');await page.evaluate(()=>{Math.random=__originalRandom;delete globalThis.__originalRandom;});
+  await page.waitForFunction(name=>__strgl.audio.track===name&&__strgl.audio.voices>0,name);
+  await pressControl(page,'#shuffle');
+  await page.waitForFunction(()=>__strgl.audio.track==='Graveyard Groove');
+ }
  await page.evaluate(()=>{globalThis.__originalRandom=Math.random;Math.random=()=>.35;});
  await pressControl(page,'#shuffle');await page.evaluate(()=>{Math.random=__originalRandom;delete globalThis.__originalRandom;});
  await page.waitForFunction(()=>__strgl.audio.track==='Ashen Drum (Breakbeat)');

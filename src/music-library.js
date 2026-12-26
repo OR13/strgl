@@ -6,6 +6,7 @@ import * as dnb from './music-archive/breakbeat.js';
 import * as dub from './music-archive/dubstep.js';
 import * as hollow from './music-archive/hollow-crown.js';
 import * as groove from './music-groove.js';
+import * as techno from './music-techno.js';
 const legacy=(name,source,theme=1)=>({name,source,theme,bar:n=>source.bar(theme,n),seconds:source.BAR[theme],bars:source.BARS[theme]});
 export const TRACKS=[
   legacy('Hearthlight',base,0),
@@ -15,6 +16,8 @@ export const TRACKS=[
   legacy('Ashen Drum',ashen),
   legacy('Ashen Drum (Breakbeat)',dnb),
   legacy('Ashen Drum (Dubstep)',dub),
+  {name:'Silver Circuit',source:base,theme:0,bar:n=>techno.bar(0,n),seconds:techno.BAR[0],bars:techno.BARS[0]},
+  {name:'Iron Ritual',source:base,theme:1,bar:n=>techno.bar(1,n),seconds:techno.BAR[1],bars:techno.BARS[1]},
 ];
 export const BAR=TRACKS.map(t=>t.seconds), BARS=TRACKS.map(t=>t.bars);
 export const bar=(id,n)=>TRACKS[id].bar(n);
