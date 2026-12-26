@@ -26,6 +26,7 @@ export function wake() {
 // One deck plays the score that is wanted; a deck that is no longer wanted fades out and is thrown away. A single timer
 // feeds every deck and stops when none is left, so a new battle, a resume or a toggle can never start a second scheduler.
 let R, want = -1, matchTrack = -1, menuTrack = -1, menuMode = true, cur = null, decks = [], timer = 0, held = 0, agreed = 0;
+let musicMuted = false, musicLevel = 0;
 const positions={menu:new Array(TRACKS.length).fill(0),match:new Array(TRACKS.length).fill(0)};
 const bags={menu:[],match:[]};
 const mode=()=>menuMode?'menu':'match';
@@ -52,14 +53,32 @@ function remember(d){positions[d.mode][d.trackId]=d.n;}
 function fadeCurrent(now,fade){if(!cur)return;remember(cur);cur.dead=now+fade;fadeTo(cur,0,now,fade);cur=null;}
 function sync(fade=3) {
   if(!ctx)return;
-  const where=mode(),audible=sound.music&&!document.hidden;
+  const where=mode(),audible=sound.music&&!document.hidden,now=ctx.currentTime;
+  // Music off is a master mute, not a track transition. A previous deck may still
+  // be crossfading when the switch is tapped. Silence all of them together, then
+  // leave a short drain for the audio output before reporting playback stopped.
+  if(!sound.music){
+    if(R&&!musicMuted){
+      musicMuted=true;
+      const g=R.out.gain;g.cancelScheduledValues(now);g.setValueAtTime(musicLevel,now);g.linearRampToValueAtTime(0,now+.012);
+      if(cur)remember(cur);cur=null;
+      for(const d of decks){fadeTo(d,0,now,.012);d.dead=now+.30;}
+    }
+    return;
+  }
+  // A quick off/on must not revive old decks or allow their echo to leak into
+  // the restored score. The saved bar and both independent shuffle bags survive.
+  if(musicMuted){
+    for(const d of decks)d.kill();decks=[];cur=null;musicMuted=false;
+    const g=R.out.gain;g.cancelScheduledValues(now);g.setValueAtTime(musicLevel,now);
+  }
   if(audible&&menuMode&&menuTrack<0)menuTrack=nextTrack('menu');
-  const th=audible?wanted():-1,now=ctx.currentTime;
+  const th=audible?wanted():-1;
   if(cur&&(cur.trackId!==th||cur.mode!==where))fadeCurrent(now,fade);
   if(!cur&&th>=0){
     // Rapid menu/settings changes can overlap a fade; retain only the newest fading deck.
     while(decks.length>1)decks.shift().kill();
-    R ||= rig(ctx,ctx.destination);cur=deck(R,th);cur.mode=where;cur.n=positions[where][th];cur.t=now+.08;cur.ev=null;
+    if(!R){R=rig(ctx,ctx.destination);musicLevel=R.out.gain.value;}cur=deck(R,th);cur.mode=where;cur.n=positions[where][th];cur.t=now+.08;cur.ev=null;
     fadeTo(cur,1,now,decks.length?fade:IN);decks.push(cur);
   }
   if(decks.length&&!timer)timer=setInterval(pump,90);

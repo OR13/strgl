@@ -78,7 +78,12 @@ async function suite(name, opts) {
     await menu();const pausedMusic=await audio();assert.ok(pausedMusic.menu&&pausedMusic.matchTrack===0&&pausedMusic.matchBar>=2);
     await press('#music');await until(()=>__strgl.audio.decks===0&&!__strgl.audio.timer);
     a = await audio(); assert.equal(a.decks, 0, 'a muted score must be thrown away'); assert.equal(a.voices, 0); assert.equal(a.timer, false); assert.equal(a.intervals, base, 'the scheduler must stop'); assert.equal(a.state, 'running');
+    assert.equal(a.peak, 0, 'music playback ended before the master output became silent');
     assert.equal(await loud(600), 0, 'music still sounds after Music off');
+    // Exercise the real separate effects bus while music is muted.
+    await page.evaluate(async()=>{(await import('./src/audio.js')).play('tech');});
+    let effectsPeak=0;for(let i=0;i<10;i++){await sleep(60);const now=await audio();effectsPeak=Math.max(effectsPeak,now.sfx);assert.equal(now.peak,0,'sound effects opened the music master while muted');}
+    assert.ok(effectsPeak>0.005,'Music off silenced the independent sound-effects bus');
     assert.equal((await btn('#mute')).text, 'Sound on'); assert.equal(await page.evaluate(() => localStorage.getItem('strgl.music')), '0');
     await press('#mute'); assert.deepEqual([(await btn('#mute')).text, (await btn('#music')).text], ['Sound off', 'Music off']);
     await press('#music'); await until(() => __strgl.audio.voices > 0);
@@ -122,6 +127,9 @@ async function suite(name, opts) {
     // the AI has recruited its first soldier by this audio lifecycle checkpoint.
     const blow = await page.evaluate(() => {
       const s = __strgl.sim, k = s.sides[0].keep;
+      // The tested audio transition needs a legal keep kill, never a strike during
+      // the unrelated island truce. Release that fixture's active duel normally.
+      if(s.duel.truce)s.closeChallenge(false);
       const bar = s.standing(1,'barracks') || s.place(1,'barracks',0,true);
       Object.assign(bar,{done:true,progress:1,hp:bar.max});
       const u=s.spawn(1,'melee',bar);
