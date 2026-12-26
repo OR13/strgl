@@ -947,7 +947,19 @@ export function drawMine(p, m, s, t) {
 }
 
 // Height of the top of the tree drawTree makes from the same arguments: where a bird perches.
-export function treeTop(k, blight) { const s = 0.85 + k * 0.4; return s * (blight < 0.5 ? (k > 0.45 ? 2.1 : 1.72) : k > 0.4 ? (k > 0.72 ? 1.78 : 1.12) : 1.86); }
+// Perch follows the offset crown or a real branch rather than hovering over the old centre.
+export function treePerch(k, blight, ry) {
+  const s = .85 + k * .4, side = k % .22 < .11 ? -1 : 1, twist = Math.sin(ry * 2.17);
+  let x, y, z;
+  if (blight < .5) {
+    if (k > .45) [x,y,z] = [side*.13+twist*.04, 2.1, -side*.04];
+    else [x,y,z] = [side*.22, 1.72, side*.12];
+  } else if (k > .4) {
+    if (k > .72) [x,y,z] = [side*.18, 1.76, .02];
+    else [x,y,z] = [side*.18+side*.34*Math.sin(.65), 1.12+.34*Math.cos(.65), .34*Math.sin(twist*.2)*Math.cos(.65)];
+  } else [x,y,z] = [side*.12, 1.86, 0];
+  return [s*(x*Math.cos(ry)+z*Math.sin(ry)), s*y, s*(-x*Math.sin(ry)+z*Math.cos(ry))];
+}
 // Trees blend from summer green to blasted snags as x crosses the river.
 export function drawTree(p, x, z, ry, k, blight, y) {
   p.at(x, y, z, ry, 0.85 + k * 0.4);

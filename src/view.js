@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal, treeTop, drawPet, drawKid, TEAM } from './models.js';
+import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
 import { W, H, MID, TREE, idx, rng, distToLane, riverX, riverHalf, BRIDGES, COURT } from './map.js';
 import { GOOD, EVIL, RULES } from './data.js';
@@ -43,7 +43,10 @@ export function forest(p, map) {
     const a = r(), b = r(), c = r(), d = r(), out = x < 0 || y < 0 || x >= W || y >= H;
     if (out ? Math.abs(x + 0.5 - riverX(y)) < riverHalf + 1 || a < 0.12 : cells[idx(x, y)] !== TREE) continue;
     drawTree(p, x + 0.5 + (b - 0.5) * 0.45, y + 0.5 + (c - 0.5) * 0.45, d * 6.28, a * 0.999, blightAt(x, y) + (d - 0.5) * 0.4, 0);
-    if (!out) tops.set(idx(x, y), [x + 0.5 + (b - 0.5) * 0.45, treeTop(a * 0.999, blightAt(x, y) + (d - 0.5) * 0.4), y + 0.5 + (c - 0.5) * 0.45]);
+    if (!out) {
+      const [dx, by, dz] = treePerch(a * .999, blightAt(x, y) + (d - .5) * .4, d * 6.28);
+      tops.set(idx(x, y), [x + .5 + (b - .5) * .45 + dx, by, y + .5 + (c - .5) * .45 + dz]);
+    }
   }
   return tops;
 }
