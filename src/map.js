@@ -154,7 +154,7 @@ const RUIN_ZONE = { x: 3, y: 4 }; // past each end of the fallen span, and eithe
 export const ruinZone = (x, y) => { for (const k of RUINED) { const [bx, by, span] = BRIDGES[k]; if (Math.abs(y - by) < RUIN_ZONE.y && Math.abs(x - bx) < span / 2 + RUIN_ZONE.x) return true; } return false; };
 
 // How many of each building a town may ever raise. Where they stand is decided per match by makeLayout.
-const SLOTS = { keep: 1, barracks: 1, stable: 1, temple: 1, pikehall: 1, range: 1, academy: 1, mill: 1, forge: 1, armory: 1, guild: 1, tavern: 1, lodge: 1, musichall: 1, bakery: 1, orchard: 1, market: 1, fishery: 1, farm: 8, tower: 6 };
+const SLOTS = { keep: 1, barracks: 1, stable: 1, temple: 1, pikehall: 1, range: 1, academy: 1, mill: 1, forge: 1, armory: 1, guild: 1, tavern: 1, lodge: 1, musichall: 1, bakery: 1, orchard: 1, market: 1, fishery: 1, farm: 8, tower: 6, dock:1, shipyard:1, navy:1 };
 export const PLOTS = Object.fromEntries(Object.entries(SLOTS).map(([t, n]) => [t, Array.from({ length: n }, (_, i) => i)]));
 // Neutral camps stand in the wild forest between each town and the river; Evil's are Good's turned half a circle.
 export const CAMPS = [{ x: west(42), y: TY + 11.5, type: 'bandit' }, { x: west(42), y: TY + 24.5, type: 'troll' }];
@@ -788,7 +788,7 @@ function allocateHarbors(seed, layout, cells, lane, terrain) {
       for (const [, x, y] of cands.slice(0, HARBOR.tries)) if ((site = tryHarbor(x, y))) break;
     }
     if (!site) throw new Error('No harbor site, side ' + side + ', seed ' + seed);
-    layout.harbor.push(site);
+    layout.harbor.push(site);for(const t of Object.keys(HARBOR_PLOTS))layout.plots[side][t]=[site[t]];
   }
 }
 // Shore ground a harbor keeps clear of boulders: its plots and berth with HARBOR.rock cells round them, and its track.

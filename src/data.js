@@ -184,13 +184,16 @@ export const BUILDINGS = {
   orchard: {w:2,h:2,hp:300,gold:40,wood:35,time:10,food:0}, // Good: orchard; Evil: fungus cellar. Staffed (JOBS.orchard). Houses nobody.
   market: {w:2,h:2,hp:400,gold:65,wood:45,time:12,food:0}, // Good: market; Evil: black market. Staffed (JOBS.market): barter, TRADES.
   fishery: {w:2,h:2,hp:340,gold:55,wood:50,time:11,food:0}, // Good: fisherman's house; Evil: eel shack. Staffed (JOBS.fishery): fish from the river.
+  dock: {w:3,h:2,hp:420,gold:60,wood:70,time:12,food:0,door:[1.5,-.5]},
+  shipyard: {w:3,h:2,hp:620,gold:90,wood:120,stone:10,time:16,food:0,door:[1.5,-.5]},
+  navy: {w:2,h:2,hp:520,gold:110,wood:80,stone:12,gems:1,time:18,food:0,door:[1,-.5]},
   tower: {w:1,h:1,hp:520,gold:80,wood:60,time:12,food:0,dmg:26,cd:1.1,range:6.5},
 };
 const unitNames = {worker:'Worker',melee:'Swordsman',pike:'Pikeman',ranged:'Archer',caster:'Cleric',wizard:'Wizard',heavy:'Cavalry',bard:'Bard'};
-const buildingNames = {bakery:'Bakery',orchard:'Orchard',market:'Market',fishery:"Fisherman's house",farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',lodge:'Hunting lodge',tower:'Watchtower',musichall:"Minstrels' hall"};
+const buildingNames = {dock:'Fishing dock',shipyard:'Shipyard',navy:'Naval academy',bakery:'Bakery',orchard:'Orchard',market:'Market',fishery:"Fisherman's house",farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',lodge:'Hunting lodge',tower:'Watchtower',musichall:"Minstrels' hall"};
 export const FACTIONS = [
  {id:'good',name:'Good',color:'#3f7fe0',units:{...unitNames,worker:'Peasant',champion:HEROES.champion.names[0],ranger:HEROES.ranger.names[0],archmage:HEROES.archmage.names[0]},buildings:{...buildingNames,keep:'Castle',home:'Cottage'}},
- {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',caster:'Necromancer',wizard:'Warlock',bard:'Drummer',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',temple:'Dark chapel',academy:'Warlock tower',tavern:'Mead hall',lodge:'Hunting den',musichall:'War drum lodge',bakery:'Black oven',orchard:'Fungus cellar',market:'Black market',fishery:'Eel shack',home:'Hide hut'}},
+ {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',caster:'Necromancer',wizard:'Warlock',bard:'Drummer',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',temple:'Dark chapel',academy:'Warlock tower',tavern:'Mead hall',lodge:'Hunting den',musichall:'War drum lodge',bakery:'Black oven',orchard:'Fungus cellar',market:'Black market',fishery:'Eel shack',dock:'Mudflat jetty',shipyard:'Hulk yard',navy:'Corsair academy',home:'Hide hut'}},
 ];
 // Coordinates in a wide, original graph. Edges are derived from req, not decorative. A req entry that is a list is met
 // by any one of its members. `at` is the building where the upgrade is bought (its radial menu); `building` is the one it
@@ -226,6 +229,12 @@ TECH.m1.name[1] = 'Necromancers'; TECH.m1.text[1] = 'Build a dark chapel. Necrom
 TECH.m4.name[1] = 'War drums'; TECH.m4.text[1] = 'Build a war drum lodge to train drummers. A drummer\'s beat quickens nearby marching soldiers. Warlocks need the lodge finished.';
 // Last in the graph's order, so it comes last in every AI plan and moves no earlier research. Bought at the lodge.
 TECH.t7 = tech(92,82,{gold:45,wood:30,gems:1},['l1'],"Fisherman's house","Build a fisherman's house. A fisher walks to the river on your own bank, casts for the fish swimming there and carries the catch home: 5 food a fish.",'fishery','lodge');
+// Late-game coastal research: the host's ring purchases each building, and construction still takes workers and materials.
+TECH.n1=tech(12,94,{gold:70,wood:50,gems:1},['t7'],'Fishing dock','Build a shore dock. Receive fish landed by boats.','dock','fishery',null,'fishery');
+TECH.n2=tech(31,96,{gold:90,wood:65,stone:4},['n1'],'Shipwrights','Build a shipyard to train fishing boats.','shipyard','dock',null,'dock');
+TECH.n3=tech(49,96,{gold:105,wood:70,gems:1,stone:5},['n2'],'Naval academy','Build a naval academy and unlock trading boats.','navy','shipyard',null,'shipyard');
+TECH.n4=tech(67,96,{gold:110,wood:70,gems:2,stone:4},['n3'],'Galleys','Unlock galleys for naval battles.',null,'navy',null,'navy');
+TECH.n1.name[1]='Mudflat jetty';TECH.n2.name[1]='Hulk yard';TECH.n3.name[1]='Corsair academy';TECH.n4.name[1]='Raiding galleys';
 TECH.t7.name[1] = 'Eel shack'; TECH.t7.text[1] = 'Build an eel shack. A thrall walks to the river on your own bank, hooks the fish swimming there and drags the catch home: 5 food a fish.';
 TECH.t5.name[1] = 'Fungus cellar'; TECH.t5.text[1] = 'Dig a fungus cellar. A thrall tends the beds, cuts a basket of mushrooms and carries it to the mill: 9 food a crop.';
 TECH.t6.name[1] = 'Black market'; TECH.t6.text[1] = 'Build a black market. A thrall barters one order at a time, gold for wood, wood for gold, gold for food or a gem, food for wood, sells surplus on its own, and carts it to the fortress.';
@@ -269,6 +278,9 @@ export const UPGRADES = {
   bakery: up('bakery', { gold: 45, wood: 30 }, ['Honey loaves', 'Blood bread'], 'Each loaf heals 5 more per level, from the same flour.', { k: 5 }),
   orchard: up('orchard', { gold: 45, wood: 35 }, ['Pruning', 'Rich loam'], 'The crop ripens 20% faster per level under the worker\'s hand.', { k: 0.2 }),
   market: up('market', { gold: 55, wood: 35 }, 'Swift carts', 'The next order can be placed 20% sooner after a delivery per level.', { k: 0.2 }),
+  dock: up('dock',{gold:45,wood:40},['Ocean nets','Tangle nets'],'Larger fishing boat hauls, from the same finite shoals.',{k:1}),
+  shipyard: up('shipyard',{gold:75,wood:55,stone:3},['Shipwright tools','Hulkwright tools'],'Ship construction work is faster.',{k:.10}),
+  navy: up('navy',{gold:65,wood:40,gems:1},['Navigation charts','Corsair charts'],'Ships travel faster.',{k:.05}),
   fishery: up('fishery', { gold: 45, wood: 40 }, ['Stronger nets', 'Tarred nets'], 'The creel holds one more fish per level before the walk home; every fish is still caught from the river.', { k: 1 }),
 };
 export const UPGRADE_IDS = Object.keys(UPGRADES);

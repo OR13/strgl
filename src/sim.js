@@ -35,7 +35,7 @@ export const PAVE = { secs: 3, beat: 0.6, keep: 3, giveUp: 25, rest: 12, stone: 
 // stoneWant: stock below which a town with streets waiting sends a quarryman; stonePlenty: stock at which quarrymen go
 // back to gold and wood. gemsLow: a spare hand mines gems while the stock is below this.
 export const MINING = { gold: { work: 1.6, load: 17 }, gems: { work: 3, load: 1.25, least: 1, most: 2 }, stone: { work: 2.4, load: 11, least: 10, most: 14 }, stoneWant: 8, stonePlenty: 30, gemsLow: 6 };
-const STREETLESS = new Set(['keep', 'farm', 'lodge', 'tower', 'home']); // towers stand out on the roads, farms and the lodge at the forest edge; homes front a street already there
+const STREETLESS = new Set(['keep', 'farm', 'lodge', 'tower', 'home', 'dock','shipyard','navy']); // towers stand out on the roads, farms and the lodge at the forest edge; homes front a street already there
 // A building's numbers: a hall's or trade's from BUILDINGS, a small home's from HOMES (not a hall, so not in BUILDINGS).
 export const SPEC = type => BUILDINGS[type] || (type === 'home' ? HOMES : null);
 // The town's halls and trades: every one has a lot fronting the streets. Lots of one footprint are interchangeable, and a
