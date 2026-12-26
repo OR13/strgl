@@ -17,7 +17,7 @@ try{
  await pressControl(page,'#sides [data-side="1"]');await page.waitForFunction(()=>!__strgl.audio.menu&&__strgl.audio.track==='Graveyard Groove'&&__strgl.audio.voices>0&&__strgl.audio.bar>=2);
  await pressControl(page,'#menu');await page.waitForFunction(()=>__strgl.audio.menu&&__strgl.audio.track==='Hearthlight');
  const paused=await page.evaluate(()=>__strgl.audio.matchBar);assert.ok(paused>=2);console.log('PASS faction theme paused at bar',paused);
- await pressControl(page,'#resume');await page.waitForFunction(()=>!__strgl.audio.menu&&__strgl.audio.track==='Graveyard Groove'&&__strgl.audio.bar>=paused);
+ await pressControl(page,'#resume');await page.waitForFunction(paused=>!__strgl.audio.menu&&__strgl.audio.track==='Graveyard Groove'&&__strgl.audio.bar>=paused,paused);
  // Both new tracks are available in gameplay shuffle. The menu is always independent of that preference.
  for(const [r,name] of [[.13,'Silver Circuit'],[.12,'Iron Ritual']]){
   await pressControl(page,'#menu');await pressControl(page,'#settings-open');const menuTrack=await page.evaluate(()=>__strgl.audio.track);
