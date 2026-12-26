@@ -1256,6 +1256,7 @@ const tests = {
     g.lodge(0).hp=0;assert.equal(g.hasLodge(0),false);w.stepArrows(5);assert.equal(prey.hp,hp,'an arrow struck after the lodge fell');assert.equal(L.killed,0);assert.ok(w.prey.includes(prey));
     g.stepWorker(man,.05);assert.notEqual(man.state,'hunt','the stalk went on without a lodge');assert.equal(man.hunt,null);
     const others=hunters(g);for(const u of others){g.stepWorker(u,.05);assert.notEqual(u.state,'hunt','a second stalk went on without a lodge');} // a hungry town may have two out
+    for(const u of workers(g)){g.stepWorker(u,.05);assert.ok(u.state==='hunt'?u.hunt&&u.hunt.phase==='haul'&&u.meat>0:u.hunt==null,'a stale hunt record on worker '+u.id+' ('+u.state+')');} // whoever shot, and whoever was called away to build
     w.assignHunters(S,workers(g));assert.equal(hunters(g).length,0,'a hunter was sent out with the lodge in ruins');
     // 4. A fallen lodge mid-butchering: the knife stops, the carcass stays where it fell; meat already carried still reaches the fire.
     g=town(2);S=g.sides[0];w=g.wild;L=w.ledger[0];let lodge=g.place(0,'lodge',0,true);S.tech.add('l1');

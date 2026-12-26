@@ -602,7 +602,7 @@ export class Sim {
     // 2. Give idle hands something to do.
     for (const b of blds) if (!b.done && !workers.some(w => w.state === 'build' && w.site === b)) {
       const w = workers.filter(w => w.state !== 'build' && w.state !== 'repair').sort((p, q) => (p.state === 'job') - (q.state === 'job') || this.dist(p, b) - this.dist(q, b))[0];
-      if (w) { if (w.state === 'job') this.release(w); w.state = 'build'; w.site = b; } // a staffed worker is taken only when nobody else is free
+      if (w) { if (w.state === 'job') this.release(w); w.state = 'build'; w.site = b; w.hunt = null; } // a staffed worker is taken only when nobody else is free
     }
     this.assignRepairs(S, workers, blds);
     this.assignJobs(S, workers);
@@ -1436,6 +1436,7 @@ export class Sim {
     const S = this.sides[u.s];
     if (u.state === 'march') return this.stepFollower(u, dt);
     if (u.state === 'job') return this.stepJob(u, dt);
+    if (u.hunt && u.state !== 'hunt') u.hunt = null; // called off the hunt (to build): no stale stalk is kept; meat on the back is hauled anew
     if (this.wild && (u.state === 'hunt' || u.meat) && this.wild.stepHunter(u, dt)) return;
     if(u.state==='repair') return this.repairBuilding(u,dt);
     if (u.state === 'build') {
