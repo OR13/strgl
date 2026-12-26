@@ -3344,8 +3344,15 @@ const tests = {
       for (const u of g.units) if (u.site === b) { u.state = 'gather'; u.site = null; }
       run(g, 15); assert.equal(b.done, false); assert.equal(b.progress, 0, 'a home raises itself');
       const w = g.units.find(u => u.s === s && u.type === 'worker' && u.hp > 0); Object.assign(w, { state: 'build', site: b, carry: 0 });
-      for (let i = 0; i < 90 * 20 && !b.done; i++) { g.step(); g.events.length = 0; if (b.progress > 0 && !b.done) assert.ok(w.state === 'build' && w.site === b, 'only its builder raises it'); }
-      assert.ok(b.done && b.hp > 0, 'a worker raises the home');
+      for (let i = 0; i < 90 * 20 && !b.done&&b.progress<.9; i++) { g.step(); g.events.length = 0; if (b.progress > 0 && b.progress<.9 && !b.done) assert.ok(w.state === 'build' && w.site === b, 'only its builder raises it'); }
+      if(!g.streetReady(b)){
+        assert.ok(!b.done&&b.progress<=.900001,'a cottage cannot complete before its street');
+        const crew=g.units.find(u=>u.s===s&&u.type==='worker'&&u!==w);crew.carry=0;crew.state='pave';
+        for(let i=0;i<180*20&&!g.streetReady(b);i++){g.step();g.events.length=0;}
+        assert.ok(g.streetReady(b),'actual worker paid for the path');
+      }
+      if(!b.done){Object.assign(w,{state:'build',site:b});for(let i=0;i<90*20&&!b.done;i++){g.step();g.events.length=0;}}
+      assert.ok(b.done && b.hp > 0 && g.streetReady(b), 'a worker raises the home after its street');
       const head = g.census(s);
       assert.equal(head.cap, head0.cap, 'a home gives no beds'); assert.equal(g.armyRoom(s), room0, 'a home gives no army place'); assert.equal(g.workerCap(s), wcap0, 'a home hires no hand');
       assert.equal(JSON.stringify([RULES.armyCap, ARMY_CAPS, WORKFORCE]), caps, 'caps untouched');

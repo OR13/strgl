@@ -18,10 +18,10 @@ for(const seed of [1,2,3,4,5,6,7,8]){
    const door=g.door(b),c=idx(door.x|0,door.y|0),chain=[];let k=c;
    while(!g.square[k]){assert.ok(k>=0&&chain.length<W*H&&!chain.includes(k));chain.push(k);const p=g.streetParent[k];assert.ok(p>=0&&Math.abs(k%W-p%W)+Math.abs((k/W|0)-(p/W|0))===1);assert.ok(g.open(k%W,k/W|0));k=p;}
    assert.equal(k%W<MID,s===0,'street ends in own civic square');assert.ok(at.access.length<=HOMES.approach+1);branches+=at.access.length>1?1:0;
-   // A real builder raises the home; completion queues the exact connected street branch.
+   // The site queues its exact connected street before work; it cannot finish ahead of that access.
    const builder=g.units.find(u=>u.s===s&&u.type==='worker');Object.assign(builder,{state:'build',site:b,carry:0});
-   for(let i=0;i<1600&&!b.done;i++){g.step();g.events.length=0;}
-   assert.ok(b.done);assert.ok(g.street[c]||g.streetPlan[c]);
+   for(let i=0;i<1600&&!b.done&&b.progress<.9;i++){g.step();g.events.length=0;}
+   if(!g.street[c])assert.ok(!b.done&&b.progress<=.900001);
    // A real paver spends its labour at each tile; queued street is never a cosmetic shortcut.
    const crew=g.units.find(u=>u.s===s&&u.type==='worker'&&u!==builder);let count=0;
    while(S.paveQ.length){
@@ -31,6 +31,8 @@ for(const seed of [1,2,3,4,5,6,7,8]){
      assert.equal(g.street[next],1);assert.equal(S.stone,stone-PAVE.stone);count++;
    }
    assert.ok(g.street[c]);paid+=count;
+   if(!b.done){Object.assign(builder,{state:'build',site:b});for(let i=0;i<1600&&!b.done;i++){g.step();g.events.length=0;}}
+   assert.ok(b.done&&g.streetReady(b),'home completed only after its own access');
  }
 }
 assert.ok(branches>0&&paid>0);console.log(`${homes} paid, actual worker-built homes on eight seeds, ${branches} local branch reservations, ${paid} real stone tiles laid by workers.`);

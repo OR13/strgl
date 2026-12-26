@@ -98,7 +98,7 @@ export const PAVE = { secs: 3, beat: 0.6, keep: 3, giveUp: 25, rest: 12, stone: 
 export const MINING = { gold: { work: 2, load: 22 }, gems: { work: 3, load: 1.25, least: 1, most: 2 }, stone: { work: 2.4, load: 11, least: 10, most: 14 }, stoneWant: 8, stonePlenty: 30, gemsLow: 6 };
 // Families contribute a small subsistence share directly; the rest grows into harvestable, finite farm stock.
 export const FOOD_STORE = {reserve:48, decay:.025, reportEvery:20, stock:24, basket:10, ready:5, work:1.2, subsistence:.45, emergency:.65};
-const STREETLESS = new Set(['keep', 'farm', 'lodge', 'mill', 'tower', 'dock','shipyard','navy']); // mills and farms are rural; homes extend the paid civic street tree
+const STREETLESS = new Set(['keep', 'farm', 'lodge', 'mill', 'forestry', 'tower', 'dock','shipyard','navy']); // mills and farms are rural; homes extend the paid civic street tree
 // A building's numbers: a hall's or trade's from BUILDINGS, a small home's from HOMES (not a hall, so not in BUILDINGS).
 export const SPEC = type => BUILDINGS[type] || (type === 'home' ? HOMES : null);
 // The town's halls and trades: every one has a lot fronting the streets. Lots of one footprint are interchangeable, and a
@@ -676,10 +676,16 @@ export class Sim {
   // request returns null and costs nothing, however many times it is repeated.
   build(s, type) {
     if (this.winner >= 0 || !this.canBuild(s, type)) return null;
-    const slot = this.freeSlot(s, type);
-    if (!pay(this.sides[s], BUILDINGS[type])) return null;
+    const slot = this.freeSlot(s, type),S=this.sides[s];
+    if (!canPay(S,BUILDINGS[type])) return null;
     this.claimLot(s, type);
-    return this.place(s, type, slot);
+    const [x,y]=this.plot(s,type,slot),d=BUILDINGS[type],door=this.door({type,x,y,w:d.w,h:d.h}),access=idx(door.x|0,door.y|0);
+    // A paid civic site must have a connected planned branch before we take its payment.
+    // Initial standing buildings and explicit test fixtures use place() directly.
+    if(!STREETLESS.has(type)&&!this.streetBranch(access))return null;
+    if (!pay(S,d)) return null;
+    const b=this.place(s,type,slot);if(b&&!STREETLESS.has(type))this.orderStreetAccess(b,access);
+    return b;
   }
   // Street steps from a cell to its side's drill square along the planned street tree; Infinity off the tree.
   streetSteps(c) {
@@ -857,7 +863,7 @@ export class Sim {
       const c=at.access[i];this.streetParent[c]=at.access[i+1];if(!this.layout.streets.includes(c))this.layout.streets.push(c);
     }
     this.homeBanMask=null;
-    this.buildings.push(b); this.changed();
+    this.buildings.push(b); this.changed();const door=this.door(b);this.orderStreetAccess(b,idx(door.x|0,door.y|0));
     return b;
   }
 
@@ -930,7 +936,7 @@ export class Sim {
       if(this.watchingDevelopment()&&!first)continue; // build one of each hull before strengthening the fleet in the siege phase
       const critical=S.wants===BUILDINGS.farm||S.wants===BUILDINGS.barracks;
       const gold=Math.max(first?35:150,S.muster?.gold||0,first&&!critical?0:S.wants?.gold||0),wood=Math.max(first?25:95,S.muster?.wood||0,first&&!critical?0:S.wants?.wood||0);
-      if(st.available&&S.gold-(st.cost.gold||0)>=gold&&S.wood-(st.cost.wood||0)>=wood&&S.stone-(st.cost.stone||0)>=(type!=='galley'?0:4)){if(this.naval.order(S.s,type)&&type==='galley')S.watchGalleyPaid=true;break;}
+      if(st.available&&S.gold-(st.cost.gold||0)>=gold&&S.wood-(st.cost.wood||0)>=wood&&S.stone-(st.cost.stone||0)>=Math.max(S.accessStone||0,type!=='galley'?0:4)){if(this.naval.order(S.s,type)&&type==='galley')S.watchGalleyPaid=true;break;}
     }
   }
 
@@ -1009,18 +1015,21 @@ export class Sim {
     const later = type && guard && type !== 'farm' && !canPay(S, both(BUILDINGS[type])); // mustering: a site only from what the next soldier leaves over
     if (type && workers.length && blds.filter(b => !b.done && b.type !== 'home').length < 2 && (later || !this.build(s, type))) S.wants = BUILDINGS[type]; // save up
 
-    // 2. Give idle hands something to do. The street crew is the lowest calling: for this round they count as a free
-    // gatherer, so a site, a repair, a post or a hunt takes them first; untaken, they go back to their tile.
-    const paver = workers.find(w => w.state === 'pave'); if (paver) paver.state = 'gather';
-    for (const b of [...blds].sort((p, q) => (p.type === 'home') - (q.type === 'home'))) if (!b.done && !workers.some(w => w.state === 'build' && w.site === b)) { // halls before homes
-      const w = workers.filter(w => w.state !== 'build' && w.state !== 'repair').sort((p, q) => (p.state === 'job') - (q.state === 'job') || this.dist(p, b) - this.dist(q, b))[0];
+    // 2. Critical civic access is part of construction, not cosmetic work. An active required crew
+    // is retained except when the castle itself needs emergency repair. Cosmetic pavers still yield.
+    if(S.accessPending)this.refreshStreetQueue(S);
+    const required=S.accessPending,paver=workers.find(w=>w.state==='pave');
+    if(paver&&(!required||this.urgentRepair(S.keep)))paver.state='gather';
+    for (const b of [...blds].sort((p, q) => (p.type === 'home') - (q.type === 'home'))) if (!b.done && (this.streetReady(b)||b.progress<.9) && !workers.some(w => w.state === 'build' && w.site === b)) { // halls before homes
+      const w = workers.filter(w => w.state !== 'build' && w.state !== 'repair' && !(required&&w.state==='pave')).sort((p, q) => (p.state === 'job') - (q.state === 'job') || this.dist(p, b) - this.dist(q, b))[0];
       if (w && !(w.state === 'job' && b.type === 'home')) { if (w.state === 'job') this.release(w); w.state = 'build'; w.site = b; w.hunt = null; } // a staffed worker is taken only when nobody else is free
     }
     if (guard) for (const w of workers) if (w.state === 'repair' && !this.urgentRepair(w.site)) this.resumeGather(w); // mustering: only a keep below half is mended
     this.assignRepairs(S, workers, blds, !!guard);
+    if(required)this.assignPaver(S,workers,blds,guard);
     this.assignJobs(S, workers);
     if (this.wild) this.wild.assignHunters(S, workers); // a low larder sends someone out with a bow (wildlife.js)
-    if (paver && paver.state === 'gather' && !guard && !(paver.cover > this.time) && S.stone >= PAVE.stone) paver.state = 'pave';
+    if (paver && paver.state === 'gather' && !required && !guard && !(paver.cover > this.time) && S.stone >= PAVE.stone) paver.state = 'pave';
     else { if (paver && paver.state === 'gather') paver.paveCell = null; this.assignPaver(S, workers, blds, guard); }
     if(S.wood<60 && S.gold>180) {const w=workers.find(w=>w.kind==='gold'&&w.state==='gather'&&!w.carry&&workers.filter(w=>w.kind==='wood').length<Math.ceil(workers.length*.55));if(w){w.kind='wood';w.timer=0;w.tree=null;}}
     if(S.gold<55 && S.wood>140) {const w=workers.find(w=>w.kind==='wood'&&w.state==='gather'&&!w.carry&&workers.filter(w=>w.kind==='gold').length<Math.ceil(workers.length*.7));if(w){w.kind='gold';w.timer=0;w.tree=null;}}
@@ -2596,7 +2605,7 @@ export class Sim {
     for (const S of this.sides) {
       // The gathering place gets first claim to the nearest street-fronting 3x2 site, even if researched late.
       this.claimLot(S.s,'tavern',false);
-      S.paveQ = []; S.laid = 0; S.paveAt = 0;
+      S.paveQ = []; S.laid = 0; S.paveAt = 0; S.streetOrders=new Set(); S.accessPending=false; S.accessStone=0;
       for(const gate of this.gateStreets[S.s])this.queueStreet(S,gate);
       for(const lip of gateAprons[S.s])this.queueStreet(S,lip);
     }
@@ -2638,31 +2647,56 @@ export class Sim {
     // Only the four tiny, verified shoulder cells can have changed; all existing route caches are refreshed.
     this.changed();
   }
-  // A building just finished: queue its branch, from the nearest stone already laid or queued out to its doorstep, in
-  // laying order, on its own side's list. Returns how many tiles were queued.
+  // A building just finished: optional legacy/fixture street branch (paid sites already ordered it).
   planStreet(b) {
     if (!b || STREETLESS.has(b.type) || !b.done) return 0;
     const d = this.door(b), x = Math.floor(d.x), y = Math.floor(d.y); if (!inside(x, y)) return 0;
     return this.queueStreet(this.sides[b.s],idx(x,y));
   }
-  queueStreet(S,start) {
-    const chain=[]; let c=start;
-    while (c >= 0 && !this.street[c] && !this.streetPlan[c]) { chain.push(c); c = this.streetParent[c]; }
-    if (c < 0) return 0; // a door off the planned streets
-    chain.reverse(); for (const k of chain) this.streetPlan[k] = 1;
-    S.paveQ.push(...chain); return chain.length;
+  // The exact unlaid cells between a door and its existing paved root, in connected work order.
+  streetBranch(start) {
+    const chain=[];let c=start;
+    while(c>=0&&c<this.street.length&&!this.street[c]&&chain.length<W*H){chain.push(c);c=this.streetParent[c];}
+    if(c<0||c>=this.street.length||!this.street[c])return null;
+    return chain.reverse();
   }
-  // One street crew per side, and only from spare hands: no site waiting for a builder, no mustering, and enough
-  // gatherers left on the gold and wood. The worker carries nothing and is not busy talking, grieving or in cover.
+  queueStreet(S,start) {
+    const branch=this.streetBranch(start);if(!branch)return 0;
+    S.streetOrders ||= new Set();S.streetOrders.add(start);
+    const chain=branch.filter(c=>!this.streetPlan[c]);
+    for(const c of chain)this.streetPlan[c]=1;
+    S.paveQ.push(...chain);return chain.length;
+  }
+  orderStreetAccess(b,door){
+    const S=this.sides[b.s];b.accessDoor=door;S.paveAt=Math.min(S.paveAt,this.time);this.refreshStreetQueue(S);
+  }
+  streetReady(b){return b.accessDoor==null||!!this.street[b.accessDoor];}
+  // Connected access to current unfinished sites outranks aesthetic paving, regardless of mustering.
+  // A cancelled/razed site releases unlaid, unshared tiles; actual paid stone remains for later use.
+  refreshStreetQueue(S){
+    const required=this.buildings.filter(b=>b.s===S.s&&!b.done&&b.hp>0&&b.accessDoor!=null&&!this.streetReady(b));
+    const q=[],seen=new Set();
+    const add=start=>{for(const c of this.streetBranch(start)||[])if(!seen.has(c)){seen.add(c);q.push(c);}};
+    for(const b of required)add(b.accessDoor);
+    S.accessPending=required.length>0;S.accessStone=q.length*PAVE.stone;
+    for(const c of S.streetOrders||[])add(c);
+    for(const c of S.paveQ)if(!seen.has(c))this.streetPlan[c]=0;
+    for(const c of q)this.streetPlan[c]=1;
+    S.paveQ=q;
+  }
+  // One crew. A necessary construction path may use a spare hand earlier than decorative paving,
+  // but always leaves at least two gatherers working. A completely unstaffed optional site still wins.
   assignPaver(S, workers, blds, guard) {
-    if (!S.paveQ.length || guard || this.time < S.paveAt || S.stone < PAVE.stone || workers.some(w => w.state === 'pave')) return;
-    if (blds.some(b => !b.done && b.hp > 0 && !workers.some(w => w.state === 'build' && w.site === b))) return;
-    if (workers.filter(w => w.state !== 'job').length <= WORKFORCE.min) return;
-    const free = workers.filter(w => w.state === 'gather' && !w.carry && !w.meat && !w.cargo && !w.social && !w.errand && !(w.grief > this.time) && !(w.cover > this.time));
-    if (free.length <= PAVE.keep) return;
+    const required=S.accessPending;
+    if (!S.paveQ.length || (!required&&guard) || this.time < S.paveAt || S.stone < PAVE.stone || workers.some(w => w.state === 'pave')) return;
+    if (!required&&blds.some(b => !b.done && b.hp > 0 && !workers.some(w => w.state === 'build' && w.site === b))) return;
+    if (!required&&workers.filter(w => w.state !== 'job').length <= WORKFORCE.min) return;
+    const free = workers.filter(w => (w.state === 'gather'||required&&w.state==='idle') && !w.carry && !w.meat && !w.cargo && !w.social && !w.errand && !(w.grief > this.time) && !(w.cover > this.time));
+    if(required?(!free.length||workers.filter(w=>w.state==='gather'||w.state==='idle').length<3):free.length<=PAVE.keep)return;
     const p = this.streetParent[S.paveQ[0]], px = p % W + 0.5, py = ((p / W) | 0) + 0.5;
-    const w = free.sort((a, b) => Math.hypot(a.x - px, a.y - py) - Math.hypot(b.x - px, b.y - py) || a.id - b.id)[0];
-    w.state = 'pave'; w.paveCell = null; w.timer = 0; w.tree = null;
+    const weight=w=>Math.hypot(w.x-px,w.y-py)+(required&&w.kind==='grain'?10:0)+(required&&w.kind==='stone'&&S.stone<S.accessStone?8:0);
+    const w=free.sort((a,b)=>weight(a)-weight(b)||a.id-b.id)[0];
+    w.state='pave'; w.paveCell=null; w.timer=0; w.tree=null;
   }
   // Gems a town is waiting on right now: the AI's next planned research, the site it is saving for, a hero it could hire
   // at a finished hall (both towns), and for the player the cheapest research still out of reach for want of gems.
@@ -2683,10 +2717,13 @@ export class Sim {
     const wantResearch=this.watchingTown()?this.watchResearch(S):S.s!==this.human?S.plan.find(id=>['ready','saving'].includes(this.techState(S.s,id))):null;
     const navalStone=this.watchingTown()&&this.finished(S.s,'shipyard')&&S.tech.has('n4')&&!this.naval.ships.some(a=>a.s===S.s&&a.type==='galley'&&a.hp>0)?SHIPS.galley.stone+4:0;
     const upgradeStone=this.watchingTown()&&this.finished(S.s,'shipyard')&&!this.upBought(S.s,'shipyard')?UPGRADES.shipyard.cost.stone||0:0;
-    const mineralNeed=Math.max(S.wants?.stone||0,wantResearch?TECH[wantResearch].cost.stone||0:0,navalStone,upgradeStone);
+    const mineralNeed=Math.max(S.wants?.stone||0,wantResearch?TECH[wantResearch].cost.stone||0:0,navalStone,upgradeStone,S.accessStone||0);
     const grain=take(N>=4&&this.buildings.some(b=>b.s===S.s&&b.type==='farm'&&b.done&&b.hp>0)?1:0);
+    const accessUrgent=S.accessPending&&S.stone<(S.accessStone||PAVE.stone);
+    let stone=accessUrgent?take(N>=3?(N>=7&&S.accessStone>6?2:1):0):0;
     let gems = take(S.gems < need ? (N >= 6 ? 2 : 1) : 0);
-    const streets = S.paveQ.length > 0, stone = take(N < 4 ? 0 : streets&&S.stone < PAVE.stone && S.paveQ.length > 6 && N >= 7 ? 2 :
+    const streets = S.paveQ.length > 0;
+    if(!accessUrgent)stone=take(N < 4 ? 0 : streets&&S.stone < PAVE.stone && S.paveQ.length > 6 && N >= 7 ? 2 :
       (S.stone<mineralNeed||(streets&&(S.stone<MINING.stoneWant||haveStone&&S.stone<MINING.stonePlenty))||N>=6&&S.stone<MINING.stonePlenty) ? 1 : 0);
     if (!gems && N >= 5 && (S.gems < MINING.gemsLow || (haveGems && S.gems < MINING.gemsLow + 2))) gems = take(1);
     const want = { grain, gems, stone };
@@ -2722,6 +2759,7 @@ export class Sim {
     this.street[c] = 1; this.streetPlan[c] = 0; this.clearStump(c); S.paveQ.shift(); this.streetLog.push(c); this.streetRev++; S.laid++;
     u.timer = 0; u.paveCell = null; u.paveWalk = 0;
     this.emit('paved', { s: u.s, cell: c, x: cx, y: cy });
+    if(S.accessPending)this.refreshStreetQueue(S);
   }
 
   // Workers construct offshore decks in order, always standing at the last completed segment. Dredging
@@ -2767,10 +2805,14 @@ export class Sim {
       if(this.portAccess(u,b,dt))return;
       if (this.dist(u, b) > 0.35) return this.approach(u, b, dt);
       u.dir = Math.atan2(this.cx(b) - u.x, this.cy(b) - u.y);
-      const g = dt / SPEC(b.type).time;
+      const ready=this.streetReady(b),limit=ready?1:.9;
+      if(!ready&&b.progress>=limit){b.accessWaiting=true;this.resumeGather(u);return;}
+      b.accessWaiting=!ready;
+      const g = Math.max(0,Math.min(dt / SPEC(b.type).time,limit-b.progress));
       b.progress += g; b.hp = Math.min(b.max, b.hp + b.max * 0.9 * g);
       if (u.cd <= 0) { u.cd = 0.7; u.swing = 0.35; this.emit('tap', { x: u.x, y: u.y }); }
-      if (b.progress >= 1) { b.done = true; this.sides[b.s].built.add(b.type); this.planStreet(b); this.emit('built', { s: b.s, building: b.type, x: this.cx(b), y: this.cy(b) }); }
+      if (b.progress >= 1&&ready) { b.accessWaiting=false;b.done = true; this.sides[b.s].built.add(b.type); this.planStreet(b); this.emit('built', { s: b.s, building: b.type, x: this.cx(b), y: this.cy(b) }); }
+      else if(!ready&&b.progress>=limit)this.resumeGather(u);
       return;
     }
     if (u.state !== 'gather') return;
@@ -3060,8 +3102,9 @@ export class Sim {
       dead = this.units.filter(u => u.hp <= 0);
     }
     for(const c of this.camps) if(!c.cleared&&!this.units.some(u=>u.s===2&&u.camp===c&&u.hp>0)){c.cleared=true;this.emit('campClear',{x:c.x,y:c.y});for(const h of this.units)if(HEROES[h.type]&&h.hp>0&&Math.hypot(h.x-c.x,h.y-c.y)<9)h.hungry=true;}
+    const accessGone=new Set();
     for (const b of this.buildings) if (b.hp <= 0) {
-      b.gone = true;
+      b.gone = true;if(!b.done&&b.accessDoor!=null)accessGone.add(b.s);
       if(b.type==='farm'&&b.harvest){this.sides[b.s].econ.harvestLost+=b.harvest;b.harvest=0;}
       if (b.next) { const S = this.sides[b.s]; for (const k in b.nextCost) S[k] += b.nextCost[k]; S.recruited--; S.heroRecruitments[b.next]--; b.next = null; } // a queued hero never started: the order is refunded
       if (b.type === 'market' && this.sides[b.s].trade && this.sides[b.s].trade.stage === 'wait') this.refundTrade(this.sides[b.s]); // the stall fell with the goods unsold
@@ -3071,6 +3114,7 @@ export class Sim {
       if (b.type === 'keep' && this.winner < 0) { this.winner = 1 - b.s; this.emit('win', { s: this.winner, x: this.cx(b), y: this.cy(b) }); }
     }
     this.buildings = this.buildings.filter(b => !b.gone);
+    for(const s of accessGone)this.refreshStreetQueue(this.sides[s]);
   }
 }
 export { SOLDIERS, TECH_IDS };
