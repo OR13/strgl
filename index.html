@@ -8,35 +8,38 @@
 <meta name="theme-color" content="#17141f">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/jersey-10.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=0.2.3">
+<link rel="stylesheet" href="style.css?v=0.2.4">
 <!-- Cache busting: every module in the graph is remapped to a versioned URL. Bump v= everywhere on each release (npm test checks it). -->
 <script type="importmap">{"imports":{
-"./src/sim.js":"./src/sim.js?v=0.2.3","./src/view.js":"./src/view.js?v=0.2.3","./src/data.js":"./src/data.js?v=0.2.3","./src/map.js":"./src/map.js?v=0.2.3",
-"./src/icons.js":"./src/icons.js?v=0.2.3","./src/audio.js":"./src/audio.js?v=0.2.3","./src/post.js":"./src/post.js?v=0.2.3","./src/models.js":"./src/models.js?v=0.2.3",
-"./vendor/three.module.js":"./vendor/three.module.js?v=0.2.3","./vendor/three.core.js":"./vendor/three.core.js?v=0.2.3"}}</script>
+"./src/sim.js":"./src/sim.js?v=0.2.4","./src/view.js":"./src/view.js?v=0.2.4","./src/data.js":"./src/data.js?v=0.2.4","./src/map.js":"./src/map.js?v=0.2.4",
+"./src/icons.js":"./src/icons.js?v=0.2.4","./src/audio.js":"./src/audio.js?v=0.2.4","./src/post.js":"./src/post.js?v=0.2.4","./src/models.js":"./src/models.js?v=0.2.4",
+"./vendor/three.module.js":"./vendor/three.module.js?v=0.2.4","./vendor/three.core.js":"./vendor/three.core.js?v=0.2.4"}}</script>
 </head>
 <body>
 <main id="game">
-  <aside id="side" aria-label="Command panel">
-    <canvas id="mini" width="64" height="37" aria-label="Minimap"></canvas>
-    <div class="research-heading"><span>Research</span><b id="pop"></b></div>
-    <div id="tree"></div>
-    <div id="tip" aria-live="polite"></div>
-    <section id="heroes"><h2>Heroes of the fallen</h2><div id="hero-champion" title="Cleave and healing aura; requires swordsmen casualties"></div><div id="hero-ranger" title="Triple volley; requires archer casualties"></div><div id="hero-archmage" title="Meteor strike; requires wizard casualties"></div></section><div id="foe"><span id="foename"></span><div id="foetech"></div></div>
-  </aside>
   <section id="field">
-    <canvas id="view"></canvas>
-    <header id="top"><div class="keep good"><span>Good</span><div><i id="hp0"></i></div><section class="resources" aria-label="Good resources"><span title="Food"><i class="grain"></i><small>Food</small><b id="r0-grain">0</b></span><span title="Gold"><i class="gold"></i><small>Gold</small><b id="r0-gold">0</b></span><span title="Wood"><i class="wood"></i><small>Wood</small><b id="r0-wood">0</b></span><span title="Gems"><i class="gems"></i><small>Gems</small><b id="r0-gems">0</b></span></section></div><div id="clock"><b id="wave">0:50</b><span>next wave</span></div><div class="keep evil"><span>Evil</span><div><i id="hp1"></i></div><section class="resources" aria-label="Evil resources"><span title="Food"><i class="grain"></i><small>Food</small><b id="r1-grain">0</b></span><span title="Gold"><i class="gold"></i><small>Gold</small><b id="r1-gold">0</b></span><span title="Wood"><i class="wood"></i><small>Wood</small><b id="r1-wood">0</b></span><span title="Gems"><i class="gems"></i><small>Gems</small><b id="r1-gems">0</b></span></section></div></header>
+    <canvas id="view" aria-label="Battlefield. Click the castle or the fortress to open its research."></canvas>
+    <header id="top"><div class="keep good"><div class="hp" role="img" aria-label="Good castle health" title="Good castle health"><i id="hp0"></i></div><ul class="resources" aria-label="Good resources"><li title="Food"><i class="grain" aria-hidden="true"></i><span class="sr">Food</span><b id="r0-grain">0</b></li><li title="Gold"><i class="gold" aria-hidden="true"></i><span class="sr">Gold</span><b id="r0-gold">0</b></li><li title="Wood"><i class="wood" aria-hidden="true"></i><span class="sr">Wood</span><b id="r0-wood">0</b></li><li title="Gems"><i class="gems" aria-hidden="true"></i><span class="sr">Gems</span><b id="r0-gems">0</b></li></ul></div><div id="clock" title="Next wave"><b id="wave">0:50</b><span class="sr">until the next wave</span></div><div class="keep evil"><div class="hp" role="img" aria-label="Evil fortress health" title="Evil fortress health"><i id="hp1"></i></div><ul class="resources" aria-label="Evil resources"><li title="Food"><i class="grain" aria-hidden="true"></i><span class="sr">Food</span><b id="r1-grain">0</b></li><li title="Gold"><i class="gold" aria-hidden="true"></i><span class="sr">Gold</span><b id="r1-gold">0</b></li><li title="Wood"><i class="wood" aria-hidden="true"></i><span class="sr">Wood</span><b id="r1-wood">0</b></li><li title="Gems"><i class="gems" aria-hidden="true"></i><span class="sr">Gems</span><b id="r1-gems">0</b></li></ul></div></header>
     <ol id="log" aria-live="polite"></ol>
-    <nav id="tools">
-      <button id="menu">Menu</button>
-    </nav>
+    <nav id="tools"><button id="menu">Menu</button></nav>
   </section>
 </main>
+<div id="research-panel" role="dialog" aria-modal="true" aria-labelledby="rp-title">
+  <div class="sheet">
+    <header><div><h2 id="rp-title">Research</h2><p><span id="rp-mode"></span> · <span id="pop"></span></p></div><button id="rp-close" aria-label="Close research and return to the battle">Back</button></header>
+    <div class="rp-body">
+      <div id="tree"></div>
+      <div class="rp-side">
+        <div id="tip" aria-live="polite"></div>
+        <section id="heroes" aria-labelledby="heroes-title"><h3 id="heroes-title">Heroes of the fallen</h3><div id="hero-list"></div></section>
+      </div>
+    </div>
+  </div>
+</div>
 <div id="title" class="open">
   <div class="card">
     <h1>strgl</h1>
-    <p id="lead">The towns run themselves. You choose what they learn.</p>
+    <p id="lead">The towns run themselves. Tap your castle to choose what they learn.</p>
     <button id="resume" hidden>Resume battle</button>
     <div id="settings" aria-label="Game controls">
       <button data-speed="0">Pause</button><button data-speed="1">1x</button><button data-speed="2">2x</button><button data-speed="4">4x</button>
@@ -53,6 +56,6 @@
   </div>
 </div>
 <noscript>strgl needs JavaScript and WebGL.</noscript>
-<script type="module" src="src/main.js?v=0.2.3"></script>
+<script type="module" src="src/main.js?v=0.2.4"></script>
 </body>
 </html>
