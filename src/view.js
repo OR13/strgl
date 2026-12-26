@@ -2061,11 +2061,15 @@ export class View {
   social(u, x, y, z, dt) {
     const p = this.pen, P = u.social, sim = this.sim, tall = u.type === 'heavy' ? 2.5 : 2;
     if (u.taunt?.until>sim.time) {
-      // Tiny hand-built 3x5 pixel letters, on the same camera-facing plane as ordinary speech bubbles.
-      const font={A: '010101111101101',B:'110101110101110',D:'110101101101110',E:'111100110100111',I:'111010010010111',K:'101101110101101',L:'100100100100111',M:'101111111101101',N:'101111111111101',R:'110101110101101',S:'111100111001111',T:'111010010010010',W:'101101111111101',Y:'101101010010010','!':'010010010000010'};
-      const str=u.taunt.text, scale=.072, width=(str.length*4-1)*scale+.32;
-      p.at(x,y+tall+.46,z,0,1,-PITCH).put('flat',0,0,0,width+.1,.54,.02,'#151118').put('flat',0,0,.027,width,.44,.02,u.s?'#5a2421':'#ddd4ba').put('flat',-.15,-.28,0,.13,.14,.02,'#151118').put('flat',-.15,-.23,.03,.08,.1,.02,u.s?'#5a2421':'#ddd4ba');
-      for(let c=0;c<str.length;c++){const bits=font[str[c]];if(!bits)continue;for(let j=0;j<15;j++)if(bits[j]==='1')p.put('flat',(c*4+j%3-(str.length*4-2)/2)*scale,(2-Math.floor(j/3))*scale,.055,scale,scale,.02,u.s?'#ffc6a2':'#382d2a');}
+      // Animated nonsense marks rather than any legible language. Irregular strokes and dots
+      // flicker through two rows like the village speech bubbles, with opposing faction inks.
+      const ink=u.s?'#ffc6a2':'#382d2a',wave=Math.floor(this.t*5),pattern=u.taunt.pattern||0;
+      p.at(x,y+tall+.46,z,0,1,-PITCH).put('flat',0,0,0,1.65,.72,.02,'#151118').put('flat',0,0,.027,1.53,.60,.02,u.s?'#5a2421':'#ddd4ba').put('flat',-.15,-.39,0,.15,.14,.02,'#151118').put('flat',-.15,-.34,.03,.09,.1,.02,u.s?'#5a2421':'#ddd4ba');
+      for(let row=0;row<2;row++)for(let j=0;j<8;j++){
+        const bits=((pattern*31+u.id*13+j*27+row*23+wave*7)>>>0)%11,px=-.64+j*.17,py=.15-row*.30;
+        p.put('flat',px,py+.033*(bits%3-1),.055,.08+(bits%3)*.021,.043,.02,ink,0,0,(bits%5-2)*.48);
+        if(bits%3===0)p.put('flat',px+.044,py-.06,.055,.041,.065,.02,ink);
+      }
     }
     if (P && P.phase === 'talk' && P.speaker === u) {
       const k = 1 + Math.sin(this.t * 9) * 0.06; p.at(x, y + tall + 0.1, z, 0, k, -PITCH);

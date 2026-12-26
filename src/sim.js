@@ -21,8 +21,9 @@ export const DEFEND = { every: 0.5, reach: 20, strike: 1.5, per: 2, extra: 1, mo
 // Watching a duel from the stands (planWatch). front: the front rank's distance from the stand's middle toward the
 // isle; gap: the space between files and between ranks; files: files each side of the middle one; ranks: the most a
 // stand lays out; spill: how far past the stand's own edge the rear ranks may stand when it is full.
-export const DUEL_RITUAL = { min: 8, max: 55, tauntEvery: 2.2, crowd: .75 };
-const DUEL_TAUNTS = [['YIELD!', 'STAND!'], ['WEAK!', 'TREMBLE!']];
+export const DUEL_RITUAL = { min: 50, max: 105, tauntEvery: 6, crowd: .75, workerMax: 2, workerInvite: 2.5 };
+const DUEL_TAUNTS = 8; // purely abstract speech marks; no readable insults
+const DUEL_PACE = [[1.15,-1.75],[2.25,0],[1.4,1.75],[.9,.20]]; // mirrored pacing around the duellists’ own half
 export const WATCH = { front: 2.2, gap: 0.92, files: 3, ranks: 9, spill: 2.6 };
 // Ground wears under real footsteps and grows back when left alone. res: wear cells per map cell. gain: wear per cell
 // walked. fade, bare: share and flat amount regrown each second. tread: wear at which a cell counts as path, then road.
@@ -1002,8 +1003,12 @@ export class Sim {
     const S = this.sides[u.s], foe = this.sides[1 - u.s], fight = this.duelFight(u);
     if (this.duel.challenge && this.duel.seat[u.s]===u && !fight) {
       u.target=null;u.slot=null;u.hunt=null;u.anchor=false;u.drill=null;u.still=0;
-      const p={x:ISLE.x+(u.s?.45:-.45),y:ISLE.y,r:0};
-      if(Math.hypot(u.x-p.x,u.y-p.y)>.28)this.approach(u,p,dt);else u.dir=u.s?-Math.PI/2:Math.PI/2;
+      const R=this.duel.challenge.ritual,o=this.duel.seat[1-u.s],sign=u.s?1:-1;
+      let p={x:ISLE.x+sign*.45,y:ISLE.y,r:0};
+      if(R&&!R.closing){const [dx,dy]=DUEL_PACE[(Math.floor((this.time-R.at)/7.5)+(u.s?1:0))%DUEL_PACE.length];p={x:ISLE.x+sign*dx,y:ISLE.y+sign*dy,r:0};}
+      if(Math.hypot(u.x-p.x,u.y-p.y)>.17)this.approach(u,p,dt*(R&&!R.closing?.58:1));
+      else if(o){u.dir=Math.atan2(o.x-u.x,o.y-u.y);u.anchor=true;}
+      else u.dir=u.s?-Math.PI/2:Math.PI/2;
       return;
     }
     const loaf = this.loafHeal(u.s);
@@ -1292,7 +1297,7 @@ export class Sim {
     const D=this.duel,C=D.challenge;
     if(C) {
       if(D.phase==='fight')return;
-      if(this.time>C.until||D.seat.some(u=>!u||u.hp<u.max*.4||u.gone||u.state!=='guard'))this.closeChallenge(false);
+      if(C.ritual?.cancelled||this.time>C.until||D.seat.some(u=>!u||u.hp<u.max*.4||u.gone||u.state!=='guard'))this.closeChallenge(false);
       return;
     }
     if(D.phase==='fight')return;
@@ -1303,6 +1308,7 @@ export class Sim {
   }
   closeChallenge(won) {
     const D=this.duel,C=D.challenge,retreat=!!won&&this.duelRand()<.47,heroes=D.seat.filter(h=>h&&h.hp>0);
+    for(const u of this.units){if(u.duelPackFor===C)u.duelPackFor=null;if(u.feastWorker)this.endWatch(u);} // spectators always go back to work, even if their army presses on
     D.challenge=null;D.cooldown=this.time+(won?38:18);D.nextChallenge=D.cooldown;D.waitSince=null;
     for(const h of D.seat)if(h){h.isled=false;h.target=null;h.slot=null;h.taunt=null;h.isleAt=D.cooldown;}
     D.seat=[null,null];D.phase='idle';D.truce=false;
@@ -1313,6 +1319,7 @@ export class Sim {
       this.waveAt=Math.max(this.waveAt,this.time+55);
     }
     this.emit('duel',{phase:'idle',x:ISLE.x,y:ISLE.y});
+    if(!won)this.emit('duelCancelled',{s:C?.by??0,x:ISLE.x,y:ISLE.y});
     if(won)this.emit('duelOutcome',{s:C?.by??0,retreat,x:ISLE.x,y:ISLE.y});
   }
   stepReturn(u,dt) {
@@ -1320,34 +1327,50 @@ export class Sim {
     if(!u.returnSpot){const p=this.door(S.keep),spot=this.openNear(p.x,p.y);u.returnSpot=spot?{x:spot[0],y:spot[1],r:0}:p;}
     if(Math.hypot(u.x-u.returnSpot.x,u.y-u.returnSpot.y)>1.2){this.approach(u,u.returnSpot,dt);return;}
     u.returnSpot=null;u.wave=null;u.lx=null;
-    if(u.type==='worker')this.resumeGather(u);else{u.state='guard';u.drill=null;u.post=null;}
+    if(u.type==='worker'){if(u.duelRation){S.grain+=u.duelRation;this.emit('duelRationRefund',{s:u.s,unit:u.id,amount:u.duelRation});u.duelRation=0;}this.resumeGather(u);}else{u.state='guard';u.drill=null;u.post=null;}
   }
 
-  // The challengers keep the seal until the crowd has settled and real hunted meat has cooked.
-  // With no available soldiers or game, the ceremony closes on time rather than freezing the battle.
+  // Every meal is either finite hunted meat or a ration paid and carried from town. Distinct participants
+  // are tracked for this challenge, never counted twice just because they eat a second helping.
+  duelMeals(C=this.duel.challenge){if(C){C.consumers||=[new Set(),new Set()];C.packed||=[[0,0],[0,0]];}return C;}
+  packDuelMeal(u){
+    const C=this.duelMeals(),S=this.sides[u.s],role=u.type==='worker'?1:0;
+    if(!C||u.duelPackFor===C||C.packed[u.s][role]>=2)return;
+    if(u.duelRation){u.duelPackFor=C;C.packed[u.s][role]++;return;}
+    if(S.grain<17)return; // keep a real food reserve for recruits
+    S.grain--;u.duelRation=1;u.duelPackFor=C;C.packed[u.s][role]++;this.emit('duelRationPack',{s:u.s,unit:u.id,amount:1});
+  }
+  duelMeal(u,source){
+    const C=this.duelMeals();if(C&&this.duel.phase==='prepare')C.consumers[u.s].add(u.id);
+    if(u.feastWorker){u.feastFed=true;this.emit('duelWorkerFeast',{s:u.s,unit:u.id,x:u.x,y:u.y,source});}
+    this.emit('duelMeal',{s:u.s,unit:u.id,x:u.x,y:u.y,source});
+  }
+
+  // Hold the seal for the full ceremony, and then until each side has actually shared a feast and the
+  // active cooking/hunting is complete. A failed feast cancels the challenge rather than pretending it happened.
   ritualReady() {
-    const D=this.duel,C=D.challenge;if(!C)return false;
+    const D=this.duel,C=this.duelMeals();if(!C)return false;
     if(!C.ritual) {
       if(D.seat.some((u,s)=>Math.hypot(u.x-(ISLE.x+(s?.45:-.45)),u.y-ISLE.y)>.6))return false;
-      C.ritual={at:this.time,spoken:0,ledger:this.wild?.islandLedger.map(L=>({cooked:L.cooked,eaten:L.eaten}))||[]};
-      C.until=this.time+DUEL_RITUAL.max+2;
+      C.ritual={at:this.time,spoken:0};C.until=this.time+DUEL_RITUAL.max+8;
     }
-    const R=C.ritual,age=this.time-R.at;
-    if(R.spoken<4&&age>=R.spoken*DUEL_RITUAL.tauntEvery){
-      const s=(C.by+R.spoken)%2,u=D.seat[s],text=DUEL_TAUNTS[s][R.spoken>>1];
-      u.taunt={text,until:this.time+DUEL_RITUAL.tauntEvery};
-      this.emit('duelTaunt',{s,unit:u.id,text,x:u.x,y:u.y});R.spoken++;
+    const R=C.ritual,age=this.time-R.at,arrived=()=>D.seat.every((u,s)=>Math.hypot(u.x-(ISLE.x+(s?.45:-.45)),u.y-ISLE.y)<.6);
+    if(R.closing)return arrived()||age>=DUEL_RITUAL.max+5;
+    if(R.spoken<DUEL_TAUNTS&&age>=R.spoken*DUEL_RITUAL.tauntEvery){
+      const s=(C.by+R.spoken)%2,u=D.seat[s],pattern=R.spoken;
+      u.taunt={pattern,until:this.time+DUEL_RITUAL.tauntEvery-.4};u.swing=.28;
+      this.emit('duelTaunt',{s,unit:u.id,pattern,x:u.x,y:u.y});R.spoken++;
     }
-    if(age>=DUEL_RITUAL.max)return true;
-    if(age<DUEL_RITUAL.min||R.spoken<4)return false;
-    return [GOOD,EVIL].every(s=>{
+    const ready=age>=DUEL_RITUAL.min&&R.spoken>=DUEL_TAUNTS&&[GOOD,EVIL].every(s=>{
       const crowd=this.units.filter(u=>u.s===s&&u.hp>0&&u.watch), seated=crowd.filter(u=>Math.hypot(u.x-u.watch.x,u.y-u.watch.y)<.38);
       if(seated.length<Math.ceil(crowd.length*DUEL_RITUAL.crowd))return false;
-      if(!this.wild?.hunting||!crowd.some(u=>['melee','pike','ranged'].includes(u.type)))return true;
-      const L=this.wild.islandLedger[s],before=R.ledger[s],sp=this.wild.spits.find(p=>p.island&&p.s===s&&!p.gone);
-      if((L.eaten>before.eaten||sp?.ready>=1)&&(!this.wild.feasts[s]||this.wild.feasts[s].phase==='return'))return true;
-      return !this.wild.feasts[s]&&!sp?.raw&&(this.sides[s].wood<8||!this.wild.prey.some(a=>a.bank===2&&a.homeSide===s&&!a.gone));
+      if(seated.filter(u=>C.consumers[s].has(u.id)).length<2)return false;
+      const sp=this.wild?.spits.find(p=>p.island&&p.s===s&&!p.gone);
+      return !this.wild?.feasts[s]&&!(sp?.raw>.01); // all real hunting, hauling and cooking finishes before combat
     });
+    if(ready){R.closing=true;return arrived();}
+    if(age>=DUEL_RITUAL.max)R.cancelled=true;
+    return false;
   }
   // ---------- the duel isle ----------
   // One hero per side may hold the side's seat on the isle (ISLE). A seated hero standing on the islet is sealed: only the
@@ -1430,18 +1453,35 @@ export class Sim {
       return;
     }
     this.watched = true;
+    const C=this.duel.challenge,invite=C&&this.duel.phase!=='fight'&&!C.ritual?.closing&&this.time>=(C.nextInvite||0);
+    if(invite)C.nextInvite=this.time+DUEL_RITUAL.workerInvite;
     for (const s of [GOOD, EVIL]) {
       let slots = null, taken = null;
       for (const u of this.units) {
         if (u.s !== s || u.hp <= 0) continue;
-        if (u.watch) { if (u.state !== 'march') u.watch = null; else if(this.duel.challenge){u.target=null;u.slot=null;} continue; }
+        if (u.watch) { if (u.state !== 'march') u.watch = null; else if(this.duel.challenge){u.target=null;u.slot=null;this.packDuelMeal(u);} continue; }
         if (!this.canWatch(u)) continue;
         slots ||= this.standSlots(s); taken ||= new Set(this.units.filter(a => a.s === s && a.watch).map(a => a.watch.key));
         const p = slots.find(q => !taken.has(q.key));
         if (!p) break; // the stand is full: the rest keep to the old rule (the truce halts them short of the enemy's guns)
         if(u.state==='guard'){u.state='march';u.lane=1;u.step=0;u.wave=this.waveNo;u.drill=null;u.post=null;u.errand=null;u.still=0;}
-        u.watch = p; taken.add(p.key); u.slot = null; if(this.duel.challenge)u.target=null;
+        u.watch = p; taken.add(p.key); u.slot = null; if(this.duel.challenge){u.target=null;this.packDuelMeal(u);}
         if (u.target && u.target.w) u.target = null; // a building aimed at but not yet reached is left alone
+      }
+      if(invite){
+        const town=this.units.filter(u=>u.s===s&&u.type==='worker'&&u.hp>0&&u.state!=='march'&&u.state!=='return');
+        const current=this.units.filter(u=>u.s===s&&u.feastWorker&&u.hp>0).length;
+        const early=current===0&&town.length>=5&&town.length<=WORKFORCE.min&&!town.some(u=>u.state==='build'||u.state==='repair');
+        const spare=early?1:Math.min(DUEL_RITUAL.workerMax-current,town.length-WORKFORCE.min);
+        if(spare>0){
+          slots||=this.standSlots(s);taken||=new Set(this.units.filter(a=>a.s===s&&a.watch).map(a=>a.watch.key));
+          const free=town.filter(u=>['gather','idle'].includes(u.state)&&!u.carry&&!u.cargo&&!u.meat&&!u.hunt&&!u.social&&!u.job&&!(u.timer>.1)&&!(u.cover>this.time)&&!this.covered(1-s,u.x,u.y)&&this.regionAt(u.x,u.y)===this.mainRegion)
+            .sort((a,b)=>Math.hypot(a.x-ISLE.x,a.y-ISLE.y)-Math.hypot(b.x-ISLE.x,b.y-ISLE.y)||a.id-b.id);
+          for(const u of free.slice(0,spare)){const p=slots.find(q=>q.rank>=1&&!taken.has(q.key))||slots.find(q=>!taken.has(q.key));if(!p)break;
+            u.feastWorker=true;u.feastFed=false;u.state='march';u.wave=null;u.watch=p;u.target=null;u.slot=null;u.still=0;u.lx=null;taken.add(p.key);this.packDuelMeal(u);
+            this.emit('duelWorkerInvite',{s,unit:u.id,x:u.x,y:u.y});
+          }
+        }
       }
     }
   }
@@ -1449,12 +1489,19 @@ export class Sim {
     if (this.wild?.watchFeast(u, dt)) return;
     const p = u.watch, d = Math.hypot(p.x - u.x, p.y - u.y);
     if (d > 0.15) { this.approach(u, p, dt); return; }
+    const C=this.duelMeals();
+    const age=C?.ritual?this.time-C.ritual.at:0,sp=this.wild?.spits.find(v=>v.island&&v.s===u.s&&!v.gone);
+    if(C?.ritual&&this.duel.phase==='prepare'&&age>=30&&u.duelRation&&!C.consumers[u.s].has(u.id)&&
+      (age>=65||(!this.wild?.feasts[u.s]&&!(sp?.raw>0)&&!(sp?.ready>=1)))){
+      u.duelRation=0;u.swing=.32;this.duelMeal(u,'ration');this.emit('ration',{s:u.s,x:u.x,y:u.y});
+    }
     if (d > 0.02) this.steer(u, p.x, p.y, dt * 0.5); // settling in: a last shuffle onto the spot
     u.still = 0; u.anchor = true; u.dir = Math.atan2(ISLE.x - u.x, ISLE.y - u.y); // in place, facing the isle
   }
   // The duel is over: back on the lane, from the waypoint ahead rather than one already passed.
   endWatch(u) {
     u.watch = null; u.still = 0; u.lx = null;
+    if(u.feastWorker){u.feastWorker=false;u.feastFed=false;u.state='return';u.wave=null;u.returnSpot=null;return;}
     const L = LANES[u.lane]; if (!L || u.step >= L.length) return;
     const wp = k => L[u.s ? L.length - 1 - k : k], gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
     while (u.step < L.length - 1 && gap([u.x, u.y], wp(u.step + 1)) < gap(wp(u.step), wp(u.step + 1))) u.step++;
@@ -2517,6 +2564,7 @@ export class Sim {
 
   stepWorker(u, dt) {
     const S = this.sides[u.s];
+    if (u.feastWorker&&u.watch)return this.watchStep(u,dt);
     if (u.state === 'march') return this.stepFollower(u, dt);
     if (u.state === 'job') return this.stepJob(u, dt);
     if (u.hunt && u.state !== 'hunt') u.hunt = null; // called off the hunt (to build): no stale stalk is kept; meat on the back is hauled anew
@@ -2739,6 +2787,7 @@ export class Sim {
     for (let guard = 0; dead.length && guard < 4; guard++) { // corpse explosions may chain
       for (const u of dead) {
         u.gone = true; this.social.died(u); this.pets.died(u);
+        if(u.duelRation){this.emit('duelRationLost',{s:u.s,unit:u.id,amount:u.duelRation});u.duelRation=0;}
         if (u.summon) { this.emit(u.faded ? 'fade' : 'death', { s: u.s, unit: u.type, kind: u.summon, x: u.x, y: u.y }); continue; } // conjured: no loss, kill, experience or rising
         if ((u.s === GOOD || u.s === EVIL) && this.duel.seat[u.s] === u) this.duelDeath(u); // before the seat is freed: was it the 1v1's kill?
         if (u.cargo) this.dropCargo(u); // a staffed worker cut down on the way: what they carried is lost, and counted

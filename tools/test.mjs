@@ -1,10 +1,17 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
-import { Sim as GameSim, WEAR, PAVE, SOLDIERS, MINING, TOWN_LOTS, DEFEND, WATCH } from '../src/sim.js';
+import { Sim as GameSim, WEAR, PAVE, SOLDIERS, MINING, TOWN_LOTS, DEFEND, WATCH, DUEL_RITUAL } from '../src/sim.js';
 class Sim extends GameSim { constructor(opts={}) { super({startingHeroes:false,startingTowers:false,...opts}); } }
 const Sim0=Sim;
+// Place real spectators in the combat-rule fixtures where only the heroes were previously present.
+function feastAudience(g){for(const S of g.sides){S.grain=Math.max(S.grain,25);const b=g.standing(S.s,'barracks')||g.place(S.s,'barracks',0,true);for(let i=0;i<2;i++){const u=g.spawn(S.s,'melee',b),p=g.standSlots(S.s)[i];Object.assign(u,{x:p.x,y:p.y,state:'guard'});}}}
 // Directly placed duel fixtures still exchange the same taunts before testing a sanctioned fight.
-function awaitRitual(g){for(let i=0;i<180&&g.duel.phase==='prepare';i++){g.time+=.05;g.stepDuel();}}
+function awaitRitual(g){
+  // These direct-position combat fixtures still need two real paid meals per side before the seal opens.
+  const guests=[],hunt=g.wild?.hunting;if(g.wild)g.wild.hunting=false;for(const S of g.sides){S.grain=Math.max(S.grain,20);for(let i=0;i<2;i++){const u=g.spawn(S.s,'melee',g.standing(S.s,'barracks')||g.place(S.s,'barracks',0,true)),p=g.standSlots(S.s)[i];Object.assign(u,{x:p.x,y:p.y,watch:p,state:'march'});g.packDuelMeal(u);guests.push(u);}}
+  for(let i=0;i<(DUEL_RITUAL.max+6)*20&&g.duel.phase==='prepare';i++){g.time+=.05;for(const u of guests)g.watchStep(u,.05);g.stepDuel();}
+  if(g.wild)g.wild.hunting=hunt;
+}
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, LABELS, FARM_YIELD, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
 import { W, H, MID, REAR, TY, idx, inside, COURT, courtCells, LANES, BRIDGES, bridgeOpen, OPEN_LANES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge, shoreDist } from '../src/map.js';
 import { WILD, HUNT, SPIT, KINDS, bankOf, Wildlife } from '../src/wildlife.js';
@@ -2335,7 +2342,7 @@ const tests = {
     // 2. No camp left: both walk to the duel isle unaided, keep their fight for it, and fight it out there: nobody breaks
     // off or mends mid-fight, one falls, and that real kill is exactly one duel win. Nobody dives under the enemy guns.
     for(const towers of [true,false]){const g=make();clear(g);for(const s of [0,1]){g.place(s,'tavern',0,true);if(towers){g.place(s,'tower',0,true);g.place(s,'tower',1,true);}}
-      const a=hero(g,0,'champion',20,18.5),b=hero(g,1,'champion',W-20,18.5);let hits=0,maxStep=0,dive=0,fought=false,early=0;
+      const a=hero(g,0,'champion',20,18.5),b=hero(g,1,'champion',W-20,18.5);feastAudience(g);let hits=0,maxStep=0,dive=0,fought=false,early=0;
       for(let i=0;i<150*20&&a.hp>0&&b.hp>0;i++){
         const at=[a,b].map(u=>[u.x,u.y]),hp=[a.hp,b.hp],was=g.duel.phase;g.step();[a,b].forEach((u,k)=>{if(u.hp>0)maxStep=Math.max(maxStep,Math.hypot(u.x-at[k][0],u.y-at[k][1]));});
         hits+=g.events.filter(e=>e.type==='hit').length;g.events.length=0;
@@ -3030,7 +3037,7 @@ const tests = {
     assert.ok(!g.findTarget(m) || !g.findTarget(m).w, 'a marcher picks no building in the truce');
     const x0 = m.x; for (let i = 0; i < 20; i++) { m.look = 1; m.target = null; g.stepUnit(m, 0.05); } assert.ok(Math.abs(m.x - x0) < 1e-9, 'the wave halts short of the enemy guns');
     g.duel.truce = false; for (let i = 0; i < 20; i++) { m.look = 1; m.target = null; g.stepUnit(m, 0.05); } assert.ok(m.x > x0 + 0.2, 'and marches on when the truce ends'); g.stepDuel(); assert.ok(g.duel.truce);
-    m.hp = 0; g.reap(); b.hp = b.max; b.rest = false;
+    m.hp = 0; g.reap(); b.hp = b.max; b.rest = false; feastAudience(g);
     for (let i = 0; i < 20 * 150 && g.duel.phase !== 'fight'; i++) { g.step(); g.events.length = 0; }
     assert.equal(g.duel.phase, 'fight', 'the rival came to the isle and the 1v1 began'); assert.ok(g.duel.truce); assert.equal(a.target, b); assert.equal(b.target, a);
     assert.equal(g.hurt(K, 50, 0),0, 'the duel itself keeps the truce');
@@ -3082,7 +3089,7 @@ const tests = {
   'duel isle: a natural duel is fought out on the isle to a death: no retreat, mending or ration mid-fight, exactly one win, none forfeited'() {
     const g = quiet(3); g.units = g.units.filter(u => u.type === 'worker'); for (const c of g.camps) c.cleared = true;
     const bar = [0, 1].map(s => hall(g, s)); for (const s of [0, 1]) g.place(s, 'tavern', 0, true);
-    const a = hire(g, 0, 'champion', bar[0]), b = hire(g, 1, 'champion', bar[1]); a.loaf = b.loaf = 1;
+    const a = hire(g, 0, 'champion', bar[0]), b = hire(g, 1, 'champion', bar[1]); a.loaf = b.loaf = 1; feastAudience(g);
     const locked = () => GOD_POWER_IDS.every(id => !g.powerState(GOD_POWERS[id].side, id).unlocked);
     assert.ok(locked());
     let fought = false, wins = 0;
