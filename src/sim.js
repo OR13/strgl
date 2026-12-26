@@ -463,9 +463,22 @@ export class Sim {
     const i = idx(clamp(t.x | 0, 0, W - 1), clamp(t.y | 0, 0, H - 1));
     return this.field(i, [i], worn);
   }
-  clearLine(u, x, y) {
+  clearLine(u, x, y, cornerSafe = false) {
     const n = Math.ceil(Math.hypot(x - u.x, y - u.y) * 2.5);
-    for (let i = 1; i <= n; i++) if (!this.open((u.x + (x - u.x) * i / n) | 0, (u.y + (y - u.y) * i / n) | 0)) return false;
+    if(!cornerSafe){ // Preserve the existing fast path for all non-formation movement.
+      for(let i=1;i<=n;i++)if(!this.open((u.x+(x-u.x)*i/n)|0,(u.y+(y-u.y)*i/n)|0))return false;
+      return true;
+    }
+    let px=u.x|0,py=u.y|0;
+    for (let i = 1; i <= n; i++) {
+      const nx=(u.x+(x-u.x)*i/n)|0,ny=(u.y+(y-u.y)*i/n)|0;
+      if(!this.open(nx,ny))return false;
+      // Formation movement must agree with the field's no-corner-cut rule.
+      // Sampling the destination cell alone may miss both obstructed side cells
+      // of a diagonal crossing; axis-separated shift then cannot move at all.
+      if(nx!==px&&ny!==py&&(!this.open(nx,py)||!this.open(px,ny)))return false;
+      px=nx;py=ny;
+    }
     return true;
   }
   steer(u, x, y, dt) {
@@ -1467,8 +1480,11 @@ export class Sim {
     if (!p) { const g = this.guardSpot(u); if (Math.hypot(g.x - u.x, g.y - u.y) > 0.8) this.approach(u, g, dt); return; }
     u.errand = null;
     const d = Math.hypot(p.x - u.x, p.y - u.y);
-    if (d > 1.2) { u.drill = 'fall-in'; if (this.clearLine(u, p.x, p.y)) this.steer(u, p.x, p.y, dt); else this.walk(u, this.fieldTo(p), dt); return; }
-    if (d >= 0.03) { u.drill = D.phase === 'march' ? 'march' : 'fall-in'; this.steer(u, p.x, p.y, dt); return; }
+    if (d >= .03) {
+      u.drill = d>1.2?'fall-in':D.phase==='march'?'march':'fall-in';
+      if(this.clearLine(u,p.x,p.y,true))this.steer(u,p.x,p.y,dt);else this.walk(u,this.fieldTo(p),dt);
+      return;
+    }
     u.dir = p.face; u.drill = D.phase;
     if (D.phase !== 'arms' || p.rank < 0) return;
     // Arms practice on a shared beat that ripples back through the ranks.

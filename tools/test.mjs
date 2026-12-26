@@ -511,6 +511,7 @@ const tests = {
     }
     assert.ok(longMatches>=3,'need three matches with over 900 soldier samples, got '+longMatches);
   },
+  async 'full formations route around actual market booth corners and reach every drill rank'(){await import('./market-drill-route-test.mjs');},
   'waiting soldiers drill in class ranks: spaced, harmless, on open ground, marching as a block'(){
     for(const s of [0,1]){
       const g=new Sim({seed:5}),S=g.sides[s],F=g.sides[1-s];g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;}
@@ -570,7 +571,15 @@ const tests = {
         }
         // The forecourt runs from the gate toward the enemy and is open, uncut by trees or water.
         assert.equal(C.face,s?g.sides[s].keep.x:g.sides[s].keep.x+3);assert.equal(C.axis,g.cy(g.sides[s].keep));assert.equal(C.dir,s?-1:1);
-        for(let u=.5;u<COURT.depth;u++)for(let v=-3;v<=3;v++)assert.equal(c[idx((C.face+C.dir*u)|0,(C.axis+v)|0)],0,'forecourt must be clear ground');
+        for(let u=.5;u<COURT.depth;u++)for(let v=-3;v<=3;v++){
+          const cell=idx((C.face+C.dir*u)|0,(C.axis+v)|0);
+          if(c[cell]===OPEN)continue;
+          // The nominal forecourt mask includes the unpaved garden-to-square shoulder.
+          // Only a real vendor booth can occupy its outermost row; the actual parade
+          // corridor and the entire paved square remain open exactly as before.
+          const booth=L.gateStalls[s].find(t=>t.cell===cell);
+          assert.ok(booth&&c[cell]===ROCK&&Math.abs(v)===3&&u>=2.5&&u<GARDEN.depth&&!g.square[cell]&&!g.street[cell]&&!g.streetPlan[cell]&&g.open(booth.front%W,booth.front/W|0),'forecourt must remain clear except actual unpaved vendor shoulders');
+        }
       }
       // Independent: Evil's town is its own, not Good's turned or reshuffled; fair: the gold run is as long within a cell.
       const turn=a=>[W-a.x-a.w,H-a.y-a.h,a.w,a.h].join(),A=rects(0),B=rects(1),own=a=>[a.x,a.y,a.w,a.h].join(),bs=new Set(B.map(own));
