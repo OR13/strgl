@@ -57,3 +57,10 @@ Browser checks require Playwright on the local Node module path. See the [releas
 ## Credits
 
 Built with [Three.js](https://threejs.org/) ([MIT](vendor/THREE-LICENSE)), [Jacquard 12](fonts/jacquard-12-LICENSE) and [Jersey 10](fonts/jersey-10-LICENSE) (SIL Open Font License). Terrain, characters and soundtracks are generated in the browser.
+
+
+## License
+
+Original STRGL game source, procedural artwork and soundtrack definitions, and project documentation are available under the [MIT License](LICENSE). The [license notice is also included with the playable distribution](https://or13.github.io/strgl/LICENSE).
+
+Bundled third-party materials remain under their own licenses, with the original notices retained: Three.js under the [MIT License](vendor/THREE-LICENSE), and the Jacquard 12 and Jersey 10 fonts under the [SIL Open Font License 1.1](fonts/jacquard-12-LICENSE) ([Jersey 10 notice](fonts/jersey-10-LICENSE)).

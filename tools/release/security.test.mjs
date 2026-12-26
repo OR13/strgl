@@ -27,7 +27,9 @@ test('release versions preserve the exact runtime allowlist', () => {
   assert.deepEqual(requiredAssets('0.2.14'), expanded);
   const terrain = [...expanded, 'src/ground.js']; // 0.2.15 adds only the extracted terrain mesh
   assert.deepEqual(requiredAssets('0.2.15'), terrain);
-  assert.deepEqual(requiredAssets('0.2.16'), terrain); // walls use existing simulation and model modules
+  assert.deepEqual(requiredAssets('0.2.16'), terrain); // historical release remains unchanged
+  assert.deepEqual(requiredAssets('0.2.16','MIT'), [...terrain,'LICENSE']);
+  assert.deepEqual(requiredAssets('0.2.17','MIT'), [...terrain,'LICENSE']);
   assert.deepEqual(requiredAssets('0.3.0'), terrain);
   assert.deepEqual(requiredAssets('1.0.0'), terrain);
   assert.equal(new Set(terrain).size, terrain.length);
@@ -53,6 +55,22 @@ test('staged marker and complete file set must match, including entry type',asyn
   await rm(marker);
   await symlink('index.html',marker);
   await assert.rejects(verifyStage(dir,{...files,'release.json':files['index.html']}));
+});
+
+test('MIT distribution requires its original game notice as well as bundled notices',async t=>{
+  const dir=await workspace(t);
+  await mkdir(path.join(dir,'vendor'));await mkdir(path.join(dir,'fonts'));
+  const notices=['LICENSE','vendor/THREE-LICENSE','fonts/jacquard-12-LICENSE','fonts/jersey-10-LICENSE'];
+  const files=Object.fromEntries(notices.map(f=>[f,sha256(f)]));
+  for(const f of notices.slice(1))await writeFile(path.join(dir,f),f);
+  await assert.rejects(verifyStage(dir,files)); // original game notice cannot be dropped
+  await writeFile(path.join(dir,'LICENSE'),'LICENSE');
+  await verifyStage(dir,files);
+  for(const f of notices.slice(1)){
+    await rm(path.join(dir,f));
+    await assert.rejects(verifyStage(dir,files)); // third-party terms are not replaced
+    await writeFile(path.join(dir,f),f);
+  }
 });
 
 test('local job proof rejects edited bytes, copied suite, wrong device and inflated count',async t=>{

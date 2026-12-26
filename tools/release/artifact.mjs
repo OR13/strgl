@@ -34,7 +34,7 @@ vendor/three.module.js
 
 // Reviewed runtime assets are additive by release. No wildcard allowlisting of source directories.
 // Additional runtime assets must be individually approved and added here.
-export function requiredAssets(version) {
+export function requiredAssets(version, license) {
   const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(version);
   if (!match) throw new Error('expected a numeric release version');
   const [major, minor, patch] = match.slice(1).map(Number);
@@ -48,15 +48,20 @@ export function requiredAssets(version) {
     'src/music-archive/ashen-drum.js', 'src/music-archive/breakbeat.js', 'src/music-archive/dubstep.js',
     'src/music-archive/hollow-crown.js', 'src/music-groove.js', 'src/music-library.js', 'src/music-techno.js', 'src/naval.js'
   ];
-  return modern ? [...assets, 'src/radial.js', 'src/social.js', 'src/pets.js', 'src/civilians.js', 'src/weather.js', ...(guide ? ['src/guide.js'] : []), ...(expanded ? next : []), ...(ground ? ['src/ground.js'] : [])] : [...assets];
+  const runtime = modern ? [...assets, 'src/radial.js', 'src/social.js', 'src/pets.js', 'src/civilians.js', 'src/weather.js', ...(guide ? ['src/guide.js'] : []), ...(expanded ? next : []), ...(ground ? ['src/ground.js'] : [])] : [...assets];
+  // License is an individually reviewed distribution asset, required for
+  // candidates declaring MIT. Earlier committed releases have no game
+  // license field or file; their exact historical manifests remain valid.
+  if (license === 'MIT') runtime.push('LICENSE');
+  return runtime;
 }
 
 export function manifest(candidate) {
   if (!/^[a-f0-9]{40}$/.test(candidate)) throw new Error('expected full commit');
   const git = args => execFileSync('git', args, {cwd: fileURLToPath(new URL('../../',import.meta.url)), maxBuffer: 16 * 1024 * 1024});
-  const version = JSON.parse(git(['show',candidate+':package.json'])).version;
-  const required = requiredAssets(version);
-  const entries = git(['ls-tree','-rz',candidate,'--','index.html','style.css','favicon.svg','src','fonts','vendor'])
+  const { version, license } = JSON.parse(git(['show',candidate+':package.json']));
+  const required = requiredAssets(version, license);
+  const entries = git(['ls-tree','-rz',candidate,'--','LICENSE','index.html','style.css','favicon.svg','src','fonts','vendor'])
     .toString().split('\0').filter(Boolean);
   const files = {};
   for (const entry of entries) {

@@ -11,15 +11,15 @@ import { requiredAssets } from './artifact.mjs';
 import { launchFixtureBrowser, startServer, devices, pressControl } from '../browser-support.mjs';
 
 const start = performance.now(), root = fileURLToPath(new URL('../../',import.meta.url));
-const version=JSON.parse(await readFile(path.join(root,'package.json'),'utf8')).version;
-const allowed=requiredAssets(version);
+const { version, license }=JSON.parse(await readFile(path.join(root,'package.json'),'utf8'));
+const allowed=requiredAssets(version,license);
 const actual=[];
 async function walk(rel){
   const full=path.join(root,rel),stat=await lstat(full);
   if(stat.isDirectory())for(const entry of await readdir(full))await walk(path.join(rel,entry));
   else { assert(stat.isFile(),'runtime asset must be a regular file');actual.push(rel); }
 }
-for(const p of ['index.html','style.css','favicon.svg','src','vendor','fonts'])await walk(p);
+for(const p of ['index.html','style.css','favicon.svg','src','vendor','fonts',...(allowed.includes('LICENSE')?['LICENSE']:[])])await walk(p);
 assert.deepEqual(actual.sort(),[...allowed].sort(),'review the runtime allowlist before continuing');
 execFileSync(process.execPath,['tools/check-release-hygiene.mjs'],{cwd:root,stdio:'inherit'});
 for(const f of allowed.filter(f=>f.startsWith('src/')&&f.endsWith('.js')))
