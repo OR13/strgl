@@ -7,6 +7,8 @@ export const PALETTE = [
   '0c1a16', '12281c', '1a3a22', '27502a', '386b30', '4f873a', '6fa548', '99c25d', 'c6db83',
   '1c1210', '311e18', '4b2e20', '6a432b', '8a5d38', 'ab7e4c', 'cba56b', 'e6cb95',
   '3a1016', '611619', '8f2320', 'bd3427', 'e2553a', 'f58a4c',
+  // Warm skin/rose shades keep pigs from being quantised to purple spell colours.
+  '9e6263', 'cb8580', 'edaaa7', 'ffd0c3',
   '7a3a10', 'b8621a', 'e59429', 'fcc84a', 'fff0a0',
   '0d1530', '142552', '1c3c80', '2a5bb4', '3f82dd', '6cb0f2', 'aadcf8',
   '0f2b3a', '17495a', '24707c', '3f9c9a',

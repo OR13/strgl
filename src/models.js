@@ -883,7 +883,7 @@ export function drawAnimal(p, a, x, y, z, dir, t) {
   const go = a.moving ? Math.sin(t * 9 + a.id) : 0, dip = a.peck ? Math.max(0, Math.sin(t * (a.kind === 'pig' ? 3 : 9) + a.id)) : 0;
   if (a.kind === 'pig') {
     // Domestic pigs have pale rose skin even under Evil's cool, dim lighting; darker snout, ears and hooves.
-    const c = ['#f0a6b2', '#ffd2d2', '#df8394', '#9e666b'];
+    const c = ['#ebaaa5', '#ffc6b9', '#d98683', '#995d60'];
     p.at(x, y, z, dir, 1.15).box(0, .2, 0, .26, .24, .4, c[0]).box(0, .21 - dip * .07, .25, .2, .18, .16, c[1]).box(0, .18 - dip * .09, .35, .11, .08, .06, c[2]).box(-.07, .32 - dip * .05, .2, .05, .06, .05, c[2]).box(.07, .32 - dip * .05, .2, .05, .06, .05, c[2]).box(0, .26, -.22, .04, .04, .06, c[2]);
     for (const k of [-1, 1]) {
       p.box(k * .026, .18 - dip * .09, .382, .017, .019, .012, '#784952');
