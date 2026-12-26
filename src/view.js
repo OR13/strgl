@@ -184,9 +184,9 @@ export function forest(p, map) {
   for (let y = -PAD; y < H + PAD; y++) for (let x = -PAD; x < W + PAD; x++) {
     const a = r(), b = r(), c = r(), d = r(), out = x < 0 || y < 0 || x >= W || y >= H;
     if (out ? bare(x + 0.5, y + 0.5) || a < 0.62 : cells[idx(x, y)] !== TREE) continue;
-    drawTree(p, x + 0.5 + (b - 0.5) * 0.45, y + 0.5 + (c - 0.5) * 0.45, d * 6.28, a * 0.999, blightAt(x, y) + (d - 0.5) * 0.4, 0);
+    drawTree(p, x + 0.5 + (b - 0.5) * 0.45, y + 0.5 + (c - 0.5) * 0.45, d * 6.28, a * 0.999, (map.island?.[idx(x,y)] ? .08 : blightAt(x, y)) + (d - 0.5) * 0.4, 0);
     if (!out) {
-      const [dx, by, dz] = treePerch(a * .999, blightAt(x, y) + (d - .5) * .4, d * 6.28);
+      const [dx, by, dz] = treePerch(a * .999, (map.island?.[idx(x,y)] ? .08 : blightAt(x, y)) + (d - .5) * .4, d * 6.28);
       tops.set(idx(x, y), [x + .5 + (b - .5) * .45 + dx, by, y + .5 + (c - .5) * .45 + dz]);
     }
   }
@@ -320,7 +320,12 @@ export class View {
         }
         // Packed earth, broken shoulders and interrupted wheel ruts share the same granular treatment.
         // Evil's verges are charred and dark, never the pale gravel used on Good's bank.
-        if (Math.abs(x - rowRiverX) < innerBank) c = mix(pick(gravel, k), pick(moss, k), 0.44 + 0.24 * broadNoise);
+        if (Math.abs(x - rowRiverX) < innerBank) {
+          const ed=innerBank-Math.abs(x-rowRiverX);
+          c=mix(pick(gravel,k),pick(habitat>.47?moss:grass,k),smooth(.22,2.7,ed)*.83);
+          const ad=Math.hypot(x-ISLE.x,y-ISLE.y);
+          if(ad<ISLE.len+.8){const wear=(1-smooth(ISLE.len-.8,ISLE.len+.8,ad))*.91;c=mix(c,pick(dirt,k),wear);turf=200;}
+        }
         const yard = standEdge(x, y) + broadNoise * 0.33;
         if (yard < 0.55) c = mix(c, pick(evil ? clay : dirt, k), 0.85 * (1 - smooth(-0.35, 0.55, yard)));
         let road = 0;

@@ -76,16 +76,16 @@ export const riverX = y => MID + RIVER.amp * Math.sin((y - H / 2) * RIVER.k);
 export const riverHalf = 4.5;
 // The central island: ISLAND.half wide either side of the stream's middle at its broadest, ISLAND.len rows north and
 // south of the valley's middle, with an open channel of at least ISLAND.channel cells on each side.
-export const ISLAND = { half: 14, len: 17, channel: 5, wob: 0.035 };
+export const ISLAND = { half: 15.6, len: 18.8, channel: 5.5, wob: 0.055 };
 export const isleHalf = y => {
   const u = (y - H / 2) / ISLAND.len;
-  return Math.abs(u) >= 1 ? 0 : ISLAND.half * Math.sqrt(1 - u ** 4) * (1 + ISLAND.wob * Math.cos(0.9 * (y - H / 2)));
+  return Math.abs(u) >= 1 ? 0 : ISLAND.half * Math.pow(1 - Math.abs(u) ** 3.0, .60) * (1 + ISLAND.wob * Math.cos(0.73 * (y - H / 2)) + .025 * Math.sin((y - H / 2)*1.15));
 };
 // The estuary: below the low road the stream widens out over the sand into the sea.
 const ESTUARY = H - 13;
 export const bankHalf = y => {
-  const v = (y - H / 2) / (ISLAND.len + 3), wide = Math.abs(v) >= 1 ? 0 : Math.sqrt(1 - v ** 4);
-  return riverHalf + (ISLAND.half * (1 + ISLAND.wob) + ISLAND.channel - riverHalf) * wide + (y > ESTUARY ? 0.42 * (y - ESTUARY) ** 1.25 : 0);
+  const v = Math.abs(y - H / 2) / (ISLAND.len + 5), wide = 1-smooth(.55,1,v);
+  return riverHalf + isleHalf(y) + (ISLAND.channel-riverHalf)*wide + .37*wide*Math.sin(y*.39) + (y > ESTUARY ? 0.42 * (y - ESTUARY) ** 1.25 : 0);
 };
 // Backwaters on the island's north half: an inlet off the west channel into a reed pond, and two still pools. Each is a
 // capsule [ax, ay, bx, by, r]; their cells are water. None comes within six cells of the middle road.
@@ -110,7 +110,7 @@ export const onIsland = (x, y) => Math.abs(x - riverX(y)) < isleHalf(y);
 // ---------- the duel arena ----------
 // A round, raised stone floor on the island's south half, well off the middle road. Only heroes go there, to fight one
 // another alone (see Sim.duel). ISLE.len is its radius; its cells are map.isle === 1.
-export const ISLE = { y: H / 2 + 9, len: 3.4, half: 3.4 };
+export const ISLE = { y: H / 2 + 9, len: 4.45, half: 4.45 };
 ISLE.x = riverX(ISLE.y); ISLE.row = Math.floor(ISLE.y);
 export const inArena = (x, y) => Math.hypot(x - ISLE.x, y - ISLE.y) < ISLE.len;
 // The spectator banks: a grassy terrace for each army either side of the arena, on the island, far enough apart that
@@ -460,6 +460,9 @@ export function makeMap(seed) {
       island[i] = 1;
       if (poolDist(cx, cy) < 0) cells[i] = WATER; // the island's backwaters
       else if (inArena(cx, cy)) isle[i] = 1; // the duel floor
+      else if (d>4.5 && standEdge(cx,cy)>1.8 && Math.hypot(cx-ISLE.x,cy-ISLE.y)>ISLE.len+1.7 &&
+               shoreDist(cx,cy)>1.35 && shoreDist(cx,cy)<3.6 &&
+               dice[i]<.34*(.58+.42*Math.sin(cx*.59+cy*.42)**2)) cells[i]=TREE; // seeded riparian copses, outside all assembly areas
       continue;
     }
     if (cy < terrain.ridge(cx)) { cells[i] = ROCK; continue; } // the northern range

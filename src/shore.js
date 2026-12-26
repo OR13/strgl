@@ -134,6 +134,17 @@ export function shore(p, map) {
     const along = (z, d) => riverX(z) + side * Math.max(0, isleHalf(z) - d);
     clump(along(cy, sd) + (r() - 0.5) * 0.14, cy + (r() - 0.5) * 0.42, -side, evil, type, sd, along);
   }
+  // Low natural outcrops in the channels: grounded against the same carved river bed, neither bridge obstruction nor fake floating rock.
+  for (let y=TY+1;y<H-TY-1;y+=2) for(const side of [-1,1]){
+    const z=y+.5+(r()-.5)*.8, h=isleHalf(z);if(h<2.7||r()<.42)continue;
+    const x=riverX(z)+side*(h+.65+r()*1.15);
+    if(!clear(x,z,1.0)||map.cells[idx(x|0,z|0)]!==WATER||shoreDist(x,z)>-.2)continue;
+    const base=bankY(x,z),C=ROCKS[side>0?1:0];p.at(x,base,z,r()*6.28);
+    const size=.65+r()*.65;
+    p.put('blob',0,.46,0,size,.95,size*.8,pick(r,C.wet));
+    p.put('blob',.09,.74,-.04,size*.59,.35,size*.53,pick(r,C.face));
+    p.put('blob',-.28,.32,.22,size*.48,.66,size*.48,pick(r,C.wet));
+  }
   // The backwaters: rushes round each pond and inlet.
   for (const [ax, ay, bx, by, rad] of POOLS) {
     const n = Math.round(4 + rad * 4 + Math.hypot(bx - ax, by - ay) * 1.2);
