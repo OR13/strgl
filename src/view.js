@@ -766,32 +766,36 @@ export function forest(p,map,stumps,treePos,block,ruinCells) {
   for (let y = -PAD; y < H + PAD; y++) for (let x = -PAD; x < W + PAD; x++) {
     const a = r(), b = r(), c = r(), d = r(), out = x < 0 || y < 0 || x >= W || y >= H;
     const cx=x+.5+(b-.5)*.45, cz=y+.5+(c-.5)*.45;
-    const elevation=groundY(T,cx,cz), hillside=T.mountain(cx,cz);
+    // Preserve all four seeded draws and every treePos write, but terrain is only
+    // needed by the branches that actually test a slope or place geometry on it.
+    const cell=out?-1:idx(x,y);
     if(!out) {
-      const i=idx(x,y);
+      const i=cell;
       if(treePos) {const j=i*4;treePos[j]=cx;treePos[j+1]=cz;treePos[j+2]=a*.999;treePos[j+3]=d*6.28;}
       const palm=palmByCell.get(i);
       if(!palm&&coastalSet.has(i)&&cells[i]===TREE){
         const t={x:cx,z:cz,h:1.95+a*.72,lean:(b<.5?-1:1)*(.20+c*.35),ry:d*6.28,seed:(seed+Math.imul(i+1,31337))>>>0,grove:true};
-        tops.set(i,drawPalm(p,t,Math.max(0,elevation)));continue;
+        tops.set(i,drawPalm(p,t,Math.max(0,groundY(T,cx,cz))));continue;
       }
       if(palm&&cells[i]===TREE){if(treePos){const j=i*4;treePos[j]=palm.x;treePos[j+1]=palm.z;treePos[j+2]=.6;treePos[j+3]=palm.ry;}tops.set(i,drawPalm(p,palm,groundY(T,palm.x,palm.z)));continue;}
       // Drawing depends only on a genuine chopped cell. A regrown tree supersedes the stump.
       if(stumps?.has(i)&&cells[i]===0&&!block?.[i]) {
         const island=!!map.island?.[i],mix=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
-        drawStump(p,cx,cz,d*6.28,a*.999,mix+(d-.5)*.4,Math.max(0,elevation));
+        drawStump(p,cx,cz,d*6.28,a*.999,mix+(d-.5)*.4,Math.max(0,groundY(T,cx,cz)));
       }
     }
-    const alpine= (out || (cells[idx(x,y)]===3)) && (T.rockCapeStrength?.(cx,cz)||0)<.25 && hillside>.65 && hillside<5.2 &&
+    const slopeCell=out||cells[cell]===3;
+    const hillside=slopeCell ? T.mountain(cx,cz) : undefined;
+    const alpine= slopeCell && (T.rockCapeStrength?.(cx,cz)||0)<.25 && hillside>.65 && hillside<5.2 &&
       shoreDist(cx,cz)>1.2 && !T.beach(cx,cz) &&
       !T.flats.some(([fx,fz,fr])=>Math.hypot(cx-fx,cz-fz)<fr+1.3) &&
       a < .30*(.36+.64*Math.sin(cx*.49+cz*.44+seed)**2) &&
       Math.max(Math.abs(groundY(T,cx+.45,cz)-groundY(T,cx-.45,cz)),Math.abs(groundY(T,cx,cz+.45)-groundY(T,cx,cz-.45)))<1.7;
-    if(!alpine && (out ? bare(x+.5,y+.5)||a<.62||hillside>.65 : cells[idx(x,y)]!==TREE)) continue;
+    if(!alpine && (out ? bare(x+.5,y+.5)||a<.62||hillside>.65 : cells[cell]!==TREE)) continue;
     if(alpine){
       const rocks=map.layout.boulders||[],groves=map.layout.slopeGroves||[];
       if((cz>=15.8||shoreDist(cx,cz)>11.5)&&!rocks.some(b=>Math.hypot(b.x-cx,b.z-cz)<Math.max(b.w,b.l)*.65+.5)&&!groves.some(t=>Math.hypot(t.x-cx,t.z-cz)<.9)&&!(map.layout.evilCaves||[]).some(t=>Math.hypot(t.x-cx,t.z-cz)<1.4))
-        drawTree(p,cx,cz,d*6.28,a*.999,blightAt(x,y)+(d-.5)*.4,elevation);
+        drawTree(p,cx,cz,d*6.28,a*.999,blightAt(x,y)+(d-.5)*.4,groundY(T,cx,cz,hillside));
       continue;
     }
     const island=!out&&!!map.island?.[idx(x,y)],mixed=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
@@ -816,7 +820,7 @@ export function forest(p,map,stumps,treePos,block,ruinCells) {
       tops.set(idx(x,y),[cx-lean*h*.65*Math.cos(d*6.28),h*1.1,cz+lean*h*.65*Math.sin(d*6.28)]);
       continue;
     }
-    const treeY=cz<17&&shoreDist(cx,cz)<9?Math.max(0,elevation):0;
+    const treeY=cz<17&&shoreDist(cx,cz)<9?Math.max(0,groundY(T,cx,cz,hillside)):0;
     drawTree(p, cx, cz, d * 6.28, a * 0.999, mixed + (d - 0.5) * 0.4, treeY);
     if (!out) {
       const [dx, by, dz] = treePerch(a * .999, mixed + (d - .5) * .4, d * 6.28);
