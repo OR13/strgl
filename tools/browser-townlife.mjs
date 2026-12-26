@@ -111,7 +111,10 @@ async function suite(name, opts) {
       let hero = g.units.find(u => u.s === 0 && u.type === 'champion' && u.hp > 0);
       if (!hero) { const b = g.buildings.find(b => b.s === 0 && b.type === 'barracks' && b.done), was = b.train, need = S.losses.melee; S.losses.melee = 99; b.train = 'champion'; hero = g.spawn(0, 'champion', b); b.train = was; S.losses.melee = need; }
       hero.state = 'guard'; S.grain = Math.max(S.grain, 200);
-      const c = g.huntCamp(hero); for (const u of g.units) if (u.s === 2 && u.camp === c) u.hp = Math.min(u.hp, 30); // a weakened camp, so the hunt ends in a clear rather than a retreat
+      const c = g.huntCamp(hero);
+      const [x, y] = g.openNear(c.x - 5, c.y);
+      Object.assign(hero, { x, y, px: x, py: y });
+      for (const u of g.units) if (u.s === 2 && u.camp === c) u.hp = Math.min(u.hp, 30); // a weakened camp, so the hunt ends in a clear rather than a retreat
       return { hero: hero.id, camp: c.id, cx: c.x, cy: c.y, tx: T.x + 1, ty: T.y + 1, copies: g.units.filter(u => u.s === 0 && u.type === 'champion').length };
     });
     assert.equal(H.copies, 1);

@@ -52,7 +52,9 @@ async function suite(name, opts) {
       const t = await page.evaluate(() => __strgl.sim.time); await page.waitForTimeout(300);
       assert.equal(await page.evaluate(() => __strgl.sim.time), t, 'the paused game must not step itself');
       const S = await page.evaluate(async () => {
-        const g = __strgl.sim, { rng } = await import('./src/map.js'), v = __strgl.view;
+        const g = __strgl.sim, { rng, MID, LANES } = await import('./src/map.js'), v = __strgl.view;
+        const camp = type => g.camps.find(c => c.type === type && c.x < MID);
+        Object.assign(__fx, { trollCamp: camp('troll'), banditCamp: camp('bandit'), road: LANES[1] });
         v.auto = false; // the test places the camera; Follow would cut away
         g.rand = rng(4242); g.time = 10; g.nextId = 1000; g.waveAt = 610; // no wave inside the fixture (under 60 s of battle)
          g.shots = []; g.fires = [];
@@ -68,7 +70,7 @@ async function suite(name, opts) {
     await step('tower shoots an enemy and ignores a creep in range', async () => {
       const R = await page.evaluate(async () => {
         const g = __strgl.sim, fx = __fx, tower = g.place(0, 'tower', 0, true), tx = g.cx(tower), ty = g.cy(tower);
-        const troll = g.units.find(u => u.s === 2 && u.type === 'troll' && u.camp.x < 32); Object.assign(troll, { x: tx + 1, y: ty, px: tx + 1, py: ty });
+        const troll = g.units.find(u => u.s === 2 && u.type === 'troll' && u.camp === fx.trollCamp); Object.assign(troll, { x: tx + 1, y: ty, px: tx + 1, py: ty });
         const foe = fx.unit('worker', 1, tx + 2, ty + 1); fx.look(tx, ty);
         const seen = { atCreep: 0, atFoe: 0, inRange: 0 }, ids = new Set();
         await fx.run(80, g => { // 4 s
@@ -88,7 +90,7 @@ async function suite(name, opts) {
 
     await step('swordsman, archer and wizard splash/fire fight an enemy inside a camp without touching creeps', async () => {
       const R = await page.evaluate(async () => {
-        const g = __strgl.sim, fx = __fx, c = g.camps.find(c => c.type === 'bandit' && c.x < 32), creeps = g.units.filter(u => u.s === 2 && u.camp === c);
+        const g = __strgl.sim, fx = __fx, c = fx.banditCamp, creeps = g.units.filter(u => u.s === 2 && u.camp === c);
         const foe = fx.unit('worker', 1, c.x, c.y + 0.3); foe.hp = foe.max = 1e6; // an enemy standing among the creeps soaks the blows
         const sword = fx.unit('melee', 0, c.x + 1.6, c.y + 0.3), archer = fx.unit('ranged', 0, c.x, c.y + 2.6), wiz = fx.unit('wizard', 0, c.x + 0.6, c.y + 3.4);
         fx.look(c.x, c.y + 1, 14);
@@ -114,7 +116,7 @@ async function suite(name, opts) {
 
     await step('hero and creeps fight each other; the hero alone clears the camp and is paid for it', async () => {
       const A = await page.evaluate(async () => {
-        const g = __strgl.sim, fx = __fx, c = g.camps.find(c => c.type === 'bandit' && c.x < 32), creeps = g.units.filter(u => u.s === 2 && u.camp === c);
+        const g = __strgl.sim, fx = __fx, c = fx.banditCamp, creeps = g.units.filter(u => u.s === 2 && u.camp === c);
         g.units = g.units.filter(u => u.s === 2 || u.type === 'melee'); g.shots = []; g.fires = []; // the swordsman stays as a bystander
         const sword = g.units.find(u => u.s === 0), hero = fx.unit('champion', 0, c.x + 1.3, c.y + 1.7), S = g.sides[0];
         const st = __fx.hunt = { c, creeps, hero, sword, gold: S.gold, gems: S.gems, swordHp: sword.hp, heroMin: hero.hp, by: [], swordAimed: 0, ticks: 0 };
@@ -142,8 +144,9 @@ async function suite(name, opts) {
     await step('a column passes the last waypoint, surrounds the fortress and wounds it; no persistent overlap or stalled pile', async () => {
       const R = await page.evaluate(async () => {
         const g = __strgl.sim, fx = __fx, K = g.sides[1].keep, army = [], types = i => i < 12 ? 'melee' : i < 16 ? 'ranged' : 'wizard';
-        // Half still owe the last waypoint of the middle road (step 4), half are already past it and heading for the keep (step 5).
-        for (let i = 0; i < 18; i++) army.push(fx.unit(types(i), 0, 46 - i * 0.45, 18.5, { state: 'march', lane: 1, step: 4 + (i & 1), jit: ((i * 7) % 5 - 2) * 0.1, jit2: ((i * 3) % 5 - 2) * 0.1, look: (i % 3) * 0.1, cd: 0 }));
+        // Alternate the final waypoint and the march beyond it.
+        const [endX, endY] = fx.road.at(-1), lastStep = fx.road.length - 1;
+        for (let i = 0; i < 18; i++) army.push(fx.unit(types(i), 0, endX + 2 - i * 0.45, endY, { state: 'march', lane: 1, step: lastStep + (i & 1), jit: ((i * 7) % 5 - 2) * 0.1, jit2: ((i * 3) % 5 - 2) * 0.1, look: (i % 3) * 0.1, cd: 0 }));
         fx.look(g.cx(K) - 3, g.cy(K), 16);
         const hp = K.hp, x0 = army.map(u => u.x), struck = new Set(), onKeep = new Set(), since = new Map(), last = new Map(), streak = new Map(); let overlap = 0, worstStall = 0, n = 0, fireballsAtKeep = 0; const ids = new Set();
         const ticks = await fx.run(600, g => { // bounded: 30 s
@@ -164,7 +167,7 @@ async function suite(name, opts) {
         await fx.frame();
         const live = army.filter(u => u.hp > 0), on = live.filter(u => u.target === K && g.dist(u, K) <= g.range(u));
         return { secs: ticks / 20, loss: Math.round(hp - K.hp), by: K.by, keepLeft: Math.round(K.hp), struck: struck.size, onKeep: onKeep.size, live: live.length, overlap, worstStall, fireballsAtKeep,
-          advanced: army.filter((u, i) => u.x > x0[i] + 3).length, pastWaypoint: army.filter(u => u.step >= 5).length, creepAimed: army.filter(u => u.target && u.target.s === 2).length,
+          advanced: army.filter((u, i) => u.x > x0[i] + 3).length, pastWaypoint: army.filter(u => u.step > lastStep).length, creepAimed: army.filter(u => u.target && u.target.s === 2).length,
           sides: [...new Set(on.map(u => u.x < K.x ? 'W' : u.x > K.x + K.w ? 'E' : u.y < K.y ? 'N' : 'S'))].sort().join(''), winner: g.winner };
       });
       await shot('crowd');
