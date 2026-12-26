@@ -35,7 +35,7 @@ async function suite(name, opts) {
     const n = await page.evaluate(async () => {
       const { UNITS } = await import('./src/data.js'), g = __strgl.sim; g.waveAt = g.time + 600;
       for (const s of [0, 1]) for (const [type, k] of Object.entries({ pike: 4, melee: 8, ranged: 5, caster: 2, wizard: 2, heavy: 3 })) {
-        const b = g.buildings.find(b => b.s === s && b.type === UNITS[type].building && b.done) || g.place(s, UNITS[type].building, 0, true);
+        const b = (b => (b.done || Object.assign(b, { done: true, progress: 1, hp: b.max }), b))(g.standing(s, UNITS[type].building) || g.place(s, UNITS[type].building, 0, true));
         for (let i = 0; i < k; i++) g.spawn(s, type, b);
       }
       return g.units.filter(u => u.s === 0 && u.state === 'guard').length;
@@ -116,7 +116,7 @@ async function suite(name, opts) {
     });
     assert.equal(H.copies, 1);
     const U = await page.evaluate(H => { // never two of one hero: neither a second living one nor one in training beside it
-      const g = __strgl.sim, S = g.sides[0], b = g.buildings.find(b => b.s === 0 && b.type === 'barracks' && b.done), r = g.buildings.find(b => b.s === 0 && b.type === 'range' && b.done) || g.place(0, 'range', 0, true), keep = [S.losses.melee, S.losses.ranged, b.train, r.train];
+      const g = __strgl.sim, S = g.sides[0], b = g.buildings.find(b => b.s === 0 && b.type === 'barracks' && b.done), r = (b => (b.done || Object.assign(b, { done: true, progress: 1, hp: b.max }), b))(g.standing(0, 'range') || g.place(0, 'range', 0, true)), keep = [S.losses.melee, S.losses.ranged, b.train, r.train];
       S.losses.melee = 99; S.losses.ranged = 99; b.train = 'champion'; const second = g.spawn(0, 'champion', b); b.train = keep[2];
       const out = { second: !!second, living: g.heroAvailable(0, 'champion'), busy: g.heroBusy(0, 'champion'), free: g.heroAvailable(0, 'ranger') || g.units.some(u => u.s === 0 && u.type === 'ranger') };
       r.train = 'ranger'; out.pending = g.heroAvailable(0, 'ranger'); r.train = keep[3]; [S.losses.melee, S.losses.ranged] = keep;
@@ -142,7 +142,7 @@ async function suite(name, opts) {
   await step('towers and battle magic still cannot wound creeps', async () => {
     const C = await page.evaluate(() => {
       const g = __strgl.sim, c = g.camps.find(c => !c.cleared), creeps = g.units.filter(u => u.s === 2 && u.camp === c && u.hp > 0), hp = () => creeps.reduce((a, u) => a + u.hp, 0), full = hp();
-      const tower = g.buildings.find(b => b.s === 0 && b.type === 'tower' && b.done) || g.place(0, 'tower', 0, true), home = creeps.map(u => [u.x, u.y, u.hx, u.hy]);
+      const tower = (b => (b.done || Object.assign(b, { done: true, progress: 1, hp: b.max }), b))(g.standing(0, 'tower') || g.place(0, 'tower', 0, true)), home = creeps.map(u => [u.x, u.y, u.hx, u.hy]);
       creeps.forEach((u, i) => { u.x = u.hx = tower.x + 1.6 + i * 0.4; u.y = u.hy = tower.y + 0.5; }); const cc = { x: c.x, y: c.y }; c.x = tower.x + 2; c.y = tower.y + 0.5;
       const heroes = g.units.filter(u => u.level && u.hp > 0), rest = heroes.map(u => u.rest); for (const h of heroes) { h.rest = true; h.cd = 99; h.specialAt = g.time + 99; } // heroes may wound creeps (a cleave did): they sit this one out
       let aimed = 0; for (let i = 0; i < 80; i++) { g.step(); aimed += g.shots.filter(p => p.t && p.t.s === 2).length; } const afterTower = hp();

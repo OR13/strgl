@@ -176,7 +176,7 @@ async function suite(name, opts) {
       await page.waitForFunction(hp => { const g = __strgl.sim; return g.sides[0].keep.hp > hp + 20 && g.units.some(u => u.s === 0 && u.state === 'repair'); }, hurt, { timeout: 45000 });
       const built = await page.evaluate(async () => {
         const g = __strgl.sim, { BUILDINGS } = await import('./src/data.js'), types = Object.keys(BUILDINGS);
-        for (const s of [0, 1]) for (const type of types) if (!g.buildings.some(b => b.s === s && b.type === type && b.done)) g.place(s, type, 0, true);
+        for (const s of [0, 1]) for (const type of types) if (!g.buildings.some(b => b.s === s && b.type === type && b.done)) { const b = g.standing(s, type) || g.place(s, type, 0, true); Object.assign(b, { done: true, progress: 1, hp: b.max }); }
         const missing = []; for (const s of [0, 1]) for (const type of types) if (!g.buildings.some(b => b.s === s && b.type === type && b.done)) missing.push(s + ':' + type);
         return { n: types.length, missing };
       });

@@ -34,6 +34,10 @@ export const HERO_LEVELS = { xp: [0, 30, 80, 150, 240], hp: 0.12, dmg: 0.10, ass
 export const XP = { worker: 3, melee: 10, pike: 10, ranged: 10, caster: 12, wizard: 12, heavy: 18, champion: 45, ranger: 45, archmage: 45, bandit: 12, troll: 26 };
 // A meal at the tavern costs food, takes time, restores a share of health per second and cannot be repeated at once.
 export const TAVERN = { food: 20, time: 6, heal: 0.08, cooldown: 30 };
+// A town has at most one of each building, standing or under construction. Farms and towers are the only exceptions.
+// A unique building that has been destroyed may be built again.
+export const REPEATABLE = ['farm', 'tower'];
+export const unique = type => !REPEATABLE.includes(type);
 export const BUILDINGS = {
   keep: {w:3,h:3,hp:2300,gold:0,wood:0,time:1,food:12},
   farm: {w:2,h:2,hp:260,gold:40,wood:40,time:9,food:7},

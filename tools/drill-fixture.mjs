@@ -51,7 +51,7 @@ async function suite(name, opts) {
         const R = await page.evaluate(async ([s, CLASSES, zoom]) => {
           const { UNITS, HEROES } = await import('./src/data.js'), g = __strgl.sim, v = __strgl.view, cx = s ? 64 - 16 : 16, out = [];
           CLASSES.forEach((type, i) => {
-            const need = UNITS[type].building, b = g.buildings.find(b => b.s === s && b.type === need && b.done) || g.place(s, need, 0, true);
+            const need = UNITS[type].building, b = (b => (b.done || Object.assign(b, { done: true, progress: 1, hp: b.max }), b))(g.standing(s, need) || g.place(s, need, 0, true));
             if (HEROES[type]) { g.sides[s].losses[HEROES[type].class] = 99; b.train = type; }
             const u = g.spawn(s, type, b); b.train = null; if (!u) { out.push(null); return; }
             const x = cx + ((i % 5) - 2) * 1.5, y = 17.6 + ((i / 5) | 0) * 1.9;
@@ -72,7 +72,7 @@ async function suite(name, opts) {
       const n = await page.evaluate(async () => {
         const { UNITS } = await import('./src/data.js'), g = __strgl.sim; g.waveAt = g.time + 600;
         for (const s of [0, 1]) for (const [type, k] of Object.entries({ pike: 4, melee: 8, ranged: 5, caster: 2, wizard: 2, heavy: 3 })) {
-          const b = g.buildings.find(b => b.s === s && b.type === UNITS[type].building && b.done) || g.place(s, UNITS[type].building, 0, true);
+          const b = (b => (b.done || Object.assign(b, { done: true, progress: 1, hp: b.max }), b))(g.standing(s, UNITS[type].building) || g.place(s, UNITS[type].building, 0, true));
           for (let i = 0; i < k; i++) g.spawn(s, type, b);
         }
         return [0, 1].map(s => g.units.filter(u => u.s === s && u.state === 'guard').length);

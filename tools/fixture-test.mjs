@@ -25,7 +25,7 @@ const HELPERS = () => {
     look(x, y, zoom = 21) { const v = __strgl.view; v.setZoom(zoom); v.aim(x, y, true); },
     unit(type, s, x, y, more = {}) { // a real unit from its real building, then put in place with every random draw pinned
       const g = __strgl.sim, need = { melee: 'barracks', champion: 'barracks', ranged: 'range', wizard: 'academy', worker: 'keep' }[type];
-      const b = g.buildings.find(b => b.s === s && b.type === need && b.done) || g.place(s, need, need === 'barracks' ? 1 : 0, true);
+      const b = g.standing(s, need) || g.place(s, need, 0, true); if (!b.done) { b.done = true; b.progress = 1; b.hp = b.max; } // one of each per town: finish the site rather than add a twin
       if (type === 'champion') { g.sides[s].losses.melee = 99; b.train = type; }
       const u = g.spawn(s, type, b); b.train = null;
       return Object.assign(u, { x, y, px: x, py: y, cd: 0.2, jit: 0, jit2: 0, look: 0, state: type === 'worker' ? 'idle' : 'guard' }, more);
@@ -58,7 +58,7 @@ async function suite(name, opts) {
         for (const S of g.sides) { S.think = 1e9; S.gold = 500; S.wood = 500; } // town AI off: nothing trains, builds or researches by itself
         for (const b of g.buildings) b.train = null;
         g.units = g.units.filter(u => u.s === 2);
-        g.sides[0].tech.add('m1').add('m2').add('m3'); for (const t of ['academy', 'guild', 'range']) g.place(0, t, 0, true); // wizards with broad blasts that leave fire
+        g.sides[0].tech.add('m1').add('m2').add('m3'); for (const t of ['academy', 'guild', 'range']) { const b = g.standing(0, t) || g.place(0, t, 0, true); b.done = true; b.progress = 1; b.hp = b.max; } // wizards with broad blasts that leave fire
         return { seed: g.map.seed, creeps: g.units.length, camps: g.camps.length, m3: g.active(0, 'm3'), winner: g.winner };
       });
       assert.deepEqual(S, { seed: 5, creeps: 10, camps: 4, m3: true, winner: -1 });

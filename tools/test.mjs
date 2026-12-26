@@ -1,7 +1,7 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
 import { Sim } from '../src/sim.js';
-import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN } from '../src/data.js';
+import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique } from '../src/data.js';
 import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf } from '../src/map.js';
 import { WILD, bankOf } from '../src/wildlife.js';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -244,9 +244,9 @@ const tests = {
       g.runTown(S);assert.equal(b.train,type);assert.ok(S.gold<gold);assert.ok(!g.units.some(x=>x.type===type));assert.equal(g.heroAvailable(0,type),false);
       g.stepBuilding(b,b.timer+.1);assert.ok(g.units.some(x=>x.s===0&&x.type===type));assert.equal(g.heroAvailable(0,type),false);
       // Never two of one hero: not while one lives, not while one trains, not by a second building, not by a stray spawn.
-      const twin=g.place(0,u.building,type==='champion'?1:0,true),hero=g.units.find(x=>x.s===0&&x.type===type);S.losses[h.class]=999;
+      assert.equal(g.place(0,u.building,type==='champion'?1:0,true),null,'a town has one of each production building');const hero=g.units.find(x=>x.s===0&&x.type===type);S.losses[h.class]=999;
       for(let i=0;i<40;i++){g.runTown(S);g.step();}assert.equal(g.units.filter(x=>x.s===0&&x.type===type).length,1);assert.ok(!g.buildings.some(x=>x.s===0&&x.train===type));
-      twin.train=type;assert.equal(g.spawn(0,type,twin),null,'a second living copy must be refused');twin.train=null;
+      b.train=type;assert.equal(g.spawn(0,type,b),null,'a second living copy must be refused');b.train=null;
       S.losses[h.class]=h.losses;hero.hp=0;g.reap();assert.equal(g.heroAvailable(0,type),false);
       S.losses[h.class]+=h.losses+1;assert.equal(g.heroAvailable(0,type),true);
       b.train=type;assert.equal(g.heroAvailable(0,type),false,'one pending is enough');b.train=null;
@@ -263,6 +263,66 @@ const tests = {
       const t=g.tavern(s),f=g.fieldTo(g.sides[s].keep);let door=false;for(let y=t.y-1;y<=t.y+t.h;y++)for(let x=t.x-1;x<=t.x+t.w;x++)if(g.open(x,y)&&f[idx(x,y)]<1e9)door=true;assert.ok(door,'tavern unreachable');}
     const t=g.tavern(0);t.hp=0;g.reap();assert.equal(g.tavern(0),null);g.sides[0].gold+=500;g.sides[0].wood+=500;
     for(let i=0;i<60*20&&!g.tavern(0);i++){g.step();g.events.length=0;}assert.ok(g.tavern(0),'a razed tavern should be rebuilt');
+  },
+  'a town has one of each building, standing or pending; only farms and towers repeat'(){
+    assert.deepEqual(REPEATABLE,['farm','tower']);assert.ok(unique('barracks')&&unique('keep')&&unique('tavern')&&!unique('farm')&&!unique('tower'));
+    const types=Object.keys(BUILDINGS).filter(t=>t!=='keep'),uniques=types.filter(unique),tally=g=>{const n={};for(const b of g.buildings)if(b.hp>0){const k=b.s+b.type;n[k]=(n[k]||0)+1;}return n;};
+    // The opening town already obeys the rule, so nothing has to be normalised at startup.
+    for(let seed=1;seed<=20;seed++){const g=new Sim({seed});for(const [k,n] of Object.entries(tally(g)))assert.ok(n===1,'opening town has '+n+' of '+k);}
+    for(const s of [0,1]){
+      const g=new Sim({seed:5,human:s}),S=g.sides[s];for(const k of RESOURCES)S[k]=1e5;
+      const res=()=>RESOURCES.map(k=>S[k]);
+      assert.equal(g.canBuild(s,'keep'),false);assert.equal(g.build(s,'keep'),null);assert.equal(g.build(s,'nonsense'),null);
+      for(const type of uniques){
+        // Paid once, pending counts: a second request, a raw placement, another plot: all refused and all free.
+        assert.equal(g.canBuild(s,type),true,type);const r0=res(),b=g.build(s,type);assert.ok(b&&!b.done&&b.type===type&&b.s===s,type);
+        RESOURCES.forEach((k,i)=>assert.equal(r0[i]-S[k],BUILDINGS[type][k]||0,type+' '+k));
+        const r1=res();assert.equal(g.canBuild(s,type),false);
+        for(let i=0;i<5;i++){assert.equal(g.build(s,type),null,'a second '+type+' while one is pending');for(let slot=0;slot<PLOTS[type].length;slot++){assert.equal(g.place(s,type,slot),null);assert.equal(g.place(s,type,slot,true),null);}}
+        assert.deepEqual(res(),r1,'a refused '+type+' must cost nothing');
+        b.done=true;b.progress=1;b.hp=b.max;assert.equal(g.canBuild(s,type),false);assert.equal(g.build(s,type),null,'a second '+type+' while one stands');assert.deepEqual(res(),r1);
+        assert.equal(g.canBuild(1-s,type),true,'the rule is per faction');
+        // Destroyed: it may be rebuilt, at full price, once.
+        b.hp=0;g.reap();assert.equal(g.standing(s,type),null);assert.equal(g.canBuild(s,type),true);const again=g.build(s,type);assert.ok(again&&again!==b,type+' rebuilt');
+        RESOURCES.forEach((k,i)=>assert.equal(r1[i]-S[k],BUILDINGS[type][k]||0,'rebuilding '+type+' costs '+k));assert.equal(g.build(s,type),null);
+      }
+      // Farms and towers repeat, up to their plots, each one paid for.
+      for(const type of REPEATABLE){const had=g.buildings.filter(b=>b.s===s&&b.type===type).length;for(let i=had;i<PLOTS[type].length;i++){const r=res(),b=g.build(s,type);assert.ok(b,type+' '+i);assert.equal(r[0]-S.gold,BUILDINGS[type].gold);}
+        assert.equal(g.build(s,type),null,'no plot left');assert.equal(g.buildings.filter(b=>b.s===s&&b.type===type).length,PLOTS[type].length);}
+      // A request the town cannot afford opens nothing and takes nothing.
+      const h=new Sim({seed:5,human:s}),H2=h.sides[s];H2.gold=BUILDINGS.barracks.gold-1;const w0=H2.wood;assert.equal(h.build(s,'barracks'),null);assert.equal(H2.gold,BUILDINGS.barracks.gold-1);assert.equal(H2.wood,w0);assert.equal(h.standing(s,'barracks'),null);
+    }
+  },
+  'the town AI never doubles a building, pays once per site however many workers are free, and rebuilds what falls'(){
+    // Rich towns with every research: the strongest pressure to over-build. Checked every tick of the town AI.
+    for(const seed of [3,8]){
+      const g=new Sim({seed});for(const S of g.sides){for(const k of RESOURCES)S[k]=1e5;for(const id of TECH_IDS)S.tech.add(id);}
+      const seen=[new Set(),new Set()],sites=new Map();let spent=[0,0],priced=[0,0];
+      for(let i=0;i<260*20&&g.winner<0;i++){
+        const before=g.sides.map(S=>S.gold),ids=new Set(g.buildings.map(b=>b.id));
+        for(const S of g.sides){const b0=S.gold;g.runTown(S);const fresh=g.buildings.filter(b=>!ids.has(b.id)&&b.s===S.s);assert.ok(fresh.length<=1,'two sites opened in one decision');
+          for(const b of fresh){ids.add(b.id);assert.ok(!b.done&&b.progress===0);sites.set(b.id,b);priced[S.s]+=BUILDINGS[b.type].gold;const others=g.buildings.filter(x=>x.s===S.s&&x.type===b.type&&x.hp>0&&x!==b);if(unique(b.type))assert.equal(others.length,0,'a second '+b.type);}
+          if(fresh.length)assert.ok(b0-S.gold>=BUILDINGS[fresh[0].type].gold-1e-9,'site opened unpaid');S.gold=1e5;S.wood=1e5;}
+        g.step();g.events.length=0;
+        const n={};for(const b of g.buildings)if(b.hp>0){n[b.s+b.type]=(n[b.s+b.type]||0)+1;seen[b.s].add(b.type);}
+        for(const [k,v] of Object.entries(n))if(unique(k.slice(1)))assert.equal(v,1,v+' of '+k+' at '+g.time.toFixed(1));
+        for(const b of g.buildings)if(!b.done)assert.ok(g.units.filter(u=>u.state==='build'&&u.site===b).length<=1,'two workers booked on one site');
+      }
+      for(const s of [0,1]){for(const t of ['barracks','tavern','forge','armory','guild','mill','stable','range','pikehall','temple','academy'])assert.ok(seen[s].has(t),'side '+s+' never built a '+t);
+        assert.ok(g.buildings.filter(b=>b.s===s&&b.type==='farm').length>1,'farms repeat');assert.ok(g.buildings.filter(b=>b.s===s&&b.type==='tower').length>1,'towers repeat');}
+    }
+    // The barracks falls: one replacement, paid for, on the same rule.
+    const g=new Sim({seed:7,human:0}),S=g.sides[0];run(g,40);const b=g.standing(0,'barracks');assert.ok(b&&b.done);S.gold=S.wood=1e4;b.hp=0;g.reap();
+    const gold=S.gold;let n=0;for(let i=0;i<30*20;i++){const had=!!g.standing(0,'barracks');g.step();g.events.length=0;if(!had&&g.standing(0,'barracks'))n++;assert.ok(g.buildings.filter(x=>x.s===0&&x.type==='barracks'&&x.hp>0).length<=1);}
+    assert.equal(n,1,'the fallen barracks is rebuilt exactly once');assert.ok(g.standing(0,'barracks').done,'and finished by workers');assert.ok(S.gold<gold+30*20,'paid');
+  },
+  'research shares buildings instead of duplicating them'(){
+    // Forge serves three upgrades, armory and guild two each: learning them all still asks for one of each.
+    const g=new Sim({seed:2,human:0}),S=g.sides[0];for(const k of RESOURCES)S[k]=1e5;
+    for(let pass=0;pass<3;pass++)for(const id of TECH_IDS)if(g.techState(0,id)==='ready')assert.ok(g.buyTech(0,id));
+    for(let i=0;i<200*20;i++){g.step();g.events.length=0;S.gold=S.wood=1e5;}
+    for(const t of new Set(TECH_IDS.map(id=>TECH[id].building).filter(Boolean)))assert.equal(g.buildings.filter(b=>b.s===0&&b.type===t&&b.hp>0).length,1,t);
+    for(const id of TECH_IDS)assert.ok(g.active(0,id),id+' should be operational');
   },
   'heroes level from real kills and assists only: capped, paid once per death, stats follow'(){
     const g=new Sim({seed:5,human:0}),S=g.sides[0];g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;}

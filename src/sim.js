@@ -1,5 +1,5 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN } from './data.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique } from './data.js';
 import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
 import { Wildlife } from './wildlife.js';
 
@@ -295,7 +295,22 @@ export class Sim {
     const p = PLOTS[type][i], d = BUILDINGS[type];
     return s ? [W - p[0] - d.w, H - p[1] - d.h] : p;
   }
+  // ---------- construction rules ----------
+  // The building of this type a side has standing or under construction, if any.
+  standing(s, type) { return this.buildings.find(b => b.s === s && b.type === type && b.hp > 0) || null; }
+  freeSlot(s, type) { return PLOTS[type] ? PLOTS[type].findIndex((_, i) => !this.buildings.some(b => b.s === s && b.type === type && b.slot === i)) : -1; }
+  // One of each building per town, finished or not; only farms and towers repeat. A destroyed one may be built again.
+  canBuild(s, type) { return !!BUILDINGS[type] && (!unique(type) || !this.standing(s, type)) && this.freeSlot(s, type) >= 0; }
+  // The one paid way to start a building: checks the rule, debits the full cost once, and opens the site. A refused
+  // request returns null and costs nothing, however many times it is repeated.
+  build(s, type) {
+    if (this.winner >= 0 || !this.canBuild(s, type)) return null;
+    const slot = this.freeSlot(s, type);
+    return pay(this.sides[s], BUILDINGS[type]) ? this.place(s, type, slot) : null;
+  }
+  // Puts a building on its plot. Never a second unique building for a town that still has one.
   place(s, type, slot, done = false) {
+    if (unique(type) && this.standing(s, type)) return null;
     const [x, y] = this.plot(s, type, slot), d = BUILDINGS[type], max = this.buildingHp(s, type);
     const b = { id: this.nextId++, s, type, slot, x, y, w: d.w, h: d.h, hp: done ? max : max * 0.1, max, done, progress: done ? 1 : 0, train: null, timer: 0, cd: 0, flash: 0, alarm: -99 };
     for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) this.block[idx(x + i, y + j)] = b.id;
@@ -342,7 +357,7 @@ export class Sim {
   // ---------- the town AI ----------
   runTown(S) {
     const s = S.s, mine = this.units.filter(u => u.s === s), blds = this.buildings.filter(b => b.s === s);
-    const workers = mine.filter(u => u.type === 'worker' && u.hp > 0), count = t => blds.filter(b => b.type === t).length;
+    const workers = mine.filter(u => u.type === 'worker' && u.hp > 0), count = t => blds.filter(b => b.type === t && b.hp > 0).length;
     S.food = mine.reduce((a, u) => a + UNITS[u.type].food, 0) + blds.reduce((a, b) => a + (b.train ? UNITS[b.train].food : 0), 0);
     S.cap = blds.reduce((a, b) => a + (b.done ? BUILDINGS[b.type].food : 0), 0);
     const siteOpen = blds.some(b => !b.done);
@@ -355,14 +370,8 @@ export class Sim {
     for (const id of S.tech) { const type=TECH[id].building; if(type && !count(type) && !want.includes(type)) want.push(type); }
     if (!count('tavern') && this.time > 75) want.push('tavern');
     if (count('tower') < (S.tech.has('t2') ? 6 : 2) && this.time > 40) want.push('tower');
-    if (count('barracks') === 1 && this.time > 110) want.push('barracks');
-    if (want.length && workers.length && blds.filter(b => !b.done).length < 2) {
-      const type = want[0], c = BUILDINGS[type];
-      if (canPay(S,c)) {
-        const slot = PLOTS[type].findIndex((_, i) => !blds.some(b => b.type === type && b.slot === i));
-        if (slot >= 0) { pay(S,c); this.place(s,type,slot); }
-      } else S.wants = c; // save up
-    }
+    const type = want.find(t => this.canBuild(s, t)); // one of each: a type already standing or under way is never asked for again
+    if (type && workers.length && blds.filter(b => !b.done).length < 2 && !this.build(s, type)) S.wants = BUILDINGS[type]; // save up
 
     // 2. Give idle hands something to do.
     for (const b of blds) if (!b.done && !workers.some(w => w.state === 'build' && w.site === b)) {
