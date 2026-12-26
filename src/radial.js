@@ -2,7 +2,6 @@
 // A tap previews. A second tap or Confirm buys an eligible offer while the battle runs.
 import { TECH, FACTIONS, UNITS, GROUPS, HEROES, JOBS } from './data.js';
 import { icon, displayResources, resourceLabels, costResources } from './icons.js';
-import { roofOf } from './view.js';
 
 const MARGIN = 8, SLOP = 12, SETTLE = 250, DOUBLE_TAP = 550;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -177,7 +176,7 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
   // Keep the ring on the building and the whole menu on screen: the ring centres on the roof; the card goes below,
   // above, right or left, whichever fits; then the group shifts inside the viewport so every control stays reachable.
   function place() {
-    const p = view.screen(b.x + b.w / 2, roofOf(b) + 0.3, b.y + b.h / 2), vv = window.visualViewport;
+    const p = view.screen(b.x + b.w / 2, view.roofY(b) + 0.3, b.y + b.h / 2), vv = window.visualViewport;
     const vw = vv ? vv.width : innerWidth, vh = vv ? vv.height : innerHeight, rs = ring.offsetWidth, cw = card.offsetWidth, ch = card.offsetHeight;
     const rx = p[0] - rs / 2, ry = p[1] - rs / 2, gap = 4;
     const modes = [['below', rx + rs / 2 - cw / 2, ry + rs + gap], ['above', rx + rs / 2 - cw / 2, ry - ch - gap], ['right', rx + rs + gap, ry + rs / 2 - ch / 2], ['left', rx - cw - gap, ry + rs / 2 - ch / 2]];

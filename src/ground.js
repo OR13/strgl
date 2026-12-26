@@ -53,3 +53,26 @@ export function landActorSupportY(sim,x,z,landSampler){
   if(map.cells[i]===WATER&&!map.bridge[i]&&!sim.pierBuilt?.[i])return 0;
   return unitSupportY(sim,x,z,landSampler);
 }
+
+
+// Building body datum, deliberately distinct from point actors: one flat
+// local model plane selected from the median of its center and four inset
+// corners, rather than letting uneven terrain rotate walls or float a whole
+// structure on one noisy center sample. The renderer caches this per building.
+// Offshore structures are built on the existing fixed port deck, not seabed.
+export function buildingSupportY(sim,b,landSampler){
+  if(!landSampler||b.type==='dock'||b.type==='shipyard')return 0;
+  const T=sim.map.terrain,dx=Math.min(.25,b.w*.2),dz=Math.min(.25,b.h*.2);
+  const x0=b.x+dx,x1=b.x+b.w-dx,z0=b.y+dz,z1=b.y+b.h-dz;
+  const heights=[landSampler(T,x0,z0),landSampler(T,x1,z0),landSampler(T,x0,z1),landSampler(T,x1,z1),landSampler(T,b.x+b.w*.5,b.y+b.h*.5)];
+  heights.sort((a,b)=>a-b);
+  return heights[2];
+}
+// The entrance is a real walkable point outside the footprint, not an
+// inferred roof position. Kept separately for later terrain approach/skirt
+// shaping; it must never be added to the body median.
+export function buildingDoorSupportY(sim,b,landSampler){
+  if(!landSampler)return 0;
+  const p=sim.door(b);
+  return landActorSupportY(sim,p.x,p.y,landSampler);
+}

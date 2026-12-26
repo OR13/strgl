@@ -10,7 +10,7 @@ import { drawMountainGoats } from './mountain-goats.js';
 import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, ALPINE_LEVELS, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
 import { GOOD, EVIL, RULES, TECH } from './data.js';
 import { dress } from './dress.js';
-import { groundY, boardwalkBaseY, pierBaseY, legacyUnitSupportY, unitSupportY, landActorSupportY } from './ground.js';
+import { groundY, boardwalkBaseY, pierBaseY, legacyUnitSupportY, unitSupportY, landActorSupportY, buildingSupportY, buildingDoorSupportY } from './ground.js';
 export { groundY } from './ground.js'; // backwards-compatible view/test export
 import { shore, shoreProfile, marshProfile, marshBank, swampCoast } from './shore.js';
 import * as WX from './weather.js';
@@ -2089,12 +2089,26 @@ export class View {
     this.cam.updateMatrixWorld(); this.ray.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, 1 - (cy - r.top) / r.height * 2), this.cam);
     let best = -1, bd = Infinity;
     for (const b of this.sim.buildings) if (b.type === 'keep' && b.hp > 0) {
-      this.box.min.set(b.x - pad, 0, b.y - pad); this.box.max.set(b.x + b.w + pad, KEEP_TOP, b.y + b.h + pad);
+      const base=this.buildingBaseY(b);this.box.min.set(b.x-pad,base,b.y-pad);this.box.max.set(b.x+b.w+pad,base+KEEP_TOP,b.y+b.h+pad);
       const hit = this.ray.ray.intersectBox(this.box, this.v3), d = hit && hit.distanceTo(this.ray.ray.origin);
       if (hit && d < bd) { bd = d; best = b.s; }
     }
     return best;
   }
+  // Cache the one body plane and independent real doorway/footing samples. A
+  // future terrain sampler is opted in with the same shared flag as land actors.
+  buildingAnchor(b){
+    const cache=this.buildingArtCache||(this.buildingArtCache=new WeakMap()),sampler=this.unitGroundSampler;
+    let a=cache.get(b);
+    if(!a||a.sampler!==sampler){
+      const sim=this.sim,T=sim.map.terrain,base=buildingSupportY(sim,b,sampler);
+      const art=buildingArt(b,sim.map.seed,sampler?(x,z)=>sampler(T,x,z):(x,z)=>groundY(T,x,z),base);
+      a={sampler,base,door:buildingDoorSupportY(sim,b,sampler),art};cache.set(b,a);
+    }
+    return a;
+  }
+  buildingBaseY(b){return this.unitGroundSampler?this.buildingAnchor(b).base:0;}
+  roofY(b){return this.buildingBaseY(b)+roofOf(b);}
   // Which building is under a client-space point, or null: the same ray, against each standing building's footprint
   // raised to its drawn height. Building sites count too, so they can be inspected.
   // Far out a building is a few pixels across, so the pad grows to about five screen pixels, never below the one asked for.
@@ -2104,7 +2118,7 @@ export class View {
     this.cam.updateMatrixWorld(); this.ray.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, 1 - (cy - r.top) / r.height * 2), this.cam);
     let best = null, bd = Infinity;
     for (const b of this.sim.buildings) if (b.hp > 0) {
-      this.box.min.set(b.x - pad, 0, b.y - pad); this.box.max.set(b.x + b.w + pad, roofOf(b), b.y + b.h + pad);
+      const base=this.buildingBaseY(b);this.box.min.set(b.x - pad,base,b.y-pad);this.box.max.set(b.x+b.w+pad,base+roofOf(b),b.y+b.h+pad);
       const hit = this.ray.ray.intersectBox(this.box, this.v3), d = hit && hit.distanceTo(this.ray.ray.origin);
       if (hit && d < bd) { bd = d; best = b; }
     }
@@ -2140,7 +2154,7 @@ export class View {
     const b=e.type==='tech'?(this.sim.standing?.(e.s,TECH[e.id]?.at)||S.keep):
       this.sim.buildings?.find(b=>b.s===e.s&&b.done&&Math.abs(b.x+b.w/2-e.x)<1e-6&&Math.abs(b.y+b.h/2-e.y)<1e-6);
     const x=e.x??(b?.x+b?.w/2),z=e.y??(b?.y+b?.h/2);if(!Number.isFinite(x)||!Number.isFinite(z))return;
-    const good=e.s===GOOD,r=e.type==='tech'?.75:.57,lift=b?roofOf(b)+.42:.6;
+    const good=e.s===GOOD,r=e.type==='tech'?.75:.57,lift=b?this.roofY(b)+.42:.6;
     // Set the crest above the roofline: a ground decal inside a building could never be seen.
     this.sigil(x,z,r,good?P.alt:P.main,good?P.main:P.alt,.86,{sides:good?4:3,broken:!good,spin:good?.25:-.25,lift});
     this.crystals(x,z,r*.78,good?P.alt:P.deep,good?P.core:P.alt,.72,{n:good?4:3,lift});
@@ -2470,56 +2484,7 @@ export class View {
       for(const d of sim.layout.gateStalls?.[S.s]||[])drawGateStall(p,d,S.s,groundY(sim.map.terrain,d.x,d.z),grown,t);}
     // Buildings
     for (const S of sim.sides) for (const m of [S.mine, S.gemMine, S.stoneMine]) if (m) drawMine(p, m, S.s, t);
-    for (const b of sim.buildings) {
-      if(b.type==='dock'||b.type==='shipyard'){
-        const h=sim.layout.harbor[b.s],path=h.piers?.[b.type]||[];
-        // Never show a floating unfinished structure ahead of the workers' construction access.
-        if(path.some(c=>sim.map.cells[c]===WATER&&!sim.pierBuilt[c]))continue;
-        drawPortPlatform(p,b,(x,z)=>groundY(sim.map.terrain,x,z));
-      }
-      // Geometry/material choices are seeded once per actual structure. Ground
-      // anchors remain stable as weather animates; no gameplay RNG or state.
-      const cache=this.buildingArtCache||(this.buildingArtCache=new WeakMap());
-      let art=cache.get(b);if(!art){art=buildingArt(b,sim.map.seed,(x,z)=>groundY(sim.map.terrain,x,z));cache.set(b,art);}
-      drawBuilding(p,b,t,night,art);
-      if(b.done&&b.type==='farm'){
-        const K=PASTURE_WEAR.res,seed=(sim.map.seed+Math.imul(b.slot+1,29))>>>0,ground=(x,z)=>groundY(sim.map.terrain,x,z);
-        const wear=(x,z)=>sim.pasture.bytes[(z*K|0)*W*K+(x*K|0)]/255;
-        const crops=(sim.layout.farmCrops?.[b.s]?.[b.slot]||[]).map(i=>({x:i%W+.5,z:(i/W|0)+.5}));
-        drawFarmBed(p,crops,b.s,seed,ground,wear);
-        // Small, tapered entrance soil and straw footprints follow actual open pasture,
-        // not a prebuilt rectangular road or a new occupied cell.
-        const legal=new Set(sim.layout.farmPastures?.[b.s]?.[b.slot]||[]),cx=b.x+b.w*.5;
-        for(let k=0;k<5;k++){
-          const z=b.y+b.h+.17+k*.27,x=cx+.17*Math.sin(k*.84+seed*.03),i=idx(x|0,z|0);
-          if(!legal.has(i)||!sim.open(x|0,z|0)||crops.some(c=>Math.hypot(x-c.x,z-c.z)<.55))continue;
-          const width=.69-.085*k,y=ground(x,z)+.025;
-          p.at(x,y,z,k*.43).put('blob',0,0,0,width,.024,.44,b.s?'#554438':'#aa8959');
-          if(!b.s&&k<3)p.box(-.10,.021,.08,.17,.015,.019,'#c3aa71',0,k*1.3);
-        }
-      }
-
-      const bx = b.x + b.w / 2, bz = b.y + b.h / 2, f = b.hp / b.max;
-      if (b.done && f < 0.55 && Math.random() < dt * 14 * (1 - f)) { const o = { x: bx + (Math.random() - 0.5) * b.w * 0.7, y: 1 + Math.random(), z: bz + 0.3 }; this.bit({ ...o, vy: 1.4, life: 0.6, c: '#ff8a2a', k: 'glow', size: 0.2 }); this.bit({ ...o, vy: 1.1, life: 1.6, c: '#3a3646', size: 0.3, wind: 1 }); }
-      if(b.done && b.type==='forestry' && b.s===EVIL && Math.random()<dt*2.6) {
-        this.bit({x:bx+.69+(Math.random()-.5)*.12,y:.83,z:bz-.49,vy:.27,vx:.035,life:1.35,c:'#b39465',size:.045,wind:1});
-      }
-      if (b.done && b.type === 'farm' && Math.random() < dt * 1.2) this.bit({ x: bx + 0.5, y: 1.9, z: bz - 0.5, vy: 0.7, vx: 0.25 * (1 - fx.wind), life: 1.8, c: '#a5a5b1', size: 0.16, wind: 1 });
-      if (b.done && b.type === 'tavern' && Math.random() < dt * 2.2) this.bit({ x: bx + 0.45, y: 2.2, z: bz - 0.5, vy: 0.75, vx: 0.2 * (1 - fx.wind), life: 1.9, c: '#b3aeb8', size: 0.17, wind: 1 });
-      if (b.done && b.type === 'home' && Math.random() < dt * 0.55) { const [x,y,z]=homeVent(b); this.bit({ x: bx+x, y, z: bz+z, vy: 0.6, vx: 0.2 * (1 - fx.wind), life: 1.5, c: b.s ? '#6e6672' : '#b3aeb8', size: 0.095, wind: 1 }); } // chimney or smoke hole
-      if (b.done && b.type === 'tavern' && night > 0.3) lamps.push({ x: bx - 0.3, y: 1, z: bz + 1.2, c: '#ffb860', power: 2 + night * 7 });
-      if(!b.done&&b.accessWaiting&&b.progress>=.9){p.at(bx,roofOf(b)+.32,bz,0,1,-PITCH).put('flat',0,0,0,.50,.36,.02,'#27242a').put('flat',-.12,.045,.03,.18,.13,.02,'#a6a099').put('flat',.08,-.055,.035,.22,.13,.02,'#c7b88a');}
-      if (b.done && f < 0.999) this.bar(bx, b.type === 'keep' ? 4.6 : b.type === 'tower' ? 3.5 : ['home','mill'].includes(b.type) ? roofOf(b)+.18 : 2.6, bz, b.w * 0.8, f, b.s);
-      if (this.cues.has(b.id) && b.s === this.me) { // an upgrade here can be bought now: a small outlined exclamation mark above the roof
-        const y=roofOf(b)+1.1+(this.weatherOpts.reducedMotion?0:Math.sin(t*2)*.05),good=b.s===GOOD,P=FX[b.s];
-        // Keep the familiar exclamation silhouette, but put it in a faction-shaped enamel seal.
-        p.at(bx,y,bz).box(0,.10,0,.45,.84,.12,'#17141f');
-        if(good){p.box(0,.1,.025,.55,.55,.08,P.deep,0,0,Math.PI/4).box(0,.10,.05,.47,.47,.065,'#203c59',0,0,Math.PI/4);}
-        else {p.box(0,.1,.025,.39,.76,.10,P.deep).put('cone',-.21,.42,.02,.15,.24,.14,P.main,0,0,-.29).put('cone',.21,.42,.02,.15,.24,.14,P.main,0,0,.29);}
-        p.box(0,.27,.09,.13,.38,.055,good?P.main:P.core).box(0,-.075,.09,.13,.13,.055,good?P.main:P.alt);
-      }
-      if (b.type === 'keep') lamps.push({ x: bx, y: 2.2, z: bz + 2.4, c: b.s ? '#ff5a24' : '#ffc060', power: 5 + night * 22 });
-    }
+    for (const b of sim.buildings) this.renderBuilding(b,p,t,dt,night,fx,lamps);
     this.renderCampProps(p);
     // Tiny actual animal deposits settle into the soil, shrinking as they weather.
     // No static manure scatter or broad circular pads.
@@ -2635,6 +2600,56 @@ export class View {
       const n = Math.ceil(u.blood - 1e-9); // the win tally over the head: a red mark per whole level, a smaller amber one for a half (a yield)
       for (let i = 0; i < n; i++) { const full = u.blood >= i + 1 - 1e-9, r = full ? 0.1 : 0.065; p.at(x + (i - (n - 1) / 2) * 0.26, y + tall - 0.12, z, this.t * 2 + i).glow(0, 0, 0, r, r, r, full ? '#ff3a20' : '#ffb02a'); }
     }
+  }
+  renderBuilding(b,p,t,dt,night,fx,lamps){
+    const sim=this.sim;
+    if(b.type==='dock'||b.type==='shipyard'){
+      const h=sim.layout.harbor[b.s],path=h.piers?.[b.type]||[];
+      // Never show a floating unfinished structure ahead of the workers' construction access.
+      if(path.some(c=>sim.map.cells[c]===WATER&&!sim.pierBuilt[c]))return;
+      drawPortPlatform(p,b,(x,z)=>groundY(sim.map.terrain,x,z));
+    }
+    // Geometry/material choices are seeded once per actual structure. Ground
+    // anchors remain stable as weather animates; no gameplay RNG or state.
+    const {base,art}=this.buildingAnchor(b);
+    drawBuilding(p,b,t,night,art,base);
+    if(b.done&&b.type==='farm'){
+      const K=PASTURE_WEAR.res,seed=(sim.map.seed+Math.imul(b.slot+1,29))>>>0,ground=(x,z)=>groundY(sim.map.terrain,x,z);
+      const wear=(x,z)=>sim.pasture.bytes[(z*K|0)*W*K+(x*K|0)]/255;
+      const crops=(sim.layout.farmCrops?.[b.s]?.[b.slot]||[]).map(i=>({x:i%W+.5,z:(i/W|0)+.5}));
+      drawFarmBed(p,crops,b.s,seed,ground,wear);
+      // Small, tapered entrance soil and straw footprints follow actual open pasture,
+      // not a prebuilt rectangular road or a new occupied cell.
+      const legal=new Set(sim.layout.farmPastures?.[b.s]?.[b.slot]||[]),cx=b.x+b.w*.5;
+      for(let k=0;k<5;k++){
+        const z=b.y+b.h+.17+k*.27,x=cx+.17*Math.sin(k*.84+seed*.03),i=idx(x|0,z|0);
+        if(!legal.has(i)||!sim.open(x|0,z|0)||crops.some(c=>Math.hypot(x-c.x,z-c.z)<.55))continue;
+        const width=.69-.085*k,y=ground(x,z)+.025;
+        p.at(x,y,z,k*.43).put('blob',0,0,0,width,.024,.44,b.s?'#554438':'#aa8959');
+        if(!b.s&&k<3)p.box(-.10,.021,.08,.17,.015,.019,'#c3aa71',0,k*1.3);
+      }
+    }
+
+    const bx = b.x + b.w / 2, bz = b.y + b.h / 2, f = b.hp / b.max;
+    if (b.done && f < 0.55 && Math.random() < dt * 14 * (1 - f)) { const o = { x: bx + (Math.random() - 0.5) * b.w * 0.7, y: base+1+Math.random(), z: bz + 0.3 }; this.bit({ ...o, vy: 1.4, life: 0.6, c: '#ff8a2a', k: 'glow', size: 0.2 }); this.bit({ ...o, vy: 1.1, life: 1.6, c: '#3a3646', size: 0.3, wind: 1 }); }
+    if(b.done && b.type==='forestry' && b.s===EVIL && Math.random()<dt*2.6) {
+      this.bit({x:bx+.69+(Math.random()-.5)*.12,y:base+.83,z:bz-.49,vy:.27,vx:.035,life:1.35,c:'#b39465',size:.045,wind:1});
+    }
+    if (b.done && b.type === 'farm' && Math.random() < dt * 1.2) this.bit({ x: bx + 0.5, y: base+1.9, z: bz - 0.5, vy: 0.7, vx: 0.25 * (1 - fx.wind), life: 1.8, c: '#a5a5b1', size: 0.16, wind: 1 });
+    if (b.done && b.type === 'tavern' && Math.random() < dt * 2.2) this.bit({ x: bx + 0.45, y: base+2.2, z: bz - 0.5, vy: 0.75, vx: 0.2 * (1 - fx.wind), life: 1.9, c: '#b3aeb8', size: 0.17, wind: 1 });
+    if (b.done && b.type === 'home' && Math.random() < dt * 0.55) { const [x,y,z]=homeVent(b); this.bit({ x: bx+x, y:base+y, z: bz+z, vy: 0.6, vx: 0.2 * (1 - fx.wind), life: 1.5, c: b.s ? '#6e6672' : '#b3aeb8', size: 0.095, wind: 1 }); } // chimney or smoke hole
+    if (b.done && b.type === 'tavern' && night > 0.3) lamps.push({ x: bx - 0.3, y: base+1, z: bz + 1.2, c: '#ffb860', power: 2 + night * 7 });
+    if(!b.done&&b.accessWaiting&&b.progress>=.9){p.at(bx,base+roofOf(b)+.32,bz,0,1,-PITCH).put('flat',0,0,0,.50,.36,.02,'#27242a').put('flat',-.12,.045,.03,.18,.13,.02,'#a6a099').put('flat',.08,-.055,.035,.22,.13,.02,'#c7b88a');}
+    if (b.done && f < 0.999) this.bar(bx, base+(b.type === 'keep' ? 4.6 : b.type === 'tower' ? 3.5 : ['home','mill'].includes(b.type) ? roofOf(b)+.18 : 2.6), bz, b.w * 0.8, f, b.s);
+    if (this.cues.has(b.id) && b.s === this.me) { // an upgrade here can be bought now: a small outlined exclamation mark above the roof
+      const y=base+roofOf(b)+1.1+(this.weatherOpts.reducedMotion?0:Math.sin(t*2)*.05),good=b.s===GOOD,P=FX[b.s];
+      // Keep the familiar exclamation silhouette, but put it in a faction-shaped enamel seal.
+      p.at(bx,y,bz).box(0,.10,0,.45,.84,.12,'#17141f');
+      if(good){p.box(0,.1,.025,.55,.55,.08,P.deep,0,0,Math.PI/4).box(0,.10,.05,.47,.47,.065,'#203c59',0,0,Math.PI/4);}
+      else {p.box(0,.1,.025,.39,.76,.10,P.deep).put('cone',-.21,.42,.02,.15,.24,.14,P.main,0,0,-.29).put('cone',.21,.42,.02,.15,.24,.14,P.main,0,0,.29);}
+      p.box(0,.27,.09,.13,.38,.055,good?P.main:P.core).box(0,-.075,.09,.13,.13,.055,good?P.main:P.alt);
+    }
+    if (b.type === 'keep') lamps.push({ x: bx, y: base+2.2, z: bz + 2.4, c: b.s ? '#ff5a24' : '#ffc060', power: 5 + night * 22 });
   }
   renderCampProps(p){
     const sim=this.sim;

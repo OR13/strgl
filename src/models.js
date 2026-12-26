@@ -564,7 +564,7 @@ export function drawPortPlatform(p,b,height){
 // not animation time, AI/random streams, or resources. The full foundation is
 // sampled once per building by the view; no terrain queries per frame.
 export const EARTHEN_BUILDINGS=Object.freeze(['keep','farm','barracks','tavern','temple','stable','forge','armory','range','pikehall','lodge']);
-export function buildingArt(b,worldSeed=0,ground=()=>0){
+export function buildingArt(b,worldSeed=0,ground=()=>0,base=0){
   let h=(worldSeed>>>0)^Math.imul(b.id||0,0x9e3779b1)^Math.imul(b.x+1,0x85ebca6b)^Math.imul(b.y+1,0xc2b2ae35)^Math.imul((b.slot||0)+1,0x27d4eb2f);
   for(const c of b.type)h=Math.imul(h^c.charCodeAt(0),0x85ebca6b);
   let xh=h>>>0; const dice=()=>{xh=Math.imul(xh^xh>>>16,0x7feb352d);xh=Math.imul(xh^xh>>>15,0x846ca68b);return ((xh^xh>>>16)>>>0)/4294967296;};
@@ -576,8 +576,8 @@ export function buildingArt(b,worldSeed=0,ground=()=>0){
     // Every individual footing lives on its sampled ground. The buried lower
     // portion ties it into rough soil rather than resembling a lifted tile.
     const ex=(Math.abs(Math.cos(tilt))*w+Math.abs(Math.sin(tilt))*d)*.5,ez=(Math.abs(Math.cos(tilt))*d+Math.abs(Math.sin(tilt))*w)*.5;
-    const xx=Math.max(b.x+ex,Math.min(b.x+b.w-ex,cx+dx)),zz=Math.max(b.y+ez,Math.min(b.y+b.h-ez,cz+dz)),y=ground(xx,zz),thick=Math.max(kind==='box'?.19:.092,top-y+.045);
-    parts.push({kind,x:xx,z:zz,y:Math.max(y+.028,top)-thick*.49,w,d,h:thick,c:color,tilt,bed:y});
+    const xx=Math.max(b.x+ex,Math.min(b.x+b.w-ex,cx+dx)),zz=Math.max(b.y+ez,Math.min(b.y+b.h-ez,cz+dz)),y=ground(xx,zz), topY=base+top,thick=Math.max(kind==='box'?.19:.092,topY-y+.045);
+    parts.push({kind,x:xx,z:zz,y:Math.max(y+.028,topY)-thick*.49,w,d,h:thick,c:color,tilt,bed:y});
   };
   const earth=(dx,dz,w,d)=>add('blob',dx,dz,w,d,.015,soil[Math.floor(dice()*3)],(dice()-.5)*.19);
   if(b.type==='farm'){
@@ -661,14 +661,14 @@ export function drawBuildingFooting(p,art,progress=1){
     const o=art.parts[i];p.at(o.x,o.y,o.z,o.tilt).put(o.kind,0,0,0,o.w,o.h,o.d,o.c);
   }
 }
-export function drawBuilding(p, b, t, night, art=null) {
+export function drawBuilding(p, b, t, night, art=null, base=0) {
   const s = b.s, x = b.x + b.w / 2, z = b.y + b.h / 2, lit = night > 0.35 || s, win = s ? '#ff7a2a' : '#ffd873';
   p.flash = b.flash > 0 ? 0.14 : 0;
-  art ||= buildingArt(b);
+  art ||= base?buildingArt(b,0,()=>base,base):buildingArt(b);
   if(EARTHEN_BUILDINGS.includes(b.type)&& (b.done||b.progress>.02))drawBuildingFooting(p,art,b.done?1:Math.min(1,b.progress*3));
   if (!b.done) { // foundations rise inside scaffolding
     const g = Math.max(0.12, b.progress), w = b.w * 0.8, d = b.h * 0.8;
-    p.at(x,0,z);
+    p.at(x,base,z);
     if(b.type==='dock'||b.type==='shipyard'){
       // Open timber frame is erected over the actual paid deck, not a solid
       // rectangular stone foundation floating on the ocean.
@@ -681,7 +681,7 @@ export function drawBuilding(p, b, t, night, art=null) {
     for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) p.box(i * b.w * 0.45, 0.8, j * b.h * 0.45, 0.1, 1.6, 0.1, '#a5794a');
     p.box(0, 1.1, b.h * 0.45, b.w * 0.95, 0.08, 0.1, '#a5794a').box(0, 1.1, -b.h * 0.45, b.w * 0.95, 0.08, 0.1, '#a5794a'); p.flash = 0; return;
   }
-  p.at(x,0,z);
+  p.at(x,base,z);
   // Art is drawn for a nominal footprint (2×2, keeps 3×3, barracks/stable 3×2, towers 1×1); scale safely onto the real w×h.
   const nom = b.type==='home'?[b.w,b.h]:b.type === 'keep' ? [3, 3] : (['barracks', 'stable', 'dock', 'shipyard','mill'].includes(b.type)) ? [3, 2] : (b.type === 'tower' || b.type === 'home') ? [1, 1] : [2, 2];
   if (b.w !== nom[0] || b.h !== nom[1]) p.span(b.w / nom[0], b.h / nom[1]);
@@ -1563,7 +1563,7 @@ export function drawBuilding(p, b, t, night, art=null) {
     }
   }
   if (b.type === 'home') home(p, b, t, lit, win);
-  if (b.w > 1 && !['keep','farm','dock','shipyard','navy','forestry','home','mill','temple','stable','forge','armory','range','pikehall','lodge'].includes(b.type)) streetProps(p.at(x, 0, z), b, t);
+  if (b.w > 1 && !['keep','farm','dock','shipyard','navy','forestry','home','mill','temple','stable','forge','armory','range','pikehall','lodge'].includes(b.type)) streetProps(p.at(x, base, z), b, t);
   p.flash = 0;
 }
 
