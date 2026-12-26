@@ -177,6 +177,7 @@ export class View {
       }
     }
     for (const b of Object.values(this.fixed)) b.flush();
+    this.fixedDirty = false;
   }
 
   // ---------- camera ----------
@@ -369,13 +370,14 @@ export class View {
       case 'arm': this.burst(4, e.x, 0.9, e.y, 0.6, { c: '#ff5a2a', k: 'glow', life: 0.4, size: 0.07 }); break; // a heavy bolt handed over
       case 'racked': this.burst(5, e.x - 0.4, 0.6, e.y - 0.6, 0.9, { c: e.s ? '#8a8a96' : '#cba56b', life: 0.4, size: 0.07 }); break;
       case 'chop': this.burst(2, e.x, 0.8, e.y, 1.5, { c: e.gold ? '#fcc84a' : '#cba56b', life: 0.4, size: 0.08 }); break;
-      case 'timber': this.burst(12, e.x, 1, e.y, 1.8, { c: '#6fa548', life: 0.8 }); this.plant(); break;
+      case 'timber': this.burst(12, e.x, 1, e.y, 1.8, { c: '#6fa548', life: 0.8 }); this.fixedDirty = true; break;
       default: wildEvent(this, e);
     }
   }
 
   // ---------- frame ----------
   render(alpha, dt) {
+    if (this.fixedDirty) this.plant();
     const sim = this.sim, p = this.pen, t = this.t += dt, D = this.dyn;
     // Sunrise to moonlight and back.
     const ph = ((sim.time + 30) % DAY) / DAY, day = smooth(0, 0.08, ph) * (1 - smooth(0.62, 0.74, ph)), dusk = Math.max(smooth(0.5, 0.64, ph) * (1 - smooth(0.68, 0.76, ph)), smooth(0.96, 1, ph) + 1 - smooth(0, 0.1, ph)), night = 1 - day;
