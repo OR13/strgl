@@ -632,34 +632,50 @@ export class View {
       void main(){
         vec2 q=floor(p.xz*6.)/6.;
         float dz=q.y-${(H/2).toFixed(2)}, cx=${MID.toFixed(2)}+${RIVER.amp}*sin(dz*${RIVER.k});
-        float bend=${RIVER.amp*RIVER.k}*cos(dz*${RIVER.k});
         float split=(1.-smoothstep(12.,24.,abs(dz)));
-        float fork=-sign(q.x-cx)*clamp(dz/13.,-1.,1.)*split*.55;
         float brackish=smoothstep(mouth.y-14.,mouth.y+13.,q.y);
         float spread=max(mouth.z,1.)*(.7+brackish*1.7);
         float plume=(1.-smoothstep(.22,1.0,abs(q.x-mouth.x)/spread))*(1.-smoothstep(.45,1.,brackish))*smoothstep(mouth.y-12.,mouth.y+1.,q.y);
-        vec2 stream=normalize(mix(vec2(bend+fork,1.),vec2(.76,.42),smoothstep(.48,1.,brackish)));
-        vec2 across=vec2(stream.y,-stream.x), local=vec2(dot(q,across),dot(q,stream));
+        // Continuous river-following coordinates. Never project absolute world positions onto
+        // a changing tangent: its sign flip at the fork used to make a striped colour seam.
+        float center=q.x-cx;
+        float diverge=1.+2.1*split;
+        vec2 rv=vec2(center/diverge,q.y);
+        vec2 seaOrigin=q-mouth.xy;
+        vec2 sv=vec2(.9*seaOrigin.x-.44*seaOrigin.y,.44*seaOrigin.x+.9*seaOrigin.y+mouth.y);
+        vec2 local=mix(rv,sv,smoothstep(.25,1.,brackish));
         vec2 wd=length(wind)>1e-4?normalize(wind):vec2(.7,.7); float wm=length(wind);
-        float a=sin(local.x*2.85+sin(local.y*1.45+flow*.65)*1.05)+sin(local.y*mix(3.15,2.1,brackish)-flow*1.52+sin(local.x*1.8)*1.15)+.22*wm*sin(dot(q,wd)*7.5-flow*3.2);
+        // North-to-south current lines travel down the valley; the sea develops oblique wind swell.
+        float riffle=sin(local.x*3.7+sin(local.y*.66-flow*.41)*.83+sin(local.y*.23+local.x*1.7)*.6);
+        float swell=sin(local.y*mix(2.4,3.0,brackish)-flow*1.55+sin(local.x*1.55)*1.38+sin(local.x*3.6+local.y*.44)*.55);
+        float a=riffle*.46+swell*.67+.24*sin(local.x*7.2+local.y*1.7-flow*.96)+.18*wm*sin(dot(q,wd)*5.5-flow*2.4);
+        float thread=smoothstep(.69,.99,riffle)*smoothstep(.62,.95,sin(local.y*.95-flow*1.34+sin(local.x*2.4)*2.1))*(1.-brackish);
+
         vec2 cg=q*1.25,id=floor(cg),fc=fract(cg)-.5;float h=fract(sin(dot(id,vec2(127.1,311.7)))*43758.5453),ph=fract(flow*.9+h);
         float rd=length(fc-(vec2(fract(h*13.7),fract(h*29.3))-.5)*.45);
         float rp=step(.08,rain)*step(h,rain*.85)*step(abs(rd-ph*.42),.055)*(1.-ph);
-        float crest=step(mix(1.78,1.60,clamp(wm+rain*.4,0.,1.)),a);
-        vec3 river=mix(vec3(.027,.105,.205),vec3(.045,.205,.325),smoothstep(-1.2,1.,a));
-        vec3 sea=mix(vec3(.018,.12,.15),vec3(.036,.235,.25),smoothstep(-1.2,1.,a));
+        float crest=smoothstep(mix(1.06,.98,clamp(wm+rain*.4,0.,1.)),1.45,a);
+        vec3 river=mix(vec3(.027,.095,.20),vec3(.042,.165,.29),smoothstep(-1.2,1.,a));
+        vec3 sea=mix(vec3(.012,.055,.089),vec3(.023,.125,.158),smoothstep(-1.2,1.,a));
         // Poison drifts from the eastern banks into the estuary; identical field across both water meshes.
-        float swirl=sin(local.y*.62+flow*.25+sin(local.x*.59)*1.4)+.48*sin(local.y*1.38-flow*.24);
-        float inland=smoothstep(-3.1,4.4,q.x-cx+swirl*.72);
-        float gulf=smoothstep(-1.,spread*.74,q.x-mouth.x+swirl*.95);
+        float swirl=sin(q.y*.25-flow*.14+sin(center*.4)*.72)+.25*sin(q.y*.63-flow*.22);
+        float inland=smoothstep(-6.,7.,center+swirl*.45);
+        float gulf=smoothstep(-spread*.26,spread*.82,q.x-mouth.x+swirl*.55);
         float dilution=1.-smoothstep(mouth.y+2.,mouth.y+25.,q.y);
         float toxin=mix(inland,gulf,smoothstep(.18,.85,brackish))*dilution;
         toxin*=smoothstep(${ALPINE_SOURCE.toFixed(2)}+8.,${ALPINE_SOURCE.toFixed(2)}+25.,q.y);
         float sheen=smoothstep(.55,1.5,swirl)*smoothstep(-.2,1.2,a);
-        vec3 toxic=mix(vec3(.031,.078,.036),vec3(.115,.168,.050),smoothstep(-1.2,1.,a)) + vec3(.029,.046,.008)*sheen;
+        vec3 toxic=mix(vec3(.031,.078,.049),vec3(.098,.159,.068),smoothstep(-1.2,1.,a)) + vec3(.029,.046,.008)*sheen;
         vec3 c=mix(mix(river,sea,brackish)+vec3(.075,.058,.023)*plume,toxic,toxin*.91);
         vec3 crestTint=mix(mix(vec3(.34,.59,.69),vec3(.40,.67,.66),brackish),vec3(.36,.46,.20),toxin);
-        c=mix(c,crestTint,clamp(crest*.8+rp*.75,0.,1.));
+        c=mix(c,crestTint,clamp(crest*.67+rp*.55+thread*.32,0.,1.));
+        // Local foamy eddies peel downstream from the two heaps of collapsed bridge timbers.
+        float bx=${BRIDGES[3][0].toFixed(3)}, bz=${BRIDGES[3][1].toFixed(3)}, bw=${(BRIDGES[3][2]/2).toFixed(3)};
+        float downstream=q.y-bz, heapX=abs(q.x-bx)-bw*.68;
+        float wake=(1.-smoothstep(.12,.48,abs(heapX-sin(downstream*.73-flow*.52)*.28)))
+          *smoothstep(-.9,.6,downstream)*(1.-smoothstep(3.,6.9,downstream));
+        wake*=smoothstep(.03,.84,sin(downstream*2.3-flow*2.2+heapX));
+        c=mix(c,mix(vec3(.53,.68,.68),vec3(.48,.56,.32),toxin),wake*.59);
         float surf=1.-smoothstep(.12,.68,min(edge.x,edge.y));
         surf*=smoothstep(-.2,1.2,a)*(.70+.30*sin(local.y*2.7-flow*1.1));
         c=mix(c,mix(vec3(.60,.76,.70),vec3(.47,.53,.25),toxin),surf*.76);
@@ -686,9 +702,32 @@ export class View {
           p.box(-side*.6,.11,-1.14,.55,.17,.20,'#4b3c35').box(-side*.75,.19,.8,.72,.12,.22,'#53463a',0,0,.39);
           for(let j=0;j<5;j++){const dx=-side*(.26+j*.20);p.put('blob',dx,-.07,(j%3-1)*.65,.29,.36,.37,'#71695d');}
         }
+        // Separate fixed dice. The ruins read as broken masonry abutments and heaps of
+        // battered timber where water pushes against them, never a restored crossing.
+        const wreckDice=rng(this.sim.map.seed+18673),stone=['#666158','#837a6b','#524d48','#8b8273'];
+        for(const side of [-1,1]){
+          const base=x+side*(span*.5-.27);
+          p.at(base,-.31,y);
+          for(let j=0;j<10;j++){
+            const zz=(j-4.5)*.26,xx=side*(.12+(wreckDice()-.5)*.28);
+            p.put('blob',xx,.17+(.045*wreckDice()),zz,.45+wreckDice()*.26,.37+wreckDice()*.29,.46,stone[j%4],.13*j,.4*j);
+          }
+          for(let j=0;j<17;j++){
+            const z=y+(wreckDice()-.36)*3.65,dx=(.3+wreckDice()*Math.min(1.8,span*.27)),xx=base-side*dx;
+            if(riverDist(xx,z)>-.12)continue;
+            p.at(xx,-.30,z,wreckDice()*6.28);
+            const large=j<8,w=.26+wreckDice()*.37;
+            p.put('blob',0,large?.09:-.12,0,w,large?.34+wreckDice()*.36:.26,w*.83,stone[j%4]);
+            if(j%3!==1)p.box(.06,.12,-.05,.32+wreckDice()*.38,.075,.12,'#5a4132',.16,0,(wreckDice()-.5)*.53);
+            if(j%5===0)p.box(.08,.23,.12,.12,.49,.13,'#49362c',0,0,side*.37);
+          }
+        }
         for(const i of this.sim.map.ruin.keys())if(this.sim.map.ruin[i]===1&&r()<.64){
-          p.at(i%W+.5,-.4,(i/W|0)+.5,r()*6.28);
-          p.box(0,.20,0,.35+r()*.4,.15,.22,'#58483a',0,.3,.4).put('blob',.08,.03,.1,.35,.32,.31,'#666254');
+          const xx=i%W+.5,zz=(i/W|0)+.5;
+          // Keep a broad clear central channel. Smaller wreckage between the piles is underwater only.
+          const yaw=r()*6.28,w=.35+r()*.4;
+          p.at(xx,-.46,zz,yaw);
+          p.box(0,Math.abs(xx-x)>span*.25?.20:.06,0,w,.15,.22,'#58483a',0,.3,.4).put('blob',.08,.03,.1,.35,.32,.31,'#666254');
         }
         continue;
       }
