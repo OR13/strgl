@@ -190,7 +190,7 @@ export const BUILDINGS = {
   dock: {w:3,h:2,hp:420,gold:60,wood:70,time:12,food:0,door:[1.5,-.5]},
   shipyard: {w:3,h:2,hp:620,gold:90,wood:120,stone:10,time:16,food:0,door:[1.5,-.5]},
   navy: {w:2,h:2,hp:520,gold:110,wood:80,stone:12,gems:1,time:18,food:0,door:[1,-.5]},
-  tower: {w:1,h:1,hp:520,gold:80,wood:60,time:12,food:0,dmg:26,cd:1.1,range:6.5},
+  tower: {w:1,h:1,hp:520,gold:80,wood:60,time:12,food:0,dmg:32,cd:1,range:6.5},
 };
 const unitNames = {worker:'Worker',melee:'Swordsman',pike:'Pikeman',ranged:'Archer',caster:'Cleric',wizard:'Wizard',heavy:'Cavalry',bard:'Bard'};
 const buildingNames = {forestry:"Forester's hut",dock:'Fishing dock',shipyard:'Shipyard',navy:'Naval academy',bakery:'Bakery',orchard:'Orchard',market:'Market',fishery:"Fisherman's house",farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',lodge:'Hunting lodge',tower:'Watchtower',musichall:"Minstrels' hall"};

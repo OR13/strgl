@@ -1035,10 +1035,9 @@ export function makeLayout(seed) {
   return makeMap(seed).layout;
 }
 
-// Forward watchtower plots, out past each town's clearing beside the three roads toward their bridges: a near post on
-// each road first, then one by each bridge approach. Each stands on cleared ground with an open path to its road, clear
-// of the camps and their trails, the duel stands, the riverside, every mine and the rock. Every tower is paid for
-// and raised by workers like any building; none stands at the start.
+// Watchtower plots: near and far posts on the two traversable land lanes, one harbor post, and an intermediate
+// middle-road post. All stand beside roads or harbor tracks, clear of camps, stands and mines. Near land posts
+// start finished; subsequent towers are paid for and raised by workers.
 const TOWER_LANES = [1, 0, 2];
 function laneDist(L, x, y) {
   let best = 1e9;
@@ -1057,14 +1056,14 @@ function placeTowers(seed, layout, cells, lane, terrain) {
   for (const side of [0, 1]) {
     const r = rng(sideSeed(seed, side) * 389 + 53), plots = [];
     for (let k = 0; k < SLOTS.tower; k++) {
-      if(k%3===2 && layout.harbor?.[side]){
+      if(k===2 && layout.harbor?.[side]){
         const h=layout.harbor[side],blocked=new Set(),track=new Set(h.track);
         for(const [t,[w,l]] of Object.entries(HARBOR_PLOTS)){const [x,y]=h[t];for(let dy=-1;dy<=l;dy++)for(let dx=-1;dx<=w;dx++)if(inside(x+dx,y+dy))blocked.add(idx(x+dx,y+dy));}
         let best=null,score=Infinity;
         for(let y=H-20;y<H-2;y++)for(let x=1;x<W-1;x++){
           const cx=x+.5,cy=y+.5,i=idx(x,y),coast=terrain.shoreY(cx)-cy;
           if((cx<MID)!==(side===0)||coast<1.0||coast>3.5||cells[i]===WATER||cells[i]===ROCK||blocked.has(i)||track.has(i)||mineTrack.has(i)||campTrack.has(i)||lane[i]<1.3||riverDist(cx,cy)<4||placed.some(([px,py])=>Math.hypot(px-x,py-y)<4.8))continue;
-          const d=Math.hypot(cx-(h.dock[0]+1.5),cy-(h.dock[1]+1));
+          const d=Math.hypot(cx-(h.shipyard[0]+1.5),cy-(h.shipyard[1]+1));
           if(d>22||d<3.5)continue;
           const sc=d+Math.abs(coast-1.8)*1.3+r()*.8;
           if(sc<score){score=sc;best=[x,y];}
@@ -1075,7 +1074,7 @@ function placeTowers(seed, layout, cells, lane, terrain) {
           if(open.length&&carve(cells,open,j=>track.has(j)||lane[j]<1.7,tried)){placed.push(best);plots.push(best);continue;}
         }
       }
-      const li = TOWER_LANES[k % 3], road = LANES[side ? 2 - li : li], target = k < 3 ? TOWN.edge + 6 : Math.min(MID - 8, APPROACH[li] - 6);
+      const li = k===5 ? 1 : side && k % 3 === 1 ? 2 : TOWER_LANES[k % 3], road = LANES[side ? 2 - li : li], far = Math.min(MID - 8, APPROACH[li] - 6), target = k < 3 ? TOWN.edge + 6 : k===5 ? (TOWN.edge + 6 + far)/2 : far;
       let best = null, bs = 1e9;
       for (let gy = 2; gy < H - 3; gy++) for (let gx = TOWN.edge + 3; gx < MID - 6; gx++) {
         const x = side ? W - 1 - gx : gx, y = side ? H - 1 - gy : gy, i = idx(x, y), cx = x + 0.5, cy = y + 0.5, own = laneDist(road, cx, cy);

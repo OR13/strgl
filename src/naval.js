@@ -1,7 +1,7 @@
 // STRGL coastal fleet. All values are fictional game-balancing units.
 // Independent ships, ledgers and navigation never enter land-unit arrays.
 import { W, H, WATER } from './map.js';
-import { MARKET, TRADES } from './data.js';
+import { BUILDINGS, MARKET, TRADES } from './data.js';
 
 export const SHIPS = Object.freeze({
   fishing: { names:['Lugger','Eel skiff'], tech:'n2', cap:2, gold:40, wood:60, time:12, hp:160, speed:2.2, hold:8, net:5, fear:6, calm:10 },
@@ -209,12 +209,12 @@ export class Naval {
     a.hp=Math.max(0,a.hp-amt);this.event('shipHit',a,{from:s});
     if(!a.hp){a.wreck=NAVAL.wreckTime;const L=this.ledger[a.s];L.lostCargo+=a.cargo;L.lostFish+=a.fish;a.cargo=a.fish=0;this.event('shipSink',a);}
   }
-  shoreTarget(tower,range=7){
+  shoreTarget(tower,range=Math.max(7,BUILDINGS.tower.range)){
     const p=center(tower);let best=null,d=range;
     for(const a of this.ships){if(a.s===tower.s||!alive(a))continue;const m=distance(a,p);if(m<d){best=a;d=m;}}
     return best;
   }
-  shoreAttack(tower,target,damage=14){this.shoot(tower,target,damage);}
+  shoreAttack(tower,target,damage=(this.sim.guardDmg?.(tower)||BUILDINGS.tower.dmg)*.7){this.shoot(tower,target,damage);}
   step(dt){
     if(!this.berths[0].length||!this.berths[1].length||!NAVAL.enabled)return;
     for(const n of this.shoals){n.regen+=dt;while(n.regen>=6){n.regen-=6;n.fish=Math.min(n.max,n.fish+1);}}
@@ -237,7 +237,7 @@ export class Naval {
     for(const t of this.sim.buildings||[]){
       if(t.type!=='tower'||!t.done||t.hp<=0||center(t).y<NAVAL.riverLimit-4)continue;
       if((this.towerAt.get(t.id)||0)>this.sim.time)continue;
-      const a=this.shoreTarget(t);if(a){this.towerAt.set(t.id,this.sim.time+2);this.shoreAttack(t,a);}
+      const a=this.shoreTarget(t);if(a){this.towerAt.set(t.id,this.sim.time+1.7);this.shoreAttack(t,a);}
     }
     for(let i=this.shots.length-1;i>=0;i--){
       const p=this.shots[i];if((p.left-=dt)>0)continue;

@@ -53,12 +53,14 @@ const LEAVE = { from: 33, until: 15 }; // off duty while the next wave is betwee
 // An AI town that has already fielded a full army's worth of soldiers (after) and is down to fewer than `army` of them
 // musters before anything else: see muster().
 const MUSTER = { army: 4, after: R.armyCap };
+const START_TOWERS = [0,1]; // middle and northern approach posts; coastal and farther posts remain buildable
 const WORKER_COVER = 4.5; // a gatherer this near a raider inside the town (or with one this near the work) takes cover
 const ESCORT_BOOST = 0.3, ESCORT_MAX = 1.5; // a campaign worker who trails their wave hurries, never past 1.5x their own pace
 
 export class Sim {
   // rates: gathering multiplier per side. human: side index the player picks for, or -1.
-  constructor({ seed = 1, human = -1, rates = [1, 1], wildlife = true, startingHeroes = true } = {}) {
+  constructor({ seed = 1, human = -1, rates = [1, 1], wildlife = true, startingHeroes = true, startingTowers = true } = {}) {
+    this.startingTowers=startingTowers;
     this.rand = rng(seed); this.lean = rng(seed * 53 + 11); this.human = human; this.map = makeMap(seed); this.layout = this.map.layout; // lean: each AI town's field-arm preference, on its own dice
     this.time = 0; this.winner = -1; this.nextId = 1; this.version = 0;
     this.units = []; this.buildings = []; this.shots = []; this.fires = []; this.events = [];
@@ -89,6 +91,8 @@ export class Sim {
     for (const S of this.sides) {
       S.keep = this.place(S.s, 'keep', 0, true);
       this.place(S.s, 'farm', 0, true);
+      // The two open land crossings each begin with a completed forward post. Coastal and farther posts remain buildable.
+      if(startingTowers)for(const slot of START_TOWERS)this.place(S.s,'tower',slot,true);
       for (let i = 0; i < 5; i++) this.spawn(S.s, 'worker', S.keep);
       if(startingHeroes)this.spawn(S.s,'champion',S.keep,true); // one free founding champion; every replacement follows normal rules
       S.food=5+(startingHeroes?UNITS.champion.food:0); S.cap=BUILDINGS.keep.food+BUILDINGS.farm.food;
@@ -783,7 +787,7 @@ export class Sim {
     if ((S.cap - S.food < 3 || S.grain < 12) && count('farm') < Math.min(5,PLOTS.farm.length)) want.push('farm');
     for (const id of S.tech) { const type=TECH[id].building; if(type && !count(type) && !want.includes(type)) want.push(type); }
     if (!count('tavern') && this.time > 75) want.push('tavern');
-    if (count('tower') < (S.tech.has('t2') ? 6 : 2) && this.time > 40) want.push('tower');
+    if (count('tower') < (S.tech.has('t2') ? PLOTS.tower.length : this.startingTowers ? START_TOWERS.length+1 : 2) && this.time > 40) want.push('tower');
     const type = want.find(t => this.canBuild(s, t)); // one of each: a type already standing or under way is never asked for again
     const later = type && guard && type !== 'farm' && !canPay(S, both(BUILDINGS[type])); // mustering: a site only from what the next soldier leaves over
     if (type && workers.length && blds.filter(b => !b.done && b.type !== 'home').length < 2 && (later || !this.build(s, type))) S.wants = BUILDINGS[type]; // save up
@@ -857,7 +861,7 @@ export class Sim {
     if (d && (b.cd -= dt) <= 0) {
       b.cd = 0.25;
       let best = null, bd = d.range;
-      for (const u of this.units) if (u.s !== b.s && u.s !== 2 && u.hp > 0 && !this.sealed(u)) { const q = Math.hypot(u.x - this.cx(b), u.y - this.cy(b)); if (q < bd) { bd = q; best = u; } }
+      for (const u of this.units) if (u.s !== b.s && u.s !== 2 && u.hp > 0 && !this.apart(null,u)) { const q = Math.hypot(u.x - this.cx(b), u.y - this.cy(b)); if (q < bd) { bd = q; best = u; } }
       if (best) { b.cd = d.cd; this.shoot({ s: b.s, x: this.cx(b), y: this.cy(b), h: b.type === 'keep' ? 3 : 2.6 }, best, this.guardDmg(b), 'arrow', 0.3); }
     }
   }
@@ -1117,7 +1121,7 @@ export class Sim {
     return best;
   }
   // Under side s's guns: inside its town (the same radius its guards defend) or within reach of one of its finished towers.
-  covered(s, x, y) { return this.buildings.some(b => b.s === s && b.done && b.hp > 0 && (b.type === 'tower' || b.type === 'keep') && Math.hypot(this.cx(b) - x, this.cy(b) - y) < (b.type === 'keep' ? 15 : 8)); }
+  covered(s, x, y) { return this.buildings.some(b => b.s === s && b.done && b.hp > 0 && (b.type === 'tower' || b.type === 'keep') && Math.hypot(this.cx(b) - x, this.cy(b) - y) < (b.type === 'keep' ? 15 : BUILDINGS.tower.range+1.5)); }
   // With no camp left to hunt on their own bank, a healthy hero goes after a living enemy hero. Returns { t } for a
   // rival worth walking to: reachable, outside the enemy town and the reach of its towers, with at most two soldiers and no
   // second hero beside them. When every rival is still under cover the hero waits in the open at their own end of the

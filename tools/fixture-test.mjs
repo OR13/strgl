@@ -69,7 +69,7 @@ async function suite(name, opts) {
 
     await step('tower shoots an enemy and ignores a creep in range', async () => {
       const R = await page.evaluate(async () => {
-        const g = __strgl.sim, fx = __fx, tower = g.place(0, 'tower', 0, true), tx = g.cx(tower), ty = g.cy(tower);
+        const g = __strgl.sim, fx = __fx, tower = g.standing(0,'tower') || g.place(0, 'tower', 0, true), tx = g.cx(tower), ty = g.cy(tower);
         const troll = g.units.find(u => u.s === 2 && u.type === 'troll' && u.camp === fx.trollCamp); Object.assign(troll, { x: tx + 1, y: ty, px: tx + 1, py: ty });
         const foe = fx.unit('worker', 1, tx + 2, ty + 1); fx.look(tx, ty);
         const seen = { atCreep: 0, atFoe: 0, inRange: 0 }, ids = new Set();
