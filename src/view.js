@@ -859,13 +859,12 @@ export class View {
           if(arc>.01)c=mix(c,c0,arc*.95);
           const extra=rear?.68:.86,tip=GARDEN.radius+extra;
           const neck=(1-smooth(GARDEN.radius-.34,tip,rad))*(1-smooth(.47,.86,gateDist));
-          const frontWidth=.61+.81*smooth(4.30,6.8,u);
-          const fan=smooth(3.75,4.25,u)*(1-smooth(6.5,8.1,u))*(1-smooth(frontWidth*.68,frontWidth+.35,dz+irregular));
-          // A compacted curved approach bends between the two side gates and
-          // the forward plaza, following the outer perimeter. It is only
-          // soil/gravel until workers really pay for a cobble cell.
-          const sweep=(1-smooth(.18,.82,Math.abs(rad-(GARDEN.radius+.60))+irregular))*smooth(-.22,.55,u)*(1-smooth(4.05,5.0,u));
-          const shoulder=Math.max(radial*outer,edge,neck,fan,sweep*.72);
+          // The single central throat widens smoothly into the civic apron.
+          // Side exits terminate on the ring and its dirt paths, not separate
+          // painted strips; the rear remains ordinary dirt under real footsteps.
+          const frontWidth=.67+1.28*smooth(4.1,6.9,u);
+          const fan=smooth(3.72,4.23,u)*(1-smooth(7.2,8.6,u))*(1-smooth(frontWidth*.66,frontWidth+.49,dz+irregular));
+          const shoulder=Math.max(radial*outer,edge,neck,fan);
           if(shoulder>.01){c=mix(c,path,shoulder*.94);if(shoulder>.48)turf=200;}
           if(edge>.01&&radial<.45)c=mix(c,side?[78,67,63]:[156,150,125],edge*(1-radial)*.65);
         }
@@ -998,7 +997,7 @@ export class View {
             float gardenAnnulus=smoothstep(2.08,2.36,gardenR)*(1.-smoothstep(4.15,4.63,gardenR));
             float gateThroat=1.-smoothstep(.51,.94,gateDist+(n-.5)*.12);
             float gardenClip=1.-gardenAnnulus*(1.-gateThroat);
-            float frontThroat=1.-smoothstep(.68,1.35,abs(gardenP.y));
+            float frontThroat=1.-smoothstep(.70,1.65,abs(gardenP.y));
             float sideApron=smoothstep(4.20,4.7,gardenR)*(1.-smoothstep(6.5,8.0,gardenR));
             // On the outer ring, laid stone breaks up into old flags and soil,
             // with tapered corners rather than an isolated rectangular strip.

@@ -520,7 +520,7 @@ const tests = {
         const rect=(t,i)=>{const [x,y]=g.plot(s,t,i);return {type:t,x,y,w:BUILDINGS[t].w,h:BUILDINGS[t].h};},tree=b=>{let m=1e9;for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++)m=Math.min(m,FD[idx(b.x+i,b.y+j)]);return m;};
         for(const t in PLOTS)if(!['tower','dock','shipyard','navy','forestry'].includes(t))PLOTS[t].forEach((_,i)=>{ // towers stand out on the roads: tested on their own
           const b=rect(t,i),d=g.door(b),dx=d.x|0,dy=d.y|0,k=net(dx,dy)?0:steps.get(idx(dx,dy));
-          if(['farm','lodge'].includes(t))assert.ok(c[idx(dx,dy)]===OPEN&&g.region()[idx(dx,dy)]===g.mainRegion,`countryside ${t} has a reachable dirt approach`);else assert.ok(Number.isFinite(g.streetSteps(idx(dx,dy))),`the ${t} door must join the actual street tree, seed ${seed} side ${s}`);
+          if(['farm','lodge','keep'].includes(t))assert.ok(c[idx(dx,dy)]===OPEN&&g.region()[idx(dx,dy)]===g.mainRegion,`countryside ${t} has a reachable dirt approach`);else assert.ok(Number.isFinite(g.streetSteps(idx(dx,dy))),`the ${t} door must join the actual street tree, seed ${seed} side ${s}`);
           if(!['farm','lodge','tower','keep','orchard','mill'].includes(t)){stat.doors++;if(st.has(idx(dx,dy))||onCourt(dx,dy))stat.near++;stat.hall.push(tree(b));}
           if(t==='farm'){stat.farm.push(tree(b));stat.farms++;let off=1e9;for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++){const u=(b.x+i+.5-C.face)*C.dir,v=Math.abs(b.y+j+.5-C.axis);off=Math.min(off,Math.hypot(Math.max(0,-u,u-COURT.depth),Math.max(0,v-COURT.half)));}if(off<2)stat.farmCourt++;}
           if(t==='lodge'){stat.lodge.push(tree(b));lodgeSpots.add(s+':'+b.x+','+b.y);}

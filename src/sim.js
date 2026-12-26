@@ -88,7 +88,7 @@ export class PastureWear {
 // Stone streets are laid by hand, one tile at a time, outward from the civic square toward each finished building's
 // door. secs: labour per tile, hammering; beat: seconds between hammer blows; keep: gatherers that must stay on the
 // gold and wood after the crew is taken; giveUp, rest: a crew that cannot reach its tile goes back to gathering for a
-// while. Each tile costs stone. Rural farms and lodges get dirt tracks; the keep has three civic gates.
+// while. Each tile costs stone. Rural farms and lodges get dirt tracks; the keep has one paid central civic approach and four open gates.
 export const PAVE = { secs: 3, beat: 0.6, keep: 3, giveUp: 25, rest: 12, stone: 1 }; // stone: paid per tile, only on completion
 // The gold mine, gem mine and stone quarry, each its own 2x2 blocked site. work: seconds at the face per load; load: one
 // trip's carry before the haul multiplier; least, most: the bounds on one load. Only a delivery at the keep credits anything.
@@ -2313,11 +2313,17 @@ export class Sim {
       if (u >= 0 && u < GARDEN.depth) continue; // the castle garden is not a free plaza
       this.street[cell] = 1; this.square[cell] = 1; q.push(cell);
     }
-    for (const i of planned) {
-      const C=this.layout.court[i%W<MID?0:1], x=i%W+.5, y=(i/W|0)+.5;
-      const u=(x-C.face)*C.dir;
-      if(u>=0&&u<GARDEN.depth&&Math.abs(y-C.axis)>GARDEN.walk) planned.delete(i);
-    }
+    // The garden is a four-way pedestrian ring, not three competing roads.
+    // Its north, south and rear exits remain open walkable ground, but the
+    // only paved connection across the gap to the civic plaza is the front.
+    const gardenDirt=(S,i)=>{
+      const C=S.court,K=S.keep,x=i%W+.5,y=(i/W|0)+.5;
+      const u=(x-C.face)*C.dir,v=Math.abs(y-C.axis),r=Math.hypot(x-K.x-K.w/2,y-K.y-K.h/2);
+      const front=u>=-.05&&v<GARDEN.walk;
+      const outerFrontage=r>=GARDEN.radius-.50&&(v>=COURT.half+.60||u>=GARDEN.depth-1.6);
+      return !front&&!outerFrontage&&(r<GARDEN.radius+.58||u>=0&&u<GARDEN.depth&&v<COURT.half+.6);
+    };
+    for(const i of planned)if(gardenDirt(this.sides[i%W<MID?0:1],i))planned.delete(i);
     for (let h = 0; h < q.length; h++) for (const n of [q[h] - W, q[h] + W, q[h] - 1, q[h] + 1]) if (planned.delete(n)) { this.streetParent[n] = q[h]; q.push(n); }
     // The circular pit cuts corners from the older rectangular square. Reconnect any hall doorstep
     // omitted by that trim, using only walkable ground outside every reserved footprint. These are
@@ -2329,18 +2335,13 @@ export class Sim {
       for(const m of [S.mine,S.gemMine,S.stoneMine]) reserve(m.x,m.y,m.w,m.h);
     }
     // Connect from the nearest available civic root, never through a plot or the rear garden.
-    // A side gate may leave the garden along its radial walk then curve toward an avenue.
+    // Only the forward gate may join the stone network through the garden. Side and rear walkers still use the open radial paths.
     const connect=(S,start,gate=false)=>{
       const K=S.keep,C=S.court,kx=K.x+K.w/2,ky=K.y+K.h/2;
       const allowed=i=>{
-        if(reserved[i]||this.map.cells[i]!==OPEN)return false;
+        if(reserved[i]||this.map.cells[i]!==OPEN||(i!==start&&gardenDirt(S,i)))return false;
         const x=i%W+.5,y=(i/W|0)+.5,dx=(x-kx)*C.dir,dy=Math.abs(y-ky);
         if(gate&&dx<-.65)return false; // rear gate and countryside stay earthen
-        if(!gate&&dx<-.65&&Math.abs(dy)<GARDEN.walk&&Math.hypot(dx,dy)<GARDEN.radius+.45)return false;
-        const rad=Math.hypot(dx,dy);
-        if(rad<GARDEN.radius-.35&&Math.min(Math.abs(dx),dy)>GARDEN.walk&&(!gate||dy<2.8))return false;
-        const u=(x-C.face)*C.dir;
-        if(u>=0&&u<GARDEN.depth&&dy>GARDEN.walk&&dy<COURT.half&&(!gate||dy<2.8))return false;
         return true;
       };
       if(this.square[start]||this.streetParent[start]>=0)return true;
@@ -2363,11 +2364,17 @@ export class Sim {
       }
       return true;
     };
-    this.gateStreets=[[],[]];
+    this.gateStreets=[[],[]];const gateAprons=[[],[]];
     for(const S of this.sides){
       const K=S.keep,C=S.court, x=K.x+(K.w>>1),y=K.y+(K.h>>1);
       const front=idx(C.dir>0?K.x+K.w:K.x-1,y);
-      for(const i of [front,idx(x,K.y-1),idx(x,K.y+K.h)])if(connect(S,i,true))this.gateStreets[S.s].push(i);
+      if(connect(S,front,true))this.gateStreets[S.s].push(front);
+      // One connected throat with a short widening at the plaza mouth.
+      // These two end tiles are also ordered materials/labour, not free paint.
+      const lip=Math.floor(C.face+C.dir*(GARDEN.depth-.5));
+      for(const off of [-1,1]){const i=idx(lip,y+off);
+        if(connect(S,i,true))gateAprons[S.s].push(i);
+      }
     }
     for (const S of this.sides) for (const t of TOWN_LOTS) {
       const [x,y]=this.plot(S.s,t,0), d=this.door({type:t,x,y,w:BUILDINGS[t].w,h:BUILDINGS[t].h});
@@ -2380,6 +2387,7 @@ export class Sim {
       this.claimLot(S.s,'tavern',false);
       S.paveQ = []; S.laid = 0; S.paveAt = 0;
       for(const gate of this.gateStreets[S.s])this.queueStreet(S,gate);
+      for(const lip of gateAprons[S.s])this.queueStreet(S,lip);
     }
   }
   // A building just finished: queue its branch, from the nearest stone already laid or queued out to its doorstep, in
