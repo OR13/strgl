@@ -113,8 +113,20 @@ async function suite(name, opts) {
     done.push('hidden tab suspends audio with no deck or timer; returning resumes the same score');
 
     // ---- the battle ends: the score stops cleanly ----
-    await page.evaluate(() => { const s = strgl.sim, k = s.sides[0].keep; k.hp = 1; for (const u of s.units) if (u.s === 1) { u.x = k.x + k.w + 0.6; u.y = k.y + k.h / 2; } }); // fixture: Evil's army at Good's gate
-    await until(() => __strgl.sim.winner >= 0, null, 60000); await sleep(1500);
+    // Pin a real enemy melee strike at the one-hit keep, independent of whether
+    // the AI has recruited its first soldier by this audio lifecycle checkpoint.
+    const blow = await page.evaluate(() => {
+      const s = __strgl.sim, k = s.sides[0].keep;
+      const bar = s.standing(1,'barracks') || s.place(1,'barracks',0,true);
+      Object.assign(bar,{done:true,progress:1,hp:bar.max});
+      const u=s.spawn(1,'melee',bar);
+      Object.assign(u,{x:k.x+k.w+0.15,y:k.y+k.h/2,state:'march',target:k,cd:0});
+      k.hp=1;const inRange=s.dist(u,k)<=s.range(u);
+      if(inRange)s.attack(u,k);
+      return {inRange,hp:k.hp,by:k.by};
+    });
+    assert.ok(blow.inRange && blow.hp<=0 && blow.by===1,'a real enemy strike must kill the keep: '+JSON.stringify(blow));
+    await until(() => __strgl.sim.winner === 1, null, 60000); await sleep(1500);
     a = await audio(); assert.equal(a.want, -1); assert.equal(a.decks, 0, 'the score must stop when the battle ends'); assert.equal(a.voices, 0); assert.equal(a.intervals, base);
     await page.waitForSelector('#title.open', { timeout: 8000 });
     done.push('score fades out and is disposed when the keep falls');
