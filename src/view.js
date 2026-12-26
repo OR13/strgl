@@ -257,7 +257,7 @@ export function forest(p, map) {
     const alpine= (out || (cells[idx(x,y)]===3)) && hillside>.65 && hillside<5.2 &&
       shoreDist(cx,cz)>1.2 && !T.beach(cx,cz) &&
       !T.flats.some(([fx,fz,fr])=>Math.hypot(cx-fx,cz-fz)<fr+1.3) &&
-      a < .24*(.4+.6*Math.sin(cx*.49+cz*.44+seed)**2) &&
+      a < .30*(.36+.64*Math.sin(cx*.49+cz*.44+seed)**2) &&
       Math.max(Math.abs(groundY(T,cx+.45,cz)-groundY(T,cx-.45,cz)),Math.abs(groundY(T,cx,cz+.45)-groundY(T,cx,cz-.45)))<1.7;
     if(!alpine && (out ? bare(x+.5,y+.5)||a<.62||hillside>.65 : cells[idx(x,y)]!==TREE)) continue;
     if(alpine){drawTree(p,cx,cz,d*6.28,a*.999,blightAt(x,y)+(d-.5)*.4,elevation);continue;}

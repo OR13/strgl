@@ -202,10 +202,14 @@ export function makeTerrain(seed) {
   const r = rng(seed * 6007 + 19), p = Array.from({ length: 10 }, () => r() * 6.283), sh = 0.6 + r() * 0.8;
   const ridge = x => {
     const X = x < MID ? x : W - x;
-    let foot = TY - 2.6; // behind the towns
+    // The upper range sweeps down toward each outer flank, then retreats from the broad meadow behind
+    // the town. Low-frequency spurs and valleys replace the former horizontal cliff edge.
+    let foot = TY - 3.9 + 2.2*Math.sin(X*.115+p[0]) + 1.25*Math.sin(X*.31+p[1]);
+    const corner=12.8*Math.exp(-(((X+2.1)/11.5)**2)); // curved outer shoulder
+    foot+=corner;
     if (X > west(30)) foot = Math.min(foot, highRoadY(X) - 5); // following the high road at a safe distance
     foot = Math.min(foot, YT - 5.5 + Math.max(0, MID - 10 - X) * 0.35); // drawn back where the river leaves its gorge
-    return foot + 0.85 * Math.sin((X - REAR) * 0.43 + p[0]) + 0.55 * Math.sin((X - REAR) * 1.13 + p[1]) - 0.8;
+    return foot + 1.15 * Math.sin((X - REAR) * 0.43 + p[0]) + 0.48 * Math.sin((X - REAR) * 1.13 + p[1]) - 0.55;
   };
   // The shoreline: an irregular sweep of beach, drawn in round the river's mouth into a small bay.
   const shoreY = x => {
@@ -216,11 +220,18 @@ export function makeTerrain(seed) {
   const beachW = x => 3.4 + 1.6 * (0.5 + 0.5 * Math.sin(Math.abs(x - MID) * 0.17 + p[5]));
   const T = { seed, ridge, shoreY, beachW, flats: [], p };
   T.flank = (x,z) => {
-    const edge=Math.min(x,W-x),north=1-smooth(TY-6, H-12,z);
-    const outer=1.8+8.4*(1-smooth(0,TY+8,z))+.75*Math.sin(z*.24+p[2])+.55*Math.sin(z*.67+p[3]);
+    const edge=Math.min(x,W-x),foot=shoreY(x)-1.8,north=1-smooth(TY-8,H-9,z);
+    // Broad curling buttresses near the back corners gradually become lower knolls and then dunes near
+    // the southern coast. Deep, scalloped coves open the rear meadow rather than a straight side wall.
+    const arc=9.6*(1-smooth(1,TY+22,z))+2.3*(1-smooth(TY+12,H-10,z));
+    const lobes=(1.65*Math.sin(z*.16+p[2])+1.1*Math.sin(z*.38+p[3])+.48*Math.sin(z*.91+p[4]))*(1-smooth(38,H-9,z));
+    const outer=Math.max(.1,arc+lobes+.9)*smooth(0,13,foot-z);
     const depth=outer-edge;
-    if(depth<=0||z>shoreY(x)-1.8)return 0;
-    return Math.min(17,Math.pow(depth,.83)*1.8)*(.28+.72*north)*smooth(0,4,shoreY(x)-z);
+    if(depth<=0||z>=foot)return 0;
+    // The convex toe extends over the landscape edge and rolls into the rear clearing at a gentle foot.
+    const shoulder=smooth(0,1.65,depth),h=Math.min(17,Math.pow(depth,.86)*1.62);
+    const grain=1+.095*Math.sin(x*.89+z*.41+p[6])+.075*Math.sin(z*.86-x*.31+p[7]);
+    return h*shoulder*grain*(.17+.83*north)*smooth(0,5,foot-z);
   };
   T.mountain = (x, z) => { // height of the range above the valley floor (0 off the mountains)
     const depth = ridge(x) - z;
