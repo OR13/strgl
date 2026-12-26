@@ -401,6 +401,30 @@ export function mountainRGB(h,x,z,seed,grain=0,slope=.85,evil=false,aspect=0) {
   const snow=smooth(12.6,16.8,h+folds*1.38)*smooth(-.58,.66,folds+.41*strata),ice=[198+relief*.25,207+relief*.22,210+relief*.20];
   return a.map((v,i)=>Math.round(lerp(lerp(v,talus[i],soil*.65*(1-exposed*.55)),ice[i],snow*.85)));
 }
+// Exposed littoral bedrock has its own mineral palette. Use the actual
+// rock surface above water, not a mainland-shore coordinate or a minimum
+// mountain height: the detached stacks receive the same weathering as the
+// cape. Folded bedding cuts obliquely through world space; short fractures
+// and patchy wet mineral interrupt it, avoiding rings painted by distance.
+export function coastalRockRGB(height,x,z,seed,grain=0,slope=.85,evil=false,aspect=0){
+  const p=(seed%997)*.031,h=height+.30; // actual mean sea surface
+  const fold=Math.sin(x*.71+z*.31+p+.8*Math.sin(z*.59-p))+.43*Math.sin(x*1.48-z*.91+p*1.7);
+  const bedding=h*2.7+x*.39-z*.22+fold*.75;
+  const layer=smooth(-.74,.66,Math.sin(bedding));
+  const weather=smooth(-.64,.67,Math.sin(x*.48-z*.67+p)+.34*fold);
+  const steep=smooth(.32,1.7,slope),grit=Math.max(-1,Math.min(1,grain));
+  const split=(1-smooth(.054,.25,Math.abs(Math.sin(bedding*.70+fold*.38))))*
+    smooth(-.36,.66,Math.sin(x*.87+z*.63+p)+.32*fold);
+  // Wet basalt/shale darkens only near its own water contact. Organic
+  // mottling breaks the tide stain; no vegetation on the exposed rock.
+  const patch=.18*fold+.10*Math.sin(x*1.9+z*.78+p)+.05*grit;
+  const wet=1-smooth(.04,1.04,h+patch);
+  const salt=smooth(.40,.77,weather)*(1-smooth(.15,1.8,Math.abs(h-.80)+patch))*(1-wet*.66);
+  const relief=(layer-.49)*(14+steep*12)+(weather-.5)*11-split*(13+steep*8)+grit*5-aspect*2.2;
+  const base=evil?[100+relief,94+relief*.94,91+relief*.90]:[119+relief,111+relief*.94,100+relief*.85];
+  const dry=evil?[7,9,10]:[10,9,7],wetRock=evil?[54,51,56]:[62,64,65];
+  return base.map((v,i)=>Math.round(lerp(v+salt*dry[i],wetRock[i]+relief*.28,wet*.69)));
+}
 export function terrainGrade(T,x,z,step=.5){
   return Math.hypot(groundY(T,x+step,z)-groundY(T,x-step,z),groundY(T,x,z+step)-groundY(T,x,z-step))/(2*step);
 }
@@ -416,7 +440,7 @@ export function backdropGeometry(T) {
   const scree = new THREE.Color('#77716a'), crag = new THREE.Color('#5d5a57'), snow = new THREE.Color('#e9edf2'), sand = new THREE.Color('#d5bc86'), deep = new THREE.Color('#2f5a62');
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const x = x0 + i * s, z = z0 + j * s, k = (j * nx + i) * 3, n = Math.sin(x * 0.71 + z * 0.37) + Math.sin(x * 0.23 - z * 0.61 + 1.3);
-    let y = groundY(T, x, z);
+    const ground=groundY(T,x,z);let y=ground;
     const m=T.mountain(x,z), evil=x>riverX(z),cape=T.rockCapeStrength?.(x,z)||0;
     const coast=T.shoreY(x),delta=z-coast,land=1-smooth(-T.beachW(x)-1.8,-T.beachW(x)+1.2,delta+n*.42);
     const rock=Math.max(smooth(.04,2.2,m+n*.13),smooth(.04,.65,cape));
@@ -428,7 +452,14 @@ export function backdropGeometry(T) {
       const hinter=land*(1-rock)*smooth(.7,2.6,riverDist(x,z));
       y+=(.55+.25*n)*hinter; // fade the distant canopy into scree and sand
     }
-    if(rock>.001){const rgb=mountainRGB(Math.max(m,cape*3.5),x,z,T.seed,n*.4,terrainGrade(T,x,z,1),evil,terrainAspect(T,x,z,1));bed.setRGB(rgb[0]/255,rgb[1]/255,rgb[2]/255,THREE.SRGBColorSpace);c.lerp(bed,rock);}
+    if(rock>.001){
+      const slope=terrainGrade(T,x,z,1),aspect=terrainAspect(T,x,z,1),rgb=mountainRGB(Math.max(m,cape*3.5),x,z,T.seed,n*.4,slope,evil,aspect);
+      if(cape>.015){
+        const coastRGB=coastalRockRGB(ground,x,z,T.seed,n*.4,slope,evil,aspect),f=smooth(.02,.68,cape);
+        for(let k=0;k<3;k++)rgb[k]=Math.round(lerp(rgb[k],coastRGB[k],f));
+      }
+      bed.setRGB(rgb[0]/255,rgb[1]/255,rgb[2]/255,THREE.SRGBColorSpace);c.lerp(bed,rock);
+    }
     if (inner(x, z)) y -= 1.2;
     pos[k] = x; pos[k + 1] = y; pos[k + 2] = z; col[k] = c.r; col[k + 1] = c.g; col[k + 2] = c.b;
   }
@@ -1250,11 +1281,11 @@ export class View {
           if(rock>.40)turf=128;
         }
         if(cape>.015){
-          const shoreGap=Math.abs(y-T.shoreY(x)),wet=1-smooth(.15,2.3,shoreGap);
-          const bedrock=mountainRGB(Math.max(3.6,high),x,y,map.seed,detail*.72+(q-.5)*.42,grade(i,j),evil,aspect(i,j));
-          const exposed=bedrock.map(v=>Math.round(v*(1-.18*wet)));
+          // Sample actual surface height: a detached stack's submerged foot
+          // is wet rock even far from the nominal mainland shoreline.
+          const bedrock=coastalRockRGB(groundY(T,x,y,high),x,y,map.seed,detail*.72+(q-.5)*.38,grade(i,j),evil,aspect(i,j));
           const toe=smooth(.025,.70,cape+.13*detail+.11*broadNoise);
-          c=mix(c,exposed,toe);if(cape>.35)turf=128;
+          c=mix(c,bedrock,toe);if(cape>.35)turf=128;
         }
         // The castle sits on the same living terrain as the surrounding
         // town. No artificial circular apron or prepainted radial road:
