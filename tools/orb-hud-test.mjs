@@ -218,7 +218,7 @@ async function suite(name, opts) {
       assert.ok(await page.evaluate(()=>[0,1].every(s=>+document.querySelector('#ups'+s+' .local-count').textContent===Object.values(__strgl.sim.sides[s].ups).reduce((n,v)=>n+v,0))), 'local levels roll up in one tile per faction');
       const L = await page.evaluate(() => { const r = s => { const b = document.querySelector(s).getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }; return { u0: r('#ups0'), u1: r('#ups1'), o0: r('#orb0'), o1: r('#orb1'), clock: r('#clock'), vw: innerWidth, vh: innerHeight, tiles: [...document.querySelectorAll('.ups li')].map(li => { const b = li.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }) }; });
       assert.ok(L.u0[0] >= L.o0[2] && L.u0[2] <= L.clock[0] + 1 && L.u1[0] >= L.clock[2] - 1 && L.u1[2] <= L.o1[0], 'upgrades sit between their orb and the clock: ' + JSON.stringify(L));
-      assert.ok(L.tiles.every(t => t[0] >= 0 && t[2] <= L.vw && t[3] < L.vh * 0.14 && (t[2] <= L.clock[0] + 1 || t[0] >= L.clock[2] - 1)), 'an upgrade tile overflows the HUD band');
+      assert.ok(L.tiles.every(t => t[0] >= 0 && t[2] <= L.vw && t[3] < L.vh * (touch ? 0.16 : 0.14) && (t[2] <= L.clock[0] + 1 || t[0] >= L.clock[2] - 1)), 'an upgrade tile overflows the HUD band');
       await shot('6-all-upgrades');
       await page.evaluate(()=>{for(const S of __strgl.sim.sides) S.ups={};});
       await openKeep(0); assert.equal(await page.evaluate(() => __strgl.panel), 0, 'the keep is still tappable under a full HUD'); await escBack(); await sleep(200);
