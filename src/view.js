@@ -7,7 +7,7 @@ import { drawMountainGoats } from './mountain-goats.js';
 import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, ALPINE_LEVELS, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
 import { GOOD, EVIL, RULES } from './data.js';
 import { dress } from './dress.js';
-import { shore } from './shore.js';
+import { shore, shoreProfile } from './shore.js';
 import * as WX from './weather.js';
 import { WEAR } from './sim.js';
 import { NAVAL } from './naval.js';
@@ -499,6 +499,7 @@ export class View {
     for (const court of courts) for (const cell of courtCells(court)) if(!this.pavement.garden.has(cell)) pavement[cell] = 1;
     for (let j = 0; j < gh; j++) {
       const y = j / K - PAD + 0.5 / K, rowRiverX = riverX(y), outerBank = bankHalf(y), innerBank = isleHalf(y), cb = Math.min(GH - 1, (j / K) | 0) * GW;
+      const shoreBands=[shoreProfile(y,-1,map.seed),shoreProfile(y,1,map.seed),shoreProfile(y,-3,map.seed),shoreProfile(y,3,map.seed)];
       for (let i = 0; i < gw; i++) {
         const x = i / K - PAD + 0.5 / K, q = r(), wob = baseNoise(i, j) * 0.18 + (q - 0.5) * 0.16;
         const evil = smooth(-2.5, 3.5, x - rowRiverX) + (q - 0.5) * 0.3 > 0.5, lane = (coarse[cb + Math.min(GW - 1, (i / K) | 0)] > 2.6 ? 3 : distToLane(x, y)) + wob, shore = (y<=ALPINE_SOURCE?riverDist(x,y):Math.max(Math.abs(x - rowRiverX) - outerBank, innerBank > 0 ? innerBank - Math.abs(x - rowRiverX) : -Infinity)) + wob * 0.6;
@@ -509,18 +510,23 @@ export class View {
         const tuft = tufts(i, j); let k = q < 0.025 ? 2 : q > 0.975 ? set.length - 1 : tuft > 0.72 ? 1 : tuft < -0.85 ? 2 : 0;
         let c = pick(set, k), turf = 255; // alpha marks ground that can still be worn bare (never 0: a canvas drops the colour of clear pixels)
         if (q > 0.991 && tuft > -0.25 && detail > -0.65) c = litter[evil ? 1 : 0][q > 0.996 ? 1 : 0]; // clustered leaves / chips, not uniform confetti
-        // A dark, broken waterline grades through gravel and sand into the neighbouring habitat.
-        // This changes only ground colour: the carved bank, river mask and shoreline props are untouched.
-        if (shore < 1.05) {
-          const bank = evil ? shore < 0.28 ? wet : mire : shore < 0.18 ? wet : shore < 0.52 ? gravel : sand;
-          const t = shore < 0.48 ? 1 : 1 - smooth(0.48, 1.05, shore);
-          if (q > 0.08 || shore < 0.28) { c = mix(c, pick(bank, k), t); turf = t > 0.5 ? 200 : 255; }
+        // The sediment width breathes with the same low-frequency habitat field used to place
+        // reeds, gravel outcrops and muddy banks. No constant tan fringe or continuous wall.
+        const isInner=Math.abs(x-rowRiverX)<innerBank;
+        if(shore<2.8||isInner){
+          const eco=shoreBands[(isInner?2:0)+(x>rowRiverX?1:0)];
+          // Inland pools have their own irregular bank offset, not a rectangular halo.
+          const d0=isInner?Math.min(shore,poolDist(x,y)+wob*.6):shore;
+          const d=d0+.14*detail+.14*broadNoise;
+          const width=.38+1.56*eco.silt+.30*eco.rock;
+          if(d<width+.36){
+            const bank=evil?(d<.22?wet:eco.silt>.52?mire:peat):(d<.17?wet:eco.silt>.51?(d<.38?gravel:sand):eco.rock>.52?gravel:wet);
+            c=mix(c,pick(bank,k),(1-smooth(.13,width+.36,d))*(.76+.22*q));
+            if(d<width*.65)turf=200;
+          }
         }
         // Packed earth, broken shoulders and interrupted wheel ruts share the same granular treatment.
-        // Evil's verges are charred and dark, never the pale gravel used on Good's bank.
-        if (Math.abs(x - rowRiverX) < innerBank) {
-          const ed=innerBank-Math.abs(x-rowRiverX);
-          c=mix(pick(gravel,k),pick(evil?(habitat>.4?peat:ash):(habitat>.47?moss:grass),k),smooth(.22,2.7,ed)*.83);
+        if(isInner) {
           const ad=Math.hypot(x-ISLE.x,y-ISLE.y);
           if(ad<ISLE.len+.8){const wear=(1-smooth(ISLE.len-.8,ISLE.len+.8,ad))*.91;c=mix(c,pick(dirt,k),wear);turf=200;}
           const burn=islandScorch(x,y,map.seed);
@@ -898,24 +904,13 @@ export class View {
         }
       }
     }
-    // The duel isle: a rocky, mossy islet rising from the river bed to the deck height units stand at (0.14), ringed by
-    // uneven boulders where it meets open water, and flat grey stepping stones (not planks) out to each bank.
-    const isle = this.sim.map.island, rock = ['#6f6a62', '#7b766c', '#625e58', '#86807a'], mossy = ['#4e7a37', '#5b8640', '#44702f', '#66904a'];
-    for (let i = 0; i < isle.length; i++) if (isle[i]) {
-      const x = i % W, y = (i / W) | 0;
-      p.at(x + 0.5, 0, y + 0.5);
-      if (this.sim.map.isle[i] === 2) { // two stones a stride apart, their tops level with the islet
-        for (const s of [-1, 1]) { const dz = (r() - 0.5) * 0.18, w = 0.36 + r() * 0.08; p.box(s * 0.24, -0.4, dz, w + 0.06, 0.92, w + 0.1, '#4c4843').box(s * 0.24, 0.1, dz, w, 0.08, w + 0.04, rock[(r() * 4) | 0]); }
-        continue;
-      }
-      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const j = idx(x + dx, y + dz); if (isle[j] || this.sim.map.cells[j] !== 1) continue; // only where open water lies beside
-        for (let k = 0; k < 2; k++) {
-          const t = (k - 0.5) * 0.5 + (r() - 0.5) * 0.2, h = 0.28 + r() * 0.57, w = 0.24 + r() * 0.2, bx = dx * 0.5 + (dz ? t : 0), bz = dz * 0.5 + (dx ? t : 0);
-          p.box(bx, -0.3 + h / 2, bz, w, 0.6 + h, w * (0.8 + r() * 0.4), rock[(r() * 4) | 0]);
-          if (k === 0 && y !== ISLE.row && r() < 0.48) for (const stem of [-1, 0, 1]) p.box(bx + dx * 0.28 + stem * 0.07, 0.03, bz + dz * 0.28, 0.055, 0.65 + r() * 0.28, 0.055, '#748547', 0, 0, stem * 0.15);
-          if (r() < 0.8) {const mc=mossy[(r()*4)|0];p.box(bx,h,bz,w*.7,.04,w*.6,islandScorch(x+.5,y+.5,this.sim.map.seed)>.25?'#52423c':mc);}
-        }
+    // The natural island banks are dressed by shore() on the real slope; only actual
+    // traversable historic stepping stones get a deliberate level top.
+    const isle=this.sim.map.island,rock=['#6f6a62','#7b766c','#625e58','#86807a'];
+    for(let i=0;i<isle.length;i++)if(isle[i]&&this.sim.map.isle[i]===2){
+      const x=i%W,y=Math.floor(i/W);p.at(x+.5,0,y+.5);
+      for(const side of [-1,1]){const dz=(r()-.5)*.18,w=.36+r()*.08;
+        p.box(side*.24,-.4,dz,w+.06,.92,w+.1,'#4c4843').box(side*.24,.1,dz,w,.08,w+.04,rock[(r()*4)|0]);
       }
     }
     // The raised dueling ring is on dry island land, with low worn grey stones and open approaches.
@@ -1073,7 +1068,7 @@ export class View {
       box(x,y,z,w,h,d,c,...args){p.box(x,y,z,w,h,d,this.color(x,z,c),...args);return this;},
       put(kind,x,y,z,w,h,d,c,...args){p.put(kind,x,y,z,w,h,d,this.color(x,z,c),...args);return this;}
     };
-    shore(scorchPen,this.sim.map);
+    shore(scorchPen,this.sim.map,(x,z)=>groundY(map.terrain,x,z));
     // Scattered blackened splinters and ash pebbles, never on the duel floor, stands, or road.
     const charDice=rng(map.seed+21077);
     for(let i=0;i<map.cells.length;i++){
