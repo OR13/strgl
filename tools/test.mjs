@@ -973,6 +973,20 @@ const tests = {
     assert.ok(w.capacity(0,'rabbit')<2,'capacity '+w.capacity(0,'rabbit'));const n=rab().length;stepTo(g.time+300);assert.ok(rab().length<=n,'rabbits bred in a felled wood');
     assert.ok(w.prey.length<=2*(WILD.deer.cap+WILD.rabbit.cap));
   },
+  'smaller seed-5 woods recover from a lone rabbit by migration then birth without teleporting'() {
+    const g=new Sim({seed:5}),w=g.wild;for(const u of g.units){u.x=60;u.y=30;}
+    const rab=()=>w.prey.filter(a=>a.kind==='rabbit'&&a.bank===0);
+    while(g.time<200){g.time+=.05;w.step(.05);}
+    assert.equal(w.capacity(0,'rabbit'),3);assert.equal(rab().length,3);
+    const gone=rab().slice(0,2);w.prey=w.prey.filter(a=>!gone.includes(a));const known=new Set(w.prey.map(a=>a.id));
+    let migrants=0,births=0;const until=g.time+WILD.rabbit.breed*3.2;
+    while(g.time<until){g.time+=.05;w.step(.05);for(const a of w.prey)if(!known.has(a.id)){
+      known.add(a.id);assert.equal(a.kind,'rabbit');assert.equal(a.bank,0);
+      if(a.mother){const m=w.prey.find(x=>x.id===a.mother);assert.ok(m&&a.age<.1&&Math.hypot(a.x-m.x,a.y-m.y)<.1);births++;}
+      else {assert.ok(a.hidden&&(a.x<.5||a.y<.5||a.y>H-.5),'migrant must walk from the forest edge');migrants++;}
+    }}
+    assert.equal(migrants,1);assert.equal(births,1);assert.equal(rab().length,w.capacity(0,'rabbit'));
+  },
   'fish keep to the river and leap only over open water'() {
     const g=new Sim({seed:5,wildlife:true}),w=g.wild,c=g.map.cells;g.waveAt=1e9;let leaps=0,under=0,rings=0;
     assert.equal(w.fish.length,WILD.fish);const ids=w.fish.map(f=>f.id).join();
