@@ -150,6 +150,8 @@ async function suite(name, opts) {
       assert.equal(b.sel, 'm2'); same(a, b, 'a held Enter selects once and never buys');
       await page.keyboard.press('Enter'); same(a, await state(), 'overview keyboard activation is inspection only');
       await press('#rp-close'); await press('#resume');
+      // The deliberate keyboard-purchase sequence is an affordable fixture; the unaffordable case was checked above.
+      await page.evaluate(() => Object.assign(__strgl.sim.sides[0], { gold: 1000, wood: 1000, grain: 1000, gems: 30 }));
       for (const [key,id] of [['r','m1'],['g','m4'],['f','m2'],['q','a1']]) {
         // Training sites normally finish over simulation time. This exact-price fixture runs at zero speed.
         if (id === 'm4' || id === 'm2') await page.evaluate(type => {
@@ -160,8 +162,9 @@ async function suite(name, opts) {
         const before = await state();
         await page.keyboard.press(key); await page.waitForFunction(id => __strgl.radial.selected === id, id);
         same(before, await state(), 'preview spends nothing');
+        await page.waitForFunction(() => !document.querySelector('.rd-confirm').hidden && !document.querySelector('.rd-confirm').disabled);
         await page.keyboard.press('Enter'); const after = await state();
-        assert.ok(after[0].tech.endsWith(id)); spent(before[0], after[0], await cost(id));
+        assert.ok(after[0].tech.endsWith(id), id + ': ' + await page.locator('.rd-card').innerText() + ' focus=' + await page.evaluate(() => document.activeElement.outerHTML.slice(0, 180))); spent(before[0], after[0], await cost(id));
         await page.keyboard.press('Escape');
       }
     });

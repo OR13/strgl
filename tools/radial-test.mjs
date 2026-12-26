@@ -49,7 +49,7 @@ async function suite(name, opts) {
     await step('a tap on the keep opens its ring, the battle keeps running, and the upgrade cue is lit', async () => {
       await open(0, 'keep'); const a = await info(); await sleep(400); const b = await info();
       assert.ok(a.open && !a.paused && b.time > a.time + 0.2, 'the radial must never pause'); assert.equal(a.speed, 1);
-      assert.deepEqual(a.opts.map(o => o.split(':')[0]).sort(), ['h1', 'l1', 'm1', 't1']); inside(a.ring, 'ring'); inside(a.card, 'card');
+      assert.deepEqual(a.opts.map(o => o.split(':')[0]).sort(), ['h1', 'l1', 'm1', 't1', 't6']); inside(a.ring, 'ring'); inside(a.card, 'card');
       assert.ok(a.cues.length >= 1, 'exclamation cue for an affordable local upgrade'); await shot('1-keep');
     });
     await step('a wedge previews; one Confirm buys exactly once', async () => {
@@ -79,7 +79,7 @@ async function suite(name, opts) {
       await shot('2b-temple'); await outside();
     });
     await step('musicians and their halls draw and perform on both sides without errors', async () => {
-      await page.evaluate(() => { const g = __strgl.sim; for (const s of [0, 1]) { const h = g.standing(s, 'musichall') || g.place(s, 'musichall', 0, true); Object.assign(h, { done: true, progress: 1 }); const bar = g.standing(s, 'barracks') || g.place(s, 'barracks', 0, true);
+      await page.evaluate(() => { const g = __strgl.sim; for (const s of [0, 1]) { const h = g.standing(s, 'musichall') || g.place(s, 'musichall', 0, true); Object.assign(h, { done: true, progress: 1, hp: h.max }); const bar = g.standing(s, 'barracks') || g.place(s, 'barracks', 0, true); Object.assign(bar, { done: true, progress: 1, hp: bar.max });
         for (let i = 0; i < 2; i++) { const b = g.spawn(s, 'bard', h); const m = g.spawn(s, 'melee', bar); m.x = b.x + 0.6; m.y = b.y; m.hp = m.max * 0.4; if (s) m.state = 'march'; b.songAt = 0; } } });
       await frame(0, 'musichall'); await sleep(1400); await shot('2c-bards'); await frame(1, 'musichall'); await sleep(1400); await shot('2d-drummers');
     });

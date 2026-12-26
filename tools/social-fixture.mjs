@@ -35,7 +35,8 @@ const HELPERS = () => {
     look(x, y, zoom = 12) { const v = __strgl.view; v.setZoom(zoom); v.aim(x, y, true); },
     unit(type, s, x, y, more = {}) {
       const g = __strgl.sim, need = { melee: 'barracks', champion: 'barracks', ranged: 'range', ranger: 'range', worker: 'keep' }[type], hero = { champion: 'melee', ranger: 'ranged' }[type];
-      const b = g.buildings.find(b => b.s === s && b.type === need && b.done) || g.place(s, need, need === 'barracks' ? 1 : 0, true);
+      const b = g.standing(s, need) || g.place(s, need, 0, true);
+      Object.assign(b, { done: true, progress: 1, hp: b.max });
       if (hero) { g.sides[s].losses[hero] = 99; b.train = type; }
       const u = g.spawn(s, type, b); b.train = null;
       return Object.assign(u, { x, y, px: x, py: y, cd: 0.2, jit: 0, jit2: 0, look: 0, state: type === 'worker' ? 'gather' : 'guard', socialAt: 1e9 }, type === 'worker' ? { kind: 'gold' } : {}, more);
@@ -117,7 +118,7 @@ async function suite(name, opts) {
         __s.t0 = t0; __s.c0 = null;
         return { dead: !g.units.includes(b) && b.hp <= 0, death, grief, bonds: so.bonds.size, friend: a.friend, left: a.grief - t0, labour: so.labour(a), stood: Math.hypot(a.x - at[0], a.y - at[1]), mourning: a.mourn > g.time };
       });
-      assert.ok(A.dead && A.death === 1 && A.grief === 1, JSON.stringify(A)); assert.equal(A.bonds, 0); assert.equal(A.friend, 0); assert.equal(A.left, 22); assert.equal(A.labour, 0.85); assert.ok(A.mourning && A.stood < 0.3, 'stands and mourns');
+      assert.ok(A.dead && A.death === 1 && A.grief === 1, JSON.stringify(A)); assert.equal(A.bonds, 0); assert.equal(A.friend, 0); assert.ok(Math.abs(A.left - 22) < 1e-9, String(A.left)); assert.equal(A.labour, 0.85); assert.ok(A.mourning && A.stood < 0.3, 'stands and mourns');
       await shot('3-good-grief');
       const B = await until(async () => {
         const g = __strgl.sim, fx = __fx, so = g.social, { a, c, t0 } = __s, got = new Map(); let solace = 0, early = 0;

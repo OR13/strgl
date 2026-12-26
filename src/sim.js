@@ -1412,7 +1412,7 @@ export class Sim {
       const a = U[i], b = U[j]; let dx = b.x - a.x, dy = b.y - a.y; const m = a.r + b.r;
       if (dx > m || dx < -m || dy > m || dy < -m) continue;
       if (a.s === b.s && (a.type === 'worker') !== (b.type === 'worker')) continue; // workers slip through
-      if (a.s === b.s && (a.squeeze > this.time || b.squeeze > this.time)) continue; // so does a soldier squeezing past their own ranks (giveUp)
+      if (a.s === b.s && ((a.squeeze > this.time && !a.anchor && a.moving > 0) || (b.squeeze > this.time && !b.anchor && b.moving > 0))) continue; // only actively moving squeezers pass friendly ranks; anchored fighters separate
       if (a.s === b.s && a.drill && b.drill && (a.drill === 'fall-in' || b.drill === 'fall-in')) continue; // so does a soldier finding their place in the ranks
       let d = Math.hypot(dx, dy); if (d >= m) continue;
       if (d < 0.01) { dx = 0.01 * ((a.id % 3) - 1 || 1); dy = 0.01; d = 0.014; }

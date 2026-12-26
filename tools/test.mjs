@@ -14,6 +14,18 @@ import * as WX from '../src/weather.js';
 
 const run = (g, secs) => { for (let i = 0; i < secs * 20 && g.winner < 0; i++) { g.step(); g.events.length = 0; } return g; };
 const tests = {
+  'anchored fighters separate even while a past give-up grants squeeze grace'() {
+    const g=new Sim({seed:5}),bar=g.standing(0,'barracks')||g.place(0,'barracks',0,true);
+    Object.assign(bar,{done:true,progress:1,hp:bar.max});
+    const a=g.spawn(0,'melee',bar),b=g.spawn(0,'melee',bar);
+    let spot;for(let y=2;y<H-2&&!spot;y++)for(let x=2;x<30&&!spot;x++)if(g.open(x,y)&&g.open(x-1,y)&&g.open(x+1,y))spot=[x+.5,y+.5];
+    assert.ok(spot);g.units=[a,b];
+    Object.assign(a,{x:spot[0]-.04,y:spot[1],anchor:true,moving:0,squeeze:g.time+3});
+    Object.assign(b,{x:spot[0]+.04,y:spot[1],anchor:true,moving:0});
+    const gap=()=>Math.hypot(a.x-b.x,a.y-b.y);
+    assert.ok(gap()<(a.r+b.r)*.5);g.separate();
+    assert.ok(gap()>=(a.r+b.r)*.5,'anchored fighters must separate, even with active squeeze grace');
+  },
   'same seed gives the same match'() { const f = () => { const g = run(new Sim({ seed: 7 }), 200); return JSON.stringify([g.units.map(u => [u.x, u.y, u.hp]), g.sides.map(s => s.gold)]); }; assert.equal(f(), f()); },
   'river, bridges and roads are symmetrical, the towns are not, and every plot is reachable'() {
     let differ = 0;

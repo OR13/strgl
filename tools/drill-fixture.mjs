@@ -111,12 +111,12 @@ async function suite(name, opts) {
           g.step(); n++; const live = g.units.filter(u => u.s < 2 && u.hp > 0 && u.type !== 'worker');
           for (let a = 0; a < live.length; a++) for (let b = a + 1; b < live.length; b++) {
             const k = live[a].id * 1e5 + live[b].id;
-            if (Math.hypot(live[a].x - live[b].x, live[a].y - live[b].y) < (live[a].r + live[b].r) * 0.5) { if (!since.has(k)) since.set(k, n); else if (n - since.get(k) === 20) overlap++; } else since.delete(k);
+            if (Math.hypot(live[a].x - live[b].x, live[a].y - live[b].y) < (live[a].r + live[b].r) * 0.5) { if (!since.has(k)) since.set(k, n); else if (n - since.get(k) === 20) { overlap++; (window.__pairs ||= []).push([live[a], live[b]].map(({id,type,s,x,y,squeeze,anchor}) => ({id,type,s,x,y,squeeze,anchor,time:g.time}))); } } else since.delete(k);
           }
           if (i === 30) await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
         }
         const left = s => g.units.filter(u => u.s === s && u.hp > 0).reduce((a, u) => a + u.hp, 0);
-        return { overlap, loss: [0, 1].map(s => Math.round(hp0[s] - left(s))), dead: [0, 1].map(s => n0[s] - g.units.filter(u => u.s === s && u.hp > 0).length), byGood: g.units.concat(g.buildings).some(e => e.s === 1 && e.hp < e.max && e.by === 0), creepAimed: g.units.filter(u => u.s < 2 && u.target && u.target.s === 2).length, winner: g.winner };
+        return { overlap, pairs: window.__pairs, loss: [0, 1].map(s => Math.round(hp0[s] - left(s))), dead: [0, 1].map(s => n0[s] - g.units.filter(u => u.s === s && u.hp > 0).length), byGood: g.units.concat(g.buildings).some(e => e.s === 1 && e.hp < e.max && e.by === 0), creepAimed: g.units.filter(u => u.s < 2 && u.target && u.target.s === 2).length, winner: g.winner };
       });
       await shot('wave-engages');
       assert.ok(R.loss[1] > 100 && R.loss[0] > 100 && R.byGood, 'both armies must deal real damage: ' + JSON.stringify(R)); assert.equal(R.creepAimed, 0, 'a soldier aimed at a creep');

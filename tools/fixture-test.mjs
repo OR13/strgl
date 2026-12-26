@@ -68,15 +68,15 @@ async function suite(name, opts) {
     await step('tower shoots an enemy and ignores a creep in range', async () => {
       const R = await page.evaluate(async () => {
         const g = __strgl.sim, fx = __fx, tower = g.place(0, 'tower', 0, true), tx = g.cx(tower), ty = g.cy(tower);
-        const troll = g.units.find(u => u.s === 2 && u.type === 'troll' && u.camp.x < 32); Object.assign(troll, { x: 22.5, y: 17.5, px: 22.5, py: 17.5 });
-        const foe = fx.unit('worker', 1, 22.5, 19.5); fx.look(22, 18);
+        const troll = g.units.find(u => u.s === 2 && u.type === 'troll' && u.camp.x < 32); Object.assign(troll, { x: tx + 1, y: ty, px: tx + 1, py: ty });
+        const foe = fx.unit('worker', 1, tx + 2, ty + 1); fx.look(tx, ty);
         const seen = { atCreep: 0, atFoe: 0, inRange: 0 }, ids = new Set();
         await fx.run(80, g => { // 4 s
           if (Math.hypot(troll.x - tx, troll.y - ty) < 6.5) seen.inRange++;
           for (const p of g.shots) if (!ids.has(p.id)) { ids.add(p.id); if (p.t === troll) seen.atCreep++; if (p.t === foe) seen.atFoe++; }
         });
         await fx.frame();
-        const out = { ...seen, troll: troll.hp === troll.max, foeHurt: foe.hp < foe.max, by: foe.by ?? null, foeDead: foe.hp <= 0, home: Math.hypot(troll.x - 22.5, troll.y - 17.5) > 1 };
+        const out = { ...seen, troll: troll.hp === troll.max, foeHurt: foe.hp < foe.max, by: foe.by ?? null, foeDead: foe.hp <= 0, home: Math.hypot(troll.x - troll.hx, troll.y - troll.hy) < Math.hypot(tx + 1 - troll.hx, ty - troll.hy) - 1 };
         g.units = g.units.filter(u => u !== foe); g.shots = []; Object.assign(troll, { x: troll.hx, y: troll.hy, hp: troll.max });
         return out;
       });
@@ -182,7 +182,7 @@ async function suite(name, opts) {
       await (touch ? page.touchscreen.tap(...p) : page.mouse.click(...p)); await verifyKeepRadial(page, 0); await openOverview(page, press, 0);
       assert.equal(await page.evaluate(() => document.querySelector('#research-panel').dataset.mode), 'own');
       await shot('research'); await page.keyboard.press('Escape'); await page.waitForFunction(() => __strgl.panel === -1); await press('#resume');
-      const t = await page.evaluate(() => __strgl.sim.time); await page.keyboard.press(' ');
+      const t = await page.evaluate(() => { document.activeElement?.blur(); return __strgl.sim.time; }); await page.keyboard.press(' ');
       await page.waitForFunction(t => __strgl.speed === 1 && __strgl.sim.time > t + 0.5, t, { timeout: 15000 });
     });
 
