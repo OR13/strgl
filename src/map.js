@@ -1113,6 +1113,83 @@ function placeLandscapeBoulders(seed,layout,cells,lane,terrain,bridge,ruin,islan
     }
     if(made)centers.push(site);
   }
+  // Use a separate visual stream so the old palm positions and actual nav/collision map stay identical.
+  // The previous top-to-bottom cap filled the northern shelves before reaching the rear slopes.
+  // Rank actual tree/rock adjacency over the entire valley, then distribute the same tree budget
+  // in tongues of vegetation that climb irregularly from the existing timber line.
+  const edgeDice=rng(seed*131071+1063),edgeSites=[[],[]],edgeTwigs=[],edgeStone=[];
+  const patchAt=(x,z)=>.55*Math.sin(x*.32+Math.sin(z*.36+seed*.07)*2.4)+.29*Math.sin(z*.46+x*.16+seed*.13)+.16*Math.cos(x*.71-z*.54+seed*.09);
+  const nearRocks=(x,z,clear=.48)=>features.some(b=>Math.hypot(x-b.x,z-b.z)<Math.max(b.w,b.l)*.65+clear);
+  const nearForest=(x,z)=>{let d=6;for(let j=-5;j<=5;j++)for(let i=-5;i<=5;i++)if(inside(x+i,z+j)&&cells[idx(x+i,z+j)]===TREE)d=Math.min(d,Math.hypot(i,j));return d;};
+  for(let z=1;z<H-1;z++)for(let x=1;x<W-1;x++){
+    if(cells[idx(x,z)]!==ROCK||!safe(x,z)||island[idx(x,z)]||harborNear(layout,x+.5,z+.5,x,z))continue;
+    const cx=x+.5+(edgeDice()-.5)*.36,cz=z+.5+(edgeDice()-.5)*.36,h=terrain.mountain(cx,cz);
+    if(h<.25||h>5.8||terrain.rockCapeStrength(cx,cz)>.16||terrain.beach(cx,cz)||(cz<17&&shoreDist(cx,cz)<13))continue;
+    const d=nearForest(x,z);if(d>5)continue;
+    const slope=Math.max(Math.abs(terrain.mountain(cx+.45,cz)-terrain.mountain(cx-.45,cz)),Math.abs(terrain.mountain(cx,cz+.45)-terrain.mountain(cx,cz-.45)));
+    const patch=patchAt(cx,cz),jitter=edgeDice();
+    if(slope<=1.48&&patch+.20*jitter>-.54&&!nearRocks(cx,cz,.40)){
+      const side=x<MID?0:1;
+      edgeSites[side].push({x:cx,z:cz,k:.38+edgeDice()*.57,ry:edgeDice()*6.28,side,d,q:patch*1.6-d*.21-h*.045+jitter*.35});
+    }
+    // At exposed tongues, the low angular crags become increasingly small downhill fragments.
+    // All pieces are on existing obstruction cells; no new obstacles in clearings or access roads.
+    if(d<=3.1&&h<4.3&&slope<1.7&&patch<.43&&!nearRocks(cx,cz,.08)){
+      const w=.36+edgeDice()*.30,l=w*(.70+edgeDice()*.22);if(!fitTerrainRock(cx,cz,w,l))continue;
+      edgeStone.push({x:cx,z:cz,w,l,h:.20+edgeDice()*.35,ry:edgeDice()*6.28,kind:edgeDice()*3|0,moss:.5+edgeDice()*.5,side:x<MID?0:1,q:-patch+.5*jitter-d*.20});
+    }
+  }
+  // Keep open tongues between copses and avoid cumulative row order bias. A sliding local density
+  // constraint leaves actual rocky gaps rather than a uniformly spaced line of trees.
+  groves.length=0;
+  for(const side of [0,1]){
+    let n=0;edgeSites[side].sort((a,b)=>b.q-a.q);
+    const picked=[];
+    for(const t of edgeSites[side]){
+      if(n>=205)break;
+      const near=picked.filter(o=>Math.hypot(o.x-t.x,o.z-t.z)<3.4).length;
+      if(near>=7||picked.some(o=>Math.hypot(o.x-t.x,o.z-t.z)<.78))continue;
+      picked.push(t);groves.push(t);n++;
+    }
+  }
+  for(const side of [0,1]){
+    const selected=[];
+    for(const b of edgeStone.filter(b=>b.side===side).sort((a,b)=>b.q-a.q)){
+      if(selected.length>=42)break;
+      if(groves.some(t=>Math.hypot(t.x-b.x,t.z-b.z)<.48)||selected.some(t=>Math.hypot(t.x-b.x,t.z-b.z)<1.1))continue;
+      selected.push(b);edgeTwigs.push(b);
+      // The smallest pieces spill onto an already impassable timber cell beside the actual crag,
+      // tucked near its uphill edge rather than replacing its trunk or a passable forestry path.
+      const xx=b.x|0,zz=b.z|0;
+      for(const [dx,dz]of DIRS8.slice(0,4)){
+        const tx=xx+dx,tz=zz+dz;if(!safe(tx,tz)||cells[idx(tx,tz)]!==TREE||terrain.beach(tx+.5,tz+.5))continue;
+        const x=tx+.5-dx*.33,z=tz+.5-dz*.33,w=.18+edgeDice()*.11;
+        if(edgeTwigs.some(t=>Math.hypot(t.x-x,t.z-z)<.24))continue;
+        edgeTwigs.push({x,z,w,l:w*.82,h:.13+edgeDice()*.14,ry:b.ry,kind:1,moss:b.moss,side});break;
+      }
+    }
+  }
+  // Irregular low rockfall patches at the roots of existing timber, selected from the actual
+  // slope-facing edge of a tree cell. A tree is still a real harvestable tree; the stones are low
+  // and entirely tucked into its already-blocked ground, never a new obstacle in a meadow.
+  const spill=[[],[]];
+  for(let z=1;z<H-1;z++)for(let x=1;x<W-1;x++){
+    if(cells[idx(x,z)]!==TREE||!safe(x,z)||terrain.beach(x+.5,z+.5))continue;
+    const uphill=DIRS8.slice(0,4).filter(([dx,dz])=>cells[idx(x+dx,z+dz)]===ROCK&&terrain.mountain(x+dx+.5,z+dz+.5)>.27&&terrain.rockCapeStrength(x+dx+.5,z+dz+.5)<.20);
+    if(!uphill.length)continue;
+    const [dx,dz]=uphill[edgeDice()*uphill.length|0],patch=patchAt(x,z),side=x<MID?0:1;
+    if(patch>.4)continue;
+    const x0=x+.5+dx*.30+(edgeDice()-.5)*.16*dz,z0=z+.5+dz*.30+(edgeDice()-.5)*.16*dx;
+    spill[side].push({x:x0,z:z0,w:.24+edgeDice()*.16,l:.23+edgeDice()*.14,h:.18+edgeDice()*.17,ry:edgeDice()*6.28,kind:1,moss:.7,side,q:-patch+edgeDice()*.4});
+  }
+  for(const side of [0,1]){
+    let n=0;
+    for(const b of spill[side].sort((a,b)=>b.q-a.q)){
+      if(n>=18)break;if(edgeTwigs.some(t=>Math.hypot(t.x-b.x,t.z-b.z)<.48))continue;
+      edgeTwigs.push(b);n++;
+    }
+  }
+  layout.ecotoneScree=edgeTwigs;
   layout.boulderClusters=clusters;layout.boulders=features;layout.slopeGroves=groves;
   // Do not leave the old buried mountain model poking through any of these new surface features.
   layout.mountains=layout.mountains.filter(m=>!features.some(b=>Math.hypot(m.x-b.x,m.y-b.z)<Math.max(b.w,b.l)*.65+.8)&&!groves.some(t=>Math.hypot(m.x-t.x,m.y-t.z)<.85));

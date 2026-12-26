@@ -819,15 +819,21 @@ export class View {
         }
         if(coastFade<.85 && shore>.28 && cape<.22){
           const j0=(Math.min(GH-1,(j/K)|0))*GW+Math.min(GW-1,(i/K)|0);
-          if(talusDist[j0]<4.5){
-            const d=foot(x,y),halo=terrainTransition(d,.45,3.15,.40*broadNoise+.15*detail)*(1-smooth(.20,1.1,high));
-            if(halo>.01)c=mix(c,pick(evil?talusAsh:talusMoss,k),halo*.75);
+          if(talusDist[j0]<6){
+            const d=foot(x,y),pocket=.50*broadNoise+.21*detail+.68*Math.sin(x*.42+y*.49+map.seed*.11);
+            const halo=terrainTransition(d,.65,4.7,1.25*pocket)*(1-smooth(.38,1.9,high));
+            if(halo>.01)c=mix(c,pick(evil?talusAsh:talusMoss,k),halo*.73);
           }
         }
         if(high>.045){
-          const rock=smooth(.06,1.78,high+.13*broadNoise+.07*detail);
+          const lower=1-smooth(.6,3.5,high),patch=.53*Math.sin(x*.33+Math.sin(y*.36+map.seed*.07)*2.4)+.26*Math.sin(y*.46+x*.16+map.seed*.13)+.21*broadNoise;
+          const tongues=lower*smooth(-.27,.58,patch)*(1-smooth(.5,2.9,high));
+          const rock=smooth(.06,2.35,high+.38*broadNoise+.13*detail)*(1-.64*tongues);
           const rocky=mountainRGB(high,x,y,map.seed,detail+(q-.5)*.58);
           c=mix(c,rocky,rock);
+          // Vegetated pockets extend up the sheltered hollow and mossy scree bleeds downhill.
+          // Keep the high bare face and exposed capes mineral, not uniformly green.
+          if(tongues>.01&&cape<.18&&shore>1.1)c=mix(c,pick(evil?peat:moss,k),tongues*.62);
           if(rock>.40)turf=128;
         }
         if(cape>.015){
@@ -1474,6 +1480,12 @@ export class View {
     for(const b of map.layout.boulders||[]){
       const y=groundY(map.terrain,b.x,b.z)-b.h*.16;
       drawGorgeBoulder(p,{...b,y,side:b.x<MID?-1:1});
+    }
+    // Small talus fragments spill down into the canopy margin. Their existing blocked cells and
+    // exact ground anchors keep both the rocky toe and every timber track physically consistent.
+    for(const b of map.layout.ecotoneScree||[]){
+      const y=groundY(map.terrain,b.x,b.z)-b.h*.22;
+      drawGorgeBoulder(p,{...b,y,side:b.side?1:-1});
     }
     // Angular strata crown the actual sea-stack terrain; the base remains part of the height field and
     // its mapped rock cells prevent vessels sailing through. Irregular, tilted ledges keep them from reading
