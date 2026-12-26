@@ -346,7 +346,7 @@ export class Sim {
   }
   aiTech(s) {
     const S=this.sides[s];
-    if (!this.completed(s,'barracks') || S.wants || S.muster || this.buildings.some(b=>b.s===s&&!b.done)) return; // mustering: soldiers first (runTown)
+    if (!this.completed(s,'barracks') || S.wants || S.muster || this.buildings.some(b=>b.s===s&&!b.done&&!(b.type==='home'&&b.accessDoor!=null&&!this.streetReady(b)&&b.progress>=.9))) return; // a cottage waiting on its street must not block all further research
     if(this.watchingTown()){
       if(this.watchGalleySaving(S))return;
       if(this.watchCivicUpgrade(S))return;
@@ -816,10 +816,11 @@ export class Sim {
       }
       if(near>1e8)continue;
       const access=accessPath(d,footprint);if(!access)continue;
+      const unlaid=this.streetBranch(access.at(-1))?.length||0;
       const jit=((Math.imul(seed^0x9e3779b9,31)^Math.imul(c+1,0x85ebca6b)^(s*0x27d4eb2f))>>>0)/4294967296;
       const close=homes.filter(b=>Math.hypot(b.x+b.w*.5-cx,b.y+b.h*.5-cy)<4).length;
       const pit=s===EVIL&&this.layout.evilGraph?.pits?.length?Math.min(...this.layout.evilGraph.pits.map(p=>Math.abs(Math.hypot(cx-p.x,cy-p.y)-p.r-1.4))):0;
-      cands.push({x,y,w,h,c,d,footprint,access,v:near+(access.length-1)*2.0+jit*1.5+Math.max(0,close-2)*1.1+pit*.32+(w<h?.27:0)});
+      cands.push({x,y,w,h,c,d,footprint,access,v:near+(access.length-1)*2.0+unlaid*1.5+jit*1.5+Math.max(0,close-2)*1.1+pit*.32+(w<h?.27:0)});
     }
     cands.sort((a,b)=>a.v-b.v||a.c-b.c||b.w-a.w);
     const before=this.homeReach(s);
@@ -2681,7 +2682,7 @@ export class Sim {
   // Connected access to current unfinished sites outranks aesthetic paving, regardless of mustering.
   // A cancelled/razed site releases unlaid, unshared tiles; actual paid stone remains for later use.
   refreshStreetQueue(S){
-    const required=this.buildings.filter(b=>b.s===S.s&&!b.done&&b.hp>0&&b.accessDoor!=null&&!this.streetReady(b));
+    const required=this.buildings.filter(b=>b.s===S.s&&!b.done&&b.hp>0&&b.accessDoor!=null&&!this.streetReady(b)).sort((a,b)=>(a.type==='home')-(b.type==='home')||a.id-b.id);
     const q=[],seen=new Set();
     const add=start=>{for(const c of this.streetBranch(start)||[])if(!seen.has(c)){seen.add(c);q.push(c);}};
     for(const b of required)add(b.accessDoor);
