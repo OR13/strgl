@@ -499,6 +499,10 @@ export class View {
     const wet = ['#756d55', '#84775b', '#696650'].map(hex), mire = ['#61584d', '#6d6152', '#514c46'].map(hex);
     const litter = [['#82974d', '#3b6a31'], ['#79695a', '#49413f']].map(l => l.map(hex));
     const cinder = ['#343135', '#3d3739', '#2c2b2e', '#4a4140'].map(hex);
+    // Packed basalt chips and old ash in the contested dueling floor. This palette
+    // is distinct from town-earth and the brighter sandy spectator banks.
+    const duelGravel=['#77716d','#91847a','#5d5755','#aaa094'].map(hex),duelCoal=['#4b4342','#665952','#393436','#796254'].map(hex);
+    const hotChip=['#9f5c37','#b37a47','#885139'].map(hex);
     const n = (x, y) => Math.sin(x * 1.3 + Math.sin(y * 0.9) * 2) + Math.sin(y * 1.7 + Math.cos(x * 0.7) * 2);
     // Each texture field is separable under sin(a+b). Cache the trigonometry
     // per row/column so grass, peat and road detail do not cost extra match setup.
@@ -698,6 +702,27 @@ export class View {
             const tint=road>.25?pick(clay,k):pavedRing?flag[1][k%2]:soot;
             c=mix(c,tint,char*(road>.25?.56:pavedRing?.77:1));
             if(char>.40)turf=128;
+          }
+        }
+        // A continuous gravel fighting pit coats the entire ring, INCLUDING the through-road.
+        // The road remains mechanically open: loose worn aggregate replaces orange earth only
+        // in the texture, with dark outlying cinder and tiny embedded orange ember pixels.
+        if(innerBank>0 && Math.abs(x-rowRiverX)<innerBank){
+          const ad=Math.hypot(x-ISLE.x,y-ISLE.y),rip=ad+detail*.055+broadNoise*.065;
+          if(rip<ISLE.len+.75){
+            const fill=1-smooth(ISLE.len-.13,ISLE.len+.68,rip);
+            const rim=smooth(ISLE.len-1.65,ISLE.len-.14,rip);
+            const scorch=.20+.72*rim+.16*islandScorch(x,y,map.seed);
+            const chip=q>.87?3:q>.70?1:q<.20?2:0;
+            // A slightly smoother strip of the same stone hints at the traffic across it,
+            // without a sandy band dividing the arena. The edge is deliberately irregular.
+            const grit=pick(duelGravel,chip);
+            const coal=pick(duelCoal,chip);
+            c=mix(c,grit,fill);
+            c=mix(c,coal,fill*Math.min(.94,scorch*.72+(habitat>.8?.10:0)));
+            if(road>.15)c=mix(c,duelGravel[0],fill*road*.24);
+            if(q>.983&&rim>.48&&fill>.65&&detail>.13)c=mix(c,pick(hotChip,Math.floor(q*301)%3),.59);
+            if(fill>.45)turf=128;
           }
         }
         const offset = (j * gw + i) * 4;
