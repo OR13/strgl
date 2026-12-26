@@ -24,6 +24,9 @@ const HAUNTS = { bard: ['musichall', 'tavern', 'keep'], melee: ['barracks', 'for
 const EDGE = {}; for (const k of UPGRADE_IDS) for (const t of UPGRADES[k].units || []) EDGE[t] = k;
 const LEAVE = { from: 33, until: 15 }; // off duty while the next wave is between these many seconds away
 
+// An AI town that has already fielded a full army's worth of soldiers (after) and is down to fewer than `army` of them
+// musters before anything else: see muster().
+const MUSTER = { army: 4, after: R.armyCap };
 const WORKER_COVER = 4.5; // a gatherer this near a raider inside the town (or with one this near the work) takes cover
 const ESCORT_BOOST = 0.3, ESCORT_MAX = 1.5; // a campaign worker who trails their wave hurries, never past 1.5x their own pace
 
@@ -197,7 +200,7 @@ export class Sim {
   }
   aiTech(s) {
     const S=this.sides[s];
-    if (!this.completed(s,'barracks') || S.wants || this.buildings.some(b=>b.s===s&&!b.done)) return;
+    if (!this.completed(s,'barracks') || S.wants || S.muster || this.buildings.some(b=>b.s===s&&!b.done)) return; // mustering: soldiers first (runTown)
     // With the class caps a town's army can only be as big as the classes it can train. While those caps add up to less
     // than the army cap, research that raises a new training building moves up, behind the plan's opening step only (a
     // locked one is simply skipped).
@@ -588,6 +591,7 @@ export class Sim {
     const head = this.census(s); S.food = head.food; S.cap = head.cap;
     const siteOpen = blds.some(b => !b.done);
     S.wants = null;
+    const guard = S.muster = this.muster(S, head), both = c => Object.fromEntries(RESOURCES.map(k => [k, (c[k] || 0) + (guard[k] || 0)]));
 
     // 1. What to build next.
     const want = [];
@@ -597,14 +601,16 @@ export class Sim {
     if (!count('tavern') && this.time > 75) want.push('tavern');
     if (count('tower') < (S.tech.has('t2') ? 6 : 2) && this.time > 40) want.push('tower');
     const type = want.find(t => this.canBuild(s, t)); // one of each: a type already standing or under way is never asked for again
-    if (type && workers.length && blds.filter(b => !b.done).length < 2 && !this.build(s, type)) S.wants = BUILDINGS[type]; // save up
+    const later = type && guard && type !== 'farm' && !canPay(S, both(BUILDINGS[type])); // mustering: a site only from what the next soldier leaves over
+    if (type && workers.length && blds.filter(b => !b.done).length < 2 && (later || !this.build(s, type))) S.wants = BUILDINGS[type]; // save up
 
     // 2. Give idle hands something to do.
     for (const b of blds) if (!b.done && !workers.some(w => w.state === 'build' && w.site === b)) {
       const w = workers.filter(w => w.state !== 'build' && w.state !== 'repair').sort((p, q) => (p.state === 'job') - (q.state === 'job') || this.dist(p, b) - this.dist(q, b))[0];
       if (w) { if (w.state === 'job') this.release(w); w.state = 'build'; w.site = b; w.hunt = null; } // a staffed worker is taken only when nobody else is free
     }
-    this.assignRepairs(S, workers, blds);
+    if (guard) for (const w of workers) if (w.state === 'repair' && !this.urgentRepair(w.site)) this.resumeGather(w); // mustering: only a keep below half is mended
+    this.assignRepairs(S, workers, blds, !!guard);
     this.assignJobs(S, workers);
     if (this.wild) this.wild.assignHunters(S, workers); // a low larder sends someone out with a bow (wildlife.js)
     if(S.wood<60 && S.gold>180) {const w=workers.find(w=>w.kind==='gold'&&w.state==='gather'&&!w.carry&&workers.filter(w=>w.kind==='wood').length<Math.ceil(workers.length*.55));if(w){w.kind='wood';w.timer=0;w.tree=null;}}
@@ -617,7 +623,7 @@ export class Sim {
 
     // 3. Train.
     const planned = S.s===this.human ? null : S.plan.find(id=>['ready','saving'].includes(this.techState(s,id))&&(!TECH[id].group||this.aiPick(s,TECH[id].group)===id));
-    const reserve = S.wants || (planned ? TECH[planned].cost : S.tech.size<TECH_IDS.length ? {gold:70,wood:35} : {});
+    const reserve = guard ? {} : S.wants || (planned ? TECH[planned].cost : S.tech.size<TECH_IDS.length ? {gold:70,wood:35} : {}); // mustering: soldiers before savings
     const spare = (c,type) => canPay(S,c) && (type==='worker' || HEROES[type] || this.time<40 || (S.gold-(reserve.gold||0)>=c.gold && S.wood-(reserve.wood||0)>=c.wood));
     const start = (b, type) => spare(this.unitCost(s, type), type) && this.recruit(s, b, type); // the AI only decides when; recruit() holds the rules and takes the money
     // Emptiest class first (share of its cap), so a missing or thin role is filled before a strong one grows.
@@ -633,6 +639,21 @@ export class Sim {
     }
     S.siteOpen = siteOpen;
   }
+  // An AI town that has already fielded a full army's worth (MUSTER.after) and is down to fewer than MUSTER.army soldiers
+  // musters first: the price of the cheapest soldier it could train now at an idle, finished building but for the money,
+  // or null. While it is set the town's resources go to that soldier before new sites, research, upgrades or repairs
+  // (a keep below half excepted); prices, caps and the recruitment rules are untouched. Never for the player's town.
+  muster(S, head = this.census(S.s)) {
+    const s = S.s; if (s === this.human || head.army >= MUSTER.army || S.recruited < MUSTER.after) return null;
+    let best = null;
+    for (const b of this.buildings) if (b.s === s && b.done && b.hp > 0 && !b.train) for (const t of SOLDIERS) {
+      if (UNITS[t].building !== b.type) continue;
+      const why = this.recruitBlock(s, b, t); if (why && why !== 'Not enough resources yet') continue; // blocked by a rule, not by the price
+      const c = this.unitCost(s, t); if (!best || c.gold + c.wood < best.gold + best.wood) best = c;
+    }
+    return best;
+  }
+  urgentRepair(b) { return !!b && b.type === 'keep' && b.hp < b.max * .5; }
 
   // One arrow from a watchtower or the keep: Watchtowers research, and the tower's or keep's own upgrade.
   guardDmg(b) { return (b.type === 'tower' ? BUILDINGS.tower.dmg : 9) * (this.has(b.s, 't2') ? 1.4 : 1) * this.upK(b.s, b.type === 'tower' ? 'tower' : 'keep'); }
@@ -1119,9 +1140,10 @@ export class Sim {
 
   // Workers respond to actual damage, prioritize the keep and threatened buildings,
   // and leave at least two hands gathering. A destroyed building cannot be repaired.
-  assignRepairs(S, workers, buildings) {
+  // urgent: an AI town mustering (muster()) mends only a keep below half.
+  assignRepairs(S, workers, buildings, urgent = false) {
     if (S.gold < REPAIR.startGold || S.wood < REPAIR.startWood) return;
-    const damaged = buildings.filter(b=>b.s===S.s&&b.done&&b.hp>0&&b.hp<b.max-1)
+    const damaged = buildings.filter(b=>b.s===S.s&&b.done&&b.hp>0&&b.hp<b.max-1&&(!urgent||this.urgentRepair(b)))
       .sort((a,b)=>(a.type==='keep'?-2:0)+(a.hp/a.max)-(b.type==='keep'?-2:0)-(b.hp/b.max)||a.id-b.id);
     let assigned = workers.filter(w=>w.state==='repair').length;
     const limit = Math.min(REPAIR.maxCrew,Math.max(0,workers.length-2-workers.filter(w=>w.state==='build').length));

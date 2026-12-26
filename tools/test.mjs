@@ -745,6 +745,30 @@ const tests = {
     if(process.env.VERBOSE)console.log(report.join('\n'));
     assert.ok(classes.reduce((a,b)=>a+b)/classes.length>=4,'armies are not varied: '+classes);
   },
+  'an AI town down to a handful of soldiers musters first: no new site, research or optional repair takes the wood its next soldier needs'(){
+    // Seed 2's long match: Evil's barracks razed, its range standing, raids leaving buildings scratched, wood scarce. The
+    // town must not sink every plank into mending and rebuilding while an archer it could train waits for the money.
+    const mk=(human=-1)=>{const g=new Sim({seed:2,human}),s=1,S=g.sides[s];g.time=600;g.waveAt=1e9;for(const X of g.sides)X.think=1e9;
+      const range=g.place(s,'range',0,true),tower=g.place(s,'tower',0,true);S.tech.add('h1');g.spawn(s,'ranged',range);
+      Object.assign(S,{recruited:RULES.armyCap+6,gold:400,grain:400,gems:10});tower.hp=tower.max*.4;range.hp=range.max*.7;
+      for(const w of g.units.filter(u=>u.s===s&&u.type==='worker'))w.state='idle';
+      return {g,s,S,range,tower,crew:()=>g.units.filter(u=>u.s===s&&u.type==='worker'&&u.state==='repair')};};
+    {const {g,s,S,range,crew}=mk(),c=g.unitCost(s,'ranged');assert.ok(c.wood>0&&c.wood+20<BUILDINGS.barracks.wood,'the archer needs wood the barracks would take');
+      S.wood=c.wood+20;const gold=S.gold;g.runTown(S);
+      assert.equal(range.train,'ranged','the archer is trained before saving for the barracks');assert.equal(S.recruited,RULES.armyCap+7);
+      assert.equal(S.wood,20,'only the archer was paid for, at its price');assert.ok(gold-S.gold>=c.gold);
+      assert.equal(crew().length,0,'no wood goes to optional repairs');assert.ok(!g.standing(s,'barracks'),'no site opened from the archer\'s wood');}
+    // Short of the price: nothing else spends the wood, and the first wood gathered pays for the archer, not the scratches.
+    {const {g,s,S,range,tower,crew}=mk(),c=g.unitCost(s,'ranged');S.wood=c.wood-1;const r0=S.recruited;
+      g.runTown(S);assert.equal(range.train,null);assert.equal(crew().length,0);assert.equal(S.wood,c.wood-1,'the wood waits for the soldier');
+      const hp=tower.hp;S.think=0;let t=0;
+      for(;t<120*20&&S.recruited===r0;t++){g.step();g.events.length=0;assert.equal(crew().length,0,'mending before mustering');assert.ok(!g.buildings.some(b=>b.s===s&&!b.done),'a site before mustering');}
+      assert.equal(S.recruited,r0+1,'the town never mustered from gathered wood');assert.equal(tower.hp,hp);}
+    // A keep below half is still mended; a town with its handful of soldiers, or the player's, repairs as before.
+    {const {g,s,S,crew}=mk();S.wood=5;S.keep.hp=S.keep.max*.4;g.runTown(S);assert.ok(crew().length&&crew().every(w=>w.site===S.keep),'the falling keep is mended');}
+    {const {g,s,S,range,tower,crew}=mk();for(let i=0;i<3;i++)g.spawn(s,'ranged',range);S.wood=200;assert.equal(g.muster(S),null);g.runTown(S);assert.ok(crew().some(w=>w.site===tower),'an army in being lets the crew mend');}
+    {const {g,S,crew}=mk(1);S.wood=200;assert.equal(g.muster(S),null);g.runTown(S);assert.ok(crew().length,'the player\'s town repairs as before');}
+  },
   'real matches: every soldier was paid for at the current price, armies stay under the cap, towns keep their workers'(){
     for(const seed of [4,9]){
       const g=new Sim({seed}),orig=g.recruit.bind(g),started=[0,0],hands=[0,0],seen=new Set(),soldiers=[0,0],pcts=[100,100],waves=[0,0],followers=[0,0],workerPaid=[0,0];let peak=0,topPct=100,fallen=0;
