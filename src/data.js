@@ -19,7 +19,7 @@ export const WORKFORCE = { target: 10, min: 6, waveShare: 0.2, waveMax: 2, perSo
 // town that can train everything still chooses; while a class the town can train right now has nobody at all, the last
 // free places are held for it (one each). A class the town cannot train (no finished building, or one roleAllowed()
 // forbids) holds nothing back. Heroes (one of each kind) and workers (WORKFORCE.target) are counted separately.
-export const ARMY_CAPS = { melee: 4, pike: 3, ranged: 3, caster: 2, wizard: 2, heavy: 2 };
+export const ARMY_CAPS = { melee: 4, pike: 3, ranged: 3, caster: 2, wizard: 2, heavy: 2, bard: 2 }; // bard: the side's musician (Bard / Drummer)
 export const RESOURCES = ['gold','wood','grain','gems'];
 export const LABELS = { gold: 'Gold', wood: 'Wood', grain: 'Food', gems: 'Gems' };
 export const canPay = (s,c) => RESOURCES.every(k => s[k] >= (c[k] || 0));
@@ -34,6 +34,8 @@ export const UNITS = {
   heavy: {hp:165,dmg:20,cd:1.1,range:.55,speed:2.7,sight:6,gold:90,wood:15,time:11,food:2,grain:10,r:.42,siege:1,building:'stable'},
   champion: {hp:260,dmg:24,cd:1.3,range:.8,speed:1.8,sight:8,gold:115,wood:27,time:18,food:3,grain:15,gems:3,r:.46,siege:1.3,building:'barracks'},
   ranger: {hp:115,dmg:15,cd:1.4,range:6,speed:2,sight:9,gold:105,wood:35,time:18,food:2,grain:12,gems:3,r:.34,siege:.65,building:'range'},
+  // Support: no weapon at all. Good's bard heals, Evil's drummer quickens marchers (MUSIC); neither can harm anyone.
+  bard: {hp:48,dmg:0,cd:1,range:3,speed:1.8,sight:6,gold:60,wood:18,time:14,food:1,grain:8,gems:.5,r:.30,siege:0,building:'musichall'},
   archmage: {hp:140,dmg:18,cd:2.5,range:6,speed:1.7,sight:8,gold:120,wood:35,time:21,food:3,grain:15,gems:4,r:.36,siege:.8,building:'academy'},
   bandit: {hp:60,dmg:7,cd:1.15,range:.5,speed:1.8,sight:5,r:.30},
   troll: {hp:155,dmg:15,cd:1.7,range:.7,speed:1.35,sight:5,r:.46},
@@ -45,8 +47,13 @@ export const HEROES = {
   archmage:{class:'wizard',losses:2,names:['Archmage','Doomcaller'],ability:'Large fireballs and periodic meteor strike'},
 };
 // Heroes earn experience for the kills they make or help make. Levels are capped; each one adds a fixed share of base stats.
+// Musicians perform, never fight. A performance needs an eligible ally within `range`, winds up for `windup` seconds
+// (cancelled if the musician falls), then touches up to `most` allies: the bard heals the most wounded nonhero soldiers
+// by `heal`; the drummer gives marching nonhero soldiers `haste` times speed for `hasteFor` seconds. A soldier benefits at
+// most once per `lock` seconds from any musician of its side; a resolved performance rests the musician for `rest`.
+export const MUSIC = { range: 3, windup: 1, most: 3, heal: 5, haste: 1.15, hasteFor: 4, lock: [8, 10], rest: [8, 10] };
 export const HERO_LEVELS = { xp: [0, 30, 80, 150, 240], hp: 0.12, dmg: 0.10, assist: 0.5, window: 8 };
-export const XP = { worker: 3, melee: 10, pike: 10, ranged: 10, caster: 12, wizard: 12, heavy: 18, champion: 45, ranger: 45, archmage: 45, bandit: 12, troll: 26 };
+export const XP = { worker: 3, melee: 10, pike: 10, ranged: 10, caster: 12, wizard: 12, heavy: 18, champion: 45, ranger: 45, archmage: 45, bandit: 12, troll: 26, bard: 8 };
 // A meal at the tavern costs food, takes time, restores a share of health per second and cannot be repeated at once.
 export const TAVERN = { food: 20, time: 6, heal: 0.08, cooldown: 30 };
 // A town has at most one of each building, standing or under construction. Farms and towers are the only exceptions.
@@ -69,18 +76,20 @@ export const BUILDINGS = {
   tavern: {w:2,h:2,hp:420,gold:80,wood:70,time:14,food:0},
   // door: the cell in front of the entrance, measured in cells from the footprint's top-left corner. Every model faces south.
   lodge: {w:2,h:2,hp:430,gold:65,wood:80,time:13,food:0,door:[.5,2.5]},
+  musichall: {w:2,h:2,hp:430,gold:95,wood:70,gems:1,time:16,food:0}, // Good: minstrels' hall; Evil: war drum lodge. Trains the side's musicians.
   tower: {w:1,h:1,hp:520,gold:80,wood:60,time:12,food:0,dmg:26,cd:1.1,range:6.5},
 };
-const unitNames = {worker:'Worker',melee:'Swordsman',pike:'Pikeman',ranged:'Archer',caster:'Cleric',wizard:'Wizard',heavy:'Cavalry'};
-const buildingNames = {farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',lodge:'Hunting lodge',tower:'Watchtower'};
+const unitNames = {worker:'Worker',melee:'Swordsman',pike:'Pikeman',ranged:'Archer',caster:'Cleric',wizard:'Wizard',heavy:'Cavalry',bard:'Bard'};
+const buildingNames = {farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',lodge:'Hunting lodge',tower:'Watchtower',musichall:"Minstrels' hall"};
 export const FACTIONS = [
  {id:'good',name:'Good',color:'#3f7fe0',units:{...unitNames,worker:'Peasant',champion:HEROES.champion.names[0],ranger:HEROES.ranger.names[0],archmage:HEROES.archmage.names[0]},buildings:{...buildingNames,keep:'Castle'}},
- {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',caster:'Necromancer',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',temple:'Dark chapel',tavern:'Mead hall',lodge:'Hunting den'}},
+ {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',caster:'Necromancer',wizard:'Warlock',bard:'Drummer',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',temple:'Dark chapel',academy:'Warlock tower',tavern:'Mead hall',lodge:'Hunting den',musichall:'War drum lodge'}},
 ];
 // Coordinates in a wide, original graph. Edges are derived from req, not decorative. A req entry that is a list is met
 // by any one of its members. `at` is the building where the upgrade is bought (its radial menu); `building` is the one it
 // raises and whose standing it needs to work. `group` marks an exclusive choice: owning one option forfeits the others.
-const tech = (x,y,cost,req,name,text,building=null,at='keep',group=null) => ({x,y,cost:{...cost,grain:Math.round((cost.gold||0)/9)},req,name:[name,name],text:[text,text],building,at,group});
+// `after` names a building the town must have finished at least once (losing it later does not undo that).
+const tech = (x,y,cost,req,name,text,building=null,at='keep',group=null,after=null) => ({x,y,cost:{...cost,grain:Math.round((cost.gold||0)/9)},req,name:[name,name],text:[text,text],building,at,group,after});
 export const TECH = {
  t1: tech(50,46,{gold:45,wood:20,gems:1},[],'Resource mill','Build a mill; workers gather 35% more and farms yield 25% more.','mill'),
  a1: tech(26,31,{gold:55,wood:25,gems:1},[],'Forge','Build a forge; swords and pikes deal 40% more damage.','forge','barracks'),
@@ -92,7 +101,8 @@ export const TECH = {
  t2: tech(50,68,{gold:60,wood:35,gems:2},['t1'],'Watchtowers','Adds defensive towers and strengthens their attacks.',null,'mill'),
  t3: tech(50,87,{gold:90,wood:40,gems:3},['t2','a2'],'Masonry','Buildings gain 50% health; workers repair them 50% faster while the armory stands.','armory','armory'),
  m1: tech(29,69,{gold:35,wood:15},[],'Clerics','Build a chapel. Clerics heal wounded allies.','temple'),
- m2: tech(71,69,{gold:60,wood:30,gems:2},['m1'],'Wizards','Build a wizard tower. Wizards launch area-damage spells.','academy','temple'),
+ m4: tech(39,57,{gold:55,wood:35,gems:1},['m1'],'Minstrels',"Build a minstrels' hall to train bards. A bard's refrain heals nearby wounded soldiers. Wizards need the hall finished.",'musichall','temple'),
+ m2: tech(71,69,{gold:60,wood:30,gems:2},['m4'],'Wizards','Build a wizard tower. Wizards launch area-damage spells. Needs a finished minstrels\' hall.','academy','temple',null,'musichall'),
  m3: tech(28,87,{gold:75,wood:35,gems:3},['m1','m2'],'Arcane guild','Build an arcane guild; stronger heals and broader explosions.','guild','academy'),
  c1: tech(50,12,{gold:100,wood:50,gems:4},['h3','a2'],'War mastery','All soldiers gain 20% attack speed while the forge stands.','forge','forge'),
  c2: tech(72,87,{gold:95,wood:40,gems:4},['m3','t2'],'Battle magic','Every 20 seconds, a powerful spell heals allies or strikes foes while the guild stands.','guild','guild'),
@@ -100,9 +110,11 @@ export const TECH = {
 };
 // Exclusive choices, one per group and per town, for the whole battle. `unit` is what each option lets the town train.
 TECH.m1.name[1] = 'Necromancers'; TECH.m1.text[1] = 'Build a dark chapel. Necromancers mend wounded allies with stolen life.';
+TECH.m4.name[1] = 'War drums'; TECH.m4.text[1] = 'Build a war drum lodge to train drummers. A drummer\'s beat quickens nearby marching soldiers. Warlocks need the lodge finished.';
+TECH.m2.name[1] = 'Warlocks'; TECH.m2.text[1] = 'Build a warlock tower. Warlocks hurl area-damage hexes. Needs a finished war drum lodge.';
 export const GROUPS = { field: { name: 'Field arm', options: { h2: 'pike', a3: 'heavy' } } };
 export const reqOk = (has, r) => Array.isArray(r) ? r.some(has) : has(r); // has: id => boolean
 // The option of the same group a town already owns, which forfeits `id`; null when `id` is free to take.
 export const rival = (owned, id) => { const g = TECH[id] && TECH[id].group; return g ? Object.keys(GROUPS[g].options).find(o => o !== id && owned.has(o)) || null : null; };
 export const TECH_IDS = Object.keys(TECH);
-export const HOTKEYS = { a1:'Q',h1:'W',t1:'E',m1:'R',a2:'A',h2:'S',t2:'D',m2:'F',a3:'Z',h3:'X',t3:'C',m3:'V',c1:'1',c2:'2',l1:'T' };
+export const HOTKEYS = { a1:'Q',h1:'W',t1:'E',m1:'R',a2:'A',h2:'S',t2:'D',m2:'F',a3:'Z',h3:'X',t3:'C',m3:'V',c1:'1',c2:'2',l1:'T',m4:'G' };

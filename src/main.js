@@ -111,7 +111,7 @@ function tip(id) {
   if(t.building){const b=BUILDINGS[t.building], el=document.createElement('p'), actual=sim.buildings.find(x=>x.s===s&&x.type===t.building&&x.hp>0);el.className='build-note';const role=SOLDIERS.find(u=>UNITS[u].building===t.building),head=role&&sim.census(s);el.textContent=`${FACTIONS[s].buildings[t.building]}: ${actual?(actual.done?'operational':Math.floor(actual.progress*100)+'% built'):st==='owned'?'awaiting construction':'construction costs '+price(b)+' · '+b.time+'s'}${role?` · trains ${FACTIONS[s].units[role].toLowerCase()}s, at most ${ARMY_CAPS[role]} (${head.roles[role]} now), ${price(sim.unitCost(s,role))} each`:''}`;box.append(el);}
   act.id='rp-act'; act.className=st==='owned'?'owned':mine()?st:'readonly';
   const lost=sim.forfeit(s,id), where=`Bought at the ${host(s,id).toLowerCase()}`;
-  act.textContent=st==='owned'?'Researched':st==='excluded'?`Forfeited: ${TECH[lost].name[s]} was chosen`:!mine()?note:st==='ready'?`${where}: resume and tap it`:st==='saving'?`${where} · not enough resources yet`:'Locked: needs '+t.req.filter(r=>!reqOk(k=>sim.has(s,k),r)).map(r=>[r].flat().map(k=>TECH[k].name[s]).join(' or ')).join(' + ');
+  act.textContent=st==='owned'?'Researched':st==='excluded'?`Forfeited: ${TECH[lost].name[s]} was chosen`:!mine()?note:st==='ready'?`${where}: resume and tap it`:st==='saving'?`${where} · not enough resources yet`:'Locked: needs '+[...t.req.filter(r=>!reqOk(k=>sim.has(s,k),r)).map(r=>[r].flat().map(k=>TECH[k].name[s]).join(' or ')),...(t.after&&!S.built.has(t.after)?[`a finished ${FACTIONS[s].buildings[t.after].toLowerCase()}`]:[])].join(' + ');
   if(t.group&&st!=='owned'&&st!=='excluded'){const w=document.createElement('p');w.className='build-note';w.textContent='Exclusive choice: one field arm per battle.';box.append(w);}
   box.append(act);
 }
@@ -180,6 +180,7 @@ function drain() {
       view.onEvent(e);
       const near = e.x == null || Math.abs(e.x - view.look.x) < view.zoom && Math.abs(e.y - view.look.y) < view.zoom;
       if (SOUND[e.type] && near) play(SOUND[e.type]);
+      if (e.type === 'perform' && near) play(e.kind === 'beat' ? 'thump' : 'pluck');
       const f = e.s != null && FACTIONS[e.s] || null, n = f ? f.name : 'Neutral', cls = e.s === 1 ? 'e' : e.s === 0 ? 'g' : 'u';
       if (e.type === 'wave' && f) log(`${n} sends ${e.n}${e.workers ? ` and ${e.workers} ${f.units.worker.toLowerCase()}${e.workers > 1 ? 's' : ''}` : ''} down the ${LANE[e.lane]}`, cls);
       if (e.type === 'tech' && f) { log(`${n} learned ${TECH[e.id].name[e.s]}`, e.s === me ? 'u' : cls); if (e.s === me) play('tech'); }
@@ -189,6 +190,7 @@ function drain() {
       if (e.type === 'campClear') log('Neutral camp defeated', 'u');
       if (e.type === 'level' && f) log(`${f.units[e.unit]} reaches level ${e.level}`, cls);
       if (e.type === 'built' && f && e.building === 'lodge') log(`${n} raises a ${f.buildings.lodge.toLowerCase()}`, cls);
+      if (e.type === 'built' && f && e.building === 'musichall') log(`${n} raises a ${f.buildings.musichall.toLowerCase()}`, cls);
       if (e.type === 'built' && f && e.building === 'tavern') log(`${n} opens a ${f.buildings.tavern.toLowerCase()}`, cls);
       if (e.type === 'meal' && e.first && f) log(`${f.units[e.unit]} sits down at the ${f.buildings.tavern.toLowerCase()}`, cls);
       if (e.type === 'win' && f) finish(e);

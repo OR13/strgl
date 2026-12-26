@@ -73,6 +73,8 @@ const FX = {
   wave: [500, () => { tone(147, 0.5, { type: 'sawtooth', v: 0.2 }); tone(220, 0.7, { type: 'sawtooth', v: 0.18, at: 0.22 }); }],
   tech: [100, () => [392, 523, 659, 784].forEach((f, i) => tone(f, 0.14, { v: 0.14, at: i * 0.07 }))],
   point: [300, () => { tone(880, 0.08, { type: 'triangle', v: 0.2 }); tone(1320, 0.18, { type: 'triangle', v: 0.2, at: 0.08 }); }],
+  pluck: [300, k => { tone(587 * k, 0.28, { type: 'triangle', to: 560, v: 0.12 }); tone(880 * k, 0.18, { type: 'triangle', to: 860, v: 0.05, at: 0.02 }); }], // an original muted pluck
+  thump: [300, k => { tone(92 * k, 0.26, { type: 'sine', to: 48, v: 0.42 }); hiss(0.09, 1300, 0.14, 'bandpass'); }], // a low membrane thump and rattle
   no: [100, () => tone(130, 0.12, { v: 0.15 })],
   win: [0, () => [392, 392, 523, 659, 784, 1046].forEach((f, i) => tone(f, 0.3, { v: 0.16, at: i * 0.15 }))],
   lose: [0, () => [392, 349, 311, 233].forEach((f, i) => tone(f, 0.45, { type: 'sawtooth', v: 0.13, at: i * 0.28 }))],

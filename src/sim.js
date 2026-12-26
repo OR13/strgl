@@ -1,12 +1,12 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival } from './data.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC } from './data.js';
 import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
 import { Wildlife } from './wildlife.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
-const SOLDIERS = ['melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy'];
+const SOLDIERS = ['melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy', 'bard'];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const DRILL_ORDER = ['pike', 'melee', 'ranged', 'caster', 'wizard', 'heavy'];
+const DRILL_ORDER = ['pike', 'melee', 'ranged', 'caster', 'bard', 'wizard', 'heavy'];
 const ANIMAL_BOUND = 4.2; // how far, in cells, a farm animal may ever roam from the middle of its home farm
 const SPACING = 0.72; // room one soldier needs in a fighting line
 const ESCORT_BOOST = 0.3, ESCORT_MAX = 1.5; // a campaign worker who trails their wave hurries, never past 1.5x their own pace
@@ -24,7 +24,7 @@ export class Sim {
     this.map.cells.forEach((c, i) => { if (c === TREE) this.wood.set(i, 70); });
     this.sides = [0, 1].map(s => ({
       s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
-      food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, recruited: 0, razed: 0, spellAt: 0, think: 0.3 * s, picks: 0,
+      food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, recruited: 0, built: new Set(), razed: 0, spellAt: 0, think: 0.3 * s, picks: 0,
       mine: s ? { id: -2, x: W - MINE[0] - 2, y: H - MINE[1] - 2, w: 2, h: 2 } : { id: -1, x: MINE[0], y: MINE[1], w: 2, h: 2 },
       plan: this.makePlan(),
     }));
@@ -85,7 +85,7 @@ export class Sim {
     const S=this.sides[s], t=TECH[id];
     if (S.tech.has(id)) return 'owned';
     if (rival(S.tech,id)) return 'excluded';
-    return !t.req.every(r=>reqOk(k=>S.tech.has(k),r)) ? 'locked' : canPay(S,t.cost) ? 'ready' : 'saving';
+    return !t.req.every(r=>reqOk(k=>S.tech.has(k),r)) || (t.after && !S.built.has(t.after)) ? 'locked' : canPay(S,t.cost) ? 'ready' : 'saving';
   }
   forfeit(s,id) { return rival(this.sides[s].tech,id); } // the owned option that rules `id` out, or null
   // A unit or building the town gave up with an exclusive choice: the forfeited option's building and the unit it trains.
@@ -226,7 +226,7 @@ export class Sim {
   steer(u, x, y, dt) {
     const dx = x - u.x, dy = y - u.y, d = Math.hypot(dx, dy);
     if (d < 0.02) return;
-    const v = Math.min(d, UNITS[u.type].speed * dt);
+    const v = Math.min(d, this.speed(u) * dt);
     this.shift(u, dx / d * v, dy / d * v);
     u.dir = Math.atan2(dx, dy); u.moving = 2;
   }
@@ -317,7 +317,7 @@ export class Sim {
       const d = Math.hypot(x + 0.5 - u.x, y + 0.5 - u.y); if (d < bd) { bd = d; best = [x + 0.5, y + 0.5]; }
     }
     if (!best) return false;
-    const v = Math.min(bd, UNITS[u.type].speed * dt);
+    const v = Math.min(bd, this.speed(u) * dt);
     u.x += (best[0] - u.x) / bd * v; u.y += (best[1] - u.y) / bd * v; u.dir = Math.atan2(best[0] - u.x, best[1] - u.y); u.moving = 2;
     return true;
   }
@@ -581,6 +581,7 @@ export class Sim {
     if (u.slot && (u.slot.t !== u.target || u.slot.t.hp <= 0)) u.slot = null;
 
     if (u.type === 'caster' && this.clericHeal(u)) return;
+    if (u.type === 'bard') return this.stepBard(u, dt);
 
     let t = u.target;
     if (t) {
@@ -627,6 +628,47 @@ export class Sim {
     const p = L[u.s ? L.length - 1 - k : k];
     if (Math.hypot(p[0] - u.x, p[1] - u.y) < 2 || u.still > 2.4) { u.step++; u.still = 0; return; } // a blocked waypoint is skipped, not waited on
     this.walk(u, this.fieldTo({ x: p[0], y: p[1] }), dt, true);
+  }
+  // ---------- musicians ----------
+  speed(u) { return UNITS[u.type].speed * (u.haste > this.time ? MUSIC.haste : 1); } // a drummer's beat quickens the step
+  // Who a musician can serve right now: nearby nonhero soldiers of its own side (never workers, heroes, musicians or
+  // anyone else's units) not served in the last few seconds. The bard picks the most wounded; the drummer, the nearest
+  // marchers. Ties go to the lower id, so a seed always plays out the same.
+  audience(u) {
+    const good = u.s === GOOD, d = a => Math.hypot(a.x - u.x, a.y - u.y);
+    const list = this.units.filter(a => a.s === u.s && a !== u && a.hp > 0 && a.type !== 'worker' && a.type !== 'bard' && !HEROES[a.type] && d(a) <= MUSIC.range && this.time >= (a.cheer || 0) && (good ? a.hp < a.max - 1e-9 : a.state === 'march'));
+    return list.sort(good ? (a, b) => a.hp / a.max - b.hp / b.max || a.id - b.id : (a, b) => d(a) - d(b) || a.id - b.id).slice(0, MUSIC.most);
+  }
+  // A performance: a visible wind-up, then the effect on whoever is still eligible at that moment. A musician that falls
+  // during the wind-up performs nothing (reap removes it). Returns true while performing.
+  perform(u) {
+    const k = u.s === GOOD ? 0 : 1;
+    if (u.sing) {
+      if (this.time < u.sing) return true;
+      const picks = this.audience(u);
+      for (const a of picks) { if (!k) a.hp = Math.min(a.max, a.hp + MUSIC.heal); else a.haste = this.time + MUSIC.hasteFor; a.cheer = this.time + MUSIC.lock[k]; }
+      u.sing = 0; u.songAt = this.time + MUSIC.rest[k];
+      this.emit('perform', { s: u.s, x: u.x, y: u.y, kind: k ? 'beat' : 'refrain', to: picks.map(a => [a.x, a.y]) });
+      return false;
+    }
+    if (this.time < (u.songAt || 0) || !this.audience(u).length) return false;
+    u.sing = this.time + MUSIC.windup; this.emit('tune', { s: u.s, x: u.x, y: u.y, kind: k ? 'beat' : 'refrain' });
+    return true;
+  }
+  // Musicians never pick a target and never strike. Between waves they stand in the drill ranks; on campaign they keep
+  // just behind the nearest soldier of their own wave and walk home when none is left.
+  stepBard(u, dt) {
+    u.target = null; u.slot = null;
+    const busy = this.perform(u);
+    if (u.state === 'march') {
+      let lead = null, bd = 1e9;
+      for (const a of this.units) if (a.s === u.s && a.hp > 0 && a.state === 'march' && a.wave === u.wave && a.type !== 'worker' && a.type !== 'bard') { const d = Math.hypot(a.x - u.x, a.y - u.y); if (d < bd) { bd = d; lead = a; } }
+      if (!lead) { u.state = 'guard'; u.wave = null; return; }
+      if (!busy && bd > 1.6) this.approach(u, lead, dt);
+      return;
+    }
+    if (u.hp < u.max) u.hp = Math.min(u.max, u.hp + dt * 1.5);
+    if (!busy) this.drillStep(u, dt);
   }
   // ---------- formation drill ----------
   // Soldiers waiting for the next wave parade on the road in front of their keep: one rank per class, pikes in front,
@@ -717,6 +759,7 @@ export class Sim {
   giveUp(u, t, secs) {
     if (u.avoid && u.avoid !== t && this.time < (u.avoidUntil || 0)) { u.avoid2 = u.avoid; u.avoid2Until = u.avoidUntil; }
     u.avoid = t; u.avoidUntil = this.time + secs;
+    if (u.avoid2 && this.time < (u.avoid2Until || 0)) u.squeeze = this.time + 3; // a third give-up in a row: hemmed in by friends, so slip through them for a moment
   }
   // Nearest enemy worth attacking. Skips `not`, the targets recently given up on, and anything u cannot get to.
   // Neutral creeps are a hero's business: other soldiers pass them by, and a resting hero leaves them alone.
@@ -883,7 +926,7 @@ export class Sim {
       const g = dt / BUILDINGS[b.type].time;
       b.progress += g; b.hp = Math.min(b.max, b.hp + b.max * 0.9 * g);
       if (u.cd <= 0) { u.cd = 0.7; u.swing = 0.35; this.emit('tap', { x: u.x, y: u.y }); }
-      if (b.progress >= 1) { b.done = true; this.emit('built', { s: b.s, building: b.type, x: this.cx(b), y: this.cy(b) }); }
+      if (b.progress >= 1) { b.done = true; this.sides[b.s].built.add(b.type); this.emit('built', { s: b.s, building: b.type, x: this.cx(b), y: this.cy(b) }); }
       return;
     }
     if (u.state !== 'gather') return;
@@ -977,6 +1020,7 @@ export class Sim {
       const a = U[i], b = U[j]; let dx = b.x - a.x, dy = b.y - a.y; const m = a.r + b.r;
       if (dx > m || dx < -m || dy > m || dy < -m) continue;
       if (a.s === b.s && (a.type === 'worker') !== (b.type === 'worker')) continue; // workers slip through
+      if (a.s === b.s && (a.squeeze > this.time || b.squeeze > this.time)) continue; // so does a soldier squeezing past their own ranks (giveUp)
       if (a.s === b.s && a.drill && b.drill && (a.drill === 'fall-in' || b.drill === 'fall-in')) continue; // so does a soldier finding their place in the ranks
       let d = Math.hypot(dx, dy); if (d >= m) continue;
       if (d < 0.01) { dx = 0.01 * ((a.id % 3) - 1 || 1); dy = 0.01; d = 0.014; }

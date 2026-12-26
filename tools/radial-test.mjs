@@ -73,6 +73,17 @@ async function suite(name, opts) {
       assert.match(await page.textContent('#radial .rd-warn'), /Forfeited: Pikemen was chosen/); await shot('2-forge');
       if (!touch) { await page.keyboard.press('Escape'); assert.equal((await info()).open, false, 'Escape closes'); } else await outside();
     });
+    await step('the chapel sells the music hall; wizards stay locked until the hall stands', async () => {
+      await page.evaluate(() => { const g = __strgl.sim; if (!g.standing(0, 'temple')) g.place(0, 'temple', 0, true); else Object.assign(g.standing(0, 'temple'), { done: true, progress: 1 }); });
+      await open(0, 'temple'); const a = await info(); assert.deepEqual(a.opts.map(o => o.split(':')[0]).sort(), ['m2', 'm4']);
+      await press('#radial .rd-opt[data-id="m2"]'); await sleep(250); assert.match(await page.textContent('#radial .rd-state'), /finished minstrels' hall/i); assert.equal((await info()).disabled, true);
+      await shot('2b-temple'); await outside();
+    });
+    await step('musicians and their halls draw and perform on both sides without errors', async () => {
+      await page.evaluate(() => { const g = __strgl.sim; for (const s of [0, 1]) { const h = g.standing(s, 'musichall') || g.place(s, 'musichall', 0, true); Object.assign(h, { done: true, progress: 1 }); const bar = g.standing(s, 'barracks') || g.place(s, 'barracks', 0, true);
+        for (let i = 0; i < 2; i++) { const b = g.spawn(s, 'bard', h); const m = g.spawn(s, 'melee', bar); m.x = b.x + 0.6; m.y = b.y; m.hp = m.max * 0.4; if (s) m.state = 'march'; b.songAt = 0; } } });
+      await frame(0, 'musichall'); await sleep(1400); await shot('2c-bards'); await frame(1, 'musichall'); await sleep(1400); await shot('2d-drummers');
+    });
     await step('enemy rings are read-only', async () => {
       await open(1, 'keep'); const a = await info(); assert.equal(a.confirm, false); assert.match(a.sub, /Enemy town/);
       await press('#radial .rd-opt').catch(() => {}); await sleep(250); assert.equal((await info()).confirm, false); await outside();

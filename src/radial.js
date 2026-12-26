@@ -105,6 +105,7 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
     const rivals = t.group ? Object.keys(GROUPS[t.group].options).filter(o => o !== sel) : [];
     setText(warn, st === 'excluded' ? `Forfeited: ${TECH[lost].name[s]} was chosen. This choice is final for the battle.` : t.group && st !== 'owned' ? `Exclusive choice: taking it forfeits ${rivals.map(o => TECH[o].name[s]).join(' and ')} for the rest of the battle.` : '');
     const missing = t.req.filter(r => !(Array.isArray(r) ? r.some(k => S.tech.has(k)) : S.tech.has(r))).map(r => Array.isArray(r) ? r.map(k => TECH[k].name[s]).join(' or ') : TECH[r].name[s]);
+    if (t.after && !S.built.has(t.after)) missing.push(`a finished ${F.buildings[t.after].toLowerCase()}`);
     const why = st === 'owned' ? 'Researched' : st === 'excluded' ? 'Locked for this battle' : st === 'locked' ? 'Locked: needs ' + missing.join(' + ') : !b.done ? 'Available once the building is finished' : st === 'saving' ? 'Not enough resources yet' : '';
     setText(state, note || why);
     state.className = 'rd-state ' + (note ? 'readonly' : st);

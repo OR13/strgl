@@ -76,7 +76,7 @@ export function drawUnit(p, u, x, y, z, dir, t) {
   const s = u.s, T = TEAM[s], skin = SKIN[s], step = u.drill === 'march' ? 0 : u.id, walk = u.moving ? Math.sin(t * 11 + step) : 0;
   const sw = u.swing > 0 ? Math.sin((1 - u.swing / 0.35) * Math.PI) : 0, bob = u.moving ? Math.abs(walk) * 0.05 : Math.sin(t * 2.5 + u.id) * 0.012;
   // A hero is a soldier in distinctive gear, not an enlarged copy of the rank and file.
-  const big = { worker: 0.95, melee: 1.15, ranged: 1.08, caster: 1.1, wizard: 1.16, pike: 1.15, heavy: 1.15 }[type] * (s && u.type === 'melee' ? 1.08 : 1);
+  const big = { worker: 0.95, melee: 1.15, ranged: 1.08, caster: 1.1, wizard: 1.16, pike: 1.15, heavy: 1.15, bard: 1.06 }[type] * (s && u.type === 'melee' ? 1.08 : 1);
   p.at(x, y + bob, z, dir, big);
   const legs = (c, boot = '#332b2a') => { p.bend(-0.12, 0.3, 0, walk * 0.7).box(0, -0.15, 0, 0.15, 0.3, 0.18, c).box(0,-.25,.055,.17,.1,.28,boot); p.bend(0.12, 0.3, 0, -walk * 0.7).box(0, -0.15, 0, 0.15, 0.3, 0.18, c).box(0,-.25,.055,.17,.1,.28,boot); p.flat(); };
   const head = (y, c = skin) => p.box(0, y, 0.02, 0.3, 0.28, 0.3, c);
@@ -214,6 +214,23 @@ export function drawUnit(p, u, x, y, z, dir, t) {
         p.box(0,.73,0,.52,.11,.34,s?'#8f7b6d':T.trim);
         if(!s)p.box(-.11,.5,.19,.055,.45,.04,T.trim).box(.11,.5,.19,.055,.45,.04,T.trim);
         else p.box(0,.39,.19,.4,.09,.06,'#7c1717').box(-.09,.7,.2,.055,.25,.045,'#d8cfae',0,0,-.5).box(.09,.7,.2,.055,.25,.045,'#d8cfae',0,0,.5);
+      }
+      break;
+    }
+    case 'bard': { // Good: a bard with a feathered cap and a lute; Evil: a drummer with a strapped field drum and two mallets
+      const play = u.sing ? Math.sin(t * 17) : 0;
+      legs(s ? '#3b2f2a' : '#5b4630');
+      p.box(0, 0.5, 0, 0.36, 0.42, 0.26, s ? '#5a2a22' : T.main).box(0, 0.36, 0, 0.38, 0.07, 0.28, T.trim); head(0.84);
+      if (!s) {
+        p.box(0, 0.99, -0.02, 0.4, 0.1, 0.4, '#2f5fa8').box(0, 1.06, 0, 0.26, 0.08, 0.26, '#2f5fa8').box(0.14, 1.16, -0.1, 0.05, 0.3, 0.05, '#f6f4ea', -0.5).box(0,.82,.18,.07,.08,.05,skin);
+        p.put('blob', 0.06, 0.5, 0.22, 0.32, 0.36, 0.12, '#b0793e', 0, 0, -0.5).box(0.06, 0.5, 0.29, 0.1, 0.1, 0.02, '#2a1b12').box(-0.2, 0.74, 0.24, 0.06, 0.4, 0.06, '#6b432a', 0, 0, -0.9); // lute across the body
+        arm(-1, -1.0, skin); p.flat(); arm(1, -0.75 + play * 0.45, skin);
+        if (u.sing) p.flat().glow(0.1, 0.55, 0.34, 0.1 + Math.abs(play) * 0.08, 0.1, 0.05, '#ffe67a');
+      } else {
+        p.box(0, 0.96, 0, 0.34, 0.14, 0.34, IRON).put('cone', -0.18, 1.06, 0, 0.1, 0.22, 0.1, '#d8cfae', 0, 0, 0.5).put('cone', 0.18, 1.06, 0, 0.1, 0.22, 0.1, '#d8cfae', 0, 0, -0.5).glow(0,.87,.18,.16,.035,.025,'#ff6a32');
+        const flex = u.sing ? 1 + Math.abs(play) * 0.12 : 1;
+        p.put('drum', 0, 0.42, 0.26, 0.44 * flex, 0.26, 0.44 * flex, '#7a4e2c', Math.PI / 2).put('drum', 0, 0.42, 0.4, 0.4 * flex, 0.03, 0.4 * flex, '#e3d3a8', Math.PI / 2).box(0, 0.42, 0.26, 0.46, 0.05, 0.3, T.main);
+        for (const j of [-1, 1]) { arm(j, -1.25 - (u.sing ? play * j * 0.5 : 0), skin); p.box(0, -0.3, 0.16, 0.05, 0.05, 0.34, WOOD).box(0, -0.3, 0.34, 0.1, 0.1, 0.1, '#e3d3a8'); p.flat(); }
       }
       break;
     }
@@ -409,6 +426,24 @@ export function drawBuilding(p, b, t, night) {
       p.box(.86, .8, .62, .07, 1.6, .07, WOOD).box(.86, 1.55, .8, .06, .06, .42, WOOD).box(.86, 1.25, .88, .36, .36, .06, TEAM[s].main).box(.86, 1.25, .92, .15, .2, .05, '#f2c84b').box(.96, 1.25, .92, .05, .1, .05, '#f2c84b');
       p.put('drum', .5, .28, .78, .36, .44, .36, '#8a5a30').box(.5, .28, .78, .38, .05, .38, IRON).put('drum', .12, .2, .86, .3, .3, .3, '#7a4e2c', Math.PI / 2);
       p.box(-.55, .2, .86, .7, .06, .2, WOOD).box(-.85, .1, .86, .06, .2, .18, WOOD).box(-.25, .1, .86, .06, .2, .18, WOOD);
+      break;
+    }
+    case 'musichall': { // Good: timber hall with a blue canopied porch and a lute on its peg. Evil: hide-roofed lodge beside a great drum frame.
+      const beat = b.train ? Math.abs(Math.sin(t * 7)) : 0; // an apprentice practises while one is in training
+      if (!s) {
+        p.box(0, .06, 0, 1.95, .12, 1.95, '#8a6a3a').box(0, .6, -.25, 1.6, 1.05, 1.1, WALL[0]); gable(0, 1.1, -.25, 1.85, .75, 1.35, ROOF[0], ROOF2[0]);
+        door(-.4, .31, .42, .6); window_(.35, .65, .31, .26, .26);
+        p.box(-.85, .45, .75, .07, .9, .07, WOOD).box(.85, .45, .75, .07, .9, .07, WOOD).box(0, .93, .6, 1.85, .06, .55, '#2f5fa8').box(0, .88, .88, 1.85, .1, .04, '#f2c84b');
+        p.put('blob', .5, .55, .36, .22, .28, .06, '#b0793e', 0, 0, beat * .2).box(.5, .82, .36, .04, .3, .04, '#6b432a');
+        if (beat) p.glow(.5, .6, .45, .08 + beat * .06, .08, .04, '#ffe67a');
+      } else {
+        p.box(0, .06, 0, 1.95, .12, 1.95, '#3f2c26').put('blob', -.2, .6, -.25, 1.45, 1.15, 1.25, '#5a4238').box(-.2, .82, -.25, 1.5, .08, 1.3, '#8a231c');
+        for (const i of [-.7, -.2, .3]) p.box(i, .75, .38, .06, .9, .06, '#d8cfae', .3);
+        door(-.45, .38, .42, .6);
+        const k = 1 + beat * .08;
+        p.box(.45, .5, .7, .07, 1, .07, WOOD).box(1.0, .5, .7, .07, 1, .07, WOOD).box(.72, .98, .7, .62, .07, .07, WOOD)
+          .put('drum', .72, .55, .7, .46 * k, .24, .46 * k, '#7a4e2c', Math.PI / 2).put('drum', .72, .55, .83, .42 * k, .02, .42 * k, '#e3d3a8', Math.PI / 2);
+      }
       break;
     }
     case 'lodge': { // the entrance is on the south face of the west half, above the doorstep cell (BUILDINGS.lodge.door)

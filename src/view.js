@@ -181,6 +181,11 @@ export class View {
       case 'meal': this.burst(e.first ? 9 : 3, e.x, 1.25, e.y, 1.1, { c: e.first ? '#fcc84a' : '#f6e7b0', life: 0.5, size: 0.07 }); break;
       case 'level': hot(1); this.burst(18, e.x, 0.4, e.y, 2, { c: '#ffe67a', k: 'glow', g: -3, life: 1 }); this.light(e.x, 1.6, e.y, '#ffe67a', 30, 0.8); break;
       case 'thud': this.burst(3, e.x, 0.7, e.y, 1.2, { c: '#e3c877', life: 0.35, size: 0.08 }); break;
+      case 'tune': this.burst(4, e.x, 1.1, e.y, 0.5, { c: e.kind === 'beat' ? '#ff7a4a' : '#ffe67a', k: 'glow', g: -1, life: 0.8, size: 0.08 }); break; // a musician strikes up
+      case 'perform': // refrain: a gold arc to each healed soldier; beat: a low dust ring and a red footfall on each quickened marcher
+        if (e.kind === 'beat') { this.burst(14, e.x, 0.1, e.y, 2.4, { c: '#8a6a50', g: 2, life: 0.5, size: 0.14 }); for (const [x, y] of e.to) this.burst(4, x, 0.15, y, 0.7, { c: '#ff5a2a', k: 'glow', g: 4, life: 0.45, size: 0.08 }); }
+        else for (const [x, y] of e.to) { for (let i = 1; i <= 5; i++) { const f = i / 6; this.bit({ x: e.x + (x - e.x) * f, y: 1 + Math.sin(f * Math.PI) * 0.9, z: e.y + (y - e.y) * f, life: 0.5, c: '#ffe67a', k: 'glow', size: 0.09 }); } this.burst(5, x, 0.9, y, 0.6, { c: '#ffe67a', k: 'glow', g: -2, life: 0.6, size: 0.08 }); }
+        break;
       case 'drill': for (let i = 0; i < 4; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.4, y: 1.3 + i * 0.12, z: e.y + 0.2, vy: 1.1, life: 0.6, c: e.unit === 'wizard' ? '#ff9a3a' : '#fff0a0', k: 'glow', size: 0.08 }); break;
       case 'chop': this.burst(2, e.x, 0.8, e.y, 1.5, { c: e.gold ? '#fcc84a' : '#cba56b', life: 0.4, size: 0.08 }); break;
       case 'timber': this.burst(12, e.x, 1, e.y, 1.8, { c: '#6fa548', life: 0.8 }); this.plant(); break;

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Sim, SOLDIERS } from '../src/sim.js';
 const Sim0 = Sim;
-import { GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
+import { MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
 import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
@@ -29,6 +29,9 @@ const tests = {
     assert.equal(g.buyTech(0,'a1'),false);
     S.gems=0; assert.equal(g.buyTech(0,'h1'),false);
     for(const k of RESOURCES) S[k]=1e4;
+    for(let pass=0;pass<3;pass++) for(const id of TECH_IDS) if(g.techState(0,id)==='ready') assert.ok(g.buyTech(0,id));
+    assert.equal(g.techState(0,'m2'),'locked','wizards wait for a finished music hall');assert.equal(g.buyTech(0,'m2'),false);
+    S.built.add('musichall'); // the hall finished once: the wizard line opens, and stays open if it falls
     for(let pass=0;pass<3;pass++) for(const id of TECH_IDS) if(g.techState(0,id)==='ready') assert.ok(g.buyTech(0,id));
     assert.equal(S.tech.size,TECH_IDS.length-1,'everything but the forfeited field arm');
   },
@@ -339,7 +342,7 @@ const tests = {
   },
   'research shares buildings instead of duplicating them'(){
     // Forge serves three upgrades, armory and guild two each: learning them all still asks for one of each.
-    const g=new Sim({seed:2,human:0}),S=g.sides[0];for(const k of RESOURCES)S[k]=1e5;
+    const g=new Sim({seed:2,human:0}),S=g.sides[0];for(const k of RESOURCES)S[k]=1e5;S.built.add('musichall');
     for(let pass=0;pass<3;pass++)for(const id of TECH_IDS)if(g.techState(0,id)==='ready')assert.ok(g.buyTech(0,id));
     for(let i=0;i<200*20;i++){g.step();g.events.length=0;S.gold=S.wood=1e5;}
     assert.ok(S.tech.has('a3')&&!S.tech.has('h2'),'cavalry, bought first, forfeits pikes');
@@ -394,7 +397,7 @@ const tests = {
   },
   'the army cap and the workforce reserve hold, heroes and workers stay recruitable'(){
     assert.equal(RULES.armyCap,14);assert.deepEqual(WORKFORCE,{target:10,min:6,waveShare:.2,waveMax:2,perSoldiers:3});
-    assert.deepEqual(ARMY_CAPS,{melee:4,pike:3,ranged:3,caster:2,wizard:2,heavy:2});assert.deepEqual(Object.keys(ARMY_CAPS),SOLDIERS);
+    assert.deepEqual(ARMY_CAPS,{melee:4,pike:3,ranged:3,caster:2,wizard:2,heavy:2,bard:2});assert.deepEqual(Object.keys(ARMY_CAPS),SOLDIERS);
     assert.ok(Object.values(ARMY_CAPS).reduce((a,b)=>a+b)>RULES.armyCap,'caps leave a choice');for(const t of SOLDIERS)assert.ok(ARMY_CAPS[t]*3<RULES.armyCap,t+' could fill a third of the army');
     const g=new Sim({seed:1,human:0}),S=g.sides[0];g.waveAt=1e9;S.think=1e9;g.sides[1].think=1e9;
     for(let i=1;i<8;i++)g.place(0,'farm',i,true);const b=g.place(0,'barracks',0,true),K=S.keep;for(const k of RESOURCES)S[k]=1e6;
@@ -417,7 +420,7 @@ const tests = {
     // Research that forbids a class (the roleAllowed() hook) frees its place and stops it training.
     g.roleAllowed=(s,t)=>t!=='heavy';assert.equal(g.roleOpen(0,'heavy'),false);assert.equal(g.armyBlock(0,'melee'),null);assert.equal(g.recruit(0,st,'heavy'),false);delete g.roleAllowed;
     // Cavalry are one body (two beds) and fill the army.
-    assert.ok(train(st,'heavy'));const c0=g.census(0);assert.equal(c0.army,14);assert.equal(c0.roles.heavy,1);assert.deepEqual(c0.roles,{melee:3,pike:3,ranged:3,caster:2,wizard:2,heavy:1});
+    assert.ok(train(st,'heavy'));const c0=g.census(0);assert.equal(c0.army,14);assert.equal(c0.roles.heavy,1);assert.deepEqual(c0.roles,{melee:3,pike:3,ranged:3,caster:2,wizard:2,heavy:1,bard:0});
     for(const [bld,t] of [[b,'melee'],[st,'heavy']]){assert.equal(g.armyBlock(0,t),'army full');assert.equal(g.recruit(0,bld,t),false);}
     // Workers count every one of them, marching or in training, against their own cap; a full army does not stop them.
     for(let i=0;i<3;i++)assert.ok(train(K,'worker'));assert.equal(g.census(0).workers,9);g.units.find(u=>u.s===0&&u.type==='worker').state='march';
@@ -489,7 +492,7 @@ const tests = {
   },
   'real matches: every soldier was paid for at the current price, armies stay under the cap, towns keep their workers'(){
     for(const seed of [4,9]){
-      const g=new Sim({seed}),orig=g.recruit.bind(g),started=[0,0],hands=[0,0],seen=new Set(),soldiers=[0,0],pcts=[100,100],waves=[0,0],followers=[0,0],workerPaid=[0,0];let peak=0,topPct=100;
+      const g=new Sim({seed}),orig=g.recruit.bind(g),started=[0,0],hands=[0,0],seen=new Set(),soldiers=[0,0],pcts=[100,100],waves=[0,0],followers=[0,0],workerPaid=[0,0];let peak=0,topPct=100,fallen=0;
       g.recruit=(s,b,type)=>{const S=g.sides[s],c=g.unitCost(s,type),before=RESOURCES.map(k=>S[k]),r0=S.recruited,ok=orig(s,b,type);
         RESOURCES.forEach((k,i)=>assert.ok(Math.abs(before[i]-S[k]-(ok?c[k]:0))<1e-9,'debit differs from the price'));
         if(ok){if(type==='worker'){hands[s]++;assert.equal(c.gold,UNITS.worker.gold);assert.equal(c.grain,UNITS.worker.grain);assert.equal(S.recruited,r0);workerPaid[s]+=c.gold;}
@@ -498,7 +501,7 @@ const tests = {
         return ok;};
       for(let i=0;i<700*20&&g.winner<0;i++){
         g.step();
-        for(const e of g.events)if(e.type==='wave'){waves[e.s]++;followers[e.s]+=e.workers;assert.ok(e.workers>=0&&e.workers<=WORKFORCE.waveMax&&e.workers<=Math.floor(e.n/WORKFORCE.perSoldiers));if(e.workers)assert.ok(g.census(e.s).town>=WORKFORCE.min,'a wave emptied the town');}
+        for(const e of g.events)if(e.type==='death'&&e.unit==='worker'&&e.s<2)fallen++;else if(e.type==='wave'){waves[e.s]++;followers[e.s]+=e.workers;assert.ok(e.workers>=0&&e.workers<=WORKFORCE.waveMax&&e.workers<=Math.floor(e.n/WORKFORCE.perSoldiers));if(e.workers)assert.ok(g.census(e.s).town>=WORKFORCE.min,'a wave emptied the town');}
         g.events.length=0;
         for(const u of g.units)if(u.s<2&&u.type!=='worker'&&!seen.has(u.id)){seen.add(u.id);soldiers[u.s]++;}
         if(i%10)continue;
@@ -506,7 +509,7 @@ const tests = {
           assert.equal(S.recruited,started[S.s]);for(const k of RESOURCES)assert.ok(S[k]>=-1e-6&&Number.isFinite(S[k]));assert.ok(c.food<=c.cap+3,'population over its housing');}
       }
       for(const s of [0,1]){assert.ok(soldiers[s]<=started[s],'side '+s+': '+soldiers[s]+' soldiers from '+started[s]+' paid recruitments');assert.ok(soldiers[s]>=started[s]-8);assert.ok(started[s]>12,'too few recruits to judge: '+started[s]);assert.ok(waves[s]>=3);}
-      assert.ok(peak>=8,'armies never formed: '+peak);assert.ok(topPct>=130,'prices never rose: '+topPct);assert.ok(followers[0]+followers[1]>=4,'workers never marched');assert.ok(hands[0]+hands[1]>=12+followers[0]+followers[1]-8,'lost workers were not replaced');
+      assert.ok(peak>=8,'armies never formed: '+peak);assert.ok(topPct>=130,'prices never rose: '+topPct);assert.ok(followers[0]+followers[1]>=4,'workers never marched');assert.ok(hands[0]+hands[1]>=12+fallen-8,`lost workers were not replaced: ${hands} hired for ${fallen} fallen`); // every worker killed, on campaign or at home
     }
   },
   'a few workers march with each wave: a small share, never the builders, never below the minimum workforce'(){
@@ -1025,7 +1028,7 @@ const tests = {
     const c=[TECH.m1.cost,BUILDINGS.temple,UNITS.caster],sum=k=>c.reduce((n,x)=>n+(x[k]||0),0);
     assert.ok(sum('gold')<=RULES.startGold*.5&&sum('wood')<=RULES.startWood*.5&&sum('gems')===0,'chapel, its research and the first healer cost no more than half the starting purse');
     assert.ok(TECH.m1.cost.gold<TECH.h2.cost.gold&&TECH.h2.cost.gold<TECH.a3.cost.gold,'magic first, pikes cheap, cavalry dear');
-    assert.ok(TECH.m2.req.includes('m1'),'wizards come after the chapel');
+    assert.ok(TECH.m4.req.includes('m1')&&TECH.m2.req.includes('m4')&&TECH.m2.after==='musichall','chapel, then the music hall, then wizards');
     assert.deepEqual(FACTIONS.map(f=>f.units.caster),['Cleric','Necromancer']);
   },
   'AI towns commit to exactly one field arm, never field the other, and answer enemy cavalry with pikes'() {
@@ -1040,6 +1043,50 @@ const tests = {
     assert.ok(picks.size===2,'across battles both arms are chosen: '+[...picks]);
     const g=new Sim({seed:3});g.sides[0].tech.add('a1');g.sides[0].tech.add('a3');assert.equal(g.aiPick(1,'field'),'h2','no pikes against cavalry');
     g.sides[1].tech.add('a3');assert.equal(g.aiPick(1,'field'),'a3','an owned choice is final');
+  },
+  'the bard\'s refrain heals the most wounded nearby soldiers after a wind-up; never heroes, workers, foes or creeps'() {
+    const g=new Sim({seed:6,human:0});g.waveAt=1e9;const hall=g.place(0,'musichall',0,true),bar=g.place(0,'barracks',0,true),bard=g.spawn(0,'bard',hall);
+    assert.ok(bard);for(const u of g.units)if(u.s===2){u.x=bard.x+.8;u.y=bard.y;} // a creep right beside the bard
+    const at=(u,dx)=>{u.x=bard.x+dx;u.y=bard.y;return u;},mk=(type,dx,s=0,b=bar)=>at(g.spawn(s,type,b),dx);
+    const sw=[.5,1,1.5,2].map(dx=>mk('melee',dx)),far=mk('melee',MUSIC.range+1),worker=mk('worker',.3,0,g.sides[0].keep),foe=mk('melee',.6,1,g.place(1,'barracks',0,true));
+    for(const [u,f] of [[sw[0],.9],[sw[1],.3],[sw[2],.5],[sw[3],.2],[far,.1],[worker,.2],[foe,.2]])u.hp=u.max*f;
+    const creeps=g.units.filter(u=>u.s===2).map(u=>[u,u.hp]),hp=()=>g.units.map(u=>u.hp);
+    bard.songAt=0;assert.ok(g.perform(bard),'struck up');const h0=hp();
+    g.time+=MUSIC.windup*.5;assert.ok(g.perform(bard));assert.deepEqual(hp(),h0,'healed before the wind-up was over');
+    g.time+=MUSIC.windup;assert.equal(g.perform(bard),false);
+    assert.deepEqual([sw[3],sw[1],sw[2]].map(u=>+(u.hp-u.max*[.2,.3,.5][[sw[3],sw[1],sw[2]].indexOf(u)]).toFixed(6)),[MUSIC.heal,MUSIC.heal,MUSIC.heal],'the three most wounded');
+    assert.equal(sw[0].hp,sw[0].max*.9,'only three per refrain');assert.equal(far.hp,far.max*.1,'out of earshot');assert.equal(worker.hp,worker.max*.2);assert.equal(foe.hp,foe.max*.2);
+    for(const [c,h] of creeps)assert.equal(c.hp,h,'a creep was touched');
+    // A second bard right away: the three just healed are on their lock, so its refrain reaches the fourth.
+    const other=g.spawn(0,'bard',hall);other.x=bard.x;other.y=bard.y;other.songAt=0;assert.ok(g.perform(other));g.time+=MUSIC.windup;g.perform(other);
+    assert.equal(sw[0].hp,sw[0].max*.9+MUSIC.heal,'the next bard reaches the soldier left out');assert.equal(sw[3].hp,sw[3].max*.2+MUSIC.heal,'healed twice inside one lock');other.hp=0;g.reap();
+    const h1=hp();g.time+=MUSIC.rest[0]-.1-MUSIC.windup;assert.equal(g.perform(bard),false,'rested too briefly');assert.deepEqual(hp(),h1);
+    g.time+=.2;sw[0].hp=10;assert.ok(g.perform(bard),'rested: plays again');
+    // On the field a bard never takes a target or swings, and a bard killed during the wind-up heals nobody.
+    for(let i=0;i<20*20;i++){g.step();g.events.length=0;assert.equal(bard.target,null);}
+    const b2=g.spawn(0,'bard',hall);b2.x=sw[0].x;b2.y=sw[0].y;sw[0].hp=10;sw[0].cheer=0;b2.songAt=0;assert.ok(g.perform(b2));b2.hp=0;g.reap();const h2=sw[0].hp;for(let i=0;i<40;i++){g.step();g.events.length=0;}assert.ok(sw[0].hp-h2<5,'a fallen bard finished the song');
+  },
+  'the drummer\'s beat quickens nearby marchers for a while, once per lock, and harms nobody'() {
+    const g=new Sim({seed:6,human:1});g.waveAt=1e9;const hall=g.place(1,'musichall',0,true),bar=g.place(1,'barracks',0,true),dr=g.spawn(1,'bard',hall);
+    const m=[0,1,2,3].map(i=>{const u=g.spawn(1,'melee',bar);u.x=dr.x+.4*(i+1);u.y=dr.y;u.state='march';return u;}),idle=g.spawn(1,'melee',bar);idle.x=dr.x;idle.y=dr.y+.3;idle.state='guard';
+    const base=g.speed(m[0]);dr.songAt=0;dr.state='guard';assert.ok(g.perform(dr));g.time+=MUSIC.windup;g.perform(dr);
+    assert.deepEqual(m.map(u=>+(g.speed(u)/base).toFixed(3)),[MUSIC.haste,MUSIC.haste,MUSIC.haste,1],'the three nearest marchers');assert.equal(g.speed(idle),UNITS.melee.speed,'a soldier at rest is not quickened');
+    g.time+=MUSIC.hasteFor+.01;assert.equal(g.speed(m[0]),base,'the beat wears off');
+    const d2=g.spawn(1,'bard',hall);d2.x=dr.x;d2.y=dr.y;d2.songAt=0;g.time-=MUSIC.hasteFor; // a second drummer, while the first beat still holds
+    assert.ok(g.perform(d2));g.time+=MUSIC.windup;g.perform(d2);assert.equal(g.speed(m[3]),base*MUSIC.haste,'the second drummer finds the one left out');
+    g.time+=MUSIC.hasteFor+.01;assert.ok(g.time<m[0].cheer,'still on its lock');d2.songAt=0;assert.equal(g.perform(d2),false,'nobody left to quicken: no performance');
+    assert.equal(UNITS.bard.dmg,0);assert.equal(UNITS.bard.siege,0);
+  },
+  'music hall: researched at the chapel, paid and built, one per town, trains musicians, and gates the wizards for good'() {
+    assert.equal(TECH.m4.at,'temple');assert.equal(TECH.m4.building,'musichall');assert.ok(unique('musichall'));assert.deepEqual(FACTIONS.map(f=>[f.units.bard,f.buildings.musichall,f.units.wizard]),[['Bard',"Minstrels' hall",'Wizard'],['Drummer','War drum lodge','Warlock']]);
+    const g=new Sim({seed:8,human:0}),S=g.sides[0];for(const k of RESOURCES)S[k]=1e4;
+    assert.ok(g.buyTech(0,'m1'));assert.equal(g.techState(0,'m2'),'locked');assert.ok(g.buyTech(0,'m4'));assert.equal(g.techState(0,'m2'),'locked','the research alone is not enough: the hall must stand finished');
+    let hall=null;for(let i=0;i<120*20&&!(hall&&hall.done);i++){g.step();g.events.length=0;S.gold=S.wood=1e4;hall=g.standing(0,'musichall');}
+    assert.ok(hall&&hall.done,'the town never raised its hall');assert.equal(g.techState(0,'m2'),'ready');assert.equal(g.build(0,'musichall'),null,'a second hall');
+    hall.hp=0;g.reap();assert.equal(g.techState(0,'m2'),'ready','losing the hall keeps the wizard line open');
+    const g2=new Sim({seed:8});for(const X of g2.sides){for(const k of RESOURCES)X[k]=1e4;for(const id of allTech(X.s))X.tech.add(id);}
+    for(let i=0;i<300*20;i++){g2.step();g2.events.length=0;for(const X of g2.sides)assert.ok(g2.units.filter(u=>u.s===X.s&&u.type==='bard').length<=2,'more than two musicians');}
+    for(const X of g2.sides)assert.ok(g2.units.some(u=>u.s===X.s&&u.type==='bard')||g2.sides[X.s].recruited>0,'side '+X.s+' trained no musician');
   },
   'matches end'() { for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), 1800).winner >= 0); },
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {
