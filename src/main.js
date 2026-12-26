@@ -2,7 +2,7 @@ import { Sim } from './sim.js';
 import { View } from './view.js';
 import { TECH, HOTKEYS, FACTIONS, RULES, HEROES, UPGRADES } from './data.js';
 import { makeRadial } from './radial.js';
-import { W, H } from './map.js';
+import { W, H, REAR } from './map.js';
 import { mountHud, updateHud, mountPowers, powers } from './hud.js';
 import { makeGuide } from './guide.js';
 import { menuPages } from './menu.js';
@@ -91,7 +91,7 @@ function start(side, restart = false) {
 // Open on the player's own town; on a narrow (portrait) screen slide toward the keep so it is on screen to tap.
 function frameSide(side, snap) {
   const k = side >= 0 && sim.sides[side].keep, kx = k && k.x + k.w / 2, reach = Math.max(0, view.zoom * view.lw / view.lh / 2 - 3.2);
-  view.aim(k ? Math.max(kx - reach, Math.min(kx + reach, side ? W - 12 : 12)) : W / 2, H / 2, snap);
+  view.aim(k ? Math.max(kx - reach, Math.min(kx + reach, side ? W - REAR - 12 : REAR + 12)) : W / 2, H / 2, snap);
 }
 // Taking over (or handing back) a side of the battle already on the field: the same Sim instance, clock, seed, towns,
 // research, armies and economy rates (fixed when the match began; a switch grants nothing and rebalances nothing).

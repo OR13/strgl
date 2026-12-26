@@ -8,7 +8,9 @@ import { BUILDINGS } from './data.js';
 //
 // Each town keeps its own bank's frame: its clearing, keep, forecourt and lots are drawn in a 37-row band (TY .. TY +
 // TH) centred on the valley, exactly the frame the town rules were tuned on, and moved onto the map afterwards.
-export const W = 144, H = 87, MID = W / 2;
+export const REAR = 8; // extra playable columns outside each town’s original frame
+const valleyWidth = 144;
+export const W = valleyWidth + 2 * REAR, H = 87, MID = W / 2;
 export const OPEN = 0, WATER = 1, TREE = 2, ROCK = 3;
 export const TH = 37, TY = (H - TH) / 2; // the town band: rows TY .. TY + TH - 1 (TY = 25)
 
@@ -21,7 +23,8 @@ export function rng(seed) {
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
 export const COURT = { depth: 13.5, half: 3.2 }; // the forecourt: open ground from the keep's gate toward the battlefield
-export const TOWN = { edge: 28, apron: 2 }; // buildings stand west of x = edge (Good's frame); a door keeps this many cells clear before it
+const townWidth = 28;
+export const TOWN = { edge: REAR + townWidth, apron: 2 }; // buildings stand west of x = edge (Good's frame); a door keeps this many cells clear before it
 
 // Reserve whole tiles at the fractional boundary of the drill square.
 function* reserveCells({ face, axis, dir }) {
@@ -120,16 +123,16 @@ export const DUEL_STANDS = [-1, 1].map(side => ({ x: ISLE.x + side * standOffset
 export const standEdge = (x, y) => Math.hypot(Math.abs(x - ISLE.x) - standOffset, y - ISLE.y) - DUEL_STANDS[0].radius;
 
 // ---------- the roads ----------
-const E = x => W - x; // measured from the east edge, where Evil's town stands
+const west = x => REAR + x, east = x => W - west(x);
 const spin = pts => pts.map(([x, y]) => [W - x, H - y]);
 // Good's view of the lanes, west to east. Near each town the roads keep the courses the town rules were tuned on; out
 // in the valley the high road climbs toward the mountains and the low road toward the shore, and each crosses the river
 // level, on its own bridge.
 export const YT = 17.5; // the high road's crossing; the low road crosses at H - YT
-const mouth = [20.5, H / 2], eastMouth = [E(mouth[0]), mouth[1]];
+const mouth = [west(20.5), H / 2], eastMouth = [W - mouth[0], mouth[1]];
 const crossW = riverX(YT) - bankHalf(YT) - 3, crossE = riverX(YT) + bankHalf(YT) + 3;
-const top = [mouth, [27, TY + 5.5], [33, TY + 5.9], [40, TY + 0.4], [48, 21], [crossW, YT], [crossE, YT], [E(48), 21.4], [E(40), TY + 0.9], [E(33), TY + 6.08], [E(27), TY + 6.5], eastMouth];
-const middle = [mouth, [29, H / 2], [41, H / 2 - 1.2], [49, H / 2], [E(49), H / 2], [E(41), H / 2 + 1.2], [E(29), H / 2], eastMouth];
+const top = [mouth, [west(27), TY + 5.5], [west(33), TY + 5.9], [west(40), TY + 0.4], [west(48), 21], [crossW, YT], [crossE, YT], [east(48), 21.4], [east(40), TY + 0.9], [east(33), TY + 6.08], [east(27), TY + 6.5], eastMouth];
+const middle = [mouth, [west(29), H / 2], [west(41), H / 2 - 1.2], [west(49), H / 2], [east(49), H / 2], [east(41), H / 2 + 1.2], [east(29), H / 2], eastMouth];
 export const LANES = [top, middle, spin(top).reverse()];
 // The bridges, west to east, north to south: [x, y, span, lane]. span: the open water the deck must cross.
 const midIn = isleHalf(H / 2), midOut = bankHalf(H / 2);
@@ -144,7 +147,7 @@ export const BRIDGES = [
 const SLOTS = { keep: 1, barracks: 1, stable: 1, temple: 1, pikehall: 1, range: 1, academy: 1, mill: 1, forge: 1, armory: 1, guild: 1, tavern: 1, lodge: 1, musichall: 1, bakery: 1, orchard: 1, market: 1, fishery: 1, farm: 8, tower: 6 };
 export const PLOTS = Object.fromEntries(Object.entries(SLOTS).map(([t, n]) => [t, Array.from({ length: n }, (_, i) => i)]));
 // Neutral camps stand in the wild forest between each town and the river; Evil's are Good's turned half a circle.
-export const CAMPS = [{ x: 46, y: TY + 11.5, type: 'bandit' }, { x: 46, y: TY + 24.5, type: 'troll' }];
+export const CAMPS = [{ x: west(46), y: TY + 11.5, type: 'bandit' }, { x: west(46), y: TY + 24.5, type: 'troll' }];
 CAMPS.push(...CAMPS.map(c => ({ x: W - c.x, y: H - c.y, type: c.type })));
 
 export function distToLane(x, y) {
@@ -174,9 +177,9 @@ export function makeTerrain(seed) {
   const ridge = x => {
     const X = x < MID ? x : W - x;
     let foot = TY - 2.6; // behind the towns
-    if (X > 30) foot = Math.min(foot, highRoadY(X) - 5); // following the high road at a safe distance
+    if (X > west(30)) foot = Math.min(foot, highRoadY(X) - 5); // following the high road at a safe distance
     foot = Math.min(foot, YT - 5.5 + Math.max(0, MID - 10 - X) * 0.35); // drawn back where the river leaves its gorge
-    return foot + 0.85 * Math.sin(X * 0.43 + p[0]) + 0.55 * Math.sin(X * 1.13 + p[1]) - 0.8;
+    return foot + 0.85 * Math.sin((X - REAR) * 0.43 + p[0]) + 0.55 * Math.sin((X - REAR) * 1.13 + p[1]) - 0.8;
   };
   // The shoreline: an irregular sweep of beach, drawn in round the river's mouth into a small bay.
   const shoreY = x => {
@@ -208,8 +211,10 @@ const sideSeed = (seed, s) => s ? seed * 7 + 30011 : seed;
 function townShape(seed) {
   const r = rng(seed * 2671 + 5), p1 = r() * 6.283, p2 = r() * 6.283, p3 = r() * 6.283, cy = TH / 2 + (r() - 0.5) * 2, ry = 18.8 + r() * 1.0;
   return (x, y) => {
+    // Let the outermost meadow taper gently into the surrounding woods.
+    if (x < 0) x *= 0.6;
     const dx = Math.abs(x - 11) / 20, dy = Math.abs(y - cy) / ry, a = Math.atan2(y - cy, x - 10), k = 1 + 0.07 * Math.sin(a * 3 + p1) + 0.05 * Math.sin(a * 5 + p2) + 0.035 * Math.sin(a * 9 + p3);
-    return x < TOWN.edge + 0.5 && dx * dx * dx + dy * dy * dy < k * k * k; // squarer than an oval: the corners are farmland
+    return x < townWidth + 0.5 && dx * dx * dx + dy * dy * dy < k * k * k; // squarer than an oval: the corners are farmland
   };
 }
 
@@ -222,7 +227,7 @@ function makeTownLayout(seed) {
   const out = [], inBand = (x, y) => x >= 0 && y >= 0 && x < W && y < TH;
   for (const s of [0, 1]) {
     const town = townShape(sideSeed(seed, s)), G = new Uint8Array(W * TH), LD = new Float32Array(W * TH); // open ground and distance to a road, in the band frame
-    for (let y = 0; y < TH; y++) for (let x = 0; x < TOWN.edge + 3; x++) { const d = LD[idx(x, y)] = distToLane(x + 0.5, y + 0.5 + TY); G[idx(x, y)] = d < 2.1 || town(x + 0.5, y + 0.5) ? 1 : 0; }
+    for (let y = 0; y < TH; y++) for (let x = 0; x < townWidth + 3; x++) { const d = LD[idx(x, y)] = distToLane(west(x) + 0.5, y + 0.5 + TY); G[idx(x, y)] = d < 2.1 || town(x + 0.5, y + 0.5) ? 1 : 0; }
     const ground = (x, y) => inBand(x, y) && G[idx(x, y)] === 1;
     let layout;
     for (let attempt = 0; attempt < 256 && !layout; attempt++) {
@@ -231,10 +236,12 @@ function makeTownLayout(seed) {
     }
     if (!layout) throw new Error('no town layout for seed ' + seed + ' side ' + s);
     // From the band onto the map, still in Good's orientation.
-    const down = i => i + TY * W;
-    for (const t in layout.plots) layout.plots[t] = layout.plots[t].map(([x, y]) => [x, y + TY]);
-    layout.mine = [layout.mine[0], layout.mine[1] + TY]; layout.axis += TY;
-    layout.groves = layout.groves.map(down); layout.streets = layout.streets.map(down);
+    // Open the old forest margin behind the keep onto the rear meadow.
+    layout.groves = layout.groves.filter(i => i % W > 2 || Math.abs(Math.floor(i / W) + 0.5 - layout.axis) > 3);
+    const toMapCell = i => i + TY * W + REAR;
+    for (const t in layout.plots) layout.plots[t] = layout.plots[t].map(([x, y]) => [west(x), y + TY]);
+    layout.mine = [west(layout.mine[0]), layout.mine[1] + TY]; layout.axis += TY; layout.face += REAR;
+    layout.groves = layout.groves.map(toMapCell); layout.streets = layout.streets.map(toMapCell);
     out.push(layout);
   }
   const [A, B] = out, turn = ([x, y], w, h) => [W - x - w, H - y - h], dim = t => BUILDINGS[t];
@@ -269,7 +276,7 @@ function tryLayout(r, ground, LD, south, otherColumn) {
     for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (occ[idx(x + i, y + j)] || LD[idx(x + i, y + j)] < lane) return false;
     if (w > 1) for (const [ax, ay] of apron(x, y, w, h)) if (!ground(ax, ay) || occ[idx(ax, ay)] === 1 || occ[idx(ax, ay)] === 3) return false;
     for (let j = -gap; j < h + gap; j++) for (let i = -gap; i < w + gap; i++) if (inside(x + i, y + j) && occ[idx(x + i, y + j)] === 1) return false;
-    for (const c of CAMPS) if (Math.hypot(c.x - x - w / 2, c.y - TY - y - h / 2) < 5) return false;
+    for (const c of CAMPS) if (Math.hypot(c.x - west(x) - w / 2, c.y - TY - y - h / 2) < 5) return false;
     return true;
   };
   // Best-scoring usable footprint; the dice in the score are what make each town different. The score is given the
@@ -278,7 +285,7 @@ function tryLayout(r, ground, LD, south, otherColumn) {
     const d = dim(type);
     for (let g = gap; g >= 1; g--) {
       let best = null, bs = -1e9;
-      for (let y = 1; y < H - d.h; y++) for (let x = 1; x + d.w <= TOWN.edge; x++) if (fits(x, y, d.w, d.h, g, 2)) {
+      for (let y = 1; y < H - d.h; y++) for (let x = 1; x + d.w <= townWidth; x++) if (fits(x, y, d.w, d.h, g, 2)) {
         if (offCourt(x + d.w/2, y + d.h/2) < 2.8 || edge(x + d.w/2, y + d.h/2) > 6) continue;
         const v = score(x + d.w / 2, y + d.h / 2) + r() * 3; if (v > bs) { bs = v; best = [x, y]; }
       }
@@ -288,7 +295,7 @@ function tryLayout(r, ground, LD, south, otherColumn) {
   };
   const near = (x, y, px, py, lo, hi) => { const d = Math.hypot(x - px, y - py); return d < lo ? d - lo : d > hi ? hi - d : 0; }; // 0 inside the band, falling off outside
   // Steps (4-way) from the cells `from` picks, over the cells `pass` allows, within the town's own width.
-  const X = TOWN.edge + 3, steps = (from, pass) => {
+  const X = townWidth + 3, steps = (from, pass) => {
     const D = new Float32Array(W * H).fill(1e9), q = [];
     for (let y = 0; y < H; y++) for (let x = 0; x < X; x++) if (from(x, y)) { D[idx(x, y)] = 0; q.push(idx(x, y)); }
     for (let h = 0; h < q.length; h++) { const i = q[h], x = i % W, y = (i / W) | 0; for (let k = 0; k < 4; k++) { const nx = x + DIRS8[k][0], ny = y + DIRS8[k][1], j = idx(nx, ny); if (nx >= 0 && ny >= 0 && nx < X && ny < H && D[j] > D[i] + 1 && pass(nx, ny)) { D[j] = D[i] + 1; q.push(j); } } }
@@ -325,11 +332,11 @@ function tryLayout(r, ground, LD, south, otherColumn) {
     for (const dx of [-1,1]) {
       const frontage = south ? row : row + (dx < 0 ? 1 : 0);
       if (!paving.has(idx(avenue,frontage))) continue;
-      for (let x = avenue+dx; x >= column && x < TOWN.edge; x += dx) {
+      for (let x = avenue+dx; x >= column && x < townWidth; x += dx) {
         if (!pave(x,frontage)) break;
       }
     }
-    for (let x = column; x < TOWN.edge; x += 4) lots.push({x,row: !south && x < avenue ? row+1 : row});
+    for (let x = column; x < townWidth; x += 4) lots.push({x,row: !south && x < avenue ? row+1 : row});
   }
   for (let i = lots.length-1; i > 0; i--) {
     const j = Math.floor(r()*(i+1));
@@ -343,9 +350,9 @@ function tryLayout(r, ground, LD, south, otherColumn) {
       if (!south && !['mine','tower'].includes(type)) {
         const offset = (row + x + type.length) % 2 ? 1 : -1;
         const sx = x + offset;
-        if (sx >= 1 && sx+w <= TOWN.edge && frontageClear(sx) && fits(sx,y,w,h,1,lane)) return put(type,sx,y);
+        if (sx >= 1 && sx+w <= townWidth && frontageClear(sx) && fits(sx,y,w,h,1,lane)) return put(type,sx,y);
       }
-      if ((!south && !frontageClear(x)) || x+w > TOWN.edge || !paving.has(idx(x+(w>>1),row))) continue;
+      if ((!south && !frontageClear(x)) || x+w > townWidth || !paving.has(idx(x+(w>>1),row))) continue;
       if (fits(x,y,w,h,1,lane)) return put(type,x,y);
     }
     return null;
@@ -353,7 +360,7 @@ function tryLayout(r, ground, LD, south, otherColumn) {
   const forward = [...lots].sort((a,b) => b.x-a.x || Math.abs(a.row-axis)-Math.abs(b.row-axis));
   plots.tower = [];
   for (let i=0; i<SLOTS.tower; i++) {
-    const candidates = forward.filter(p => (i ? p.x <= plots.tower[i-1].x : p.x >= TOWN.edge - 5) &&
+    const candidates = forward.filter(p => (i ? p.x <= plots.tower[i-1].x : p.x >= townWidth - 5) &&
       (i >= 2 || Math.hypot(p.x + .5 - face - COURT.depth, p.row + (south ? -.5 : 1.5) - axis) < 11.5));
     const tower = lot('tower',candidates,1.8);
     if (!tower) return null;
@@ -408,7 +415,7 @@ function tryLayout(r, ground, LD, south, otherColumn) {
   }
   // Leave forest on unused town margins. Keep the street around each footprint
   // and its full doorstep open, including where a margin reaches a copse.
-  for (let y = 0; y < H; y++) for (let x = 0; x < TOWN.edge; x++) {
+  for (let y = 0; y < H; y++) for (let x = 0; x < townWidth; x++) {
     if (x > 2 && y > 4 && y < H - 5) continue;
     const i = idx(x,y);
     if (!ground(x,y) || LD[i] < 2.8 || occ[i]) continue;
@@ -423,7 +430,7 @@ function tryLayout(r, ground, LD, south, otherColumn) {
     const i = q[h], x = i % W, y = (i / W) | 0;
     for (let k = 0; k < 8; k++) { const [dx, dy] = DIRS8[k], nx = x + dx, ny = y + dy; if (!open(nx, ny) || (k > 3 && !(open(x + dx, y) && open(x, y + dy)))) continue; const j = idx(nx, ny); if (dist[j] < 0) { dist[j] = dist[i] + 1; q.push(j); } }
   }
-  for (let y = 0; y < H; y++) for (let x = 0; x < TOWN.edge; x++) if (open(x, y) && dist[idx(x, y)] < 0) return null;
+  for (let y = 0; y < H; y++) for (let x = 0; x < townWidth; x++) if (open(x, y) && dist[idx(x, y)] < 0) return null;
   for (const s of [...sites, mine]) for (const y of [s.y - 1, s.y + s.h]) if (dist[idx(s.x + (s.w >> 1), y)] < 0) return null;
   let walk = 1e9; for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) { const d = dist[idx(mine.x + i, mine.y + j)]; if (d >= 0 && d < walk) walk = d; }
   if (walk < 8 || walk > 9) return null;
@@ -447,12 +454,15 @@ export function makeMap(seed) {
   const r = rng(seed * 7919 + 13), terrain = makeTerrain(seed);
   const cells = new Uint8Array(W * H), bridge = new Uint8Array(W * H), isle = new Uint8Array(W * H), island = new Uint8Array(W * H), lane = new Float32Array(W * H), dice = new Float32Array(W * H);
   const towns = [townShape(sideSeed(seed, 0)), townShape(sideSeed(seed, 1))], layout = makeTownLayout(seed), groves = new Set(layout.groves);
+  const rearDice = rng(seed * 7919 + 14); // keep the established valley forest on its own stream
   const band = y => y >= TY && y < TY + TH;
   // River, island, roads and wild forest are turned half a circle onto Evil's bank; the town clearings and copses are
   // each their own; the mountains and the shore are the valley's.
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const i = idx(x, y), j = idx(W - 1 - x, H - 1 - y), cx = x + 0.5, cy = y + 0.5, d = distToLane(cx, cy);
-    const [kx, ky] = j < i ? [W - cx, H - cy] : [cx, cy]; dice[i] = j < i ? dice[j] : r(); // the forest's dice, shared by both banks
+    const [kx, ky] = j < i ? [W - cx, H - cy] : [cx, cy];
+    const forestDice = x < REAR || x >= W - REAR ? rearDice : r;
+    dice[i] = j < i ? dice[j] : forestDice(); // the forest's dice, shared by both banks
     lane[i] = d;
     if (terrain.sea(cx, cy)) { cells[i] = WATER; continue; } // the open sea
     if (riverDist(cx, cy) < 0) { if (d < 1.5) bridge[i] = 1; else cells[i] = WATER; continue; } // the stream; the decks over it
@@ -468,9 +478,9 @@ export function makeMap(seed) {
     if (cy < terrain.ridge(cx)) { cells[i] = ROCK; continue; } // the northern range
     if (terrain.beach(cx, cy)) continue; // open sand down to the sea
     if (groves.has(i)) { cells[i] = TREE; continue; }
-    if (d < 2.1 || (band(y) && (towns[0](cx, cy - TY) || towns[1](W - cx, H - cy - TY)))) continue;
+    if (d < 2.1 || (band(y) && (towns[0](cx - REAR, cy - TY) || towns[1](W - cx - REAR, H - cy - TY)))) continue;
     if (riverDist(cx, cy) < 1.8) continue; // a towpath along each outer bank
-    const glade = Math.sin(kx * 0.55 + seed) + Math.cos(ky * 0.6 - seed * 2) > 1.35;
+    const glade = Math.sin((kx - REAR) * 0.55 + seed) + Math.cos(ky * 0.6 - seed * 2) > 1.35;
     if (dice[i] < (glade ? 0.12 : 0.9)) cells[i] = TREE;
   }
   const clear = (x0, y0, w, h) => { for (let y = y0 - 1; y <= y0 + h; y++) for (let x = x0 - 1; x <= x0 + w; x++) if (inside(x, y) && cells[idx(x, y)] === TREE) cells[idx(x, y)] = OPEN; };
@@ -551,7 +561,7 @@ function placeTowers(seed, layout, cells, lane) {
 
 // A cheapest path (open ground 1, wood 3, rock 14 to cut) from the cells in `from` to any cell `goal` accepts; every
 // cell on it is left open ground. Water is never crossed. Returns false if there is none.
-function carve(cells, from, goal) {
+function carve(cells, from, goal, blocked = new Set(), track = new Set()) {
   const cost = new Int32Array(W * H).fill(1e9), back = new Int32Array(W * H).fill(-1), buckets = [[]];
   for (const i of from) { cost[i] = 0; buckets[0].push(i); }
   let end = -1;
@@ -563,18 +573,18 @@ function carve(cells, from, goal) {
       const x = i % W, y = (i / W) | 0;
       for (const [dx, dy] of DIRS8.slice(0, 4)) {
         const nx = x + dx, ny = y + dy; if (!inside(nx, ny)) continue;
-        const j = idx(nx, ny), c = cells[j]; if (c === WATER) continue;
+        const j = idx(nx, ny), c = cells[j]; if (c === WATER || blocked.has(j)) continue;
         const nd = d + (c === OPEN ? 1 : c === TREE ? 3 : 14);
         if (nd < cost[j]) { cost[j] = nd; back[j] = i; (buckets[nd] ||= []).push(j); }
       }
     }
   }
   if (end < 0) return false;
-  for (let c = end; c >= 0; c = back[c]) if (cells[c] !== WATER) cells[c] = OPEN;
+  for (let c = end; c >= 0; c = back[c]) if (cells[c] !== WATER) {cells[c] = OPEN;track.add(c);}
   return true;
 }
 
-// The gem mine and stone quarry of each town, cut into the foot of the northern range on the town's own side of the
+// The gold mine, gem mine and stone quarry of each town, cut into the foot of the northern range on the town's own side of the
 // valley, each with its mouth on open ground and a cleared track to the high road. Both sides are searched in the same
 // (mirrored) frame with the same dice, so the two towns' sites match. Then the range is dressed with crags to draw.
 function allocateResources(seed, layout, cells, lane, terrain) {
@@ -582,14 +592,14 @@ function allocateResources(seed, layout, cells, lane, terrain) {
   for (const side of [0, 1]) {
     const random = rng(seed * 107 + 237);
     const T = (x, y) => idx(side ? W - 1 - x : x, y); // mirrored east to west: both towns' mines are in the north
-    const [gx0, gy] = layout.mine[side], gx = side ? W - 2 - gx0 : gx0, chosen = [];
-    for (const kind of ['gemMine', 'stoneMine']) {
+    const [gx0, gy] = layout.mine[side], gx = side ? W - 2 - gx0 : gx0, chosen = [], blocked=new Set(), tracks=new Set();
+    for (const kind of ['mine','gemMine', 'stoneMine']) {
       let best = null;
       for (let pass = 0; pass < 3 && !best; pass++) {
         let bs = Infinity;
         for (let y = 4; y <= TY - 3; y++) for (let x = TOWN.edge + 4; x <= MID - 20; x++) {
           const foot = [T(x, y), T(x + 1, y), T(x, y + 1), T(x + 1, y + 1)], front = [T(x, y + 2), T(x + 1, y + 2)], back = [T(x, y - 1), T(x + 1, y - 1)];
-          if (foot.some(i => cells[i] === WATER || lane[i] < 2.2) || front.some(i => cells[i] === WATER)) continue;
+          if (foot.some(i => cells[i] === WATER || lane[i] < 2.2 || blocked.has(i)||tracks.has(i)) || front.some(i => cells[i] === WATER||blocked.has(i)) || back.some(i=>blocked.has(i)||tracks.has(i)||cells[i]===WATER||lane[i]<2.4)) continue;
           if (pass < 2 && back.some(i => cells[i] !== ROCK)) continue; // set into the rock face
           if (pass < 1 && Math.min(lane[front[0]], lane[front[1]]) > 3.4) continue; // its mouth opens onto the high road
           if (pass === 2 && y + 0.5 < terrain.ridge(x + 1) - 1.5) continue; // never deep in the range
@@ -603,16 +613,16 @@ function allocateResources(seed, layout, cells, lane, terrain) {
       if (!best) throw new Error('No mountain frontage for ' + kind + ', seed ' + seed);
       const [x, y] = best; chosen.push(best);
       const at = side ? [W - 2 - x, y] : [x, y];
-      layout[kind].push(at);
+      if(kind==='mine')layout.mine[side]=at;else layout[kind].push(at);
       for (let dy = 0; dy <= 2; dy++) for (let dx = 0; dx <= 1; dx++) { const i = T(x + dx, y + dy); if (cells[i] !== WATER) cells[i] = OPEN; }
-      for (let dx = 0; dx <= 1; dx++) { const i = T(x + dx, y - 1); if (lane[i] >= 2.4 && cells[i] !== WATER) cells[i] = ROCK; } // the rock face over the mouth
-      if (!carve(cells, [T(x, y + 2), T(x + 1, y + 2)], i => lane[i] < 1.6)) throw new Error('No track to ' + kind + ', seed ' + seed);
+      for (let dx = 0; dx <= 1; dx++) { const i = T(x + dx, y - 1); cells[i] = ROCK; blocked.add(i); for(let dy=0;dy<2;dy++)blocked.add(T(x+dx,y+dy)); tracks.add(T(x+dx,y+2)); } // the rock face over the mouth
+      if (!carve(cells, [T(x, y + 2), T(x + 1, y + 2)], i => lane[i] < 1.6,blocked,tracks)) throw new Error('No track to ' + kind + ', seed ' + seed);
       terrain.flats.push([at[0] + 1, at[1] + 1, 1.25]);
     }
   }
   // Crags to draw on the range inside the map: one on a jittered three-cell lattice wherever the rock runs deep
   // enough, never over a mine's mouth. Each: world centre x, y; variation seed; height; scale.
-  const pr = rng(seed * 313 + 7), mouths = [...layout.gemMine, ...layout.stoneMine].map(([x, y]) => [x + 1, y + 1]);
+  const pr = rng(seed * 313 + 7), mouths = [...layout.mine,...layout.gemMine, ...layout.stoneMine].map(([x, y]) => [x + 1, y + 1]);
   for (let gy = 0; gy < TY; gy += 3) for (let gx = 0; gx < W; gx += 3) {
     const x = gx + 0.5 + pr() * 2, y = gy + 0.5 + pr() * 2, s = pr(), h = pr();
     const cell = idx(Math.min(W - 1, x | 0), Math.min(H - 1, y | 0)), depth = terrain.ridge(x) - y;
@@ -626,7 +636,7 @@ function allocateResources(seed, layout, cells, lane, terrain) {
 function placeShoreRocks(seed, layout, cells, lane, terrain) {
   const r = rng(seed * 577 + 3); layout.shoreRocks = [];
   for (let tries = 0; tries < 400 && layout.shoreRocks.length < 9; tries++) {
-    const x = 2 + r() * (W - 4), y = terrain.shoreY(x) - 0.3 - r() * 1.6, cx = Math.floor(x), cy = Math.floor(y);
+    const x = west(2 + r() * (valleyWidth - 4)), y = terrain.shoreY(x) - 0.3 - r() * 1.6, cx = Math.floor(x), cy = Math.floor(y);
     if (!inside(cx, cy) || cells[idx(cx, cy)] !== OPEN || lane[idx(cx, cy)] < 4 || riverDist(x, y) < 5) continue;
     if (layout.shoreRocks.some(o => Math.hypot(o.x - x, o.y - y) < 7)) continue;
     cells[idx(cx, cy)] = ROCK;

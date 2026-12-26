@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim, WEAR, PAVE, SOLDIERS, MINING, TOWN_LOTS, DEFEND, WATCH } from '../src/sim.js';
 const Sim0 = Sim;
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, LABELS, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
-import { W, H, MID, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge } from '../src/map.js';
+import { W, H, MID, REAR, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge } from '../src/map.js';
 import { WILD, HUNT, SPIT, KINDS, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
 import { SOCIAL } from '../src/social.js';
@@ -97,6 +97,51 @@ const tests = {
         for(const t in PLOTS) PLOTS[t].forEach((_,slot)=>{const [x,y]=g.plot(s,t,slot),d=BUILDINGS[t];for(let dy=0;dy<d.h;dy++)for(let dx=0;dx<d.w;dx++){const k=idx(x+dx,y+dy);assert.ok(!occupied.has(k)&&m.cells[k]===OPEN,'no overlap or blocked footprint');occupied.add(k);}});
         for(const a of [g.layout.gemMine[s],g.layout.stoneMine[s]]){assert.ok(a&&a[1]<25,'rear mountain mine');}
       }
+    }
+  },
+  'rear countryside stays connected to both built towns and the valley'() {
+    assert.ok(REAR >= 8 && REAR <= 10);
+    assert.deepEqual([W - 2 * REAR, H], [144, 87]);
+    for (let seed = 1; seed <= 40; seed++) {
+      const g = new Sim({ seed });
+      const occupied = new Set();
+      for (const S of g.sides) {
+        for (const [type, slots] of Object.entries(PLOTS)) for (const slot of slots) {
+          if (!g.buildings.some(b => b.s === S.s && b.type === type && b.slot === slot))
+            assert.ok(g.place(S.s, type, slot, true));
+        }
+      }
+      const regions = g.region();
+      const reachable = (x, y, label) => {
+        assert.ok(g.open(x, y) && regions[idx(x, y)] === g.mainRegion, `${label} at ${x},${y}, seed ${seed}`);
+      };
+      for (const b of [...g.buildings, ...g.sides.flatMap(S => [S.mine, S.gemMine, S.stoneMine])]) {
+        for (let y = b.y; y < b.y + b.h; y++) for (let x = b.x; x < b.x + b.w; x++) {
+          const i = idx(x, y);
+          assert.ok(inside(x, y) && !occupied.has(i) && g.map.cells[i] === OPEN);
+          assert.equal(g.block[i], b.id);
+          occupied.add(i);
+        }
+        if (!b.type) {
+          reachable(b.x, b.y + b.h, b.kind);
+          continue;
+        }
+        const door = g.door(b);
+        reachable(Math.floor(door.x), Math.floor(door.y), b.type);
+        if (b.w > 1) for (let k = 0; k < TOWN.apron; k++) {
+          for (let col = Math.floor((b.w - 1) / 2); col <= Math.floor(b.w / 2); col++)
+            reachable(b.x + col, b.y + b.h + k, b.type);
+        }
+      }
+      for (const S of g.sides) {
+        const setback = S.s ? W - S.keep.x - S.keep.w : S.keep.x;
+        assert.ok(setback >= REAR + 4 && setback <= REAR + 6);
+        for (let col = 0; col < REAR; col++) for (let dy = -3; dy <= 3; dy++) {
+          reachable(S.s ? W - 1 - col : col, Math.floor(S.court.axis) + dy, 'rear meadow');
+        }
+      }
+      for (const [x, y] of [...LANES.flat(), ...BRIDGES]) reachable(Math.floor(x), Math.floor(y), 'road');
+      for (const c of CAMPS) reachable(Math.floor(c.x), Math.floor(c.y), 'camp');
     }
   },
   'upgrades enforce resources and prerequisites'() {
