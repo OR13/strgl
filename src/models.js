@@ -1138,12 +1138,13 @@ export function drawMine(p, m, s, t) {
 // The rim and apex are shared by the cap model and its landing point.
 function fungalCrown(k, twist, side, blight) {
   const form = (k * 97 | 0) % 3;
+  const rareRed = form === 0 && (k * 137.73 % 1) < .27 && blight >= .65;
   return {
-    form, x: side * (.14 + twist * .06),
+    form, rareRed, x: side * (.14 + twist * .06),
     rim: 1.13 + k * .36 + twist * .09,
     rise: [.32, .82, .18][form] + k * .08,
     width: [1.36, .80, 1.48][form] + twist * .09,
-    skin: blight < .68 ? ['#9e5c43','#806744','#707044'][form] : ['#a52c2f', '#95713e', '#707044'][form],
+    skin: rareRed ? '#a52c2f' : blight < .68 ? ['#8e6b48','#806744','#707044'][form] : ['#96633d', '#95713e', '#707044'][form],
   };
 }
 
@@ -1225,13 +1226,16 @@ export function drawTree(p, x, z, ry, k, blight, y) {
     // Two unmistakable fungal silhouettes: a scarlet fly-agaric with bone-white warts and
     // a tall morel with deep brown pits in a warm ochre honeycomb. All details cling to the
     // seven-sided crown; no detached glowing dots or giant textures.
-    if (cap.form === 0) {
+    if (cap.rareRed) {
       for (let i=0;i<3;i++){
         const angle=(i*2.1+k)*Math.PI/2, r=.25+(i%2)*.13;
         const spot=.12+(i%3)*.035;
         p.put('drum',cap.x+Math.sin(angle)*cap.width*r,cap.rim+cap.rise*(1-2*r)+.025,Math.cos(angle)*depth*r,spot,.055,spot*.84,'#e8d8bf');
       }
       p.put('drum',cap.x,cap.rim+cap.rise+.02,0,.10,.05,.09,'#f0e3ca');
+    } else if (cap.form === 0) {
+      // Most parasols are old ochre/rust; only an occasional specimen has vivid red and white warts.
+      p.put('drum',cap.x,cap.rim+cap.rise*.26,0,cap.width*.7,cap.rise*.08,depth*.7,'#ad8152');
     } else if (cap.form === 1) {
       // Morel pockets: staggered dark recessed facets with raised lighter rims on the slope.
       for(let i=0;i<6;i++){
