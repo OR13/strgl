@@ -39,7 +39,19 @@ function townPavement(sim) {
     return true;
   }
   for (const b of sim.buildings) extend(b);
-  return { mask, extend };
+  // Keep long-lived traffic on the gold run earthen. The mask changes only
+  // the material; the simulation still determines the shape of every footpath.
+  const goldRun = new Uint8Array(W * H);
+  for (const { keep, mine } of sim.sides) {
+    const ax = keep.x + keep.w / 2, ay = keep.y + keep.h / 2;
+    const dx = mine.x + 1 - ax, dy = mine.y + 1 - ay;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const rx = x + .5 - ax, ry = y + .5 - ay;
+      const t = Math.max(0, Math.min(1, (rx * dx + ry * dy) / (dx * dx + dy * dy)));
+      if (Math.hypot(rx - t * dx, ry - t * dy) <= 4) goldRun[idx(x,y)] = 1;
+    }
+  }
+  return { mask, extend, goldRun };
 }
 
 const PITCH = 0.92, PAD = 9, DAY = 210, KEEP_TOP = 4.4; // keep roofline in world units, for picking
@@ -631,7 +643,10 @@ export class View {
 
     if (sim.wearRev !== this.wearRev) { // cobbles are full scale; worn earth stops just short of it
       this.wearRev = sim.wearRev; const w = sim.wear, P = sim.paved, px = this.wearPx, R = WEAR.res, WR = W * R;
-      for (let i = 0; i < px.length; i++) px[i] = P[(((i / WR) | 0) / R | 0) * W + ((i % WR) / R | 0)] ? 255 : Math.min(246, w[i] * 255);
+      for (let i = 0; i < px.length; i++) {
+        const cell = (((i / WR) | 0) / R | 0) * W + ((i % WR) / R | 0);
+        px[i] = P[cell] && !this.pavement.goldRun[cell] ? 255 : Math.min(246, w[i] * 255);
+      }
       this.wearTex.needsUpdate = true;
     }
     const lamps = this.flashes.map(f => ({ ...f, power: f.power * (1 - f.age / f.life) }));

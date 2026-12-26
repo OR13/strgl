@@ -384,7 +384,9 @@ const tests = {
           if(t==='farm'){stat.farm.push(tree(b));stat.farms++;let off=1e9;for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++){const u=(b.x+i+.5-C.face)*C.dir,v=Math.abs(b.y+j+.5-C.axis);off=Math.min(off,Math.hypot(Math.max(0,-u,u-COURT.depth),Math.max(0,v-COURT.half)));}if(off<2)stat.farmCourt++;}
           if(t==='lodge'){stat.lodge.push(tree(b));lodgeSpots.add(s+':'+b.x+','+b.y);}
         });
-        const m=g.sides[s].mine,mo=net(m.x,m.y+2)||st.has(idx(m.x,m.y+2));assert.ok(mo,`no way to the mine mouth, seed ${seed} side ${s}`);
+        const m=g.sides[s].mine;
+        assert.equal(c[idx(m.x,m.y+2)],OPEN,'open mine mouth');
+        assert.ok([idx(m.x-1,m.y),idx(m.x+2,m.y),idx(m.x,m.y-1),idx(m.x,m.y+2)].some(i=>c[i]===OPEN&&!st.has(i)),'mine has a dirt approach');
       }
     }
     const mean=a=>a.reduce((x,y)=>x+y,0)/a.length,med=a=>[...a].sort((x,y)=>x-y)[a.length>>1];
@@ -466,6 +468,25 @@ const tests = {
     assert.equal(mask[cell],255);
     for(let i=0;i<mask.length;i++)if(initial[i])assert.equal(mask[i],255);
     assert.ok(sim.layout.streets.some(i=>!mask[i]),'vacant frontages remain unpaved');
+    // Complete every civic frontage, then compare its permanent stone with
+    // the actual footsteps of loaded workers on both banks.
+    for(const s of [0,1]) for(const [type,plots] of Object.entries(sim.layout.plots[s])){
+      for(const [x,y] of plots)view.pavement.extend({type,s,x,y,...BUILDINGS[type],done:true});
+    }
+    const tracks=[new Set(),new Set()];
+    for(let tick=0;tick<110*20;tick++){
+      sim.step();sim.events.length=0;
+      for(const u of sim.units){
+        if(!u.carry||u.carryKind!=='gold'||!u.moving)continue;
+        const cell=idx(u.x|0,u.y|0);
+        if(!mask[cell]&&view.pavement.goldRun[cell]&&sim.wearAt(u.x,u.y)>.18)tracks[u.s].add(cell);
+      }
+    }
+    for(const [s,track] of tracks.entries()){
+      assert.ok(track.size>=3,'gold haulers wear several dirt cells even with all civic streets laid');
+      const m=sim.sides[s].mine;
+      assert.ok([...track].some(i=>Math.hypot(i%W+.5-m.x-1,(i/W|0)+.5-m.y-1)<=2.5),'loaded workers wear dirt at the mine itself');
+    }
   },
   async 'the far view fits the whole battlefield on wide, tall and ordinary screens, keeps the close view, and still picks buildings'(){
     const THREE=await import('../vendor/three.module.js'),{View,roofOf}=await import('../src/view.js'),g=new Sim({seed:4});

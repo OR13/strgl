@@ -222,14 +222,17 @@ function tryLayout(r, ground, LD, south, otherColumn) {
   }
   // End each cross street at its last occupied frontage, leaving the margins for fields.
   const used = new Set([...paving].filter(i => i%W === avenue));
-  for (const site of [...sites,mine]) {
+  for (const site of sites) {
     if (site === keep) continue;
     const row = south ? site.y+site.h : site.y-1;
     for (let x = Math.min(avenue,site.x); x <= Math.max(avenue,site.x+site.w-1); x++) used.add(idx(x,row));
   }
   for (const i of paving) if (!used.has(i)) {
     paving.delete(i);
-    if (occ[i] === 5) occ[i] = 0;
+    // Reserve the old mine approach for foot traffic during rural site allocation.
+    const mineRow = south ? mine.y + mine.h : mine.y - 1;
+    const onApproach = (i / W | 0) === mineRow && i % W >= Math.min(avenue, mine.x) && i % W <= Math.max(avenue, mine.x + mine.w - 1);
+    if (!onApproach && occ[i] === 5) occ[i] = 0;
   }
   const offCourt = (x,y) => Math.hypot(Math.max(0,face-x,x-face-COURT.depth),Math.max(0,Math.abs(y-axis)-COURT.half));
   const lodge = rural('lodge',(x,y) => -edge(x,y)*3 + Math.min(0,offCourt(x,y)-4),1);
