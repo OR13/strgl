@@ -42,7 +42,7 @@ for(const seed of [1,3,7,23,73,127]){
    assert(sloped.length<=38,'bounded roof detail');
    assert(tiles.some((o,i)=>i&&o.c!==tiles[0].c),'subtle deterministic slate shade variation');
   }
-  if(['temple','stable','forge','armory','range','pikehall','lodge','guild','academy','bakery','market','orchard','fishery'].includes(type)){
+  if(['temple','stable','forge','armory','range','pikehall','lodge','guild','academy','bakery','market','orchard','fishery','musichall'].includes(type)){
    const partScale=new THREE.Vector3(),center=new THREE.Vector3(),rot=new THREE.Quaternion();
    // Entire new silhouette and footing share the existing footprint; not
    // even decorative parts protrude into neighboring routes or future lots.
@@ -101,6 +101,21 @@ for(const seed of [1,3,7,23,73,127]){
       }
     }
    }
+   if(type==='musichall'){
+    const ground=(_T,x,z)=>.14+.08*(x-(b.x+b.w*.5))+.04*(z-(b.y+b.h*.5)),base=buildingSupportY(g,b,ground),
+      anchored=buildingArt(b,seed,(x,z)=>ground(null,x,z),base);
+    const idle=capture(p=>drawBuilding(p,{...b,train:null},1,0,anchored,base));
+    const active=capture(p=>drawBuilding(p,{...b,train:'bard'},Math.PI/14,0,anchored,base));
+    assert.notDeepEqual(active.map(o=>o.m.toArray()),idle.map(o=>o.m.toArray()),'the actual training state animates the instrument');
+    for(const parts of [idle,active]){
+      assert(parts.length<120,'bounded single hall model');
+      for(const o of parts)for(const i of [-.5,.5])for(const j of [-.5,.5])for(const k of [-.5,.5]){
+        const q=new THREE.Vector3(i,j,k).applyMatrix4(o.m);
+        assert(q.x>=b.x-.025&&q.x<=b.x+b.w+.025&&q.z>=b.y-.025&&q.z<=b.y+b.h+.025,tag+' training instrument outside plot');
+        assert(q.y<=base+roofOf(b)+.025,tag+' highest part pickable');
+      }
+    }
+   }
    if(type==='lodge'&&!s){
     const trophy=first.filter(o=>o.c==='eadbb7'||o.c==='e9dfc2');
     assert.equal(trophy.length,7,'readable paired antlers/ivory skull');
@@ -110,7 +125,7 @@ for(const seed of [1,3,7,23,73,127]){
      assert(center.y-partScale.y/2>1.15,'trophy above adult doorway');
     }
    }
-   if(['stable','armory','lodge','guild','academy','bakery','fishery'].includes(type)||type==='temple'&&!s){
+   if(['stable','armory','lodge','guild','academy','bakery','fishery','musichall'].includes(type)||type==='temple'&&!s){
     const doors=first.filter(o=>o.c==='1a141a');
     assert(doors.length>=1);
     for(const d of doors){d.m.decompose(center,rot,partScale);assert(partScale.y>=.90,'adult doorway');}

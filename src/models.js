@@ -563,7 +563,7 @@ export function drawPortPlatform(p,b,height){
 // Land-building art is deterministic from the actual world and plot identity,
 // not animation time, AI/random streams, or resources. The full foundation is
 // sampled once per building by the view; no terrain queries per frame.
-export const EARTHEN_BUILDINGS=Object.freeze(['keep','farm','barracks','tavern','temple','stable','forge','armory','range','pikehall','lodge','guild','academy','bakery','market','orchard','fishery']);
+export const EARTHEN_BUILDINGS=Object.freeze(['keep','farm','barracks','tavern','temple','stable','forge','armory','range','pikehall','lodge','guild','academy','bakery','market','orchard','fishery','musichall']);
 export function buildingArt(b,worldSeed=0,ground=()=>0,base=0){
   let h=(worldSeed>>>0)^Math.imul(b.id||0,0x9e3779b1)^Math.imul(b.x+1,0x85ebca6b)^Math.imul(b.y+1,0xc2b2ae35)^Math.imul((b.slot||0)+1,0x27d4eb2f);
   for(const c of b.type)h=Math.imul(h^c.charCodeAt(0),0x85ebca6b);
@@ -644,6 +644,12 @@ export function buildingArt(b,worldSeed=0,ground=()=>0,base=0){
     earth(-.20,-.30,1.44,1.14);earth(-.45,.54,.67,.65);earth(.54,.36,.72,.78);
     for(const xx of [-.78,.31])for(const zz of [-.77,.15])add('blob',xx,zz,.27,.24,.066,stone[variant],dice()*.45);
     for(const xx of [-.69,.62])add('blob',xx,.69,.20,.16,.025,s?'#5c4b42':'#738068',dice()*.5);
+  }else if(b.type==='musichall'){
+    // The music courtyard is worn earth, with individual timber sockets
+    // and wall footings supporting the real hall rather than a square slab.
+    earth(-.10,-.19,1.55,1.18);earth(.38,.50,.86,.74);earth(-.48,.62,.72,.60);
+    for(const xx of [-.76,.66])for(const zz of [-.67,.24])add('blob',xx,zz,.28,.25,.063,stone[variant],dice()*.50);
+    for(const xx of [-.78,.76])add('blob',xx,.68,.22,.18,.04,s?'#675047':'#798061',dice()*.5);
   }else if(!s){
     const specs={
       keep:[2.72,2.64,-.04,0],barracks:[2.53,1.43,-.17,0],tavern:[1.62,1.33,-.17,-.07],
@@ -786,7 +792,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
     return p.box(dx,h/2,dz,w+.14,h+.12,.08,BEAM[s]).box(dx,h/2,dz+.03,w,h,.08,'#1a141a');
   };
   const flag = (fx, fy, fz) => { p.box(fx, fy + 0.45, fz, 0.07, 0.9, 0.07, '#3a2c28'); for (let i = 0; i < 3; i++) p.box(fx + 0.17 + i * 0.2, fy + 0.72 + Math.sin(t * 5 + fx - i * 1.1) * 0.05, fz, 0.21, 0.32 - i * 0.05, 0.06, TEAM[s].main); };
-  const materialRoof=['barracks','stable','forge','range','pikehall','lodge','academy','bakery','fishery','market'].includes(b.type);
+  const materialRoof=['barracks','stable','forge','range','pikehall','lodge','academy','bakery','fishery','market','musichall'].includes(b.type);
   // Broad hide skirt and raised smoke cap share one pole axis.
   const hideCap = (cx, y, cz, w, h, d, hide, binding) => {
     p.put('drum', cx, y + .04, cz, w, .1, d, binding)
@@ -1365,25 +1371,50 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
       }
       break;
     }
-    case 'musichall': { // Good: timber hall with a blue canopied porch and a lute on its peg. Evil: hide-roofed lodge beside a great drum frame.
-      const beat = b.train ? Math.abs(Math.sin(t * 7)) : 0; // an apprentice practises while one is in training
-      if (!s) {
-        p.box(0, .06, 0, 1.95, .12, 1.95, '#8a6a3a').box(0, .6, -.25, 1.6, 1.05, 1.1, WALL[0]); gable(0, 1.1, -.25, 1.85, .75, 1.35, ROOF[0], ROOF2[0]);
-        door(-.4, .31, .42, .6); window_(.35, .65, .31, .26, .26);
-        p.box(-.85, .45, .75, .07, .9, .07, WOOD).box(.85, .45, .75, .07, .9, .07, WOOD).box(0, .93, .6, 1.85, .06, .55, '#2f5fa8').box(0, .88, .88, 1.85, .1, .04, '#f2c84b');
-        p.put('blob', .5, .55, .36, .22, .28, .06, '#b0793e', 0, 0, beat * .2).box(.5, .82, .36, .04, .3, .04, '#6b432a');
-        if (beat) p.glow(.5, .6, .45, .08 + beat * .06, .08, .04, '#ffe67a');
-      } else {
-        p.box(0, .06, 0, 1.95, .12, 1.95, '#3f2c26').put('blob', -.2, .6, -.25, 1.45, 1.15, 1.25, '#5a4238').box(-.2, .82, -.25, 1.5, .08, 1.3, '#8a231c');
-        for (const i of [-.7, -.2, .3]) p.box(i, .75, .38, .06, .9, .06, '#d8cfae', .3);
-        door(-.45, .38, .42, .6);
-        const k = 1 + beat * .08;
-        p.box(.45, .5, .7, .07, 1, .07, WOOD).box(1.0, .5, .7, .07, 1, .07, WOOD).box(.72, .98, .7, .62, .07, .07, WOOD)
-          .put('drum', .72, .55, .7, .46 * k, .24, .46 * k, '#7a4e2c', Math.PI / 2).put('drum', .72, .55, .83, .42 * k, .02, .42 * k, '#e3d3a8', Math.PI / 2);
-        // skull over the door, a bone crest on the drum frame, a crimson pennant
-        p.box(-.45, .92, .43, .18, .2, .08, '#e3d9b8').glow(-.495, .92, .475, .028, .028, .02, '#ff5a1a').glow(-.405, .92, .475, .028, .028, .02, '#ff5a1a');
-        boneCrest(p, 1.04, .7, .5, 4);
-        p.box(.15, 1.16, .4, .16, .55, .03, '#8a1414');
+    case 'musichall': { // Minstrels' timber hall / war drum lodge.
+      const beat=b.train?Math.abs(Math.sin(t*7)):0; // an apprentice practices only while training
+      if(!s){
+        const wood='#785338',trim='#c2ae83',roof=['#466780','#506e8b','#3e6183'][art.variant];
+        p.box(0,.52,-.25,1.57,1.04,1.13,WALL[0])
+          .box(0,.12,-.25,1.65,.16,1.20,'#9a9786');
+        for(const xx of [-.74,.74])p.box(xx,.56,.31,.11,1.06,.09,wood);
+        p.box(0,.96,.31,1.59,.10,.11,wood).box(0,.22,.31,1.59,.08,.11,wood);
+        gable(0,1.06,-.24,1.84,.70*art.pitch,1.32,roof,'#394b60');
+        door(-.36,.32,.44,.94);window_(.32,.64,.33,.23,.27);
+        for(const xx of [-.79,.79])p.box(xx,.59,.70,.09,1.18,.09,wood);
+        p.box(0,1.12,.63,1.72,.08,.50,'#657c92',.10).box(0,1.075,.88,1.72,.09,.045,trim);
+        // The instrument is a recognisable gilt lute on a wooden sign
+        // above and in front of the porch, not lost underneath the roof.
+        p.box(.68,1.30,.77,.10,.50,.10,wood);
+        p.put('blob',.50,1.24,.82,.30,.36,.08,'#b98642',0,0,-.20+beat*.10)
+          .box(.54,1.50,.82,.068,.31,.07,'#99683b',0,0,-.20)
+          .box(.54,1.64,.83,.13,.095,.077,'#b58b55',0,0,-.20)
+          .put('drum',.49,1.25,.87,.09,.025,.09,'#473328',Math.PI/2);
+        p.box(.525,1.36,.875,.020,.28,.020,'#ebd19b',0,0,-.20);
+        if(beat)p.glow(.50,1.24,.887,.055+beat*.04,.07,.035,'#ffe67a');
+      }else{
+        const wood='#4b3430',red=['#873a35','#783743','#922f31'][art.variant],hide=['#795046','#70433c','#865344'][art.variant];
+        p.put('drum',-.20,.52,-.25,1.43,1.04,1.25,wood)
+          .put('drum',-.20,.76,-.25,1.46,.085,1.27,red);
+        hideCap(-.20,1.02,-.25,1.55,.65*art.pitch,1.39,hide,'#4c3135');
+        for(const xx of [-.79,.38])p.box(xx,.54,.31,.085,.96,.085,'#b7a188',0,0,xx<0?.10:-.10);
+        door(-.28,.41,.44,.96);
+        p.box(-.28,1.13,.46,.24,.20,.07,'#d8c9aa')
+          .glow(-.34,1.15,.505,.035,.035,.025,'#ff5a1a').glow(-.22,1.15,.505,.035,.035,.025,'#ff5a1a');
+        // Full-size drum suspended in a grounded timber gantry. The
+        // membrane faces the camera side and visibly pulses during training.
+        const k=1+beat*.065,dc=.59,dy=.69,dz=.72;
+        for(const xx of [.30,.89]){
+          p.box(xx,.63,dz,.095,1.26,.10,wood);
+          p.box(xx,.13,dz,.14,.20,.14,'#63514a');
+        }
+        p.box(dc,1.25,dz,.70,.10,.10,wood);
+        p.put('drum',dc,dy,dz,.53*k,.24,.53*k,'#67432f',Math.PI/2)
+          .put('drum',dc,dy,dz+.13,.55*k,.055,.55*k,red,Math.PI/2)
+          .put('drum',dc,dy,dz+.17,.44*k,.045,.44*k,'#d1b68b',Math.PI/2)
+          .put('drum',dc,dy,dz+.198,.115*k,.024,.115*k,'#634538',Math.PI/2);
+        for(const xx of [.37,.81])horn(p,xx,1.25,dz,.06,.30,xx<dc?.25:-.25,'#d8c5a3');
+        p.box(.35,1.03,.55,.14,.35,.045,red);
       }
       break;
     }
@@ -1742,7 +1773,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
     }
   }
   if (b.type === 'home') home(p, b, t, lit, win);
-  if (b.w > 1 && !['keep','farm','dock','shipyard','navy','forestry','home','mill','temple','stable','forge','armory','range','pikehall','lodge','guild','academy','bakery','market','orchard','fishery'].includes(b.type)) streetProps(p.at(x, base, z), b, t);
+  if (b.w > 1 && !['keep','farm','dock','shipyard','navy','forestry','home','mill','temple','stable','forge','armory','range','pikehall','lodge','guild','academy','bakery','market','orchard','fishery','musichall'].includes(b.type)) streetProps(p.at(x, base, z), b, t);
   p.flash = 0;
 }
 
