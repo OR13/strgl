@@ -7,7 +7,7 @@ import * as data from './data.js';
 // drawn mirrored so both face inward) rasterized onto a 68x72 grid with outlines, top-left light, a globe-lit rim and
 // chisel pitting, then emitted as one crisp-edged path per colour.
 // Read-only: it only ever looks at sim.sides[].keep / .tech and sim.active(); it never changes the simulation.
-import { FACTIONS, TECH, UPGRADE_IDS, UPGRADES } from './data.js';
+import { FACTIONS, TECH, UPGRADE_IDS, UPGRADES, HEROES } from './data.js';
 import { icon, displayResources, resourceLabels } from './icons.js';
 
 const W = 68, H = 72, GX = 44, CY = 44, R = 11, TOP = CY - R, SPAN = R * 2; // globe: glass radius 11, liquid rows 33..55
@@ -209,13 +209,58 @@ export function mountHud() {
       li.dataset.resource = key; li.title = label; li.setAttribute('aria-label', label + ': 0');
       li.append(ic, n); resources.append(li); counters[key] = { li, n, label };
     }
-    ups.before(tray); tray.append(resources, ups);
-    sides[s] = { orb, ups, counters, liquid: orb.querySelector('.liquid'), surface: orb.querySelector('.surface'), f: -1, key: null };
+    const roster = document.createElement('ul');
+    roster.className = 'hero-roster';
+    roster.setAttribute('aria-label', FACTIONS[s].name + ' heroes');
+    const heroRows = {};
+    for (const [type, hero] of Object.entries(HEROES)) {
+      const li = document.createElement('li'), portrait = icon('hero:' + type, s),
+        name = document.createElement('span'), level = document.createElement('b');
+      li.dataset.hero = type; li.hidden = true;
+      portrait.setAttribute('aria-hidden', 'true'); name.className = 'hero-name';
+      name.textContent = hero.names[s]; level.className = 'hero-level';
+      li.append(portrait, name, level); roster.append(li); heroRows[type] = {li, level};
+    }
+    const empty = document.createElement('li');
+    empty.className = 'hero-empty'; empty.textContent = 'No heroes'; roster.append(empty);
+    ups.before(tray); tray.append(resources, ups, roster);
+    sides[s] = { orb, ups, counters, roster, heroRows, empty, seenHeroes: new Set(), heroSim: null, liquid: orb.querySelector('.liquid'), surface: orb.querySelector('.surface'), f: -1, key: null };
   }
 }
+// Keep one durable slot per real hero type. Unrecruited heroes stay off the
+// battlefield HUD, while a fallen or rebuilding hero retains its own name.
+function updateHeroHud(sim, s, h, living, training) {
+  if (h.heroSim !== sim) { h.heroSim = sim; h.seenHeroes.clear(); }
+  let count = 0;
+  for (const [type, {li, level}] of Object.entries(h.heroRows)) {
+    const hero = living[s][type], queued = training[s][type];
+    if (hero || queued || sim.sides[s].heroRecruitments?.[type] > 0) h.seenHeroes.add(type);
+    const visible = h.seenHeroes.has(type);
+    if (li.hidden === visible) li.hidden = !visible;
+    if (!visible) continue;
+    count++;
+    const state = hero ? 'active' : queued ? 'training' : 'fallen';
+    const text = hero ? 'Lv ' + (hero.level || 1) : queued === 'next' ? 'Queued' : queued ? 'Training' : 'Fallen';
+    if (li.dataset.state !== state || level.textContent !== text) {
+      li.dataset.state = state;
+      level.textContent = text;
+      li.setAttribute('aria-label', HEROES[type].names[s] + ', ' + (hero ? 'level ' + (hero.level || 1) : text.toLowerCase()));
+    }
+  }
+  h.empty.hidden = count !== 0;
+}
 export function updateHud(sim) {
+  // One small pass over the armies and the training queues, independent of
+  // upgrade changes. A dead unit lingering before sim cleanup is never active.
+  const living = [{}, {}], training = [{}, {}];
+  for (const u of sim.units || []) if ((u.s === 0 || u.s === 1) && u.hp > 0 && HEROES[u.type]) living[u.s][u.type] = u;
+  for (const b of sim.buildings || []) if ((b.s === 0 || b.s === 1) && b.hp > 0) {
+    if (HEROES[b.next]) training[b.s][b.next] = 'next';
+    if (HEROES[b.train]) training[b.s][b.train] = 'train';
+  }
   for (const S of sim.sides) {
     const h = sides[S.s], F = FACTIONS[S.s], f = Math.max(0, Math.min(1, S.keep.hp / S.keep.max));
+    updateHeroHud(sim, S.s, h, living, training);
     for (const [key, { li, n, label }] of Object.entries(h.counters)) {
       const count = String(Math.floor(S[key] ?? 0));
       if (n.textContent !== count) { n.textContent = count; li.setAttribute('aria-label', label + ': ' + count); }
