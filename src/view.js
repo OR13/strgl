@@ -342,7 +342,37 @@ function drawGorgeBoulder(p,b) {
   }
   if(moss>.44&&w>1.1)p.put('blob',-w*.16,h*.53,l*.30,w*.38,h*.095,l*.29,side>0?'#65684e':'#687b4e',0,.14,-.12);
 }
-export function forest(p,map,stumps,treePos,block) {
+// Burned settlement fragments use existing blocked forest cells. They never add pathfinding
+// obstructions: tall remains fit inside their TREE cell; adjacent open cells get flat rubble only.
+export function islandRuinClusters(map) {
+  const seed=map.seed, R=map.layout.islandRuin, selected=new Set(),clusters=[];
+  const candidates=[];
+  for(let i=0;i<map.cells.length;i++) {
+    const x=i%W+.5,z=Math.floor(i/W)+.5;
+    if(!map.island[i]||map.cells[i]!==TREE||shoreDist(x,z)<1.55||distToLane(x,z)<3.0||
+       standEdge(x,z)<1.5||Math.hypot(x-ISLE.x,z-ISLE.y)<ISLE.len+1.65||islandScorch(x,z,seed)<.45)continue;
+    candidates.push({i,x,z});
+  }
+  const rr=rng(seed+24671);
+  // One broken homestead on each side of the arena's avenue; a northern watchpost already exists.
+  for(const sign of [-1,1]){
+    const zTarget=ISLE.y+sign*12.0;
+    const close=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+    let best=null,value=-Infinity;
+    for(const c of candidates){
+      if(Math.sign(c.z-ISLE.y)!==sign || selected.has(c.i)|| (R&&Math.hypot(c.x-R.x,c.z-R.y)<3.4))continue;
+      const near=candidates.filter(d=>close(c,d)<2.33&&!selected.has(d.i)&&(!R||Math.hypot(d.x-R.x,d.z-R.y)>2.25));
+      const score=Math.min(5,near.length)*2.0-Math.abs(c.z-zTarget)*.74+rr()*.85;
+      if(near.length>=2&&score>value){best={c,near};value=score;}
+    }
+    if(!best)continue;
+    const members=best.near.sort((a,b)=>close(a,best.c)-close(b,best.c)).slice(0,5);
+    for(const m of members)selected.add(m.i);
+    clusters.push({x:best.c.x,z:best.c.z,side:sign,cells:members.map(m=>m.i)});
+  }
+  return clusters;
+}
+export function forest(p,map,stumps,treePos,block,ruinCells) {
   const { cells, seed } = map, r = rng(seed + 77), tops = new Map();
   const T = map.terrain, bare = (x, y) => shoreDist(x, y) < 1.2 || (T && (T.beach(x, y) || y < T.ridge(x) + 0.8)); // no tree in the water, on the sand or on the rock
   for (let y = -PAD; y < H + PAD; y++) for (let x = -PAD; x < W + PAD; x++) {
@@ -367,6 +397,15 @@ export function forest(p,map,stumps,treePos,block) {
     if(alpine){if((cz>=15.8||shoreDist(cx,cz)>11.5))drawTree(p,cx,cz,d*6.28,a*.999,blightAt(x,y)+(d-.5)*.4,elevation);continue;}
     const island=!out&&!!map.island?.[idx(x,y)],mixed=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
     const burn=island ? islandScorch(cx,cz,seed) : 0;
+    if(!out && ruinCells?.has(idx(x,y))){
+      // A stump of the original burned roof beam/tree stands inside each blocked cell,
+      // and preserves a legitimate landing height for the birds until the timber is reclaimed.
+      const h=.74+a*.52,lean=(b-.5)*.25;
+      p.at(cx,.025,cz,d*6.28).box(0,h*.48,0,.17,h,.17,'#32282a',0,0,lean)
+        .box(-.02,h*.55,.08,.06,h*.71,.09,'#5f4636',0,0,lean);
+      tops.set(idx(x,y),[cx-lean*h*.46*Math.cos(d*6.28),h+.025,cz+lean*h*.46*Math.sin(d*6.28)]);
+      continue;
+    }
     if (burn > .20 || (burn > .10 && d<.32)) {
       // Preserve the original TREE cell and perch; no changes to wildlife or movement.
       const h=.75+a*.85, lean=(b-.5)*.32;
@@ -839,7 +878,11 @@ export class View {
   plant() {
     const p = this.fpen;
     this.treePos ||= new Float32Array(W*H*4); // immutable seeded cell offsets, shared by stumps and saplings
-    this.tops = forest(p,this.sim.map,this.sim.stumps,this.treePos,this.sim.block); // real tree perches
+    if(this.ruinPlanMap!==this.sim.map){
+      this.ruinPlanMap=this.sim.map;this.islandRuins=islandRuinClusters(this.sim.map);
+      this.ruinCells=new Set(this.islandRuins.flatMap(r=>r.cells));
+    }
+    this.tops=forest(p,this.sim.map,this.sim.stumps,this.treePos,this.sim.block,this.ruinCells); // real tree perches
     this.forestRev = this.sim.forestRev;
 
     const r = rng(this.sim.map.seed + 1741), oak = ['#805334', '#8a5d38', '#91643e', '#795037', '#865b39'], wear = ['#67452f', '#9a6b42', '#765035'];
@@ -932,7 +975,7 @@ export class View {
       }
     }
     const R=this.sim.layout.islandRuin;
-    this.islandEmbers=[];
+    this.islandEmbers=[];this.ruinSmoke=[];
     // Broken ceremonial gates at the two ends of the ring carry the ruined frontier
     // into the arena architecture. Their ankle-high stones lie outside the combat floor.
     for(const side of [-1,1]){
@@ -959,7 +1002,81 @@ export class View {
       p.put('blob',.08,.11,.40,.28,.16,.23,'#483424');
       p.box(-.52,.31,-.05,.24,.44,.28,'#393335').box(.27,1.30,-.25,.34,.17,.31,'#312e2f');
       p.box(.04,.15,-.34,1.1,.11,.10,'#322726',0,.4,.08).box(-.35,.27,.08,.62,.13,.12,'#41312a',0,-.58,-.19);
-      this.islandEmbers.push([R.x+.05,R.y+.4,.70],[R.x-.47,R.y-.28,.39],[R.x+.48,R.y+.34,.45]);
+      // The watchpost's fractured lintel, doorway sill and ash-stained stone courses.
+      p.box(-.44,.44,.26,.27,.10,.34,'#91806e').box(.49,.31,.22,.24,.085,.29,'#685a54');
+      for(const [x,z,w,angle] of [[-.25,.35,.32,.40],[.17,.36,.27,.12],[.38,-.42,.26,-.16]])
+        p.box(x,.075,z,w,.15,.17,'#554a43',.13,angle,-.12);
+      p.box(-.15,.18,.37,.61,.075,.19,'#392d29',0,-.43,-.18);
+      this.islandEmbers.push([R.x+.05,R.y+.4,.92],[R.x-.47,R.y-.28,.48],[R.x+.48,R.y+.34,.54]);
+      this.ruinSmoke.push([R.x+.27,R.y-.25,1.62,.40,5.0]);
+    }
+    // Broken burned houses around the frontier, built up only over the existing blocked
+    // cell footprints. Loose stones and roof fragments in adjacent clear sites remain ankle-high.
+    const ruinDice=rng(this.sim.map.seed+24672),cells=this.sim.map.cells,grays=['#74645b','#99816d','#544b48','#685952','#817269'];
+    for(const [n,C] of this.islandRuins.entries()){
+      const sx=C.side,center=C.cells[0],walls=new Set(C.cells);
+      for(const [j,cell] of C.cells.entries()){
+        const x=cell%W+.5,z=Math.floor(cell/W)+.5,dx=x-C.x,dz=z-C.z,tree=cells[cell]===TREE;
+        // Wall courses are erected only in blocked cells; when a worker clears the
+        // timber, leave a stable low masonry pile instead of a wall clipping a new path.
+        p.at(x,.025,z);
+        p.box(0,.025,0,.81,.055,.78,'#51443c');
+        for(let k=0;k<4;k++) {
+          const a=ruinDice()*6.28,rr=.19+ruinDice()*.19;
+          p.put('blob',Math.cos(a)*rr,.071,Math.sin(a)*rr,.18+ruinDice()*.18,.11+ruinDice()*.09,.19,grays[k%grays.length],.08,a);
+        }
+        p.box(.06,.10,.12,.36,.085,.10,'#342826',0,.4+.7*ruinDice(),.08);
+        if(!tree)continue;
+        const rotate=(j%2?Math.PI/2:0), height=.44+ruinDice()*.55;
+        p.at(x,.025,z,rotate);
+        // Partial corner walls, individual stones rather than smooth monoliths.
+        const horseshoe=j%2===0||j===0;
+        for(let row=0;row<4;row++)for(let k=0;k<3;k++){
+          if(row===3&&k!==j%3)continue;
+          if(row===2&&k===2&&j%2)continue;
+          const by=.10+row*height*.23,dx0=(k-1)*.23+(row%2?.037:0),d=.25+(ruinDice()-.5)*.04;
+          p.box(dx0,by,-.31,.222,height*.205,d,grays[(j+k+row)%grays.length],0,0,(ruinDice()-.5)*.08);
+          if(horseshoe&&row<3&&k<2)p.box(.32,by,(k-.25)*.27,.21,height*.205,.25,grays[(j+k+row+2)%grays.length]);
+        }
+        // Charred interior roof beam and collapsed burnt window frame, inside its tile.
+        p.box(-.12,.14,.09,.57,.10,.095,'#302626',.12,.65,.20)
+          .box(-.27,.40,.28,.095,.63,.10,'#42312e',-.20,0,.13);
+        if(j===0){
+          // A broken gable retains half a window and its high stone jamb. All fragments
+          // remain inside the blocked tile, adding a recognisable ruined house silhouette.
+          p.box(-.26,.81,-.29,.22,.56,.24,'#958576')
+            .box(-.26,1.13,-.29,.23,.16,.25,'#736358')
+            .box(-.08,1.19,-.29,.19,.15,.23,'#827062')
+            .box(.24,.65,-.29,.20,.39,.20,'#8b7460');
+          p.box(-.18,.98,-.29,.32,.065,.23,'#4a3a34',0,0,.15);
+          p.box(.03,.43,.27,.75,.11,.08,'#352724',-.14,.38,.37);
+        } else if(j===1&&sx>0){
+          // The southern family house retains a narrow, soot-black chimney with a broken cap.
+          p.box(.23,.68,-.22,.25,.95,.25,'#685b56')
+            .box(.23,1.16,-.22,.31,.10,.32,'#4b3d3a')
+            .box(.23,1.20,-.22,.18,.035,.19,'#372b2c');
+        }
+      }
+      // Small piles of demolished stone spread immediately beside the blocked ruins,
+      // no tall parts or gameplay blockers placed on these open cells.
+      const rubble=[];
+      for(const cell of C.cells)for(const delta of [-1,1,-W,W]){
+        const i=cell+delta,x=i%W+.5,z=Math.floor(i/W)+.5;
+        if(walls.has(i)||rubble.includes(i)||cells[i]!==0||!this.sim.map.island[i]||distToLane(x,z)<3||
+          shoreDist(x,z)<1.4||standEdge(x,z)<1.5||Math.hypot(x-ISLE.x,z-ISLE.y)<ISLE.len+1.45)continue;
+        rubble.push(i);
+      }
+      for(const cell of rubble.slice(0,6)){
+        const x=cell%W+.5,z=Math.floor(cell/W)+.5;
+        p.at(x,.015,z,ruinDice()*6.28);
+        for(let j=0;j<4;j++)p.put('blob',(ruinDice()-.5)*.56,.048,(ruinDice()-.5)*.56,.15+ruinDice()*.18,.09+ruinDice()*.08,.19,grays[j%5],.1,ruinDice()*6.28);
+        p.box(.06,.05,.02,.43,.075,.09,'#42322b',0,ruinDice()*6.28);
+      }
+      const cx=center%W+.5,cz=Math.floor(center/W)+.5;
+      this.islandEmbers.push([cx+.18,cz+.16,.92]);
+      const next=C.cells[1],nx=next%W+.5,nz=Math.floor(next/W)+.5;
+      this.islandEmbers.push([nx-.12,nz+.15,.58]);
+      this.ruinSmoke.push([cx+.18,cz+.16,.48,.38,4.7],[nx-.12,nz+.15,.30,.26,2.4]);
     }
     // Persistent visual coals tucked into existing TREE cells, off paths, stands and arena.
     const ar=rng(this.sim.map.seed+81039);
@@ -1497,12 +1614,14 @@ export class View {
         if (Math.random() < dt * 40) this.bit({ x, y, z, vy: good ? 0.2 : 0.5, life: 0.4, c: good ? P.main : (Math.random() < 0.5 ? P.alt : P.smoke), k: good || Math.random() < 0.5 ? 'glow' : 'flat', size: b * 0.45 }); lamps.push({ x, y, z, c: good ? '#ffe08a' : '#b040ff', power: b * 30 });
       }
     }
-    const ruin=sim.layout.islandRuin;
-    if(ruin&&Math.random()<dt*3)this.bit({x:ruin.x+.27,y:1.62,z:ruin.y-.25,vy:.48,vx:.06,life:3.8,c:'#625956',size:.19,wind:1});
+    for(const [i,[x,z,y,size,rate]] of (this.ruinSmoke||[]).entries()) {
+      if(Math.random()<dt*rate)this.bit({x:x+(Math.random()-.5)*.08,y,z:z+(Math.random()-.5)*.09,vy:.39+Math.random()*.20,vx:.06,life:4.5+i*.14,c:i%2?'#554d50':'#6a605c',size,wind:1});
+    }
     for(const [i,[x,z,scale]] of (this.islandEmbers||[]).entries()) {
       const f=.75+.25*Math.sin(t*8+i*2.4),h=scale*.48*f;
-      p.at(x,.045,z,t*.15+i).put('cone',0,h*.50,0,scale*.38,h,scale*.32,'#a54f2d')
-        .glow(.02,h*.36,.015,scale*.18,h*.47,scale*.13,'#ff9637');
+      p.at(x,.045,z,t*.15+i).put('cone',0,h*.50,0,scale*.42,h,scale*.35,'#a54f2d')
+        .glow(.02,h*.36,.015,scale*.19,h*.54,scale*.14,'#ff9637');
+      if(scale>.48)p.glow(-.065,h*.7,.03,scale*.085,h*.45,scale*.08,'#e4bc64');
       if(Math.random()<dt*(2+scale))this.bit({x,y:.15+h,z,vy:.27,life:2.4,c:'#595252',size:.07+scale*.1,wind:1});
       if(Math.random()<dt*1.1)this.bit({x,y:.14+h,z,vy:.39,life:.65,c:'#f98433',k:'glow',size:.035});
     }
