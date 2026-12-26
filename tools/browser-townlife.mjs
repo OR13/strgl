@@ -114,6 +114,11 @@ async function suite(name, opts) {
       // a previous meal, ration, duel seat or cooldown from the earlier battle scenarios.
       g.unseat(hero); Object.assign(hero, {state:'guard', hp:hero.max, meal:null, mealAt:0, meals:0, rest:false, flee:false, loaf:0, target:null, hunt:null, look:0, level:1, xp:0, kills:0});
       S.grain = Math.max(S.grain, 200);
+      // The prior wave fixture leaves armies on the battlefield. Park recruitment and remove those unrelated
+      // combatants/projectiles for this isolated hero-vs-camp and paid-tavern scenario; workers and creeps persist.
+      for (const side of g.sides) side.think = 1e9;
+      g.units = g.units.filter(u => u === hero || u.s === 2 || u.type === 'worker');
+      g.shots.length = 0; g.fires.length = 0;
       const c = g.huntCamp(hero);
       const [x, y] = g.openNear(c.x - 5, c.y);
       Object.assign(hero, { x, y, px: x, py: y });
@@ -137,7 +142,7 @@ async function suite(name, opts) {
       return { meal: !!hero.meal, jump, paid: grain - S.grain, cleared, level: hero.level, xp: hero.xp, kills: hero.kills, ev, atTavern: hero.meal ? g.dist(hero, hero.meal.at) : -1, hp: hero.hp / hero.max };
     }, H);
     assert.ok(R.cleared > 0, 'the camp was never cleared'); assert.ok(R.kills >= 2 && R.level >= 2 && R.xp > 0, 'no experience from real kills: ' + JSON.stringify(R));
-    assert.deepEqual(R.ev.level, [...Array(R.level - 1)].map((_, i) => i + 2), 'each level is announced exactly once'); assert.equal(R.ev.meal, 1, 'one meal, announced once');
+    assert.deepEqual(R.ev.level, [...Array(R.level - 1)].map((_, i) => i + 2), 'each level is announced exactly once'); assert.equal(R.ev.meal, 1, 'one meal, announced once: ' + JSON.stringify(R));
     assert.ok(R.meal && R.atTavern <= 0.6, 'the hero never sat down at the tavern: ' + JSON.stringify(R)); assert.ok(R.jump < 0.3, 'the hero teleported ' + R.jump); assert.ok(R.paid > 15 && R.paid <= 20, 'the meal was not paid for in food: ' + R.paid);
     await look(H.tx, H.ty + 0.5, 8); await advance(1.5); await shot('hero-meal');
     const hp = R.hp; assert.ok(await advance(10, `!g.units.find(u=>u.id===${H.hero}).meal`), 'the meal never ended');
