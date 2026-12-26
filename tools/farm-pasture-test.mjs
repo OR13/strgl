@@ -55,7 +55,9 @@ for(const seed of [3,7,9]){
  g.build=(s,t)=>{const S=g.sides[s],before=[S.gold,S.wood],ok=build(s,t);if(t==='farm'&&ok){assert.equal(before[0]-S.gold,BUILDINGS.farm.gold);assert.equal(before[1]-S.wood,BUILDINGS.farm.wood);farms[s]++;}return ok;};
  g.recruit=(s,b,type,queue)=>{const S=g.sides[s],price=g.unitCost(s,type),before=RESOURCES.map(k=>S[k]),ok=recruit(s,b,type,queue);
    if(ok&&type!=='worker')starts[s]++;for(const [i,k]of RESOURCES.entries())assert.ok(Math.abs(before[i]-S[k]-(ok?price[k]:0))<1e-7);return ok;};
- for(let n=0;n<360*20&&g.winner<0;n++){
+ // The longer hero challenge can deliberately postpone a wave; allow eight minutes while checking
+ // paid expansion, workers, and at least two actual waves rather than crediting a queued assault.
+ for(let n=0;n<480*20&&g.winner<0;n++){
   g.step();for(const e of g.events)if(e.type==='wave')waves[e.s]++;g.events.length=0;
   for(const S of g.sides){const s=S.s,c=g.census(s);peak[s]=Math.max(peak[s],c.army);assert.ok(c.army<=RULES.armyCap&&c.workers<=g.workerCap(s));assert.ok(S.grain>=-1e-6);}
  }
