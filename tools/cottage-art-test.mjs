@@ -11,11 +11,11 @@ function inspect(b){
    return Math.abs(scale.x-D.doorWidth)<1e-5&&Math.abs(scale.y-D.doorHeight)<1e-5&&Math.abs(p.x-cx)<1e-5&&p.z>cz&&p.z<cz+b.h/2;
  });assert(front,'adult opening centred on its actual south entrance');
  const roof=parts.filter(({m})=>m.elements[13]>D.eave+.12).map(({k,m})=>[k,...m.elements.map(n=>Math.round(n*1000))]);
- const goodLeaves=new Set(['375c30','527a36','73964b']),evilLeaves=new Set(['4f543a','606047','76734b']);
+ const goodLeaves=new Set(['3b602f','568039','82a44b']),evilLeaves=new Set(['4f543a','606047','76734b']);
  const leaves=parts.filter(o=>o.k==='blob'&&(b.s?evilLeaves:goodLeaves).has(o.c));
  assert(parts.length<=80,'bounded model even at maximum seeded detail');
  if(!b.s){
-   assert(leaves.length>=11&&leaves.length<=15,'ivy climbs every Good cottage and rests on eaves');
+   assert(leaves.length>=13&&leaves.length<=17,'ivy climbs every Good cottage and rests on eaves');
    assert(leaves.some(o=>o.m.elements[13]>D.eave),'roof ivy visible from elevated camera');
    assert(leaves.some(o=>o.m.elements[13]<.3),'ivy grows from low wall');
    assert(parts.some(o=>o.c==='7d818f'&&o.m.elements[13]<.08),'low fitted stone collar');

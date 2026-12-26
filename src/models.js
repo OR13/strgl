@@ -1830,32 +1830,45 @@ function home(p,b,t,lit,win) {
   // Narrow plots keep the frontal adult doorway free. Stable seed determines
   // height, side, and color, never animation time or simulation random state.
   const vine=(blight=false)=>{
-    const leaves=blight?['#4f543a','#606047','#76734b']:['#375c30','#527a36','#73964b'];
+    const leaves=blight?['#4f543a','#606047','#76734b']:['#3b602f','#568039','#82a44b'];
     const stem=blight?'#5d4d38':'#59492f',d=side;
     const lowZ=wallD*[.31,.12,-.10,.22][k2];
-    const n=4+(k4&1),reach=(blight?.68:.81)+(k2%3)*.065;
+    const n=4+(k4&1),reach=(blight?.68:.88)+(k2%3)*.045;
     let prevZ=lowZ;
     for(let i=0;i<n;i++){
-      const u=i/(n-1),z=lowZ+(Math.sin(i*1.4+k1)*.055),y=.16+u*(eave*reach-.13);
-      const wallX=d*(wallW*.5*(blight?Math.sqrt(Math.max(.25,1-(z/(wallD*.5))**2)):1)+.024);
-      p.box(wallX,y,z,.025,.21,.035,stem,(z-prevZ)*3);
-      const x=d*Math.min(width*.5-.061,Math.abs(wallX)+.013);
-      p.put('blob',x,y+.04,z,.105,.18,.15,leaves[(i+k2)%3],0,0,(i%2?1:-1)*.23)
-       .put('blob',x,y-.035,z+(i%2?.055:-.045),.09,.10,.12,leaves[(i+k2+1)%3]);
+      const u=i/(n-1),z=lowZ+Math.sin(i*1.4+k1)*.055,y=.16+u*(eave*reach-.13);
+      if(!blight&&longX){
+        // Ivy wraps an exposed front corner, not the central adult door.
+        // The connected dark core and overlapping bright leaves read at
+        // actual game zoom as growth, not a row of tiny green dots.
+        const x=d*(wallW*.5-.075+(Math.sin(i*.90+k2)*.04)),pz=Math.min(depth*.5-.065,front+.060);
+        p.box(x,y,pz-.025,.034,.23,.033,stem,0,0,Math.sin(i+k1)*.18)
+          .put('blob',x,y+.045,pz,.20,.22,.125,leaves[(i+k2)%3],0,0,(i%2?1:-1)*.18)
+          .put('blob',x-d*.075,y-.02,pz,.16,.14,.115,leaves[(i+k2+1)%3]);
+      }else{
+        const wallX=d*(wallW*.5*(blight?Math.sqrt(Math.max(.25,1-(z/(wallD*.5))**2)):1)+.024);
+        p.box(wallX,y,z,.025,.21,.035,stem,(z-prevZ)*3);
+        const x=d*Math.min(width*.5-(blight?.061:.071),Math.abs(wallX)+.013);
+        p.put('blob',x,y+.04,z,blight?.105:.14,blight?.18:.22,blight?.15:.21,leaves[(i+k2)%3],0,0,(i%2?1:-1)*.23)
+         .put('blob',x,y-.035,z+(i%2?.065:-.055),blight?.09:.13,blight?.10:.14,blight?.12:.17,leaves[(i+k2+1)%3]);
+      }
       prevZ=z;
     }
-    // Ivy spilling over an eave reads at the normal camera, not just from
-    // ground-level. A short seed-selected patch never blankets the whole roof.
+    // A small irregular ivy patch spills up the exposed low roof courses.
+    // The clump tops follow actual step heights and overlap the leading edge,
+    // so they stay readable from the normal elevated camera. No broad trim,
+    // no false green roof on every slope.
     if(!blight){
       const long=longX?width:depth,short=longX?depth:width,layers=[5,6,4,6][k1];
-      for(let i=0;i<3+(k4&1);i++){
-        const layer=i<2?0:i-1,q=layer/layers,f=1-q*.94,skew=shift*q;
-        const edge=skew+(longX?1:d)*(short*f*.5-.045),along=d*(long*.35-i*.032);
-        const yy=eave+rise*(layer+1)/layers+.028;
-        const x=longX?along:edge,z=longX?edge:depth*.31-i*.07;
-        // Rest on the actual top of the corresponding stepped roof course.
-        const px=Math.max(-width*.5+.072,Math.min(width*.5-.072,x)),pz=Math.max(-depth*.5+.072,Math.min(depth*.5-.072,z));
-        p.put('blob',px,yy,pz,.14,.09,.14,leaves[(i+k2)%3]);
+      for(let i=0;i<5+(k4&1);i++){
+        const layer=[0,0,1,1,2,0][i],q=layer/layers,f=1-q*.94,skew=shift*q;
+        const edge=skew+(longX?1:d)*(short*f*.5-.006);
+        const along=longX?d*(long*.34-i*.024):depth*[.29,.26,.24,.18,.21,.15][i];
+        const yy=eave+rise*(layer+1)/layers+.063;
+        const x=longX?along:edge,z=longX?edge:along;
+        const w=longX?.23+(i%2)*.055:.15+(i%2)*.027,dep=longX?.14+(i%2)*.027:.23+(i%2)*.034;
+        const px=Math.max(-width*.5+.012+w*.5,Math.min(width*.5-.012-w*.5,x)),pz=Math.max(-depth*.5+.012+dep*.5,Math.min(depth*.5-.012-dep*.5,z));
+        p.put('blob',px,yy,pz,w,.135,dep,leaves[(i+k2)%3],0,(i%2?1:-1)*.10);
       }
     }
   };
