@@ -296,11 +296,11 @@ const tests = {
   },
   'the wide battlefield: river, bridges, roads and camps are placed from the map size and mirrored, and every march is far longer'(){
     // Before (W 64): road polylines 54.8 (high, low) and 43.0 (middle). The towns keep their own banks' frames.
-    assert.ok(W>=84&&MID===W/2,'the battlefield should be at least 84 wide: '+W);
+    assert.ok(W>=104&&MID===W/2,'the battlefield should be at least 104 wide: '+W);
     const poly=L=>L.slice(1).reduce((a,p,i)=>a+Math.hypot(p[0]-L[i][0],p[1]-L[i][1]),0),spin=L=>L.map(([x,y])=>[W-x,H-y]).reverse(),same=(A,B)=>A.length===B.length&&A.every((p,i)=>Math.abs(p[0]-B[i][0])<1e-9&&Math.abs(p[1]-B[i][1])<1e-9);
     assert.ok(same(LANES[2],spin(LANES[0]))&&same(LANES[1],spin(LANES[1])),'the roads must turn onto each other');
     const len=LANES.map(poly);assert.ok(len[0]>=74&&len[2]>=74&&len[1]>=64,'roads should be 20 cells longer: '+len.map(v=>v.toFixed(1)));
-    for(const c of CAMPS){assert.ok(CAMPS.some(o=>o.type===c.type&&o.x===W-c.x&&o.y===H-c.y),'camps mirror');assert.equal(Math.abs(c.x-MID),MID-TOWN.edge-.5,'a camp stands just outside its own town');}
+    for(const c of CAMPS){assert.ok(CAMPS.some(o=>o.type===c.type&&o.x===W-c.x&&o.y===H-c.y),'camps mirror');assert.ok(Math.abs(c.x-MID)>=8&&Math.abs(c.x-MID)<=12&&distToLane(c.x,c.y)>2,'camp clearing between the river roads');}
     const g=new Sim({seed:1});
     BRIDGES.forEach(([x,y],k)=>{assert.ok(Math.abs(x-riverX(y))<1e-6&&distToLane(x,y)<.05,'bridge '+k+' off its road');assert.equal(g.map.bridge[idx(x|0,y|0)],1,'bridge '+k+' stands on no bridge cell');});
     assert.ok(Math.abs(BRIDGES[1][0]-MID)<1e-9&&BRIDGES[1][1]===H/2,'the middle bridge stands at the centre');
@@ -315,7 +315,7 @@ const tests = {
       assert.ok(t<120,`seed ${seed} lane ${lane} side ${s}: the march never arrived`);assert.ok(fast<UNITS.melee.speed*RULES.tick*1.6,'no teleport: '+fast);
       out.push({seed,lane,s,walked});
     }
-    for(const o of out){assert.ok(o.walked>=45&&o.walked<=115,`march ${JSON.stringify(o)}`);const twin=out.find(p=>p.seed===o.seed&&p.lane===2-o.lane&&p.s!==o.s);assert.ok(Math.abs(twin.walked-o.walked)<14,`the mirrored marches should match: ${o.walked.toFixed(1)} vs ${twin.walked.toFixed(1)}`);}
+    for(const o of out){assert.ok(o.walked>=W-39&&o.walked<=W+31,`march ${JSON.stringify(o)}`);const twin=out.find(p=>p.seed===o.seed&&p.lane===2-o.lane&&p.s!==o.s);assert.ok(Math.abs(twin.walked-o.walked)<14,`the mirrored marches should match: ${o.walked.toFixed(1)} vs ${twin.walked.toFixed(1)}`);}
     console.log('    marches (cells, barracks door to enemy keep):',[0,1,2].map(l=>'lane '+l+' '+out.filter(o=>o.lane===l).map(o=>o.walked.toFixed(1)).join('/')).join(', '));
   },
   'towns gather round an open forecourt: halls and trades front it or a street off it, alleys join every door, farms and the lodge keep to the forest edge'(){
@@ -335,7 +335,7 @@ const tests = {
         for(const t in PLOTS)PLOTS[t].forEach((_,i)=>{
           const b=rect(t,i),d=g.door(b),dx=d.x|0,dy=d.y|0,k=net(dx,dy)?0:steps.get(idx(dx,dy));
           assert.ok(k!==undefined,`the ${t} door is on no street, seed ${seed} side ${s}`);
-          if(!['farm','lodge','tower','keep','orchard','mill'].includes(t)){stat.doors++;if(k<=3)stat.near++;stat.hall.push(tree(b));}
+          if(!['farm','lodge','tower','keep','orchard','mill'].includes(t)){stat.doors++;if(st.has(idx(dx,dy))||onCourt(dx,dy))stat.near++;stat.hall.push(tree(b));}
           if(t==='farm'){stat.farm.push(tree(b));stat.farms++;let off=1e9;for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++){const u=(b.x+i+.5-C.face)*C.dir,v=Math.abs(b.y+j+.5-C.axis);off=Math.min(off,Math.hypot(Math.max(0,-u,u-COURT.depth),Math.max(0,v-COURT.half)));}if(off<2)stat.farmCourt++;}
           if(t==='lodge'){stat.lodge.push(tree(b));lodgeSpots.add(s+':'+b.x+','+b.y);}
         });
@@ -343,10 +343,56 @@ const tests = {
       }
     }
     const mean=a=>a.reduce((x,y)=>x+y,0)/a.length,med=a=>[...a].sort((x,y)=>x-y)[a.length>>1];
-    console.log(`    doors within 3 street steps of the square or a road ${stat.near}/${stat.doors}; cells from a tree: farms mean ${mean(stat.farm).toFixed(2)} median ${med(stat.farm)}, lodge mean ${mean(stat.lodge).toFixed(2)}, halls mean ${mean(stat.hall).toFixed(2)}; farms beside the forecourt ${stat.farmCourt}/${stat.farms}; street cells ${Math.min(...stat.cells)}-${Math.max(...stat.cells)}`);
-    assert.ok(stat.near>=stat.doors*.6,'halls and trades should front the square or a street close off it: '+stat.near+'/'+stat.doors);
+    console.log(`    doors directly fronting paving ${stat.near}/${stat.doors}; cells from a tree: farms mean ${mean(stat.farm).toFixed(2)} median ${med(stat.farm)}, lodge mean ${mean(stat.lodge).toFixed(2)}, halls mean ${mean(stat.hall).toFixed(2)}; farms beside the forecourt ${stat.farmCourt}/${stat.farms}; street cells ${Math.min(...stat.cells)}-${Math.max(...stat.cells)}`);
+    assert.ok(stat.near===stat.doors,'halls and trades should front the paving: '+stat.near+'/'+stat.doors);
     assert.ok(mean(stat.farm)<mean(stat.hall)-.5&&med(stat.farm)<=3,'farms should keep to the forest edge');assert.ok(mean(stat.lodge)<=3.2&&mean(stat.lodge)<mean(stat.hall),'the lodge should stand at the forest edge');
     assert.ok(stat.farmCourt<=stat.farms*.05,'farms crowd the forecourt: '+stat.farmCourt);assert.ok(lodgeSpots.size>=24,'the lodge stood in only '+lodgeSpots.size+' places');
+  },
+  'paved lots share rows and columns, and the first tower slots take the forward line'(){
+    for(let seed=1;seed<=32;seed++){
+      const L=makeLayout(seed);
+      for(const [side,plots] of L.plots.entries()){
+        const [bx,by]=plots.barracks[0],front=by+BUILDINGS.barracks.h;
+        for(const [type,points] of Object.entries(plots)){
+          if(['keep','farm','lodge'].includes(type))continue;
+          const {w,h}=BUILDINGS[type];
+          for(const [x,y] of points){
+            assert.equal(Math.abs((y+h-front)%4),0,type+' street row');
+            const corner=side?x+w:x,base=side?bx+BUILDINGS.barracks.w:bx;
+            assert.equal(Math.abs((corner-base)%4),0,type+' lot column');
+          }
+        }
+        const depth=plots.tower.map(([x])=>side?W-x-1:x);
+        assert.deepEqual(depth,[...depth].sort((a,b)=>b-a));
+        assert.ok(depth[0]>=TOWN.edge-5);
+      }
+    }
+  },
+  async 'the terrain raster paves every pixel of both forecourts and grid streets'(){
+    const {View}=await import('../src/view.js'),sim=new Sim({seed:3});
+    let raster;
+    const context={createImageData:(width,height)=>({width,height,data:new Uint8ClampedArray(width*height*4)}),putImageData(im){raster=im;}};
+    const previous=globalThis.document;
+    try{
+      globalThis.document={createElement:()=>({getContext:()=>context})};
+      View.prototype.makeGround.call({sim,scene:{add(){}}});
+    }finally{
+      if(previous===undefined)delete globalThis.document;
+      else globalThis.document=previous;
+    }
+    const streets=new Set(sim.layout.streets),scale=(raster.width-raster.height)/(W-H),pad=(raster.width/scale-W)/2;
+    let shades=new Set();
+    for(let j=0;j<raster.height;j++)for(let i=0;i<raster.width;i++){
+      const x=(i+.5)/scale-pad,y=(j+.5)/scale-pad;
+      if(!inside(Math.floor(x),Math.floor(y)))continue;
+      if(!streets.has(idx(Math.floor(x),Math.floor(y)))&&!sim.layout.court.some(c=>{
+        const u=(x-c.face)*c.dir;return u>=0&&u<COURT.depth&&Math.abs(y-c.axis)<=COURT.half;
+      }))continue;
+      const offset=4*(j*raster.width+i);
+      assert.equal(raster.data[offset+3],128,'permanent stone surface');
+      shades.add(raster.data[offset]);
+    }
+    assert.ok(shades.size>=6,'mortar and two flagstone shades on each bank');
   },
   async 'the far view fits the whole battlefield on wide, tall and ordinary screens, keeps the close view, and still picks buildings'(){
     const THREE=await import('../vendor/three.module.js'),{View,roofOf}=await import('../src/view.js'),g=new Sim({seed:4});

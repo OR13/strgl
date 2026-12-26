@@ -1,7 +1,7 @@
 // Ground dress: sparse grass tufts, moss, dead scrub and low rock clusters along the
 // forest margins, river banks and open outskirts, so bare ground reads as terrain.
 // Purely visual: no cells, sim state or pathfinding are touched. Deterministic per seed.
-import { W, H, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, CAMPS, COURT, PLOTS } from './map.js';
+import { W, H, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, CAMPS, COURT, courtCells, PLOTS } from './map.js';
 import { BUILDINGS } from './data.js';
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -41,7 +41,11 @@ export function dress(p, map, sim) {
     }
   for (const MINE of map.layout.mine) for (let y = MINE[1] - 2; y <= MINE[1] + 3; y++) for (let x = MINE[0] - 2; x <= MINE[0] + 3; x++) clearRock(x, y);
   for (const MINE of map.layout.mine) for (let y = MINE[1] - 1; y <= MINE[1] + 2; y++) for (let x = MINE[0] - 1; x <= MINE[0] + 2; x++) mark(x, y);
-  for (const i of map.layout.streets || []) { block[i] = 1; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) clearRock(i % W + dx, ((i / W) | 0) + dy); } // the town's streets and alleys stay trodden earth
+  const pavement = [...map.layout.streets, ...map.layout.court.flatMap(court => [...courtCells(court)])];
+  for (const i of pavement) {
+    block[i] = 1;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) clearRock(i % W + dx, Math.floor(i / W) + dy);
+  }
   for (const c of CAMPS) {
     for (let y = (c.y | 0) - 3; y <= (c.y | 0) + 3; y++) for (let x = (c.x | 0) - 3; x <= (c.x | 0) + 3; x++) clearRock(x, y);
     for (let y = (c.y | 0) - 2; y <= (c.y | 0) + 2; y++) for (let x = (c.x | 0) - 2; x <= (c.x | 0) + 2; x++) mark(x, y);

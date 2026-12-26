@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
 import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
-import { W, H, MID, TREE, idx, rng, distToLane, riverX, riverHalf, BRIDGES, COURT } from './map.js';
+import { W, H, MID, TREE, idx, rng, distToLane, riverX, riverHalf, BRIDGES, COURT, courtCells } from './map.js';
 import { GOOD, EVIL, RULES } from './data.js';
 import { dress } from './dress.js';
 import { shore } from './shore.js';
@@ -116,7 +116,6 @@ export class View {
     const wet = ['#756d55', '#84775b', '#696650'].map(hex), mire = ['#61584d', '#6d6152', '#514c46'].map(hex);
     const litter = [['#82974d', '#3b6a31'], ['#79695a', '#49413f']].map(l => l.map(hex));
     const cinder = ['#343135', '#3d3739', '#2c2b2e', '#4a4140'].map(hex);
-    const courtEdge = [['#8d866b', '#a0997b', '#827a63'], ['#817368', '#927f70', '#6f625f']].map(a => a.map(hex));
     const n = (x, y) => Math.sin(x * 1.3 + Math.sin(y * 0.9) * 2) + Math.sin(y * 1.7 + Math.cos(x * 0.7) * 2);
     // Each texture field is separable under sin(a+b). Cache the trigonometry
     // per row/column so grass, peat and road detail do not cost extra match setup.
@@ -146,11 +145,9 @@ export class View {
     // Road distance is exact only near a road: one sample per tile first, and a tile more than 2.6 cells off every road
     // keeps that sample (it moves at most 0.71 within the tile and the wobble at most 0.47, while the widest road blending radius is 1.34).
     const coarse = new Float32Array(GW * GH); for (let b = 0; b < GH; b++) for (let a = 0; a < GW; a++) coarse[b * GW + a] = distToLane(a - PAD + 0.5, b - PAD + 0.5);
-    // Town streets and alleys (map.js streets): a soft field over their cells, so each reads as a worn footpath a cell
-    // wide with rounded turns, joining the roads and the forecourt.
-    const st = new Float32Array(W * H); for (const s of this.sim.layout.streets || []) st[s] = 1;
-    const stAt = (x, y) => { const fx = x - 0.5, fy = y - 0.5, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0, g = (a, b) => a >= 0 && b >= 0 && a < W && b < H ? st[b * W + a] : 0;
-      return (g(x0, y0) * (1 - tx) + g(x0 + 1, y0) * tx) * (1 - ty) + (g(x0, y0 + 1) * (1 - tx) + g(x0 + 1, y0 + 1) * tx) * ty; };
+    const pavement = new Uint8Array(W * H);
+    for (const cell of this.sim.layout.streets) pavement[cell] = 1;
+    for (const court of courts) for (const cell of courtCells(court)) pavement[cell] = 1;
     for (let j = 0; j < gh; j++) {
       const y = j / K - PAD + 0.5 / K, rowRiverX = riverX(y), cb = Math.min(GH - 1, (j / K) | 0) * GW;
       for (let i = 0; i < gw; i++) {
@@ -172,7 +169,7 @@ export class View {
         }
         // Packed earth, broken shoulders and interrupted wheel ruts share the same granular treatment.
         // Evil's verges are charred and dark, never the pale gravel used on Good's bank.
-        let road = 0, street = 0;
+        let road = 0;
         if (lane < 1.58) {
           const sh = shoulders(i, j), ragged = lane + sh * 0.075 + detail * 0.025;
           const verge = smooth(0.52, 0.94, ragged) * (1 - smooth(1.0, 1.52, ragged));
@@ -186,17 +183,7 @@ export class View {
           if (q > 0.993 && verge > 0.3 && sh > 0.45 && detail > -0.25) c = mix(c, evil ? flag[1][0] : gravel[1], 0.75);
           if (road > 0.42 || trample > 0.42) turf = 200;
         }
-        // Alleys use the same earth as the roads, with damp hollows instead of a separate flat path colour.
-        if (lane >= 1.05 && x > 0 && y > 0 && x < W && y < H) {
-          street = smooth(0.25, 0.78, stAt(x, y) + wob * 0.22 + detail * 0.035);
-          if (street > 0) {
-            c = mix(c, pick(evil ? clay : dirt, k), street * 0.82);
-            const mud = street * smooth(-0.2, 0.85, detail + tuft * 0.28) * 0.28;
-            c = mix(c, evil ? peat[2] : wet[0], mud);
-            if (street > 0.45) turf = 200;
-          }
-        }
-        const travelled = Math.max(road, street);
+        const travelled = road;
         if (travelled > 0) {
           if (evil) c = mix(c, ash[0], travelled * 0.26);
           const grain = detail * 0.36 + tuft * 0.18 + (q - 0.5) * 0.5;
@@ -205,25 +192,11 @@ export class View {
           const worn = travelled * smooth(0.45, 1.35, broadNoise * 0.35 + detail) * 0.13;
           c = mix(c, evil ? dust[0] : sand[1], worn);
         }
-        // The flagged apron remains laid stone; beyond it, dust, mud and sparse edge stones replace bright strips.
-        for (const C of courts) {
-          const u = (x - C.face) * C.dir, v = Math.abs(y - C.axis), courtEvil = C.dir < 0;
-          if (u > 0 && u < 2.3 && v < 1.55) c = flag[courtEvil ? 1 : 0][(u * 2.6 % 1 < 0.13 || (y - C.axis + 9) * 2.6 % 1 < 0.13) ? 2 : ((u * 2.6 | 0) + ((y - C.axis + 9) * 2.6 | 0)) & 1], turf = 200;
-          else if (u > 2.3 && u < COURT.depth - 0.4 && v > COURT.half - 0.38 && v < COURT.half + 0.02 && lane >= 0.95) {
-            const sh = shoulders(i, j);
-            // A dressed-stone border defines the muster court from above, even on the dark bank.
-            // Keep the broken mud shoulder, but leave a readable continuous edge beneath the physical kerb stones.
-            const edging = courtEdge[courtEvil ? 1 : 0];
-            c = mix(c, edging[q < .15 ? 2 : q > .92 ? 1 : 0], .65 + .15 * smooth(-.7, .7, sh));
-            if (q > 0.986 && sh > 0.25) c = mix(c, edging[1], 0.68);
-            turf = 200;
-          } else if (u > 0 && Math.max(u - COURT.depth + 1.6, v - COURT.half + 0.5) + wob * 1.6 < 0 && lane >= 0.95) {
-            const worn = smooth(-0.8, 0.75, broadNoise * 0.45 + detail * 0.35 + tuft * 0.25);
-            c = mix(c, (courtEvil ? ash : grass)[3], 0.12 + worn * 0.2);
-            c = mix(c, pick(courtEvil ? clay : dirt, k), 0.08 + worn * 0.2);
-            const track = (1 - smooth(0.12, 0.34, Math.abs(v - (0.58 + broadNoise * 0.025 + detail * 0.012)))) * smooth(1.9, 3.1, u) * (1 - smooth(COURT.depth - 2.8, COURT.depth - 1.1, u));
-            c = mix(c, courtEvil ? cinder[0] : wet[0], track * (0.32 + worn * 0.28));
-          }
+        if (x >= 0 && x < W && y >= 0 && y < H && pavement[idx(Math.floor(x), Math.floor(y))]) {
+          const row = Math.floor(y*2), brick = x*1.6 + (row & 1)*0.5;
+          const joint = brick%1 < 0.13 || (y*2)%1 < 0.16;
+          c = flag[evil ? 1 : 0][joint ? 2 : (Math.floor(brick) + row) & 1];
+          turf = 128;
         }
         const offset = (j * gw + i) * 4;
         pixels[offset] = c[0]; pixels[offset + 1] = c[1]; pixels[offset + 2] = c[2]; pixels[offset + 3] = turf;
@@ -254,8 +227,8 @@ export class View {
             float e = step(.5, smoothstep(-2.5, 3.5, vWear.x - (${MID.toFixed(1)} + 3. * sin((vWear.z - ${(H / 2).toFixed(1)}) * .27))) + (n - .5) * .5);
             if (diffuseColor.a > .9 && w > .05 + n * .18) diffuseColor.rgb = mix(wearA[0], wearA[1], e);
             if (diffuseColor.a > .9 && w > .18 + n * .42) diffuseColor.rgb = mix(wearB[0], wearB[1], e);
-            if (w > .68 + n * .5) diffuseColor.rgb = mix(wearC[0], wearC[1], e);
-            if (w > .985) { // cobbles: staggered rows of stones, each its own shade, in mortar; pale grey for Good, slate for Evil
+            if (diffuseColor.a > .6 && w > .68 + n * .5) diffuseColor.rgb = mix(wearC[0], wearC[1], e);
+            if (diffuseColor.a > .6 && w > .985) { // cobbles: staggered rows of stones, each its own shade, in mortar; pale grey for Good, slate for Evil
               vec2 q = vWear.xz * vec2(4., 5.); q.x += step(1., mod(floor(q.y), 2.)) * .5; vec2 f = fract(q); float h = fract(sin(dot(floor(q), vec2(7.13, 31.7))) * 917.3);
               diffuseColor.rgb = f.x < .13 || f.y < .16 ? mix(cobM[0], cobM[1], e) : mix(mix(cobA[0], cobA[1], e), mix(cobB[0], cobB[1], e), h); }
           } diffuseColor.a = 1.; }`);
