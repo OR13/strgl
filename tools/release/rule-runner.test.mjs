@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtemp,writeFile,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import path from 'node:path';
-import {runRules,listRules,workerCount} from '../rule-runner.mjs';
+import {runRules,listRules,workerCount,dispatchOrder} from '../rule-runner.mjs';
 import {checkCompletion,sha256,verifyJob} from './gate.mjs';
 const names=['A exact','A exact longer','B'];
 async function fake(t,body,n=names){
@@ -14,6 +14,10 @@ const capture=async options=>{let log='';const passed=await runRules({...options
 const hash=sha256(JSON.stringify(names));
 test('bounded exact dispatch does not confuse overlapping names and manifest is complete',async t=>{
  const {entry,dir}=await fake(t,"console.log('ok   '+name);");
+ const long='matches end within the expanded battlefield travel budget',unclear=long+' extra',homes='small homes: normal unboosted towns build visible neighborhoods without depleting resources or changing RNG selection';
+ const manifest=['A exact',homes,unclear,long,'B'];
+ assert.deepEqual(dispatchOrder(manifest),[long,homes,'A exact',unclear,'B']);
+ assert.deepEqual(manifest,['A exact',homes,unclear,long,'B'],'declared manifest order is not mutated');
  assert.deepEqual(listRules(entry),names);const result=await capture({entry,workers:3});assert(result.passed);
  assert.equal(checkCompletion(result.log,'unit',hash).count,names.length);
  assert.equal(checkCompletion(result.log,'unit',sha256('wrong manifest')).count,0);

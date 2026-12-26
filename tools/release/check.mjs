@@ -1,5 +1,6 @@
 // No automatic push/deploy. Candidate and its release marker must be exact.
 import { execFileSync, spawn } from 'node:child_process';
+import { openSync, writeSync, closeSync } from 'node:fs';
 import { readFile, writeFile, mkdir, rename, rm, mkdtemp } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -33,15 +34,20 @@ async function atomic(file,value){const tmp=file+'.tmp-'+process.pid;await write
 async function run(cwd,cmd,args,dir,job,key,env={},timeout=600000,unitHash=null){
   await mkdir(dir,{recursive:true,mode:0o700});
   const started=Date.now(),logFile=path.join(dir,'output.log'),chunks=[Buffer.from('release-job '+key+'\n')];
+  // Diagnostic only: active progress is never eligible for cache or receipt
+  // reuse. Preserve the final atomic result/log checksum validation unchanged.
+  let progress=job==='unit'?openSync(path.join(dir,'active-output.log'),'w',0o600):null;
+  function record(b){chunks.push(b);if(progress!==null)try{writeSync(progress,b);}catch{closeSync(progress);progress=null;}}
+  if(progress!==null)writeSync(progress,chunks[0]);
   const c=spawn(cmd,args,{cwd,env:{...process.env,...env},stdio:['ignore','pipe','pipe'],detached:true});active.add(c);
   await atomic(path.join(dir,'active.json'),{owner:process.pid,pid:c.pid});
-  c.stdout.on('data',b=>chunks.push(b));c.stderr.on('data',b=>chunks.push(b));
+  c.stdout.on('data',record);c.stderr.on('data',record);
   let timedOut=false,force=null;
   const killer=setTimeout(()=>{timedOut=true;try{process.kill(-c.pid,'SIGTERM')}catch{};force=setTimeout(()=>{try{process.kill(-c.pid,'SIGKILL')}catch{}},5000);},timeout);
   let exit;
   try{exit=await new Promise((res,rej)=>{c.once('error',rej);c.once('close',code=>res(code));});}
-  finally{active.delete(c);clearTimeout(killer);clearTimeout(force);await rm(path.join(dir,'active.json'),{force:true});}
-  const log=Buffer.concat(chunks);await writeFile(logFile,log);
+  finally{active.delete(c);clearTimeout(killer);clearTimeout(force);if(progress!==null)closeSync(progress);await rm(path.join(dir,'active.json'),{force:true});}
+  const log=Buffer.concat(chunks);await writeFile(logFile,log);if(job==='unit')await rm(path.join(dir,'active-output.log'),{force:true});
   const completion=checkCompletion(log.toString(),job,unitHash);
   return {command:[cmd,...args],durationMs:Date.now()-started,exit,timedOut,completion,logSha256:sha256(log),passed:exit===0&&!timedOut&&!stopped&&completion.count>0};
 }

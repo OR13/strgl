@@ -14,17 +14,39 @@ export function workerCount(raw=process.env.STRGL_RULE_WORKERS){
   if(!Number.isInteger(n)||n<1||n>4)throw new Error('STRGL_RULE_WORKERS must be 1–4');
   return n;
 }
+// Long independent rule jobs should start first, not become a serial tail.
+// Exact names only: no test is omitted/renamed and the canonical manifest
+// remains in declaration order for the independently derived release hash.
+const priorityRules = [
+  'matches end within the expanded battlefield travel budget',
+  'AI towns commit to exactly one field arm, never field the other, and answer enemy cavalry with pikes',
+  'seeded battles keep moving: no stalled piles in three full matches',
+  'small homes: normal unboosted towns build visible neighborhoods without depleting resources or changing RNG selection',
+  'diverse army over long matches: bounded, varied, both sides keep fighting',
+  'real matches: every soldier was paid for at the current price, armies stay under the cap, towns keep their workers',
+  'towns grow from the square outward: each purchased hall takes the free lot nearest the courtyard or pit along the streets, sites never overlap, every door stays reachable',
+  'every camp is reachable, and heroes hunt them between waves for the usual reward',
+  'forward watchtower plots: out toward the bridges beside each road, clear of stands, camps, river and mines, reachable, and only ever paid for',
+  'the hunting lodge: researched, paid for, built over time, one per town, with a doorstep that stays open',
+  'small homes: both prosperous towns raise full neighborhoods, one at a time, through their own workers'
+];
+export function dispatchOrder(names){
+  const available=new Set(names),ranked=priorityRules.filter(n=>available.has(n)),priority=new Set(ranked);
+  return [...ranked,...names.filter(n=>!priority.has(n))];
+}
 export async function runRules({entry=ruleEntry,workers=workerCount(),filters=[],write=s=>process.stdout.write(s),signal}={}){
   const names=listRules(entry).filter(n=>!filters.length||filters.some(f=>n.includes(f)));
   if(!names.length)throw new Error('No matching rule tests');
   if(!Number.isInteger(workers)||workers<1||workers>4)throw new Error('Invalid worker count');
   write('rule-manifest '+JSON.stringify(names)+'\n');
+  const dispatch=dispatchOrder(names);
   const active=new Set();let cursor=0,passed=0,stopped=!!signal?.aborted,force;
   function stop(){stopped=true;for(const c of active)c.kill('SIGTERM');if(!force)force=setTimeout(()=>{for(const c of active)c.kill('SIGKILL');},1000);}
   signal?.addEventListener('abort',stop,{once:true});
   async function worker(){
-    while(!stopped&&cursor<names.length){
-      const name=names[cursor++],chunks=[];
+    while(!stopped&&cursor<dispatch.length){
+      const name=dispatch[cursor++],chunks=[],started=Date.now();
+      write('rule-start '+JSON.stringify({name})+'\n');
       let status=null;
       const c=spawn(process.execPath,[entry,'--exact',name],{stdio:['ignore','pipe','pipe']});active.add(c);
       c.stdout.on('data',b=>chunks.push(b));c.stderr.on('data',b=>chunks.push(b));
@@ -35,7 +57,7 @@ export async function runRules({entry=ruleEntry,workers=workerCount(),filters=[]
       const successes=log.split(/\r?\n/).filter(l=>/^ok\s/.test(l));
       const ok=status===0&&successes.length===1&&successes[0]==='ok   '+name&&!/^FAIL\b/m.test(log)&&!stopped;
       if(ok)passed++;else write('FAIL '+name+' [rule worker incomplete or failed]\n');
-      write('rule-result '+JSON.stringify({name,passed:ok})+'\n');
+      write('rule-result '+JSON.stringify({name,passed:ok,durationMs:Date.now()-started})+'\n');
     }
   }
   try{await Promise.all(Array.from({length:Math.min(workers,names.length)},worker));}
