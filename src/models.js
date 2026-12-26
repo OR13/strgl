@@ -1703,48 +1703,55 @@ export function drawMountain(p, x, z, height = 1.2, seed = 0, side = GOOD, y = 0
     .put('blob', .41, .32*h, .36, .35, .08*h, .31, crust);
 }
 
-function drawGemMine(p) {
-  p.put('blob', -.08, .32, -.14, 1.93, 1.48, 1.64, '#65576c')
-    .put('blob', .48, .24, .32, .97, .85, .99, '#4b485a')
-    .box(0, .33, .61, .72, .66, .20, '#211929');
-  for (const x of [-.39, .39]) p.box(x, .34, .73, .13, .68, .16, '#71513e');
-  p.box(0, .71, .73, .99, .16, .19, '#987657');
-  // Cool dark prisms with light-catching terminal facets, rooted in the scree.
-  for (const [x,y,z,w,h,lean,body,tip] of [
-    [-.58,.14,.47,.22,.70,.29,'#7659ae','#c89be6'],
-    [-.68,.12,.57,.16,.43,-.20,'#399e9e','#91ded3'],
-    [.58,.37,.53,.21,.49,-.24,'#8462b9','#d0acec'],
-    [.70,.25,.46,.14,.37,-.39,'#398b92','#8ed4d2'],
-  ]) {
-    p.bend(x,y,z,0,.20,lean).put('crystal',0,h/2,0,w,h,w,body)
-      .put('pyr',0,h+w*.55,0,w,w*1.1,w,tip)
-      .box(-w*.31,h*.53,w*.5,w*.12,h*.76,.008,tip);
-    p.flat();
+// The portal occupies the real blocked 2×2 mine footprint. The adjacent
+// uphill rock is dressed separately at actual terrain height by the view.
+// All three use a recognizable excavated black opening and ore-specific work.
+export function drawMine(p,m,s,t){
+  const gem=m.kind==='gem',stone=m.kind==='stone';
+  const rock=s?['#554c4a','#81746d','#3f3a3e']:['#696e63','#999486','#505750'];
+  const wood=s?'#674b40':'#886443',beam=s?'#483638':'#59432f';
+  p.at(m.x+1,0,m.y+1);
+  // Asymmetrical mineral shoulders and broken overburden: no isolated box hut
+  // against a flat floor. The dark aperture faces the actual south apron.
+  p.put('blob',-.44,.53,-.13,1.12,1.52,1.71,rock[0],.10,.17,-.16)
+    .put('blob',.50,.40,-.06,1.0,1.25,1.65,rock[0],-.09,.21,.15)
+    .put('blob',-.12,1.22,-.47,1.82,.94,1.12,rock[1],.12,.16,-.14)
+    .put('pyr',-.36,1.55,-.60,.94,.81,.89,rock[0],.14,-.18)
+    .put('blob',.43,1.03,.26,1.05,.59,.94,rock[1],.12,.19,.14);
+  for(const [x,z,w,h,d] of [[-.72,.63,.50,.48,.56],[.74,.66,.42,.56,.51],[-.91,.30,.26,.33,.38],[.82,.22,.37,.41,.53]]){
+    p.put('blob',x,h*.36,z,w,h,d,rock[2],.12,x*.4,.09)
+      .put('pyr',x-w*.11,h*.66,z-.05,w*.75,h*.48,d*.75,rock[0],0,.23);
   }
-}
-
-function drawStoneQuarry(p) {
-  // Split beds at the back, dressed stone stacked at the foot of the staging.
-  p.put('blob', -.10,.24,-.18,1.92,1.02,1.54,'#656862')
-    .put('blob', -.20,.55,-.24,1.62,.39,1.27,'#b1ab96')
-    .put('blob', -.24,.69,-.26,1.50,.53,1.23,'#86887c')
-    .put('blob', .53,.28,.10,.89,.89,1.17,'#777a72');
-  for (const x of [-.67,.13]) {
-    p.box(x,.31,.45,.10,.62,.11,'#70533b')
-      .box(x,.31,.78,.10,.62,.11,'#806145');
+  // Thick recessed polygon shadow, with heavier rough lintel and broken timber sides.
+  p.put('blob',0,.48,.78,.91,1.13,.14,rock[2],0,0,-.04)
+    .box(0,.38,.86,.64,.76,.084,'#151218');
+  for(const a of [-1,1]){
+    p.box(a*.365,.46,.88,.12,.91,.15,wood,0,0,a*.045)
+      .put('blob',a*.54,.79,.72,.38,.36,.34,rock[1],0,.26,a*.15);
   }
-  p.box(-.27,.32,.78,.085,.98,.07,'#95775a',0,0,-.94);
-  for (const z of [.46,.62,.78]) p.box(-.27,.65,z,1.04,.08,.15,'#a18463');
-  p.box(.48,.13,.62,.54,.26,.44,'#a0a193')
-    .box(.50,.36,.62,.44,.20,.38,'#b9b8a8',0,.08);
-}
-
-export function drawMine(p, m, s, t) {
-  if (m.kind === 'gem') return drawGemMine(p.at(m.x + 1, 0, m.y + 1));
-  if (m.kind === 'stone') return drawStoneQuarry(p.at(m.x + 1, 0, m.y + 1));
-  p.at(m.x + 1, 0, m.y + 1).put('blob', -0.2, 0.5, -0.2, 2.1, 1.9, 1.8, '#7c7468').put('blob', 0.55, 0.35, 0.2, 1.3, 1.2, 1.3, '#655d55').put('blob', -0.6, 0.3, 0.4, 1.1, 1.0, 1.0, '#8a8174');
-  p.box(0,.50,.82,.85,1.00,.20,'#6b432a').box(0,.45,.90,.60,.86,.16,'#100c12');
-  const g = Math.sin(t * 3 + s) > 0.6; p.box(-0.7, 0.75, 0.75, 0.26, 0.22, 0.2, '#e8a92c').box(0.75, 0.6, 0.72, 0.3, 0.24, 0.24, '#fcc84a').box(0.2, 1.3, 0.4, 0.24, 0.2, 0.24, '#e8a92c'); if (g) p.glow(0.75, 0.74, 0.8, 0.1, 0.1, 0.1, '#fff0a0');
+  p.box(0,.97,.86,.94,.15,.19,wood,0,0,-.035)
+    .put('blob',-.1,1.17,.75,1.27,.35,.49,rock[0],.08,.18,-.14);
+  for(const a of [-1,1])p.box(a*.25,.025,.70,.06,.045,.52,beam);
+  p.box(0,.047,.85,.58,.04,.075,wood);
+  if(gem){
+    for(const [x,y,z,w,h,lean,body,tip]of [
+      [-.76,.11,.68,.20,.48,.25,'#7659ae','#c89be6'],[-.64,.21,.52,.14,.31,-.19,'#399e9e','#91ded3'],
+      [.72,.13,.69,.24,.54,-.25,'#8462b9','#d0acec'],[.80,.20,.45,.16,.30,-.35,'#398b92','#8ed4d2']]){
+      p.bend(x,y,z,0,.21,lean).put('crystal',0,h*.5,0,w,h,w,body).put('pyr',0,h+w*.4,0,w,w*.8,w,tip);p.flat();
+    }
+  }else if(stone){
+    // Stacked cut slabs and chisel marks identify the quarry, rather than fake crystals.
+    p.box(.65,.12,.80,.53,.23,.40,rock[1]).box(.64,.31,.78,.40,.15,.35,rock[0],0,.09)
+      .box(-.66,.09,.77,.45,.17,.28,rock[1],0,-.13).box(-.65,.22,.78,.37,.09,.24,rock[0]);
+    for(const a of [-1,1])p.box(a*.64,.11,.98,.19,.07,.07,beam,0,a*.35);
+  }else{
+    // Ochre and gold veins are set into the exposed split face.
+    for(const [x,y,z,w] of [[-.73,.50,.78,.15],[-.58,.78,.58,.20],[.72,.47,.78,.19],[.53,1.04,.57,.15]]){
+      p.put('blob',x,y,z,w,w*.78,w*.56,'#c38b2f',0,x*.4,.22)
+        .put('pyr',x,y+w*.27,z+.04,w*.48,w*.42,w*.48,'#e3b44b',0,.44);
+    }
+  }
+  if(Math.sin(t*2.8+s)>.5)p.glow(-.41,.65,.98,.08,.10,.07,s?'#db812f':'#eac478');
 }
 
 // The rim and apex are shared by the cap model and its landing point.

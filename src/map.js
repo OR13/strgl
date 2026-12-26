@@ -1206,11 +1206,23 @@ function placeLandscapeBoulders(seed,layout,cells,lane,terrain,bridge,ruin,islan
   }
   // Keep open tongues between copses and avoid cumulative row order bias. A sliding local density
   // constraint leaves actual rocky gaps rather than a uniformly spaced line of trees.
+  // Guarantee a few rooted tongues in different mountain stretches before
+  // filling the remaining budget by local density. A globally sorted list
+  // could put most of the trees in only three especially favourable corners.
+  const spread=(items,size,count)=>{
+    const bins=new Map();
+    for(const o of [...items].sort((a,b)=>b.q-a.q)){
+      const k=(o.x/size|0)+','+(o.z/size|0),q=bins.get(k)||[];
+      if(q.length<count){q.push(o);bins.set(k,q);}
+    }
+    const first=new Set([...bins.values()].flat());
+    return [...first,...items.filter(o=>!first.has(o)).sort((a,b)=>b.q-a.q)];
+  };
   groves.length=0;
   for(const side of [0,1]){
-    let n=0;edgeSites[side].sort((a,b)=>b.q-a.q);
+    let n=0;
     const picked=[];
-    for(const t of edgeSites[side]){
+    for(const t of spread(edgeSites[side],10,4)){
       if(n>=238)break;
       const near=picked.filter(o=>Math.hypot(o.x-t.x,o.z-t.z)<3.4).length;
       if(near>=11||picked.some(o=>Math.hypot(o.x-t.x,o.z-t.z)<.72))continue;
@@ -1219,7 +1231,7 @@ function placeLandscapeBoulders(seed,layout,cells,lane,terrain,bridge,ruin,islan
   }
   for(const side of [0,1]){
     const selected=[];
-    for(const b of edgeStone.filter(b=>b.side===side).sort((a,b)=>b.q-a.q)){
+    for(const b of spread(edgeStone.filter(b=>b.side===side),12,2)){
       if(selected.length>=74)break;
       if(groves.some(t=>Math.hypot(t.x-b.x,t.z-b.z)<.48)||selected.some(t=>Math.hypot(t.x-b.x,t.z-b.z)<.85))continue;
       selected.push(b);edgeTwigs.push(b);

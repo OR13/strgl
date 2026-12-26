@@ -339,6 +339,27 @@ export function gorgeDressing(map){
   }
   return {rocks,trees};
 }
+// Only genuine existing mountain rock may carry the surrounding mine buttress.
+ // Adjacent dry haul aprons and cave mouths remain physically and visually clear.
+export function mineButtresses(map){
+  const T=map.terrain,r=rng(map.seed*83117+62),out=[];
+  for(const s of [0,1])for(const key of ['mine','gemMine','stoneMine']){
+    const [mx,mz]=map.layout[key][s],cx=mx+1,cz=mz+1,protectedCells=new Set(map.layout.mineTracks[s]);
+    for(let dz=-3;dz<=0;dz++)for(let dx=-2;dx<=3;dx++){
+      const gx=mx+dx,gz=mz+dz;
+      if(gx<0||gx>=W||gz<0||gz>=H||map.cells[idx(gx,gz)]!==3||protectedCells.has(idx(gx,gz)))continue;
+      if(gz>=mz&&gx>=mx&&gx<mx+2||Math.hypot(gx+.5-cx,gz+.5-cz)>3.45)continue;
+      const x=gx+.5+(r()-.5)*.16,z=gz+.5+(r()-.5)*.16;
+      // Larger contiguous flanking slabs behind the two-cell mouth, smaller
+      // outlying angular fragments climb its actual mountain slope.
+      const inner=dz===-1&&dx>=0&&dx<=1,w=inner?.98:.57+r()*.30,l=inner?.99:.56+r()*.27;
+      const h=inner?1.00+r()*.63:.45+r()*.66;
+      const y=groundY(T,x,z)-h*.23;
+      out.push({x,z,y,w,l,h,side:s?1:-1,ry:r()*6.28,kind:r()*3|0,moss:.4+r()*.5,mine:key,s});
+    }
+  }
+  return out;
+}
 function drawGorgeBoulder(p,b) {
   const {x,y,z,w,h,l,ry,kind,moss,side}=b;
   const wet=side>0?'#4c5152':'#555d58',stone=side>0?'#77706b':'#85857b',edge='#a1a097',dark='#44494a';
@@ -1627,6 +1648,7 @@ export class View {
       drawGorgeBoulder(p,{...b,y,side:b.side?1:-1});
     }
     for(const c of map.layout.evilCaves||[])drawEvilCave(p,c,map.terrain);
+    for(const b of mineButtresses(map))drawGorgeBoulder(p,b);
     // Angular strata crown the actual sea-stack terrain; the base remains part of the height field and
     // its mapped rock cells prevent vessels sailing through. Irregular, tilted ledges keep them from reading
     // as perfectly round cones.
