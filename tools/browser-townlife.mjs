@@ -34,6 +34,10 @@ async function suite(name, opts) {
   await step('formation drills are visible in the real town', async () => {
     const n = await page.evaluate(async () => {
       const { UNITS } = await import('./src/data.js'), g = __strgl.sim; g.waveAt = g.time + 600;
+      // These separate drill, town and ordinary-wave scenarios must not be interrupted by a real
+      // autonomous hero invitation that moves the entire audience to the arena (tested independently).
+      // Founding champions remain alive and continue ordinary camp hunting.
+      g.duel.nextChallenge = g.duel.cooldown = 1e9;
       for (const s of [0, 1]) for (const [type, k] of Object.entries({ pike: 4, melee: 8, ranged: 5, caster: 2, wizard: 2, heavy: 3 })) {
         const b = (b => (b.done || Object.assign(b, { done: true, progress: 1, hp: b.max }), b))(g.standing(s, UNITS[type].building) || g.place(s, UNITS[type].building, 0, true));
         for (let i = 0; i < k; i++) g.spawn(s, type, b);
@@ -44,19 +48,19 @@ async function suite(name, opts) {
     // Founding champions are real autonomous heroes: they hunt while troops
     // drill. Require all ordinary soldiers (not workers or heroes) in rank.
     const soldiers = `g.units.filter(u=>u.s===0&&u.state==='guard'&&u.type!=='worker'&&!u.level)`;
-    const inRanks = `g.sides[0].drill.phase==='PH'&&${soldiers}.every(u=>u.post&&Math.hypot(u.post.x-u.x,u.post.y-u.y)<.1)`;
+    const inRanks = `g.sides[0].drill.phase==='PH'&&${soldiers}.length>=24&&${soldiers}.every(u=>u.post&&Math.hypot(u.post.x-u.x,u.post.y-u.y)<.1)`;
     const C=await page.evaluate(()=>__strgl.sim.sides[0].court);
     await look(C.face+C.dir*6,C.axis,12);
     assert.ok(await advance(40, inRanks.replace('PH', 'arms') + '&&g.sides[0].drill.tt>1.7&&g.sides[0].drill.tt<1.8&&g.time>14'), 'ranks never formed for arms practice');
     const centroid=await page.evaluate(touch=>{let us=__strgl.sim.units.filter(u=>u.s===0&&u.state==='guard'&&u.type!=='worker'&&!u.level);if(touch)us=us.slice(0,3);return [us.reduce((a,u)=>a+u.x,0)/us.length,us.reduce((a,u)=>a+u.y,0)/us.length];},touch);
     await look(centroid[0],centroid[1],12); // frame actual ranks on both desktop and phone
     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-    const A = await page.evaluate(() => { const g = __strgl.sim, us = g.units.filter(u => u.s === 0 && u.state === 'guard' && u.type !== 'worker' && !u.level); return { swinging: us.filter(u => u.swing > 0).length, arrows: g.shots.filter(p => p.drill).length, ranks: new Set(us.map(u => u.post.rank)).size, pts: us.slice(0, 3).map(u => __strgl.view.screen(u.x, 0.8, u.y)) }; });
-    assert.ok(A.ranks >= 6, 'classes should parade in separate ranks: ' + A.ranks); assert.ok(A.swinging >= 4, 'nobody was practising: ' + JSON.stringify(A));
+    const A = await page.evaluate(() => { const g = __strgl.sim, us = g.units.filter(u => u.s === 0 && u.state === 'guard' && u.type !== 'worker' && !u.level); return { n:us.length, classes:new Set(us.map(u=>u.type)).size, mixed:[...new Set(us.map(u=>u.post.rank))].some(rank=>new Set(us.filter(u=>u.post.rank===rank).map(u=>u.type)).size!==1), swinging: us.filter(u => u.swing > 0).length, arrows: g.shots.filter(p => p.drill).length, ranks: new Set(us.map(u => u.post.rank)).size, pts: us.slice(0, 3).map(u => __strgl.view.screen(u.x, 0.8, u.y)) }; });
+    assert.ok(A.n>=24&&A.classes===6&&!A.mixed&&A.ranks>=6, 'classes should parade in separate populated ranks: '+JSON.stringify(A)); assert.ok(A.swinging >= 4, 'nobody was practising: ' + JSON.stringify(A));
     for (const [x, y] of A.pts) assert.ok(x > VW * 0.028 && x < VW * 0.972 && y > 60 && y < VH - 40, 'the drill is off screen: ' + JSON.stringify(A.pts));
     await shot('drill-arms');
     assert.ok(await advance(8, `g.shots.some(p=>p.drill&&p.age>p.life*.4)`), 'archers never loosed a practice volley'); await shot('drill-volley');
-    assert.ok(await advance(12, `g.sides[0].drill.phase==='march'&&g.sides[0].drill.adv>1&&${soldiers}.every(u=>u.drill==='march'&&u.moving>0)`), 'the block never marched'); await shot('drill-march');
+    assert.ok(await advance(12, `g.sides[0].drill.phase==='march'&&g.sides[0].drill.adv>1&&${soldiers}.length>=24&&${soldiers}.every(u=>u.drill==='march'&&u.moving>0)`), 'the block never marched'); await shot('drill-march');
     const E=await page.evaluate(()=>__strgl.sim.sides[1].court); await look(E.face+E.dir*6,E.axis,12); await shot('drill-evil');
   });
 
@@ -110,7 +114,8 @@ async function suite(name, opts) {
 
   let H;
   await step('a hero hunts creeps, levels up, then walks to the tavern for a paid meal', async () => {
-    H = await page.evaluate(() => {
+    H = await page.evaluate(async () => {
+      const {XP,HERO_LEVELS}=await import('./src/data.js'),{MID}=await import('./src/map.js');
       const g = __strgl.sim, S = g.sides[0]; g.waveAt = g.time + 900;
       const T = g.tavern(0) || (() => { const t = g.buildings.find(b => b.s === 0 && b.type === 'tavern') || g.place(0, 'tavern', 0); t.done = true; t.progress = 1; t.hp = t.max; return t; })();
       let hero = g.units.find(u => u.s === 0 && u.type === 'champion' && u.hp > 0);
@@ -124,12 +129,19 @@ async function suite(name, opts) {
       for (const side of g.sides) side.think = 1e9;
       g.units = g.units.filter(u => u === hero || u.s === 2 || u.type === 'worker');
       g.shots.length = 0; g.fires.length = 0;
-      const c = g.huntCamp(hero);
-      // A southern camp can now sit close to a different camp. Choose an
-      // actual reachable approach from which this is still the nearest camp,
-      // and keep the hero outside striking distance so the walk is exercised.
-      const spot=Array.from({length:16},(_,i)=>g.openNear(c.x+Math.cos(i*Math.PI/8)*3.5,c.y+Math.sin(i*Math.PI/8)*3.5)).find(p=>p&&g.huntCamp({...hero,x:p[0],y:p[1]})===c&&g.units.filter(u=>u.s===2&&u.camp===c&&u.hp>0).every(u=>Math.hypot(p[0]-u.x,p[1]-u.y)>g.range(hero)+.75));
-      if(!spot)throw Error('no reachable hunt approach near the chosen camp');
+      // The founders may already have depleted a camp during the earlier town-life scenes.
+      // This independent XP scenario needs at least a level's worth of real living creatures.
+      const live=c=>g.units.filter(u=>u.s===2&&u.camp===c&&u.hp>0),mine=g.camps.filter(c=>c.x<MID);
+      const approach=c=>Array.from({length:16},(_,i)=>g.openNear(c.x+Math.cos(i*Math.PI/8)*3.5,c.y+Math.sin(i*Math.PI/8)*3.5)).find(p=>p&&g.huntCamp({...hero,x:p[0],y:p[1]})===c&&live(c).every(u=>Math.hypot(p[0]-u.x,p[1]-u.y)>g.range(hero)+.75));
+      let c=mine.find(c=>!c.cleared&&live(c).reduce((xp,u)=>xp+XP[u.type],0)>=HERO_LEVELS.xp[1]&&approach(c));
+      if(!c){
+        // Restore one ordinary camp to its original population for this isolated scenario only.
+        // A fixture may seed creatures, but the hero must actually walk, strike, kill and earn every XP point.
+        c=mine[0];g.units=g.units.filter(u=>u.camp!==c);c.cleared=false;
+        for(let i=0;i<(c.type==='troll'?2:3);i++)g.spawnCreep(c,i);
+      }
+      const spot=approach(c);
+      if(!spot||live(c).reduce((xp,u)=>xp+XP[u.type],0)<HERO_LEVELS.xp[1])throw Error('no reachable complete hunt camp');
       const [x,y]=spot;
       Object.assign(hero, { x, y, px: x, py: y });
       for (const u of g.units) if (u.s === 2 && u.camp === c) u.hp = Math.min(u.hp, 30); // a weakened camp, so the hunt ends in a clear rather than a retreat
