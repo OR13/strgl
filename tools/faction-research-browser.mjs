@@ -39,12 +39,12 @@ try{for(const name of selectDevices()){
   assert.match(await p.locator('.rd-req').textContent(),new RegExp(req));assert.match(await p.locator('.rd-state').textContent(),/Locked: needs/);
   assert.ok(await p.locator('.rd-confirm').isDisabled());await p.screenshot({path:out+'/'+name+'-locked-'+s+'.png'});
   const before=await p.evaluate(s=>__strgl.sim.sides[s].picks,s);
-  await press('#radial .rd-opt[data-id="t5"]');await press('#radial .rd-confirm');
+  await press('#radial .rd-opt[data-id="t5"]');await p.waitForTimeout(250);await press('#radial .rd-confirm');
   await p.waitForFunction(s=>__strgl.sim.sides[s].tech.has('t5'),s);
   assert.equal(await p.evaluate(s=>__strgl.sim.sides[s].picks,s),before+1);
   await press('#radial .rd-opt[data-id="'+id+'"]');
   assert.ok(await p.locator('.rd-confirm').isEnabled());await p.screenshot({path:out+'/'+name+'-ready-'+s+'.png'});
-  await press('#radial .rd-confirm');await p.waitForFunction(({s,id})=>__strgl.sim.sides[s].tech.has(id),{s,id});
+  await p.waitForTimeout(250);await press('#radial .rd-confirm');await p.waitForFunction(({s,id})=>__strgl.sim.sides[s].tech.has(id),{s,id});
   assert.equal(await p.evaluate(s=>__strgl.sim.sides[s].picks,s),before+2);
  }
  assert.deepEqual(errors,[]);console.log(name,'side-specific graph, tier, card, real radial locked/unlock/purchase on both factions passed');await ctx.close();
