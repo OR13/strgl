@@ -18,7 +18,8 @@ async function exercise(name, opts, s) {
  try {
   await page.goto(url); await page.waitForFunction(()=>globalThis.__strgl?.sim);
   await press(`#sides [data-side="${s}"]`); await page.waitForFunction(s=>__strgl.sim.human===s && __strgl.sim.time>0.1,s);
-  await page.keyboard.press(' '); assert.equal(await page.evaluate(()=>__strgl.speed),0);
+  await page.evaluate(()=>document.activeElement?.blur()); // focus battlefield after loading
+      await page.keyboard.press(' '); assert.equal(await page.evaluate(()=>__strgl.speed),0);
   const init = await page.evaluate(async s=>{
     const g=__strgl.sim, v=__strgl.view, S=g.sides[s], {JOBS}=await import('./src/data.js');
     for(const T of g.sides) T.think=1e9; g.waveAt=1e9;
