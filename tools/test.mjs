@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim } from '../src/sim.js';
 const Sim0 = Sim;
 import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
-import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf } from '../src/map.js';
+import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf } from '../src/wildlife.js';
 import { readFileSync, readdirSync } from 'node:fs';
 
@@ -442,6 +442,36 @@ const tests = {
       if(hands.some(w=>w.hp>0&&w.x>40))break;}
     assert.ok(hands.some(w=>w.x>40||w.hp<=0),'the workers never crossed with the wave: '+hands.map(w=>w.x.toFixed(1)));assert.ok(near>=samples*.85,`workers strayed from their escort: ${near}/${samples}`);
     assert.ok(workers().filter(w=>w.state!=='march').every(w=>w.x<25),'the rest stayed in town');
+  },
+  'campaign workers picked far from the drill block catch up with their wave by walking, at a bounded hurry'(){
+    // The browser economy fixture's real history on seed 5: a paid lodge raised by the town's workers, recruitment, then
+    // fresh workers spawned at the keep. The newest empty-handed hands are picked by rule, one of them still at the keep
+    // a dozen cells behind the drill block, so their wave has to be caught up with on foot.
+    const g=new Sim({seed:5,human:0,rates:[1,1]}),S=g.sides[0],go=(n,f)=>{for(let i=0;i<n;i++){g.step();g.events.length=0;if(f&&f(i))return;}},done=t=>Object.assign(g.standing(0,t)||g.place(0,t,0,true),{done:true,progress:1});
+    go(2);g.rand=rng(4242);g.time=10;g.waveAt=1e9;g.shots=[];g.fires=[];for(const X of g.sides)X.think=1e9;for(const b of g.buildings)b.train=null;g.units=g.units.filter(u=>u.s===2||u.type==='worker');
+    Object.assign(S,{gold:5000,wood:5000,grain:500,gems:50});assert.ok(g.buyTech(0,'l1'));g.runTown(S);const site=g.standing(0,'lodge');g.runTown(S);go(800,()=>site.done);assert.ok(site.done,'the lodge was not raised');
+    done('range');const b=done('barracks');S.recruited=13;assert.ok(g.recruit(0,b,'melee'));b.train=null;
+    while(g.census(0).town<11)g.spawn(0,'worker',S.keep);g.runTown(S);
+    const army=[];for(let i=0;i<12;i++){const u=g.spawn(0,'melee',b);Object.assign(u,{x:17+(i%4)*.9,y:17.2+((i/4)|0)*.9,px:17,py:18,jit:0,jit2:0,look:0});army.push(u);}
+    go(40);g.rand=()=>.5;g.launchWave();const ev=g.events.find(e=>e.type==='wave'&&e.s===0);g.events.length=0;g.waveAt=1e9;assert.deepEqual([ev.n,ev.workers,ev.lane],[12,2,1]);
+    const hands=g.units.filter(u=>u.s===0&&u.type==='worker'&&u.state==='march'),gap=w=>Math.min(...army.filter(u=>u.hp>0).map(u=>Math.hypot(u.x-w.x,u.y-w.y)));
+    assert.ok(Math.max(...hands.map(gap))>10,'the fixture history should leave a hand far behind the ranks: '+hands.map(gap));
+    let near=0,samples=0,fast=0;const top=UNITS.worker.speed*1.5*RULES.tick;
+    for(let i=0;i<650;i++){const was=hands.map(w=>[w.x,w.y]);g.step();g.events.length=0;
+      hands.forEach((w,k)=>{if(w.hp>0)fast=Math.max(fast,Math.hypot(w.x-was[k][0],w.y-was[k][1]));});
+      if(i>=240&&i%20===0)for(const w of hands)if(w.hp>0){samples++;if(gap(w)<4.5)near++;}
+      if(i>=480&&hands.every(w=>w.hp<=0||w.x>40))break;}
+    assert.ok(samples>0&&near>=samples*.85,`workers strayed from their escort: ${near}/${samples}`);assert.ok(hands.every(w=>w.hp>0&&w.state==='march'&&w.x>20));
+    assert.ok(fast<=top+.05,'a campaign worker outran the hurry bound (no teleport): '+fast.toFixed(3)); // .05: collision nudges from separate()
+    assert.equal(g.census(0).town,9);assert.ok(g.units.filter(u=>u.s===0&&u.type==='worker'&&u.state!=='march').every(w=>w.x<25),'the rest stayed in town');
+    // The hurry itself: never past 1.5x a worker's pace, none inside the 1.6 deadband, and a worker at a building works at base pace.
+    const h=new Sim({seed:5,human:0}),hb=h.place(0,'barracks',0,true),lead=h.spawn(0,'melee',hb),w=h.units.find(u=>u.s===0&&u.type==='worker');
+    Object.assign(lead,{state:'march',wave:1,lane:1,x:30,y:18.5});Object.assign(w,{state:'march',wave:1,lane:1,x:20,y:18.5});
+    let x0=w.x,y1=w.y;h.stepFollower(w,.05);const full=Math.hypot(w.x-x0,w.y-y1);assert.ok(w.x>x0&&Math.abs(full-UNITS.worker.speed*1.3*.05)<1e-9,'far behind: worker pace plus the full boost, '+full);
+    w.x=29;w.y=18.5;x0=w.x;h.stepFollower(w,.05);assert.equal(w.x,x0,'inside the deadband a worker keeps their place');
+    w.x=27.8;w.y=18.5;x0=w.x;h.stepFollower(w,.05);const slight=Math.hypot(w.x-x0,w.y-18.5);assert.ok(slight>UNITS.worker.speed*.05&&slight<UNITS.worker.speed*1.3*.05,'the hurry eases as the gap closes: '+slight);
+    const farm=h.standing(1,'farm');Object.assign(lead,{x:farm.x-.6,y:farm.y+1,target:farm});Object.assign(w,{x:farm.x-3,y:farm.y+1});x0=w.x;const y0=w.y;h.stepFollower(w,.05);
+    assert.ok(Math.hypot(w.x-x0,w.y-y0)<=UNITS.worker.speed*.05+1e-9,'a worker walking up to a building does so at base pace');
   },
   'workers on campaign are at real risk, hack at what their escort attacks, go home when it falls, and are replaced at cost'(){
     const g=new Sim({seed:5,human:0}),S=g.sides[0],F=g.sides[1];g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;X.think=1e9;}

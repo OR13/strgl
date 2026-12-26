@@ -9,6 +9,7 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const DRILL_ORDER = ['pike', 'melee', 'ranged', 'caster', 'wizard', 'heavy'];
 const ANIMAL_BOUND = 4.2; // how far, in cells, a farm animal may ever roam from the middle of its home farm
 const SPACING = 0.72; // room one soldier needs in a fighting line
+const ESCORT_BOOST = 0.3, ESCORT_MAX = 1.5; // a campaign worker who trails their wave hurries, never past 1.5x their own pace
 
 export class Sim {
   // rates: gathering multiplier per side. human: side index the player picks for, or -1.
@@ -421,7 +422,10 @@ export class Sim {
       if (u.cd <= 0) this.attack(u, t); else u.dir = Math.atan2(this.cx(t) - u.x, this.cy(t) - u.y);
       return;
     }
-    if (bd > 1.6) this.approach(u, lead, dt);
+    if (bd > 1.6) { // trailing: close the gap by ordinary walking at a bounded hurry, at least the leader's pace, faster the further behind
+      const pace = Math.max(1, UNITS[lead.type].speed / UNITS.worker.speed), lag = clamp((bd - 1.6) / 4, 0, 1);
+      this.approach(u, lead, dt * Math.min(ESCORT_MAX, pace + ESCORT_BOOST * lag));
+    }
   }
 
   // ---------- the town AI ----------
