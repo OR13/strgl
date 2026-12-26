@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { Sim as GameSim, WEAR, PAVE, SOLDIERS, MINING, TOWN_LOTS, DEFEND, WATCH } from '../src/sim.js';
 class Sim extends GameSim { constructor(opts={}) { super({startingHeroes:false,startingTowers:false,...opts}); } }
 const Sim0=Sim;
+// Directly placed duel fixtures still exchange the same taunts before testing a sanctioned fight.
+function awaitRitual(g){for(let i=0;i<180&&g.duel.phase==='prepare';i++){g.time+=.05;g.stepDuel();}}
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, LABELS, FARM_YIELD, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
 import { W, H, MID, REAR, TY, idx, inside, COURT, courtCells, LANES, BRIDGES, bridgeOpen, OPEN_LANES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge, shoreDist } from '../src/map.js';
 import { WILD, HUNT, SPIT, KINDS, bankOf, Wildlife } from '../src/wildlife.js';
@@ -3026,13 +3028,13 @@ const tests = {
     g.duel.truce = false; for (let i = 0; i < 20; i++) { m.look = 1; m.target = null; g.stepUnit(m, 0.05); } assert.ok(m.x > x0 + 0.2, 'and marches on when the truce ends'); g.stepDuel(); assert.ok(g.duel.truce);
     m.hp = 0; g.reap(); b.hp = b.max; b.rest = false;
     for (let i = 0; i < 20 * 150 && g.duel.phase !== 'fight'; i++) { g.step(); g.events.length = 0; }
-    assert.equal(g.duel.phase, 'fight', 'the rival came to the isle and the 1v1 began'); assert.ok(!g.duel.truce); assert.equal(a.target, b); assert.equal(b.target, a);
-    assert.ok(g.hurt(K, 50, 0) > 0, 'once challenged, buildings can be damaged again');
+    assert.equal(g.duel.phase, 'fight', 'the rival came to the isle and the 1v1 began'); assert.ok(g.duel.truce); assert.equal(a.target, b); assert.equal(b.target, a);
+    assert.equal(g.hurt(K, 50, 0),0, 'the duel itself keeps the truce');
   },
   'duel isle: sealed duellists — no third party strikes, heals, wards or curses them, and they touch nobody else'() {
     const g = new Sim({ seed: 4 }); for (const S of g.sides) S.think = 1e9; g.waveAt = 1e9; g.units = g.units.filter(u => u.type === 'worker');
     const bar = [0, 1].map(s => g.place(s, 'barracks', 0, true)), a = hire(g, 0, 'champion', bar[0]), b = hire(g, 1, 'champion', bar[1]);
-    Object.assign(a, { x: ISLE.x - 0.45, y: ISLE.y }); Object.assign(b, { x: ISLE.x + 0.45, y: ISLE.y }); g.duel.seat = [a, b]; g.stepDuel();
+    Object.assign(a, { x: ISLE.x - 0.45, y: ISLE.y }); Object.assign(b, { x: ISLE.x + 0.45, y: ISLE.y }); g.duel.seat = [a, b]; g.stepDuel(); awaitRitual(g);
     assert.equal(g.duel.phase, 'fight');
     const foe = g.spawn(1, 'melee', bar[1]), foeHero = hire(g, 1, 'ranger', g.place(1, 'range', 0, true)), friend = g.spawn(0, 'caster', g.place(0, 'temple', 0, true));
     for (const u of [foe, foeHero, friend]) Object.assign(u, { x: ISLE.x - 2.6, y: ISLE.y });
@@ -3057,10 +3059,10 @@ const tests = {
     const far = hire(g, 0, 'champion', bar[0]); assert.equal(g.hurt(b, 10, 0, 1, far), 0, 'the waiting hero is out of reach');
     g.hurt(a, 1e6, 1); g.reap(); assert.equal(g.sides[1].duelWins, 0); assert.equal(g.duel.seat[0], null);
     // The real thing.
-    const c = hire(g, 0, 'champion', bar[0]); Object.assign(c, { x: ISLE.x - 0.45, y: ISLE.y }); g.duel.seat[0] = c; g.stepDuel(); assert.equal(g.duel.phase, 'fight');
+    const c = hire(g, 0, 'champion', bar[0]); Object.assign(c, { x: ISLE.x - 0.45, y: ISLE.y }); g.duel.seat[0] = c; g.stepDuel(); awaitRitual(g); assert.equal(g.duel.phase, 'fight');
     const xp = b.xp || 0; g.hurt(c, 1e6, 1, 1, b); g.reap();
     assert.equal(g.sides[1].duelWins, 1); assert.equal(g.sides[0].duelWins, 0); assert.equal(b.duelWins, 1); assert.ok((b.xp || 0) > xp || b.kills > 0, 'the winner is credited the kill');
-    assert.equal(g.duel.seat[0], null); assert.equal(g.duel.phase, 'wait'); assert.equal(b.target, null, 'no stale aim at the fallen');
+    assert.equal(g.duel.seat[0], null); assert.equal(g.duel.phase, 'idle'); assert.equal(b.target, null, 'no stale aim at the fallen');
     g.unseat(b); assert.equal(g.duel.phase, 'idle'); assert.ok(!g.duel.truce); assert.ok(!g.sealed(b));
     assert.ok(g.hurt(g.sides[0].keep, 10, 1) > 0, 'with the isle empty, sieges resume');
   },
@@ -3203,7 +3205,7 @@ const tests = {
     const w = quiet(4), Q = field(w), wb = [0, 1].map(s => hall(w, s)); [0, 1, 2].forEach(i => put(w.spawn(1, 'melee', wb[1]), Q[0] + (i - 1) * 0.5, Q[1])); w.sides[0].duelWins = 1; w.sides[0].think = 0; w.step(); assert.equal(w.sides[0].casts, 1); assert.ok(w.sides[0].powerAt.blizzardShards > w.time);
     // The duellists: no power reaches the isle or the two sealed heroes, cast however close.
     const d = quiet(8), db = [0, 1].map(s => hall(d, s)), a = put(hire(d, 0, 'champion', db[0]), ISLE.x - 0.45, ISLE.y), b = put(hire(d, 1, 'champion', db[1]), ISLE.x + 0.45, ISLE.y);
-    d.duel.seat = [a, b]; d.stepDuel(); assert.equal(d.duel.phase, 'fight'); for (const X of d.sides) X.duelWins = 1; a.hp = a.max * 0.5; const ha = a.hp, hb = b.hp;
+    d.duel.seat = [a, b]; d.stepDuel(); awaitRitual(d); assert.equal(d.duel.phase, 'fight'); for (const X of d.sides) X.duelWins = 1; a.hp = a.max * 0.5; const ha = a.hp, hb = b.hp;
     for (const id of GOD_POWER_IDS) assert.equal(d.castPower(GOD_POWERS[id].side, id, a.x, a.y), false, id + ' on the isle');
     assert.ok(!d.powerFoe(1, a) && !d.powerFriend(0, a) && !d.doomable(1, a));
     d.shots.push({ id: 1e6, s: 1, kind: 'meteor', god: 'meteor', x0: a.x, y0: a.y, h0: 9, t: null, tx: a.x, ty: a.y, dmg: 99, siege: 0.6, age: 0, life: 0 }); d.stepShots(0.05); d.stepFires(0.5);

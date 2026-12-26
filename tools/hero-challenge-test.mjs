@@ -22,7 +22,9 @@ const outcomes=new Set(),initiators=new Set();
 for(const seed of [3,5,7,19,23,42]){
  const {g,bar,hero}=make(seed);
  for(const s of [0,1])Object.assign(hero[s],{x:ISLE.x+(s?.45:-.45),y:ISLE.y,px:ISLE.x+(s?.45:-.45),py:ISLE.y});
- g.time=13;g.stepChallenge();assert.ok(g.duel.challenge);initiators.add(g.duel.challenge.by);assert.equal(g.duel.phase,'fight');
+ g.time=13;g.stepChallenge();assert.ok(g.duel.challenge);initiators.add(g.duel.challenge.by);assert.equal(g.duel.phase,'prepare');
+ for(let j=0;j<9*20&&g.duel.phase!=='fight';j++){g.time+=.05;g.stepDuel();}
+ assert.equal(g.duel.phase,'fight');
  const wave=bar.map((b,s)=>{ const u=g.spawn(s,'melee',b),p=g.standSlots(s)[0];Object.assign(u,{state:'march',watch:p,x:p.x,y:p.y,wave:1,lane:1,step:0});return u;});
  g.planWatch();
  g.hurt(hero[0],1e6,1,1,hero[1]);g.reap();

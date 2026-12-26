@@ -21,6 +21,8 @@ export const DEFEND = { every: 0.5, reach: 20, strike: 1.5, per: 2, extra: 1, mo
 // Watching a duel from the stands (planWatch). front: the front rank's distance from the stand's middle toward the
 // isle; gap: the space between files and between ranks; files: files each side of the middle one; ranks: the most a
 // stand lays out; spill: how far past the stand's own edge the rear ranks may stand when it is full.
+export const DUEL_RITUAL = { min: 8, max: 55, tauntEvery: 2.2, crowd: .75 };
+const DUEL_TAUNTS = [['YIELD!', 'STAND!'], ['WEAK!', 'TREMBLE!']];
 export const WATCH = { front: 2.2, gap: 0.92, files: 3, ranks: 9, spill: 2.6 };
 // Ground wears under real footsteps and grows back when left alone. res: wear cells per map cell. gain: wear per cell
 // walked. fade, bare: share and flat amount regrown each second. tread: wear at which a cell counts as path, then road.
@@ -1210,7 +1212,7 @@ export class Sim {
   closeChallenge(won) {
     const D=this.duel,C=D.challenge,retreat=!!won&&this.duelRand()<.47,heroes=D.seat.filter(h=>h&&h.hp>0);
     D.challenge=null;D.cooldown=this.time+(won?38:18);D.nextChallenge=D.cooldown;D.waitSince=null;
-    for(const h of D.seat)if(h){h.isled=false;h.target=null;h.slot=null;h.isleAt=D.cooldown;}
+    for(const h of D.seat)if(h){h.isled=false;h.target=null;h.slot=null;h.taunt=null;h.isleAt=D.cooldown;}
     D.seat=[null,null];D.phase='idle';D.truce=false;
     if(retreat){
       for(const u of this.units)if(u.s<2&&u.hp>0&&!u.summon&&(u.state==='march'||heroes.includes(u))){
@@ -1229,6 +1231,32 @@ export class Sim {
     if(u.type==='worker')this.resumeGather(u);else{u.state='guard';u.drill=null;u.post=null;}
   }
 
+  // The challengers keep the seal until the crowd has settled and real hunted meat has cooked.
+  // With no available soldiers or game, the ceremony closes on time rather than freezing the battle.
+  ritualReady() {
+    const D=this.duel,C=D.challenge;if(!C)return false;
+    if(!C.ritual) {
+      if(D.seat.some((u,s)=>Math.hypot(u.x-(ISLE.x+(s?.45:-.45)),u.y-ISLE.y)>.6))return false;
+      C.ritual={at:this.time,spoken:0,ledger:this.wild?.islandLedger.map(L=>({cooked:L.cooked,eaten:L.eaten}))||[]};
+      C.until=this.time+DUEL_RITUAL.max+2;
+    }
+    const R=C.ritual,age=this.time-R.at;
+    if(R.spoken<4&&age>=R.spoken*DUEL_RITUAL.tauntEvery){
+      const s=(C.by+R.spoken)%2,u=D.seat[s],text=DUEL_TAUNTS[s][R.spoken>>1];
+      u.taunt={text,until:this.time+DUEL_RITUAL.tauntEvery};
+      this.emit('duelTaunt',{s,unit:u.id,text,x:u.x,y:u.y});R.spoken++;
+    }
+    if(age>=DUEL_RITUAL.max)return true;
+    if(age<DUEL_RITUAL.min||R.spoken<4)return false;
+    return [GOOD,EVIL].every(s=>{
+      const crowd=this.units.filter(u=>u.s===s&&u.hp>0&&u.watch), seated=crowd.filter(u=>Math.hypot(u.x-u.watch.x,u.y-u.watch.y)<.38);
+      if(seated.length<Math.ceil(crowd.length*DUEL_RITUAL.crowd))return false;
+      if(!this.wild?.hunting||!crowd.some(u=>['melee','pike','ranged'].includes(u.type)))return true;
+      const L=this.wild.islandLedger[s],before=R.ledger[s],sp=this.wild.spits.find(p=>p.island&&p.s===s&&!p.gone);
+      if((L.eaten>before.eaten||sp?.ready>=1)&&(!this.wild.feasts[s]||this.wild.feasts[s].phase==='return'))return true;
+      return !this.wild.feasts[s]&&!sp?.raw&&(this.sides[s].wood<8||!this.wild.prey.some(a=>a.bank===2&&a.homeSide===s&&!a.gone));
+    });
+  }
   // ---------- the duel isle ----------
   // One hero per side may hold the side's seat on the isle (ISLE). A seated hero standing on the islet is sealed: only the
   // other side's sealed hero may strike, heal, ward or curse them, and they touch nobody else; nothing ever moves them
@@ -1263,7 +1291,9 @@ export class Sim {
     for (const h of D.seat) if (h && (h.hp <= 0 || h.gone || h.state !== 'guard')) { D.seat[h.s] = null; h.isled = false; }
     for (const h of D.seat) if (h) h.isled = this.onIsle(h) || (was === 'fight' && h.isled && Math.hypot(h.x - ISLE.x, h.y - ISLE.y) < ISLE.len + 1); // jostled to the shore mid-fight is still the fight
     const [a, b] = D.seat, n = (a?.isled ? 1 : 0) + (b?.isled ? 1 : 0);
-    D.phase = n === 2 ? 'fight' : n ? 'wait' : 'idle'; D.truce = n === 1 || !!D.challenge;
+    if(n===2&&!D.challenge&&was!=='fight')D.challenge={by:this.duelRand()<.5?0:1,at:this.time,until:this.time+94};
+    D.phase = n === 2 ? (was==='fight'||this.ritualReady()?'fight':'prepare') : n ? 'wait' : 'idle'; D.truce = n === 1 || !!D.challenge;
+    if(D.phase==='fight'&&was!=='fight')for(const h of D.seat)if(h)h.taunt=null;
     if(D.phase==='wait'&&was!=='wait')D.waitSince=this.time;else if(D.phase!=='wait')D.waitSince=null;
     if (D.phase === was) return;
     for (const u of this.units) if (u.target && (u.target.w ? this.sealed(u) || D.truce : this.apart(u, u.target))) { u.target = null; u.slot = null; } // no stale aim across the seal
@@ -1299,7 +1329,7 @@ export class Sim {
     return list;
   }
   canWatch(u) {
-    return u.state === 'march' && u.type !== 'worker' && u.type !== 'bard' && !HEROES[u.type] && !u.summon && !u.defend && !this.engaged(u)
+    return (u.state === 'march'||(this.duel.challenge&&this.duel.phase!=='fight'&&u.state==='guard'&&!u.social&&!this.mealDue(u))) && u.type !== 'worker' && u.type !== 'bard' && !HEROES[u.type] && !u.summon && !u.defend && !this.engaged(u)
       && !this.covered(1 - u.s, u.x, u.y) && this.regionAt(u.x, u.y) === this.mainRegion;
   }
   planWatch() {
@@ -1317,6 +1347,7 @@ export class Sim {
         slots ||= this.standSlots(s); taken ||= new Set(this.units.filter(a => a.s === s && a.watch).map(a => a.watch.key));
         const p = slots.find(q => !taken.has(q.key));
         if (!p) break; // the stand is full: the rest keep to the old rule (the truce halts them short of the enemy's guns)
+        if(u.state==='guard'){u.state='march';u.lane=1;u.step=0;u.wave=this.waveNo;u.drill=null;u.post=null;u.errand=null;u.still=0;}
         u.watch = p; taken.add(p.key); u.slot = null; if(this.duel.challenge)u.target=null;
         if (u.target && u.target.w) u.target = null; // a building aimed at but not yet reached is left alone
       }
