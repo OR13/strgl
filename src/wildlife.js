@@ -12,7 +12,7 @@ export const WILD = {
   // there feeds a town exactly as one on Good's bank does. Only the animal, and how it is drawn, differs.
   beetle: { cap: 5, trees: 70, walk: 0.8, run: 3.6, scare: 3.6, roam: 4.5, edge: 2, breed: 55, grow: 50, meat: 24, hp: 2, herds: [3, 2], big: true, males: true },
   rabbit: { cap: 7, trees: 45, walk: 1.1, run: 3.2, scare: 2.6, roam: 3.2, edge: 2, breed: 30, grow: 30, meat: 8, hp: 1, herds: [3, 2, 2] },
-  birds: 6, fish: 8, migrate: 75, perch: 2, ripples: 24,
+  birds: 6, fish: 14, migrate: 75, perch: 2, ripples: 24,
   // fishBack: seconds after a fish is landed before another swims in from the river's end (top and bottom by turns),
   // never more than `fish` in the river. hookPull: how fast a hooked fish is drawn toward the line, in cells a second.
   fishBack: 40, hookPull: 1.4,
@@ -492,14 +492,18 @@ export class Wildlife {
     // Cruise across the wider reaches gradually. A leap holds its take-off course.
     const target = -Math.sign(f.vy) * lim * (0.76 + 0.18 * Math.sin(this.sim.time * 0.32 + f.id));
     if (!j) f.off += clamp(target - f.off, -0.4 * dt, 0.4 * dt);
-    f.y += f.vy * dt * (j ? 2.2 : 1); f.x = riverX(f.y) + f.off;
+    // Travel in world metres along the curved channel, not just its longitudinal coordinate.
+    // The high lake's sweeping inlet has a much steeper plan-view bend than the old river.
+    const slope=(riverX(f.y+.05)-riverX(f.y-.05))/.1;
+    f.y += f.vy * dt * (j ? 2.2 : 1)/Math.hypot(1,slope);
+    f.x = riverX(f.y) + f.off;
     if (!this.swimmable(f.x, f.y) || (j && !this.wet(f.x, f.y))) {
       f.x = f.px; f.y = f.py; f.off = f.x - riverX(f.y); f.vy = -f.vy;
     }
     f.dir = Math.atan2(f.x - f.px, f.y - f.py);
     if (j) {
       j.k += dt / j.dur; f.alt = Math.sin(Math.min(1, j.k) * Math.PI) * 0.85;
-      if (j.k >= 1) { f.jump = null; f.alt = -1; f.next = this.sim.time + 8 + this.rand() * 22; this.ripple(f.x, f.y); this.sim.emit('splash', { x: f.x, y: f.y }); }
+      if (j.k >= 1) { f.jump = null; f.alt = -1; f.next = this.sim.time + 8 + this.rand() * 18; this.ripple(f.x, f.y); this.sim.emit('splash', { x: f.x, y: f.y }); }
       return;
     }
     f.alt = -1;

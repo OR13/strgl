@@ -1,6 +1,7 @@
 // Draws what wildlife.js simulates, with the same pen and batches as everything else: no textures, no assets.
 // Origins are at the feet, facing +z. State kept here (face, nod) is cosmetic smoothing only.
 import { WILD, SPIT } from './wildlife.js';
+import { alpineWaterLevel } from './map.js';
 
 const lerp = (a, b, t) => a + (b - a) * t;
 const turnTo = (o, dir, k) => { const d = dir - (o.face ??= dir); o.face += Math.atan2(Math.sin(d), Math.cos(d)) * Math.min(1, k); return o.face; };
@@ -93,9 +94,9 @@ export function drawFish(p, f, x, alt, z, t, surface, night) {
     p.box(0, 0, 0, .08, .13, .3, '#b9c4cf').box(0, .055, 0, .06, .035, .26, '#4f7186').box(0, 0, -.19, .03, .15, .09, '#4f7186', 0, Math.sin(t * 30) * 0.6);
     return;
   }
-  if (!f.jump) { p.at(x, surface + 0.015, z, f.dir + Math.sin(t * 5 + f.id) * 0.15).put('flat', 0, 0, 0, .09, .01, .26, night > 0.5 ? '#0a1430' : '#1a3161').put('flat', 0, 0, -.17, .05, .01, .1, night > 0.5 ? '#0a1430' : '#1a3161'); return; }
+  if (!f.jump) { p.at(x, surface + 0.028, z, f.dir + Math.sin(t * 5 + f.id) * 0.15).put('flat', 0, 0, 0, .13, .01, .30, night > 0.5 ? '#0a1430' : '#162b3d').put('flat', 0, 0, -.19, .075, .01, .13, night > 0.5 ? '#0a1430' : '#162b3d'); return; }
   const k = Math.min(1, f.jump.k), rise = Math.cos(k * Math.PI) * 0.85 * Math.PI / f.jump.dur;
-  p.at(x, surface + alt, z, f.dir, 1.45, -Math.atan2(rise, 1.6));
+  p.at(x, surface + alt, z, f.dir, 1.65, -Math.atan2(rise, 1.6));
   p.box(0, 0, 0, .08, .15, .34, '#b9c4cf').box(0, .065, 0, .06, .04, .3, '#4f7186').box(0, -.055, .02, .07, .04, .26, '#eef2f4').box(0, 0, -.22 , .03, .17, .1, '#4f7186', 0, Math.sin(t * 30) * 0.5).box(0, .1, -.02, .02, .06, .1, '#4f7186').box(.045, .02, .12, .01, .03, .03, '#1b1a22').box(-.045, .02, .12, .01, .03, .03, '#1b1a22');
 }
 
@@ -138,7 +139,7 @@ export function drawSpit(view, p, sp, dt, t, lamps) {
 }
 
 export function drawWildlife(view, wild, p, alpha, dt, t, lamps) {
-  const SURFACE = -0.3, night = view.night || 0;
+  const surface=z=>-.3+alpineWaterLevel(z)+(view.water?.position.y||0), night = view.night || 0;
   for (const a of wild.prey) {
     const x = lerp(a.px, a.x, alpha), z = lerp(a.py, a.y, alpha), dir = turnTo(a, a.dir, dt * 10);
     if (a.kind === 'deer') drawDeer(p, a, x, 0, z, dir, t, dt); else if (a.kind === 'beetle') drawBeetle(p, a, x, 0, z, dir, t, dt); else drawRabbit(p, a, x, 0, z, dir, t);
@@ -149,7 +150,7 @@ export function drawWildlife(view, wild, p, alpha, dt, t, lamps) {
     if (top) { x = lerp(x, top[0], b.grip); y = lerp(y, top[1], b.grip); z = lerp(z, top[2], b.grip); }
     drawBird(p, b, x, y, z, turnTo(b, b.dir, dt * 10), t);
   }
-  for (const f of wild.fish) drawFish(p, f, lerp(f.px, f.x, alpha), Math.max(0, lerp(f.palt, f.alt, alpha)), lerp(f.py, f.y, alpha), t, SURFACE, night);
+  for (const f of wild.fish) {const z=lerp(f.py,f.y,alpha);drawFish(p,f,lerp(f.px,f.x,alpha),Math.max(0,lerp(f.palt,f.alt,alpha)),z,t,surface(z),night);}
   for (const c of wild.carcasses) drawCarcass(p, c, 150);
   for (const f of wild.feasts || []) if (f?.meat>0) {
     const u=f.u;
@@ -163,15 +164,15 @@ export function drawWildlife(view, wild, p, alpha, dt, t, lamps) {
   }
   for (const r of wild.ripples) {
     const k = r.age / r.life, rad = 0.12 + r.age * 0.5, th = 0.012 + 0.05 * (1 - k), c = night > 0.5 ? '#3d5a86' : k < 0.5 ? '#b5d6f4' : '#7fa9da';
-    p.at(r.x, SURFACE + 0.012, r.y);
+    p.at(r.x, surface(r.y)+.027, r.y);
     for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; p.put('flat', Math.cos(a) * rad, 0, Math.sin(a) * rad, rad * 0.83, 0.01, th, c, 0, -a - Math.PI / 2); }
   }
 }
 
 export function wildEvent(view, e) {
-  if (e.type === 'splash') view.burst(5, e.x, 0.06, e.y, 1.2, { c: '#cfe6ff', life: 0.4, size: 0.07 });
-  else if (e.type === 'cast' || e.type === 'bite') view.burst(e.type === 'bite' ? 6 : 3, e.x, -0.2, e.y, 1.1, { c: '#cfe6ff', life: 0.35, size: 0.06 }); // the float goes in; a fish takes it
-  else if (e.type === 'catch') view.burst(8, e.x, -0.1, e.y, 1.6, { c: e.s ? '#8fa0a8' : '#e6f2ff', life: 0.5, size: 0.07 });
+  if (e.type === 'splash') view.burst(5, e.x, alpineWaterLevel(e.y)+0.06, e.y, 1.2, { c: '#cfe6ff', life: 0.4, size: 0.07 });
+  else if (e.type === 'cast' || e.type === 'bite') view.burst(e.type === 'bite' ? 6 : 3, e.x, alpineWaterLevel(e.y)-.2, e.y, 1.1, { c: '#cfe6ff', life: 0.35, size: 0.06 }); // the float goes in; a fish takes it
+  else if (e.type === 'catch') view.burst(8, e.x, alpineWaterLevel(e.y)-.1, e.y, 1.6, { c: e.s ? '#8fa0a8' : '#e6f2ff', life: 0.5, size: 0.07 });
   else if (e.type === 'fishLanded') view.burst(5, e.x, 0.8, e.y, 1.2, { c: e.s ? '#4a4f3a' : '#b9c4cf', life: 0.45, size: 0.08 });
   else if (e.type === 'struck') view.burst(e.kill ? 7 : 4, e.x, 0.5, e.y, 1.6, { c: e.kill ? '#b03a2a' : '#e6cb95', life: 0.4, size: 0.08 });
   else if (e.type === 'butcher') view.burst(2, e.x, 0.3, e.y, 1.1, { c: '#b8552f', life: 0.35, size: 0.07 });
