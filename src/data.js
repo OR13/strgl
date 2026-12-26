@@ -118,6 +118,8 @@ export const JOBS = {
   // orchard: the crop ripens only while the orchardist tends it, `grow` seconds; they pick one basket and carry it to a
   // standing mill (the keep while none stands) for `basket` food. The next crop starts when they are back.
   orchard: { grow: 15, basket: 9 },
+  // A staffed nursery issues a paid seed bundle; only a worker planting it at an actual stump starts regrowth.
+  forestry: { tech:'t8', gold:4, wood:2, plant:3, grow:85, timber:70, cap:4, retry:6, patience:65 },
   // market: one barter order at a time. The input is taken when the order is placed; the trader loads the goods at the
   // stall for `load` seconds and carries them to the keep, where the output is credited once. `cooldown` seconds after
   // a delivery before the next order. Cancelling before the cart leaves refunds the input.
@@ -178,6 +180,7 @@ export const BUILDINGS = {
   guild: {w:2,h:2,hp:450,gold:85,wood:60,gems:1,time:14,food:0},
   tavern: {w:3,h:2,hp:420,gold:80,wood:70,time:14,food:0},
   // door: the cell in front of the entrance, measured in cells from the footprint's top-left corner. Every model faces south.
+  forestry: {w:2,h:2,hp:360,gold:65,wood:50,time:12,food:0},
   lodge: {w:2,h:2,hp:430,gold:65,wood:80,time:13,food:0,door:[.5,2.5]},
   musichall: {w:2,h:2,hp:430,gold:95,wood:70,gems:1,time:16,food:0}, // Good: minstrels' hall; Evil: war drum lodge. Trains the side's musicians.
   bakery: {w:2,h:2,hp:380,gold:50,wood:40,time:10,food:0}, // Good: bakery; Evil: black oven. Staffed (JOBS.bakery).
@@ -190,10 +193,10 @@ export const BUILDINGS = {
   tower: {w:1,h:1,hp:520,gold:80,wood:60,time:12,food:0,dmg:26,cd:1.1,range:6.5},
 };
 const unitNames = {worker:'Worker',melee:'Swordsman',pike:'Pikeman',ranged:'Archer',caster:'Cleric',wizard:'Wizard',heavy:'Cavalry',bard:'Bard'};
-const buildingNames = {dock:'Fishing dock',shipyard:'Shipyard',navy:'Naval academy',bakery:'Bakery',orchard:'Orchard',market:'Market',fishery:"Fisherman's house",farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',lodge:'Hunting lodge',tower:'Watchtower',musichall:"Minstrels' hall"};
+const buildingNames = {forestry:"Forester's hut",dock:'Fishing dock',shipyard:'Shipyard',navy:'Naval academy',bakery:'Bakery',orchard:'Orchard',market:'Market',fishery:"Fisherman's house",farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',lodge:'Hunting lodge',tower:'Watchtower',musichall:"Minstrels' hall"};
 export const FACTIONS = [
  {id:'good',name:'Good',color:'#3f7fe0',units:{...unitNames,worker:'Peasant',champion:HEROES.champion.names[0],ranger:HEROES.ranger.names[0],archmage:HEROES.archmage.names[0]},buildings:{...buildingNames,keep:'Castle',home:'Cottage'}},
- {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',caster:'Necromancer',wizard:'Warlock',bard:'Drummer',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',temple:'Dark chapel',academy:'Warlock tower',tavern:'Mead hall',lodge:'Hunting den',musichall:'War drum lodge',bakery:'Black oven',orchard:'Fungus cellar',market:'Black market',fishery:'Eel shack',dock:'Mudflat jetty',shipyard:'Hulk yard',navy:'Corsair academy',home:'Hide hut'}},
+ {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',caster:'Necromancer',wizard:'Warlock',bard:'Drummer',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',forestry:'Mushroom laboratory',temple:'Dark chapel',academy:'Warlock tower',tavern:'Mead hall',lodge:'Hunting den',musichall:'War drum lodge',bakery:'Black oven',orchard:'Fungus cellar',market:'Black market',fishery:'Eel shack',dock:'Mudflat jetty',shipyard:'Hulk yard',navy:'Corsair academy',home:'Hide hut'}},
 ];
 // Coordinates in a wide, original graph. Edges are derived from req, not decorative. A req entry that is a list is met
 // by any one of its members. `at` is the building where the upgrade is bought (its radial menu); `building` is the one it
@@ -222,6 +225,7 @@ export const TECH = {
 const insertAfter = (after, id, t) => { const e = Object.entries(TECH), i = e.findIndex(([k]) => k === after); e.splice(i + 1, 0, [id, t]); for (const k in TECH) delete TECH[k]; Object.assign(TECH, Object.fromEntries(e)); };
 insertAfter('h3', 'h4', tech(86,44,{gold:55,wood:35,gems:1},['h1'],"Fletcher's yard","A fletcher works at the archery range: 2 wood and 10 seconds make a bow, two on the rack. Each racked bow saves 5 wood on the next archer.",'range','range'));
 insertAfter('h4', 't5', tech(37,44,{gold:50,wood:30,gems:1},['t1'],'Orchard','Plant an orchard. An orchardist tends the trees, picks a basket of fruit and carries it to the mill: 9 food a crop.','orchard','mill'));
+insertAfter('t5', 't8', tech(20,58,{gold:55,wood:30,gems:1},['t1'],"Forester's hut","Build a forestry hut. A worker carries paid seeds to felled trees; young trees mature slowly into harvestable woodland, away from streets.",'forestry','mill'));
 insertAfter('m2', 't6', tech(63,40,{gold:60,wood:30,gems:2},['t1'],'Market','Build a market. A trader barters one order at a time, gold for wood, wood for gold, gold for food or a gem, food for wood, sells surplus on its own, and carts it to the keep.','market'));
 insertAfter('t2', 't4', tech(61,56,{gold:55,wood:35,gems:1},['t1'],'Bakery','Build a bakery. A baker carries 3 food from the mill, bakes a loaf and hands it to a soldier in the ranks, who eats it when wounded: 20 health.','bakery','mill'));
 // Exclusive choices, one per group and per town, for the whole battle. `unit` is what each option lets the town train.
@@ -236,6 +240,7 @@ TECH.n3=tech(49,96,{gold:105,wood:70,gems:1,stone:5},['n2'],'Naval academy','Bui
 TECH.n4=tech(67,96,{gold:110,wood:70,gems:2,stone:4},['n3'],'Galleys','Unlock galleys for naval battles.',null,'navy',null,'navy');
 TECH.n1.name[1]='Mudflat jetty';TECH.n2.name[1]='Hulk yard';TECH.n3.name[1]='Corsair academy';TECH.n4.name[1]='Raiding galleys';
 TECH.t7.name[1] = 'Eel shack'; TECH.t7.text[1] = 'Build an eel shack. A thrall walks to the river on your own bank, hooks the fish swimming there and drags the catch home: 5 food a fish.';
+TECH.t8.name[1] = 'Mushroom laboratory'; TECH.t8.text[1] = 'Build a mushroom laboratory. A thrall carries paid spores to felled trees; young mushrooms mature slowly into harvestable wood, away from streets.';
 TECH.t5.name[1] = 'Fungus cellar'; TECH.t5.text[1] = 'Dig a fungus cellar. A thrall tends the beds, cuts a basket of mushrooms and carries it to the mill: 9 food a crop.';
 TECH.t6.name[1] = 'Black market'; TECH.t6.text[1] = 'Build a black market. A thrall barters one order at a time, gold for wood, wood for gold, gold for food or a gem, food for wood, sells surplus on its own, and carts it to the fortress.';
 TECH.h4.name[1] = 'Crossbow wright'; TECH.h4.text[1] = 'A wright works at the range: 2 wood and 10 seconds make a heavy bolt, two on the rack, carried to a crossbowman. Its next shot at an enemy soldier deals 60% more damage.';
@@ -273,6 +278,7 @@ export const UPGRADES = {
   armory: up('armory', { gold: 70, wood: 40, gems: 1 }, 'Padded mail', 'Soldiers and heroes gain 6% more health per level.', { k: 0.06 }),
   guild: up('guild', { gold: 70, wood: 35, gems: 1 }, 'Deep lore', 'Clerics\' and necromancers\' mending heals 15% more per level.', { k: 0.15 }),
   tavern: up('tavern', { gold: 50, wood: 30, grain: 20 }, ['Hearty stew', 'Strong mead'], 'A hero\'s meal restores health 25% faster per level.', { k: 0.25 }),
+  forestry: up('forestry', { gold: 45, wood: 35 }, ['Nursery beds', 'Spore culture'], 'Seedlings mature 15% faster per level; each requires one paid planting and produces one finite tree.', { k: 0.15 }),
   lodge: up('lodge', { gold: 40, wood: 40 }, 'Hunting bows', 'Hunters reload 15% faster per level.', { k: 0.15 }),
   musichall: up('musichall', { gold: 60, wood: 40, gems: 1 }, ['Practised refrains', 'Practised beats'], 'Musicians rest 15% less between performances per level.', { k: 0.15 }),
   bakery: up('bakery', { gold: 45, wood: 30 }, ['Honey loaves', 'Blood bread'], 'Each loaf heals 5 more per level, from the same flour.', { k: 5 }),
@@ -288,4 +294,4 @@ export const reqOk = (has, r) => Array.isArray(r) ? r.some(has) : has(r); // has
 // The option of the same group a town already owns, which forfeits `id`; null when `id` is free to take.
 export const rival = (owned, id) => { const g = TECH[id] && TECH[id].group; return g ? Object.keys(GROUPS[g].options).find(o => o !== id && owned.has(o)) || null : null; };
 export const TECH_IDS = Object.keys(TECH);
-export const HOTKEYS = { a1:'Q',h1:'W',t1:'E',m1:'R',a2:'A',h2:'S',t2:'D',m2:'F',a3:'Z',h3:'X',t3:'C',m3:'V',c1:'1',c2:'2',l1:'T',m4:'G',t4:'H',t5:'Y',t6:'J',h4:'U',t7:'K',n1:'3',n2:'4',n3:'5',n4:'6' };
+export const HOTKEYS = { a1:'Q',h1:'W',t1:'E',m1:'R',a2:'A',h2:'S',t2:'D',m2:'F',a3:'Z',h3:'X',t3:'C',m3:'V',c1:'1',c2:'2',l1:'T',m4:'G',t4:'H',t5:'Y',t6:'J',h4:'U',t7:'K',n1:'3',n2:'4',n3:'5',n4:'6',t8:'B' };

@@ -64,7 +64,7 @@ export class Sim {
     this.units = []; this.buildings = []; this.shots = []; this.fires = []; this.events = [];
     this.duel = { seat: [null, null], phase: 'idle', truce: false }; // the duel isle: one hero per side admitted (see stepDuel)
     this.block = new Int32Array(W * H);             // building id per cell
-    this.wood = new Map();                          // lumber left per tree cell
+    this.wood = new Map(); this.stumps = new Map(); this.saplings = new Map(); this.forestRev = 0;                          // lumber left per tree cell
     this.wear = new Float32Array(W * H * WEAR.res * WEAR.res); this.tread = new Uint8Array(W * H); this.paved = new Uint8Array(W * H); this.paveAge = new Uint16Array(W * H); this.wearRev = 0; this.wearT = 0; this.wfields = new Map();
     this.erand = rng(seed * 53 + 411); // errands roll their own dice
     this.animals = []; this.arand = rng(seed * 31 + 977); // farm animals wander on their own dice, so they never change a battle
@@ -548,7 +548,7 @@ export class Sim {
   standing(s, type) { return this.buildings.find(b => b.s === s && b.type === type && b.hp > 0) || null; }
   freeSlot(s, type) { return PLOTS[type] ? PLOTS[type].findIndex((_, i) => !this.buildings.some(b => b.s === s && b.type === type && b.slot === i)) : -1; }
   // One of each building per town, finished or not; only farms and towers repeat. A destroyed one may be built again.
-  canBuild(s, type) { return !!BUILDINGS[type] && !this.forfeitedBuilding(s, type) && (!unique(type) || !this.standing(s, type)) && this.freeSlot(s, type) >= 0; }
+  canBuild(s, type) { return !!BUILDINGS[type] && (type!=='forestry'||this.has(s,'t8')) && !this.forfeitedBuilding(s, type) && (!unique(type) || !this.standing(s, type)) && this.freeSlot(s, type) >= 0; }
   // The one paid way to start a building: checks the rule, debits the full cost once, and opens the site. A refused
   // request returns null and costs nothing, however many times it is repeated.
   build(s, type) {
@@ -585,7 +585,7 @@ export class Sim {
     if ((unique(type) && this.standing(s, type)) || this.forfeitedBuilding(s, type)) return null;
     const [x, y] = this.plot(s, type, slot), d = BUILDINGS[type], max = this.buildingHp(s, type);
     const b = { id: this.nextId++, s, type, slot, x, y, w: d.w, h: d.h, hp: done ? max : max * 0.1, max, done, progress: done ? 1 : 0, train: null, timer: 0, cd: 0, flash: 0, alarm: -99 };
-    for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) this.block[idx(x + i, y + j)] = b.id;
+    for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) { const c=idx(x+i,y+j); this.block[c]=b.id;this.clearStump(c); }
     this.buildings.push(b); this.changed();
     return b;
   }
@@ -680,7 +680,7 @@ export class Sim {
     pay(S, HOMES); S.homeAt = this.time + HOMES.gap;
     const max = this.buildingHp(s, 'home'), look = (Math.imul((this.map.seed >>> 0) + 7, 0x9e3779b1) ^ Math.imul(idx(at.x, at.y) + 1, 0x85ebca6b) ^ s) >>> 0;
     const b = { id: this.nextId++, s, type: 'home', slot: -1, x: at.x, y: at.y, w: 1, h: 1, hp: max * 0.1, max, done: false, progress: 0, train: null, timer: 0, cd: 0, flash: 0, alarm: -99, look };
-    this.block[idx(at.x, at.y)] = b.id; this.buildings.push(b); this.changed();
+    this.block[idx(at.x, at.y)] = b.id; this.clearStump(idx(at.x,at.y)); this.buildings.push(b); this.changed();
     return b;
   }
 
@@ -702,7 +702,7 @@ export class Sim {
     for (let k = 0; k < n; k++) { const u = this.units[flip ? n - 1 - k : k]; u.px = u.x; u.py = u.y; if (u.hp > 0) this.stepUnit(u, dt); }
     this.separate(); this.stepWear(dt);
     for (const b of this.buildings) if (b.hp > 0) this.stepBuilding(b, dt);
-    this.stepShots(dt); this.stepFires(dt); this.naval.step(dt);
+    this.stepShots(dt); this.stepFires(dt); this.naval.step(dt); this.stepForest(dt);
     this.reap(); this.stepAnimals(dt); this.pets.step(dt); this.civ.step(dt);
     if (this.wild) this.wild.step(dt);
   }
@@ -1732,11 +1732,12 @@ export class Sim {
     u.cargo = null;
     if (c) { if (c.kind === 'flour') S.grain += c.n; else if (c.kind === 'loaf' && here) b.stock++; else if (c.kind === 'basket' && here) b.grow = 1; // a basket set down: ripe again, for whoever comes next
       else if (c.kind === 'bolt' && here) b.rack++;
+      else if (c.kind === 'seed') { S.gold += JOBS.forestry.gold; S.wood += JOBS.forestry.wood; } // unused seed bundle goes back to the store
       else if (c.kind === 'goods') { if (here && S.trade) { S.trade.stage = 'wait'; S.trade.load = 0; } else this.refundTrade(S); } // back on the stall; no stall left: the input comes back
       else { if (c.kind === 'fish') S.econ.fishLost += c.n; S.econ.lost++; } } // a creel taken off the river side: the catch is lost, and counted
-    u.job = null; u.fishing = null; this.resumeGather(u);
+    u.job = null; u.fishing = null; u.planting = null; this.resumeGather(u);
   }
-  dropCargo(u) { const S = this.sides[u.s]; if (u.cargo.kind === 'goods') { S.trade = null; S.tradeAt = this.time + this.tradeCooldown(u.s); } if (u.cargo.kind === 'fish') S.econ.fishLost += u.cargo.n; u.cargo = null; S.econ.lost++; }
+  dropCargo(u) { const S = this.sides[u.s]; if (u.cargo.kind === 'goods') { S.trade = null; S.tradeAt = this.time + this.tradeCooldown(u.s); } if (u.cargo.kind === 'fish') S.econ.fishLost += u.cargo.n; u.cargo = null; u.planting=null; S.econ.lost++; }
   stepJob(u, dt) {
     const b = u.job;
     if (!this.jobOpen(b)) return this.release(u);
@@ -1745,6 +1746,7 @@ export class Sim {
     if (b.type === 'market') return this.marketJob(u, b, dt);
     if (b.type === 'range') return this.rangeJob(u, b, dt);
     if (b.type === 'fishery') return this.fisherJob(u, b, dt);
+    if (b.type === 'forestry') return this.forestryJob(u,b,dt);
   }
   at(u, t, dt, reach = 0.35) { if (this.dist(u, t) > reach) { this.approach(u, t, dt); return false; } return true; } // walks there; true once arrived
   // A loaf goes to a nonhero soldier of the town resting in the ranks, out of combat for a while, who carries none yet;
@@ -1864,6 +1866,82 @@ export class Sim {
     if (this.time < F.next) return;
     const f = wild.bite(sp.hx, sp.hy, u.s, J.cast);
     if (f) { Object.assign(F, { fish: f, phase: 'reel', t: 0 }); wild.hook(f, u, sp.hx, sp.hy); u.swing = 0.35; this.emit('bite', { s: u.s, x: f.x, y: f.y }); }
+  }
+
+  // ---------- forester / mushroom laboratory ----------
+  // Only the exact stump a worker cut may be replanted. The stump is decorative (dry/open ground);
+  // a seed is not wood until the sapling grows into one finite mature tree.
+  clearStump(c) { if(this.stumps.delete(c))this.forestRev++; this.saplings.delete(c); }
+  forestSite(s,c) {
+    if(!this.stumps.has(c)||this.stumps.get(c).s!==s||this.map.cells[c]!==OPEN||this.block[c]||this.wood.has(c))return false;
+    const x=c%W,y=c/W|0,px=x+.5,py=y+.5,m=this.map;
+    if(!inside(x,y)||x<1||y<1||x>=W-1||y>=H-1||m.island[c]||m.bridge[c]||m.lane[c]<3.4||Math.abs(px-riverX(py))<bankHalf(py)+2)return false;
+    if(this.layout.forestryTracks?.[s]?.includes(c)||this.homeBan()[c]||this.plotMask()[c]||this.tread[c]||this.paved[c]||this.street[c]||this.streetPlan[c]||this.square[c]||this.streetParent[c]>=0)return false;
+    return true;
+  }
+  // Local 4-way ring connectivity is a sufficient no-cut condition: every entry to the old open
+  // cell must remain connected without it. Reject uncertain narrow routes, rather than risking a blockage.
+  forestSafe(c) {
+    const x=c%W,y=c/W|0;
+    const ns=DIRS.slice(0,4).map(([dx,dy])=>[x+dx,y+dy]).filter(([x,y])=>this.open(x,y));
+    if(!ns.length)return false;
+    const q=[ns[0]],seen=new Set([idx(...ns[0])]);
+    for(let h=0;h<q.length;h++)for(const [dx,dy] of DIRS.slice(0,4)){
+      const nx=q[h][0]+dx,ny=q[h][1]+dy,k=idx(nx,ny);
+      if(k===c||Math.abs(nx-x)>3||Math.abs(ny-y)>3||seen.has(k)||!this.open(nx,ny))continue;
+      seen.add(k);q.push([nx,ny]);
+    }
+    return ns.every(n=>seen.has(idx(...n)));
+  }
+  forestOccupied(c) {
+    return [...this.units,...this.animals,...(this.wild?.prey||[]),...(this.civ?.kids||[]),...(this.pets?.list||[])].some(u=>u.hp!==0&&idx(u.x|0,u.y|0)===c);
+  }
+  forestPick(s,b) {
+    const f=this.fieldTo(b),J=JOBS.forestry,options=[];
+    if([...this.saplings.values()].filter(p=>p.s===s).length>=J.cap)return null;
+    for(const [c] of this.stumps){
+      if(this.saplings.has(c)||!this.forestSite(s,c))continue;
+      const x=c%W,y=c/W|0;
+      if(!DIRS.some(([dx,dy])=>inside(x+dx,y+dy)&&this.map.cells[idx(x+dx,y+dy)]===TREE))continue;
+      const d=f[c];if(d>=1e8||d>420)continue;
+      options.push([d,c]);
+    }
+    options.sort((a,b)=>a[0]-b[0]||a[1]-b[1]);
+    return options.slice(0,18).find(([,c])=>this.forestSafe(c))?.[1]??null;
+  }
+  forestryJob(u,b,dt) {
+    const S=this.sides[u.s],J=JOBS.forestry;
+    if(this.takeCover(u,S,dt)){u.planting=null;u.timer=0;return;}
+    if(u.cargo?.kind==='seed'){
+      const p=u.planting;
+      if(!p||this.time>p.until||!this.forestSite(u.s,p.cell)||this.saplings.has(p.cell)||!this.forestSafe(p.cell)){
+        // Return a valid unused bundle physically to the nursery; never claim the same seed twice.
+        if(this.at(u,b,dt)){S.gold+=J.gold;S.wood+=J.wood;u.cargo=null;u.planting=null;u.timer=0;b.plantAt=this.time+J.retry;}
+        return;
+      }
+      const x=p.cell%W+.5,y=(p.cell/W|0)+.5;
+      if(Math.hypot(u.x-x,u.y-y)>.32){u.timer=0;return this.approach(u,{x,y,r:0},dt);}
+      u.dir=Math.atan2(x-u.x,y-u.y);
+      if(u.cd<=0){u.cd=.75;u.swing=.35;this.emit('tap',{x,y,plant:true});}
+      if((u.timer+=dt)<J.plant)return;
+      this.saplings.set(p.cell,{s:u.s,age:0,duration:J.grow/this.upK(u.s,'forestry')});u.cargo=null;u.planting=null;u.timer=0;
+      this.emit('plant',{s:u.s,cell:p.cell,x,y});return;
+    }
+    if(!this.at(u,b,dt)||this.time<(b.plantAt||0))return;
+    b.plantAt=this.time+J.retry;
+    const cell=this.forestPick(u.s,b);
+    if(cell==null||!pay(S,{gold:J.gold,wood:J.wood}))return;
+    u.cargo={kind:'seed',n:1};u.planting={cell,until:this.time+J.patience};u.timer=0;
+  }
+  stepForest(dt) {
+    const J=JOBS.forestry;
+    for(const [c,p] of this.saplings){
+      if(!this.forestSite(p.s,c)){this.saplings.delete(c);continue;}
+      p.age=Math.min(p.duration,p.age+dt);
+      if(p.age<p.duration||this.forestOccupied(c)||!this.forestSafe(c))continue;
+      this.saplings.delete(c);this.stumps.delete(c);this.map.cells[c]=TREE;this.wood.set(c,J.timber);this.forestRev++;this.changed();
+      this.emit('regrow',{s:p.s,cell:c,x:c%W+.5,y:(c/W|0)+.5});
+    }
   }
 
   // ---------- range workshop ----------
@@ -2158,7 +2236,7 @@ export class Sim {
     if (u.cd <= 0) { u.cd = PAVE.beat; u.swing = 0.35; this.emit('tap', { x: cx, y: cy, pave: true }); }
     if ((u.timer += dt) < PAVE.secs) return;
     S.stone -= PAVE.stone; // checked on entry this step, so never below zero
-    this.street[c] = 1; this.streetPlan[c] = 0; S.paveQ.shift(); this.streetLog.push(c); this.streetRev++; S.laid++;
+    this.street[c] = 1; this.streetPlan[c] = 0; this.clearStump(c); S.paveQ.shift(); this.streetLog.push(c); this.streetRev++; S.laid++;
     u.timer = 0; u.paveCell = null; u.paveWalk = 0;
     this.emit('paved', { s: u.s, cell: c, x: cx, y: cy });
   }
@@ -2203,7 +2281,7 @@ export class Sim {
     if (this.work(u, T, dt) > 2.4) {
       u.carry = Math.min(this.wood.get(u.tree),14 * haul); u.carryKind = 'wood'; u.timer = 0;
       const left = this.wood.get(u.tree) - u.carry;
-      if (left <= 0) { this.wood.delete(u.tree); this.map.cells[u.tree] = OPEN; this.changed(); this.emit('timber', { x: T.x + 0.5, y: T.y + 0.5, cell: u.tree }); u.tree = null; }
+      if (left <= 0) { this.wood.delete(u.tree); this.map.cells[u.tree] = OPEN; this.stumps.set(u.tree,{s:(u.tree%W<MID?0:1),at:this.time}); this.forestRev++; this.changed(); this.emit('timber', { x: T.x + 0.5, y: T.y + 0.5, cell: u.tree }); u.tree = null; }
       else this.wood.set(u.tree, left);
     }
   }
