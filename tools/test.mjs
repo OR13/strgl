@@ -3576,12 +3576,21 @@ const tests = {
     // Blizzard Shards (Good) over an Evil soldier, an Evil worker and a Good soldier.
     const m = put(g.spawn(1, 'melee', bar[1]), P[0], P[1]), ew = put(g.units.find(u => u.s === 1 && u.type === 'worker'), P[0] + 0.3, P[1]), gm = put(g.spawn(0, 'melee', bar[0]), P[0] - 0.3, P[1]);
     const creep = put(g.units.find(u => u.s === 2), ...P), creepHp = creep.hp;
-    const hp = [m.hp, ew.hp, gm.hp]; assert.ok(g.castPower(0, 'blizzardShards', P[0], P[1])); land(GOD.shards.n * GOD.shards.every + 1);
+    const hp = [m.hp, ew.hp, gm.hp]; assert.ok(g.castPower(0, 'blizzardShards', P[0], P[1]));
+    const shards=g.shots.filter(p=>p.god==='shard');assert.equal(shards.length,7);assert.equal(GOD.shards.dmg,20);
+    assert.ok(Math.abs(shards[0].life-shards[0].age-.85)<1e-9,'longer warning before real shard contact');
+    assert.ok(shards.every((p,i)=>Math.abs(p.life-p.age-(.85+i*.58))<1e-9&&p.dmg===GOD.shards.dmg));
+    land(.75);assert.equal(m.hp,hp[0],'telegraph is harmless before first contact');
+    land(.15);assert.ok(Math.abs(hp[0]-m.hp-GOD.shards.dmg)<1e-7,'the first shard delivers the gentler actual damage');
+    land(GOD.shards.n * GOD.shards.every + 1-.9);
     assert.ok(m.hp < hp[0], 'the shards wound the enemy soldier'); assert.ok(m.chill > g.time - 1e-9 && Math.abs(g.speed(m) - UNITS.melee.speed * GOD.shards.chill) < 1e-9, 'and chill them');
     assert.equal(creep.hp, creepHp, 'shards spare creeps'); assert.equal(ew.hp, hp[1], 'never a worker'); assert.equal(gm.hp, hp[2], 'never a friend'); assert.ok(!g.shots.some(s => s.god));
     // Meteor Strike (Evil) over Good soldiers, a Good worker and a Good building beside them.
     const gw = put(g.units.find(u => u.s === 0 && u.type === 'worker'), gm.x + 0.4, gm.y); m.hp = m.max; const b0 = g.sides[0].keep, k0 = b0.hp;
-    const hpm = [gm.hp, gw.hp, m.hp]; assert.ok(g.castPower(1, 'meteorStrike', gm.x, gm.y)); land(GOD.meteor.delay + 0.2);
+    const hpm = [gm.hp, gw.hp, m.hp]; assert.ok(g.castPower(1, 'meteorStrike', gm.x, gm.y));
+    assert.equal(GOD.meteor.delay,1.8);assert.equal(GOD.meteor.dmg,54);
+    land(GOD.meteor.delay-.1);assert.equal(gm.hp,hpm[0],'meteor warning is harmless');assert.ok(!g.fires.some(f=>f.spare));
+    land(.3);assert.ok(Math.abs(hpm[0]-gm.hp-GOD.meteor.dmg)<1e-7,'gentler real meteor damage at contact');
     assert.ok(gm.hp < hpm[0] - GOD.meteor.dmg * 0.5, 'the meteor wounds the soldier'); assert.equal(gw.hp, hpm[1], 'and spares the worker'); assert.equal(m.hp, hpm[2], 'never its own side');
     assert.ok(g.fires.some(f => f.spare)); const f1 = gw.hp; for (let i = 0; i < 20; i++) g.stepFires(0.05); assert.equal(gw.hp, f1, 'its burning ground spares workers too'); assert.equal(creep.hp, creepHp, 'meteor and fire spare creeps'); g.fires.length = 0;
     assert.equal(b0.hp, k0, 'the keep, far off, untouched'); const kx = g.cx(b0), ky = g.cy(b0); g.sides[1].powerAt = {}; assert.ok(g.castPower(1, 'meteorStrike', kx, ky + b0.h / 2 + 0.5), 'a building alone is a target'); land(GOD.meteor.delay + 0.2); assert.ok(b0.hp < k0, 'and is battered');

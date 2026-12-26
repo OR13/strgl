@@ -76,7 +76,7 @@ export const GOD_POWERS = {
   elvenArchers: { side: 0, name: 'Summon Elven Archers', cooldown: 150, target: 'Open ground near your keep or your own soldiers, away from the duel isle',
     description: 'Up to three elven archers step out of the light where you point, advance toward the battle and shoot enemies until killed. They take free places in the army (at least two needed) and count as no loss when they fall.' },
   blizzardShards: { side: 0, name: 'Blizzard Shards', cooldown: 120, target: 'A point with enemy soldiers or heroes near it, away from the duel isle',
-    description: 'Seven shards of ice fall around the spot over three seconds. Each wounds the enemy soldiers and heroes it lands beside and chills them to 60% speed for 4 seconds. Buildings and workers are spared.' },
+    description: 'Seven shards of ice fall around the spot over about four seconds. Each wounds the enemy soldiers and heroes it lands beside and chills them to 60% speed for 4 seconds. Buildings and workers are spared.' },
   healingLight: { side: 0, name: 'Healing Light', cooldown: 135, target: 'A point with your own wounded soldiers or heroes near it, away from the duel isle',
     description: 'A column of light restores 45% health to your soldiers and heroes near the spot and wards them for 6 seconds.' },
   goblinArchers: { side: 1, name: 'Summon Goblin Archers', cooldown: 150, target: 'Open ground near your keep or your own soldiers, away from the duel isle',
@@ -91,9 +91,9 @@ export const GOD_POWER_IDS = Object.keys(GOD_POWERS);
 // Summons: up to `most`, needing `need` free army places, cast within `near` of an own soldier or `keepNear` of the keep.
 export const GOD = {
   isleClear: 5.5, most: 3, need: 2, near: 9, keepNear: 12,
-  shards: { r: 3, n: 7, every: 0.42, hit: 1.25, dmg: 26, chill: 0.6, chillFor: 4 },
+  shards: { r: 3, n: 7, delay: 0.85, every: 0.58, hit: 1.25, dmg: 20, chill: 0.6, chillFor: 4 },
   light: { r: 3.5, heal: 0.45, ward: 6 },
-  meteor: { r: 2.4, dmg: 70, siege: 0.6, delay: 1.2, fire: 3 },
+  meteor: { r: 2.4, dmg: 54, siege: 0.6, delay: 1.8, fire: 3 },
   raise: { r: 3.5, most: 3, curse: 40, alive: 4, seek: 28 },
 };
 // Heroes earn experience for the kills they make or help make. Levels are capped; each one adds a fixed share of base stats.

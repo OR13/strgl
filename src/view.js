@@ -8,7 +8,7 @@ import { drawCoastalWildlife } from './coastal-view.js';
 import { drawWildlife, wildEvent } from './wildview.js';
 import { drawMountainGoats } from './mountain-goats.js';
 import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, ALPINE_LEVELS, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
-import { GOOD, EVIL, RULES, TECH } from './data.js';
+import { GOOD, EVIL, RULES, TECH, GOD } from './data.js';
 import { dress } from './dress.js';
 import { groundY, baseGroundY, meadowSupportY, meadowGroundY, setMeadowField, meadowRayPoint, boardwalkBaseY, pierBaseY, legacyUnitSupportY, unitSupportY, landActorSupportY, buildingSupportY, buildingDoorSupportY } from './ground.js';
 import { meadowRelief } from './meadow-relief.js';
@@ -2580,7 +2580,7 @@ export class View {
         for(const [x,y] of spots){this.ring(x,y,.3,.76,P.main,.85,{grounded:true});this.burst(8,x,.1,y,1.4,{c:'#4a3a26',g:5,life:.7,size:.15});this.burst(5,x,.35,y,.9,{c:P.smoke,g:-.8,life:1.3,size:.24});this.burst(4,x,.3,y,.9,{c:P.alt,k:'glow',g:-1,life:.65,size:.07});}
         this.light(e.x,.7,e.y,P.alt,14,.6);break;
       case 'blizzardShards': // a stationary six-sided ice boundary; the actual shards rain down later
-        this.rune(e.x,e.y,r,'#88caff','#f2fbff',2.7,'frost',{under:'#537d9a'});
+        this.rune(e.x,e.y,r,'#88caff','#f2fbff',GOD.shards.delay+(GOD.shards.n-1)*GOD.shards.every,'frost',{under:'#537d9a'});
         this.crystals(e.x,e.y,r*.8,'#619ed9','#dff6ff',1.2,{n:6});
         for(let i=0;i<8;i++){const a=i*2.39996,q=r*.74*Math.sqrt((i+.5)/8);this.bit({x:e.x+Math.cos(a)*q,y:.17,z:e.y+Math.sin(a)*q,vx:.24,vy:.16,life:1.4,c:'#a8c9dc',size:.18,wind:true});}
         for(let i=0;i<18;i++){const a=i*2.39996,q=r*.85*Math.sqrt((i+.5)/18);this.bit({x:e.x+Math.cos(a)*q,y:3+(i%4)*.4,z:e.y+Math.sin(a)*q,vy:-1.5,vx:-.35,life:1.8,c:'#f2fbff',size:.06,wind:true});}
@@ -2590,8 +2590,8 @@ export class View {
         for(const [x,y] of spots){this.ring(x,y,.16,.48,P.alt,.65,{grounded:true});for(let i=0;i<3;i++)this.bit({x:x+(i-1)*.12,y:.5+i*.14,z:y,vy:.85,g:-1,life:.8,c:i%2?P.alt:P.main,k:'glow',plus:i===1,size:.09});}
         this.light(e.x,2,e.y,P.main,35,.9);break;
       case 'meteorStrike': // a contracting broken warning ring, red-hot impact target, no false damage animation
-        this.rune(e.x,e.y,r,'#e05232','#ffb06f',1.2,'ember',{under:'#4c2722'});
-        this.ring(e.x,e.y,.15,r*.38,'#ff903e',.8);break;
+        this.rune(e.x,e.y,r,'#e05232','#ffb06f',GOD.meteor.delay,'ember',{under:'#4c2722'});
+        this.ring(e.x,e.y,.15,r*.38,'#ff903e',GOD.meteor.delay*2/3);break;
       case 'raiseDead': // a circular necromantic seal, green soul tethers to the genuinely cursed targets and black smoke
         this.ring(e.x,e.y,r*.92,r,P.main,1.3,{grounded:true});
         for(let i=0;i<9;i++){const a=i*2.39996,q=r*.76*Math.sqrt((i+.5)/9);this.bit({x:e.x+Math.cos(a)*q,y:.25,z:e.y+Math.sin(a)*q,vx:Math.cos(a)*.13,vz:Math.sin(a)*.13,vy:.55,g:-.1,life:1.1,c:i%3?P.alt:P.main,k:'glow',size:.065});}

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {Sim} from '../src/sim.js';
 import {View} from '../src/view.js';
 import {groundY} from '../src/ground.js';
-import {GOD_POWER_IDS,GOD_POWERS,TECH,RESOURCES,UPGRADES,HEROES,UNITS} from '../src/data.js';
+import {GOD_POWER_IDS,GOD_POWERS,GOD,TECH,RESOURCES,UPGRADES,HEROES,UNITS} from '../src/data.js';
 import {researchStyle} from '../src/hud.js';
 
 const make=(sim,calm=false)=>Object.assign(Object.create(View.prototype),{
@@ -35,7 +35,7 @@ for(const id of GOD_POWER_IDS){
  if(id==='healingLight'){assert.ok(v.fx.filter(f=>f.k==='ring'&&f.grounded).length>=2);assert.ok(v.fx.every(f=>f.k==='ring'||f.k==='pillar'),'the central healing area and actual healed recipients are circular');}
  else if(id==='raiseDead'){assert.ok(v.fx.filter(f=>f.k==='ring'&&f.grounded).length>=2&&v.fx.some(f=>f.k==='beam'));assert.ok(v.fx.every(f=>f.k==='ring'||f.k==='beam'),'raise curse targets are circular');}
  else if(id==='elvenArchers'||id==='goblinArchers'){assert.ok(v.fx.some(f=>f.k==='ring'&&f.grounded));assert.ok(!v.fx.some(f=>f.k==='rune'||f.k==='sigil'),'summon arrival markers are circular');}
- else assert.ok(v.fx.some(f=>f.k==='rune'&&f.pattern===({blizzardShards:'frost',meteorStrike:'ember'})[id]),'unchanged weather strike telegraph ' + id);
+ else {const warning=v.fx.find(f=>f.k==='rune'&&f.pattern===({blizzardShards:'frost',meteorStrike:'ember'})[id]);assert.ok(warning,'unchanged weather strike telegraph '+id);const duration=id==='blizzardShards'?GOD.shards.delay+(GOD.shards.n-1)*GOD.shards.every:GOD.meteor.delay;assert.equal(warning.life,duration,'warning lasts through actual strike timing');}
 }
 assert.ok(kinds.elvenArchers.includes('ring')&&kinds.elvenArchers.includes('pillar')&&!kinds.elvenArchers.includes('crystals'));
 assert.ok(kinds.goblinArchers.every(k=>k==='ring'));

@@ -2287,7 +2287,7 @@ export class Sim {
           const C = GOD.shards; // a golden-angle spiral over the spot: no dice, the same every time
           for (let i = 0; i < C.n; i++) {
             const a = i * 2.39996, q = C.r * 0.85 * Math.sqrt((i + 0.5) / C.n), tx = x + Math.cos(a) * q, ty = y + Math.sin(a) * q;
-            this.shots.push({ id: this.nextId++, s, kind: 'shard', god: 'shard', x0: tx + 1.4, y0: ty - 1, h0: 8, t: null, tx, ty, dmg: C.dmg, siege: 0, age: -i * C.every, life: 0.45 });
+            this.shots.push({ id: this.nextId++, s, kind: 'shard', god: 'shard', x0: tx + 1.4, y0: ty - 1, h0: 8, t: null, tx, ty, dmg: C.dmg, siege: 0, age: -i * C.every, life: C.delay });
           }
           return { r: C.r };
         } };
