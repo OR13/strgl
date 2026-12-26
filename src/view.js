@@ -2208,12 +2208,6 @@ export class View {
       if(u.duelMealUntil>sim.time){const rise=.10*Math.sin((u.duelMealUntil-sim.time)*4);p.at(x,y+1.05+rise,z,0,1,-PITCH).put('flat',.05,0,.04,.36,.20,.03,'#71482d').put('flat',.04,.045,.06,.25,.11,.02,u.duelMealSource==='hunt'?'#b75b35':'#d9a357');}
       if (['champion','ranger','archmage'].includes(u.type)) lamps.push({ x, y: 2.6, z: z + 1, c: u.s ? '#ff5a24' : '#fff0b0', power: 3 + night * 6 });
     }
-    // The ritual's last eight seconds are a world-space, camera-facing pixel countdown.
-    const count=sim.duelCountdown?.();
-    if(count){const glyph=['','010110010010111','110001010100111','110001010001110','101101111001001'][count],sz=.23;
-      p.at(ISLE.x,3.1,ISLE.y,0,1,-PITCH).put('flat',0,0,0,1.0,1.55,.02,'#181316').put('flat',0,0,.027,.89,1.44,.02,'#805a36');
-      for(let j=0;j<15;j++)if(glyph?.[j]==='1')p.put('flat',(j%3-1)*sz,(2-Math.floor(j/3))*sz,.06,sz,sz,.03,'#fff0ba');
-    }
     // Projectiles
     for (const s of sim.shots) {
       const age = s.age + alpha * RULES.tick; if (age < 0) continue;

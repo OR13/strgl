@@ -43,7 +43,11 @@ for(const noFeast of [false,true]){
  assert.ok(ate.every(n=>n>0),'real workers ate hunted or paid food: '+ate);
  assert.ok(g.duel.challenge.consumers.every((x,s)=>x.size>=2&&x.has(heroes[s].id)),'hero and at least one other distinct diner per faction before combat');
  assert.ok(!g.wild||g.wild.feasts.every(f=>!f)&&g.wild.spits.filter(p=>p.island).every(p=>p.raw<=.01),'hunting and cooking finished before combat');
- const L=g.wild?.islandLedger; if(L)for(const p of L)assert.ok(p.eaten<=p.cooked+1e-9);
+ const L=g.wild?.islandLedger; if(L)for(const [s,p] of L.entries()){
+   assert.ok(p.killed>0&&p.butchered>0&&p.delivered>0&&p.cooked>0&&p.eaten>0,'both sides actually hunted, delivered, cooked and ate before fighting: '+s+' '+JSON.stringify(p));
+   assert.ok(p.eaten<=p.cooked+1e-9&&p.cooked<=p.delivered+1e-9&&p.delivered<=p.butchered+1e-9&&p.butchered<=p.killed+1e-9);
+ }
+
  if(noFeast)g.closeChallenge(false);else{g.hurt(heroes[1],1e6,0,1,heroes[0]);g.reap();assert.equal(g.sides[0].duelWins,1);assert.equal(g.duel.phase,'idle');}
  g.duel.nextChallenge=1e9;
  for(const p of visitors.values())assert.ok(p.u.state==='return'&&!p.u.watch&&!p.u.feastWorker,'workers released regardless of retreat');
