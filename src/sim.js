@@ -24,6 +24,7 @@ const HAUNTS = { bard: ['musichall', 'tavern', 'keep'], melee: ['barracks', 'for
 const EDGE = {}; for (const k of UPGRADE_IDS) for (const t of UPGRADES[k].units || []) EDGE[t] = k;
 const LEAVE = { from: 33, until: 15 }; // off duty while the next wave is between these many seconds away
 
+const WORKER_COVER = 4.5; // a gatherer this near a raider inside the town (or with one this near the work) takes cover
 const ESCORT_BOOST = 0.3, ESCORT_MAX = 1.5; // a campaign worker who trails their wave hurries, never past 1.5x their own pace
 
 export class Sim {
@@ -848,7 +849,7 @@ export class Sim {
     if (!e.at) {
       if (Math.hypot(e.x - u.x, e.y - u.y) > 0.3) { this.approach(u, e, dt, true); return true; }
       e.at = this.time; this.emit('errand', { s: u.s, unit: u.type, building: e.b.type, x: u.x, y: u.y });
-    }
+    } else if (Math.hypot(e.x - u.x, e.y - u.y) > 0.5) { this.steer(u, e.x, e.y, dt); return true; } // jostled off the doorstep by the crowd: step back to it
     u.dir = Math.atan2(this.cx(e.b) - u.x, this.cy(e.b) - u.y);
     if (this.time - e.at > e.stay) { u.lastVisit = e.b; u.visits = (u.visits || 0) + 1; u.errand = null; }
     return true;
@@ -1449,6 +1450,7 @@ export class Sim {
       return;
     }
     if (u.state !== 'gather') return;
+    if (this.takeCover(u, S, dt)) return;
     if (this.social.act(u, dt)) return;
     if (u.carry) {
       if (this.dist(u, S.keep) > 0.35) return this.approach(u, S.keep, dt);
@@ -1469,6 +1471,27 @@ export class Sim {
       if (left <= 0) { this.wood.delete(u.tree); this.map.cells[u.tree] = OPEN; this.changed(); this.emit('timber', { x: T.x + 0.5, y: T.y + 0.5, cell: u.tree }); u.tree = null; }
       else this.wood.set(u.tree, left);
     }
+  }
+  // A gatherer with an enemy soldier close by drops the round and walks to whichever of the town's standing buildings is
+  // furthest from the raiders (the keep, unless they are at its walls), unloading if that is the keep, and goes back to
+  // work a little after the last one is out of sight. Raiders kill hands; they should not be fed them one at a time at
+  // the mine or the wood's edge.
+  takeCover(u, S, dt) {
+    if (this.foes?.t !== this.time) this.foes = { t: this.time, s: [0, 1].map(s => { const K = this.sides[s].keep, x = this.cx(K), y = this.cy(K); return this.units.filter(e => e.s === 1 - s && e.hp > 0 && e.type !== 'worker' && Math.hypot(e.x - x, e.y - y) < 16); }) }; // raiders in the town, as social.emergency sees them
+    const foes = this.foes.s[u.s], gap = (x, y) => foes.reduce((m, e) => Math.min(m, Math.hypot(e.x - x, e.y - y)), 1e9);
+    if (!foes.length && !(u.cover > this.time)) { u.refuge = null; return false; }
+    const site = u.carry ? null : u.kind === 'gold' ? [this.cx(S.mine), this.cy(S.mine)] : u.tree != null ? [u.tree % W + 0.5, ((u.tree / W) | 0) + 0.5] : null; // where the next round of work is
+    if (gap(u.x, u.y) < WORKER_COVER) {
+      u.cover = this.time + 2;
+      let best = null, bs = -1;
+      for (const b of this.buildings) if (b.s === u.s && b.done && b.hp > 0) { const v = Math.min(12, gap(this.cx(b), this.cy(b))) + (b === S.keep ? 1 : 0) - this.dist(u, b) * 0.05; if (v > bs) { bs = v; best = b; } }
+      u.refuge = best;
+    } else if (u.refuge && site && gap(site[0], site[1]) < WORKER_COVER) u.cover = this.time + 2; // in cover, and the raiders are still at the work
+    else if (!(u.cover > this.time)) { u.refuge = null; return false; }
+    const R = u.refuge; if (!R || R.hp <= 0) { u.cover = 0; u.refuge = null; return false; }
+    if (this.dist(u, R) > 0.35) { this.approach(u, R, dt); return true; }
+    if (R === S.keep && u.carry) { S[u.carryKind] += u.carry * S.rate; if (u.carryKind === 'gold') S.gems += .14 * S.rate; u.carry = 0; }
+    u.timer = 0; return true;
   }
   work(u, t, dt) {
     u.dir = Math.atan2(this.cx(t) - u.x, this.cy(t) - u.y);

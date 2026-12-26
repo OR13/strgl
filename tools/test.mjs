@@ -4,7 +4,7 @@ import { Sim, WEAR, SOLDIERS } from '../src/sim.js';
 const Sim0 = Sim;
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
 import { W, H, MID, idx, inside, COURT, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane } from '../src/map.js';
-import { WILD, HUNT, SPIT, bankOf } from '../src/wildlife.js';
+import { WILD, HUNT, SPIT, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
 import { SOCIAL } from '../src/social.js';
 import { PETS } from '../src/pets.js';
@@ -819,6 +819,20 @@ const tests = {
     const farm=h.standing(1,'farm');Object.assign(lead,{x:farm.x-.6,y:farm.y+1,target:farm});Object.assign(w,{x:farm.x-3,y:farm.y+1});x0=w.x;const y0=w.y;h.stepFollower(w,.05);
     assert.ok(Math.hypot(w.x-x0,w.y-y0)<=UNITS.worker.speed*.05+1e-9,'a worker walking up to a building does so at base pace');
   },
+  'gatherers walk to cover from raiders inside their town, away from them, and go back to work once they are gone'(){
+    const g=new Sim({seed:9}),S=g.sides[0],K=S.keep;g.waveAt=1e9;for(const X of g.sides)X.think=1e9;g.social.quiet=true;
+    const w=g.units.find(u=>u.s===0&&u.type==='worker');g.units=g.units.filter(u=>u.s!==0||u===w);Object.assign(w,{state:'gather',kind:'gold',carry:0,timer:0});
+    const eb=g.place(1,'barracks',0,true),raider=g.spawn(1,'melee',eb);
+    for(let i=0;i<20*20&&g.dist(w,S.mine)>.35;i++){g.step();g.events.length=0;}assert.ok(g.dist(w,S.mine)<=.35,'never reached the mine');
+    const hold=()=>{Object.assign(raider,{x:w0[0]+2.5,y:w0[1],hp:raider.max,state:'idle',target:null,cd:99});},w0=[w.x,w.y];raider.x=-99;
+    assert.ok(Math.hypot(w0[0]+2.5-g.cx(K),w0[1]-g.cy(K))<16,'the fixture raider must stand inside the town');
+    const gold=S.gold,step=()=>{const p=[w.x,w.y];hold();g.step();g.events.length=0;assert.ok(Math.hypot(w.x-p[0],w.y-p[1])<=g.speed(w)*.05+1e-9,'a worker teleported');};
+    for(let i=0;i<15*20&&!(w.refuge&&g.dist(w,w.refuge)<=.35);i++)step();
+    const R=w.refuge;assert.ok(R&&R.s===0&&R.done&&R.hp>0&&g.dist(w,R)<=.35,'never reached cover');assert.ok(Math.hypot(w.x-raider.x,w.y-raider.y)>2.5,'took cover towards the raider');
+    for(let i=0;i<3*20;i++){step();assert.ok(g.dist(w,R)<=.4,'left cover with a raider about');}assert.ok(S.gold<=gold+17*1.5,'cover made gold');
+    g.units=g.units.filter(u=>u!==raider);for(let i=0;i<20*20&&g.dist(w,S.mine)>.35;i++){g.step();g.events.length=0;}
+    assert.ok(!(w.cover>g.time)&&!w.refuge&&g.dist(w,S.mine)<=.35&&w.state==='gather','never went back to work');
+  },
   'workers on campaign are at real risk, hack at what their escort attacks, go home when it falls, and are replaced at cost'(){
     const g=new Sim({seed:5,human:0}),S=g.sides[0],F=g.sides[1];g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;X.think=1e9;}
     const b=g.place(0,'barracks',0,true),lead=g.spawn(0,'melee',b),w=g.units.find(u=>u.s===0&&u.type==='worker'),farm=g.standing(1,'farm');
@@ -1071,13 +1085,20 @@ const tests = {
     assert.ok(w.prey.length<=2*(WILD.deer.cap+WILD.rabbit.cap));
   },
   'smaller seed-5 woods recover from a lone rabbit by migration then birth without teleporting'() {
-    const g=new Sim({seed:5}),w=g.wild;for(const u of g.units){u.x=60;u.y=30;}
+    // The wider seed-5 map grows a much bigger west wood (capacity 7), so the small wood is made explicitly: fell the
+    // west bank down to its 160 westmost trees (edge stands kept, so wanderers can still walk in) before the woods are stocked.
+    const g=new Sim({seed:5,wildlife:false}),c=g.map.cells,T=[];
+    for(let i=0;i<c.length;i++)if(c[i]===TREE&&bankOf(i%W+.5,((i/W)|0)+.5)===0)T.push(i);
+    T.sort((a,b)=>(a%W)-(b%W)||a-b);assert.ok(T.length>160);for(const i of T.slice(160)){c[i]=OPEN;g.wood.delete(i);}g.changed();
+    const w=g.wild=new Wildlife(g,5);for(const u of g.units){u.x=60;u.y=30;}
     const rab=()=>w.prey.filter(a=>a.kind==='rabbit'&&a.bank===0);
     while(g.time<200){g.time+=.05;w.step(.05);}
     assert.equal(w.capacity(0,'rabbit'),3);assert.equal(rab().length,3);
     const gone=rab().slice(0,2);w.prey=w.prey.filter(a=>!gone.includes(a));const known=new Set(w.prey.map(a=>a.id));
     let migrants=0,births=0;const until=g.time+WILD.rabbit.breed*3.2;
-    while(g.time<until){g.time+=.05;w.step(.05);for(const a of w.prey)if(!known.has(a.id)){
+    while(g.time<until){g.time+=.05;const was=new Map(rab().map(a=>[a.id,[a.x,a.y]]));w.step(.05);
+      for(const a of rab())if(was.has(a.id)){const [x,y]=was.get(a.id);assert.ok(Math.hypot(a.x-x,a.y-y)<=WILD.rabbit.run*.05+1e-9,'a rabbit teleported');}
+      for(const a of w.prey)if(!known.has(a.id)){
       known.add(a.id);assert.equal(a.kind,'rabbit');assert.equal(a.bank,0);
       if(a.mother){const m=w.prey.find(x=>x.id===a.mother);assert.ok(m&&a.age<.1&&Math.hypot(a.x-m.x,a.y-m.y)<.1);births++;}
       else {assert.ok(a.hidden&&(a.x<.5||a.y<.5||a.y>H-.5),'migrant must walk from the forest edge');migrants++;}
@@ -1168,6 +1189,11 @@ const tests = {
     const turn=p.turn;food=S.grain;S.wood=0;w.stepSpits(1);assert.equal(S.grain,food,'cooked on a dead fire');assert.equal(p.turn,turn);assert.equal(p.lit,false);
     S.wood=50;food=S.grain;for(let i=0;i<400;i++)w.stepSpits(.05);assert.ok(Math.abs(S.grain-food-(6-SPIT.rate))<1e-6,'a spit gave more food than the meat put on it');assert.equal(p.raw,0);
     // A full spit takes no more: the hunter waits with the rest, and a loaded first spit is what allows a second, elsewhere.
+    // The seeded starting farm now stands far enough from the keep to host a fire of its own; it is a different building,
+    // so a second spit beside it is legal. Leave it unfinished here so the keep is the only host until the tavern stands.
+    const farm=g.buildings.find(b=>b.s===0&&b.type==='farm'),ring=(b,a)=>Math.max(b.x-a[0],a[0]-b.x-b.w,b.y-a[1],a[1]-b.y-b.h);
+    const alt=w.spitSite(S);if(alt){assert.ok(farm&&ring(farm,alt)<2.6&&Math.hypot(alt[0]-p.x,alt[1]-p.y)>=4,'a second site that is not beside another building');}
+    if(farm)farm.done=false;
     p.raw=SPIT.cap;assert.equal(w.spitFor(S),null,'two fires by the same building');g.place(0,'tavern',0,true);const q=w.spitFor(S);assert.ok(q&&q!==p&&Math.hypot(q.x-p.x,q.y-p.y)>=4);q.raw=SPIT.cap;assert.equal(w.spitFor(S),null);assert.equal(w.spits.length,SPIT.max);
     // Built over: the fire and what was on it are lost, not moved.
     const lost=w.ledger[0].lost;g.block[idx(q.x|0,q.y|0)]=999;w.stepSpits(.05);assert.equal(w.spits.includes(q),false);assert.equal(w.ledger[0].lost-lost,SPIT.cap);
@@ -1583,7 +1609,11 @@ const tests = {
     const f=off=>{const h=new Sim({seed:7});h.civ.adults=false;if(off)h.civ.step=()=>{};run(h,200);return JSON.stringify([h.units.map(u=>[u.x,u.y,u.hp]),h.sides.map(s=>[s.gold,s.kills])]);};assert.equal(f(false),f(true),'children changed the battle');
   },
   'children: a raid sends each child to a reachable door of its own building to hide; they emerge once it is calm; a fallen shelter turns them out; never hurt, nothing gained'(){
-    const g=new Sim({seed:5}),C=g.civ;g.waveAt=1e9;g.social.quiet=true;for(let i=0;i<40;i++)g.step();g.place(0,'farm',1,true);g.place(0,'barracks',0,true);g.events.length=0;
+    const g=new Sim({seed:5}),C=g.civ;g.waveAt=1e9;g.social.quiet=true;for(let i=0;i<40;i++)g.step();
+    // On the wider map the farm and barracks plots lie well away from the keep, so every child hid at the keep and the
+    // "fallen shelter" became the keep itself (which ends the match). A finished mill on the plot just north of the keep,
+    // where the children play, gives some of them a nearer door of their own town's.
+    g.place(0,'farm',1,true);g.place(0,'barracks',0,true);g.place(0,'mill',0,true);g.events.length=0;
     const K0=g.sides[0].keep,good=C.kids.filter(k=>k.s===0),evil=C.kids.filter(k=>k.s===1),kills=g.sides.map(s=>s.kills),front=g.regionAt(g.cx(K0),K0.y+K0.h+.5);
     const raider=g.spawn(1,'worker',g.sides[1].keep),hold=()=>{raider.x=g.cx(K0)+6;raider.y=g.cy(K0)+3;raider.hp=raider.max;raider.state='idle';raider.target=null;};
     const raid=secs=>{for(let i=0;i<secs*20&&!good.every(k=>k.state==='hide');i++){hold();g.step();assert.ok(evil.every(k=>k.state!=='flee'&&k.state!=='hide'),'the other town stays at play');assert.ok(good.every(k=>!k.bout),'Good children never spar');}};
@@ -1595,8 +1625,13 @@ const tests = {
     for(let i=0;i<(CIV.calm+.5)*20;i++)g.step();assert.ok(good.every(k=>k.state==='play'),'they came out once calm');assert.equal(g.events.filter(e=>e.type==='emerge').length,4);
     // the shelter falls: out of the door and on to another
     g.units.push(raider);raid(20);const fell=g.buildings.find(b=>good.some(k=>k.shelter===b.id)&&b.type!=='keep')||g.buildings.find(b=>good.some(k=>k.shelter===b.id));
-    const inside=good.filter(k=>k.shelter===fell.id);fell.hp=0;g.reap();hold();g.step();assert.ok(inside.every(k=>k.state==='flee'&&k.shelter!==fell.id),'turned out of a fallen shelter');
-    raid(20);assert.ok(inside.every(k=>k.state==='hide'&&g.buildings.some(b=>b.id===k.shelter)),'found another shelter');
+    assert.notEqual(fell.type,'keep','no child sheltered anywhere but the keep');
+    const inside=good.filter(k=>k.shelter===fell.id);assert.ok(inside.length);fell.hp=0;g.reap();hold();g.step();assert.ok(inside.every(k=>k.state==='flee'&&k.shelter!==fell.id),'turned out of a fallen shelter');
+    // Out of the fallen door on foot: at most a flee stride a tick, plus the final step onto the new door.
+    for(let i=0;i<20*20&&!good.every(k=>k.state==='hide');i++){const was=inside.map(k=>[k.x,k.y,k.state]);hold();g.step();
+      inside.forEach((k,j)=>{const d=Math.hypot(k.x-was[j][0],k.y-was[j][1]);assert.ok(d<=CIV.flee*.05+(k.state==='hide'&&was[j][2]!=='hide'?CIV.door:0)+1e-9,'a child teleported '+d.toFixed(3));});}
+    assert.ok(inside.every(k=>k.state==='hide'&&k.shelter!==fell.id&&g.buildings.some(b=>b.id===k.shelter&&b.hp>0)),'found another shelter');
+    for(const k of inside)assert.deepEqual([k.x,k.y],k.door,'hid at the new shelter\'s door');
     assert.deepEqual(g.sides.map(s=>s.kills),kills,'nobody gained anything');assert.ok(C.kids.every(k=>k.hp===undefined&&!g.units.includes(k)),'children are never units');
   },
   'children: little skeletons dare, square up, trade play blows in reach, yield, scatter and recover; one bout at a time, never "it", never Good children, no stale bouts'(){
