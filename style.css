@@ -77,12 +77,13 @@ canvas { image-rendering: pixelated; display: block; }
 .resources .gems { background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2012%2012'%20shape-rendering='crispEdges'%3E%3Cpath%20fill='%23173f41'%20d='M3%201h6v1h2v4h-1v2H8v2H7v1H5v-1H4V8H2V6H1V2h2z'/%3E%3Cpath%20fill='%23247d80'%20d='M3%202h6v1h1v3H9v1H8v2H7v1H5V9H4V7H3V6H2V3h1z'/%3E%3Cpath%20fill='%2367c5c4'%20d='M3%202h6v1h1v2H2V3h1zM3%205h2v3H4V7H3zM7%205h3v1H9v1H8v2H7z'/%3E%3Cpath%20fill='%23cffcf0'%20d='M4%202h4v1H4zM2%203h2v1H2zM5%205h2v4H5zM8%203h2v1H8z'/%3E%3Cpath%20fill='%2344a4a6'%20d='M5%208h2v2H5z'/%3E%3C/svg%3E"); }
 .resources .stone { background-image: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2012%2012'%20shape-rendering='crispEdges'%3E%3Cpath%20fill='%23302c32'%20d='M3%201h5l3%203v5l-2%202H2L0%208V4z'/%3E%3Cpath%20fill='%23807b7d'%20d='M3%202h5l2%202v4l-2%202H3L1%208V4z'/%3E%3Cpath%20fill='%23b0a7a1'%20d='M3%202h5l2%202H5L1%204zM1%205h4v4H3L1%207z'/%3E%3Cpath%20fill='%235b555a'%20d='M5%205h5v3l-2%202H5zM6%207h2v1H6z'/%3E%3Cpath%20fill='%23d2c5b6'%20d='M3%202h3v1H3zM2%204h2v1H2z'/%3E%3Cpath%20fill='%23625a5c'%20d='M7%203h1v2H7zM3%206h2v1H3z'/%3E%3C/svg%3E"); }
 /* Both lands show only their resource symbols and live whole-number balances. */
-.hud-resources { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 2px; padding: calc(var(--pad-t) + 3px) 3px 3px; background: var(--mottle),var(--st-3); box-shadow: inset 1px 0 var(--st-0), inset -1px -1px var(--st-0); }
+.hud-resources { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 2px; padding: calc(var(--pad-t) + 3px) 3px 3px; background: var(--mottle),var(--st-3); box-shadow: inset 1px 0 var(--st-0), inset -1px -1px var(--st-0); }
 .hud-resources li { min-width: 0; justify-content:center; font-size: 15px; gap: 2px; color: #f5e2ba; background: var(--st-1); box-shadow: inset 1px 1px #100e12,inset -1px -1px var(--st-4); padding: 2px 1px; }
 .hud-resources i { width: 14px; height: 14px; }
 .hud-resources b { white-space: nowrap; font-variant-numeric: tabular-nums; }
 @media(max-width: 760px) { .hud-resources {grid-template-columns:repeat(2,minmax(0,1fr)); padding-inline:2px; gap:1px} .hud-resources li{font-size:13px;gap:1px} .hud-resources i{width:12px;height:12px} }
-@media(max-width: 350px) { .hud-resources {grid-template-columns:minmax(0,1fr)} }
+@media(min-width: 390px) and (max-width: 760px) { .hud-resources {grid-template-columns:repeat(3,minmax(0,1fr))} .hud-resources li{font-size:12px;gap:1px;padding-inline:0} .hud-resources i{width:10px;height:10px} }
+@media(max-width: 350px) { .hud-resources li{font-size:11px} .hud-resources i{width:10px;height:10px} }
 
 /* Clock pendant: the carved block is an SVG (hud.js) anchored to the bottom and clipped at the top edge; the timer sits in a sunk window. */
 #clock { position: relative; z-index: 1; isolation: isolate; overflow: clip; flex: none; width: calc(var(--u) * 46); margin-top: calc(-1 * var(--pad-t));
@@ -156,6 +157,7 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 .gd-head { padding-bottom: 4px; }
 .gd-live { color: var(--ink-red); }
 .gd-paper .resources { flex-wrap: wrap; } .gd-paper .resources li { font-size: 18px; }
+.gd-cost .sr { position: static; width: auto; height: auto; clip-path: none; }
 .gd-cost { gap: 4px 6px; margin: 4px 0; } .gd-cost li { padding: 2px 6px; background: #fff6dc99; box-shadow: inset 0 0 0 1px var(--rule); } .gd-cost .short b { color: #b0261a; }
 .gd-k { font-size: 16px; color: var(--ink-dim); margin: 6px 0 0 !important; }
 .gd-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; }

@@ -8,7 +8,7 @@ import * as data from './data.js';
 // chisel pitting, then emitted as one crisp-edged path per colour.
 // Read-only: it only ever looks at sim.sides[].keep / .tech and sim.active(); it never changes the simulation.
 import { FACTIONS, TECH, UPGRADE_IDS, UPGRADES } from './data.js';
-import { icon } from './icons.js';
+import { icon, displayResources, resourceLabels } from './icons.js';
 
 const W = 68, H = 72, GX = 44, CY = 44, R = 11, TOP = CY - R, SPAN = R * 2; // globe: glass radius 11, liquid rows 33..55
 const cxOf = s => s ? W - GX : GX; // the globe sits on the inner side, toward the trays
@@ -202,7 +202,8 @@ export function mountHud() {
     tray.className = 'keep-tray';
     resources.className = 'resources hud-resources';
     resources.setAttribute('aria-label', FACTIONS[s].name + ' resources');
-    for (const [key, label] of [['grain','Food'], ['gold','Gold'], ['wood','Wood'], ['gems','Gems']]) {
+    for (const key of displayResources) {
+      const label = resourceLabels[key];
       const li = document.createElement('li'), ic = document.createElement('i'), n = document.createElement('b');
       ic.className = key; ic.setAttribute('aria-hidden','true'); n.textContent = '0';
       li.dataset.resource = key; li.title = label; li.setAttribute('aria-label', label + ': 0');
@@ -216,7 +217,7 @@ export function updateHud(sim) {
   for (const S of sim.sides) {
     const h = sides[S.s], F = FACTIONS[S.s], f = Math.max(0, Math.min(1, S.keep.hp / S.keep.max));
     for (const [key, { li, n, label }] of Object.entries(h.counters)) {
-      const count = String(Math.floor(S[key]));
+      const count = String(Math.floor(S[key] ?? 0));
       if (n.textContent !== count) { n.textContent = count; li.setAttribute('aria-label', label + ': ' + count); }
     }
     if (f !== h.f) {

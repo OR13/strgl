@@ -4,18 +4,17 @@ import * as data from './data.js';
 // here is derived from data.js, and during a match the live figures come from the same read-only Sim calls the radial
 // menus use (techState, unitCost, census, armyBlock ...). The Guide never buys, recruits, selects or spawns anything:
 // every purchase stays on a building's own radial menu on the battlefield.
-import { TECH, TECH_IDS, TIER, GROUPS, HOTKEYS, FACTIONS, RULES, BUILDINGS, RESOURCES, LABELS, UNITS, HEROES, HERO_LEVELS, XP, TAVERN, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, UPGRADES, UPGRADE_IDS, SPELLS, JOBS, reqOk } from './data.js';
-import { icon } from './icons.js';
+import { TECH, TECH_IDS, TIER, GROUPS, HOTKEYS, FACTIONS, RULES, BUILDINGS, UNITS, HEROES, HERO_LEVELS, XP, TAVERN, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, UPGRADES, UPGRADE_IDS, SPELLS, JOBS, reqOk } from './data.js';
+import { icon, displayResources, resourceLabels, costResources } from './icons.js';
 
 export const TABS = [['research', 'Research'], ['recruiting', 'Recruiting'], ['heroes', 'Heroes']];
 export const CLASSES = ['worker', 'melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy', 'bard'];
 export const GRAPH = { w: 1000, h: 680, pad: 70, zooms: [1, 1.25, 1.5] }; // graph size in CSS px at zoom 1; labels never shrink
 const UNIT_ICON = { worker: 't1', melee: 'a1', pike: 'h2', ranged: 'h1', caster: 'm1', wizard: 'm2', heavy: 'a3', bard: 'm4' };
-const ORDER = ['grain', 'gold', 'wood', 'gems'];
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const setText = (e, v) => { v = v == null ? '' : String(v); if (e.textContent !== v) e.textContent = v; };
-export const price = c => c ? RESOURCES.filter(k => c[k]).map(k => `${c[k]} ${LABELS[k].toLowerCase()}`).join(' · ') || 'free' : '';
+export const price = c => c ? costResources.filter(k => c[k]).map(k => `${c[k]} ${resourceLabels[k].toLowerCase()}`).join(' · ') || 'free' : '';
 const pct = v => Math.round(v * 100);
 const plural = n => /s$/.test(n) ? n : /man$/.test(n) ? n.replace(/man$/, 'men') : n === 'Cavalry' ? n : n + 's';
 // The production research that raises a building, if any (the sword barracks and the keep are built without research).
@@ -25,10 +24,10 @@ const groupOf = id => TECH[id].group && GROUPS[TECH[id].group];
 // A row of cost cells (icon, name, figure). `short`: resources the shown town lacks right now, marked red.
 function costCells(c, short) {
   const ul = el('ul', 'resources cost gd-cost'); ul.setAttribute('aria-label', 'Cost');
-  for (const k of ORDER) if (c && c[k]) {
-    const li = el('li'), i = el('i', k), sr = el('span', 'sr', LABELS[k]), n = el('b', null, c[k]);
-    li.title = LABELS[k]; li.dataset.k = k; li.dataset.n = c[k]; i.setAttribute('aria-hidden', 'true');
-    li.classList.toggle('short', !!short && short[k] < c[k]); li.append(i, sr, n); ul.append(li);
+  for (const k of displayResources) if (c && c[k]) {
+    const li = el('li'), i = el('i', k), sr = el('span', 'sr', resourceLabels[k]), n = el('b', null, c[k]);
+    li.title = resourceLabels[k]; li.dataset.k = k; li.dataset.n = c[k]; i.setAttribute('aria-hidden', 'true');
+    li.classList.toggle('short', !!short && (short[k] ?? 0) < c[k]); li.append(i, sr, n); ul.append(li);
   }
   return ul;
 }
@@ -82,7 +81,7 @@ export function makeGuide({ root, sim, me, live, onBack }) {
   function intro(title, lines) {
     const head = el('header', 'gd-head'), h = el('h2', null, `${F().name}: ${title}`); head.append(h);
     for (const l of lines) head.append(para(l));
-    if (on()) { const t = el('p', 'gd-live'); t.id = 'gd-live'; const r = costCells(Object.fromEntries(ORDER.map(k => [k, '0']))); r.id = 'gd-res'; r.setAttribute('aria-label', 'Treasury, read only'); head.append(t, r); }
+    if (on()) { const t = el('p', 'gd-live'); t.id = 'gd-live'; const r = costCells(Object.fromEntries(displayResources.map(k => [k, '0']))); r.id = 'gd-res'; r.setAttribute('aria-label', 'Treasury, read only'); head.append(t, r); }
     return head;
   }
 
@@ -119,7 +118,7 @@ export function makeGuide({ root, sim, me, live, onBack }) {
     out.push(wrap);
     // Every research, tier by tier, as plain reading.
     const tiers = [...new Set(TECH_IDS.map(id => TIER[id]))].sort((a, b) => a - b), list = section('Every research, by tier',
-      para('A tier is one more than the highest tier among its prerequisites (an either-or pair counts its lower member). Tier-1 research needs nothing but the gold, wood, food and gems.'));
+      para('A tier is one more than the highest tier among its prerequisites (an either-or pair counts its lower member). Tier-1 research needs nothing but the gold, wood, food, gems and stone.'));
     for (const n of tiers) { const h = el('h4', null, `Tier ${n}`), grid = el('div', 'gd-cards'); for (const id of TECH_IDS.filter(i => TIER[i] === n)) grid.append(techCard(id)); list.append(h, grid); }
     out.push(list);
     const ex = section('Exclusive choices');
@@ -198,7 +197,7 @@ export function makeGuide({ root, sim, me, live, onBack }) {
       `Towns train their own troops: each class at its own finished building, paying its price and waiting its training time. This scroll only explains; nothing here can be recruited.`])];
     out.push(section('The rules of the muster',
       para(`Army: at most ${RULES.armyCap} ordinary soldiers alive or in training, counted in bodies. No class can fill it alone: each has its own cap, shown below. While a class the town could train right now has nobody, the last free places are held for it, one each; a class whose building is missing, unfinished or forfeited holds nothing back. Heroes are outside this count, one of each kind.`),
-      para(`Rising prices: every ${RECRUIT.every} soldiers or heroes a town recruits raise the price of the next by ${RECRUIT.stepPct}% (gold, wood, food and gems, rounded up), to at most ${RECRUIT.maxPct}% of the base price. ${plural(wk)} always cost the base price.`),
+      para(`Rising prices: every ${RECRUIT.every} soldiers or heroes a town recruits raise the price of the next by ${RECRUIT.stepPct}% (gold, wood, food, gems and stone, rounded up), to at most ${RECRUIT.maxPct}% of the base price. ${plural(wk)} always cost the base price.`),
       para(`Workforce: the ${f.buildings.keep.toLowerCase()} trains ${plural(wk).toLowerCase()}, up to ${WORKFORCE.target} (one more for each staffed building at work). A town with fewer than ${WORKFORCE.min} at work holds back a ${wk.toLowerCase()}'s price and bed before any soldier. Up to ${WORKFORCE.waveMax} march with each wave, never leaving fewer than ${WORKFORCE.min} at work.`),
       para(`Beds: every unit takes beds (shown below); farms and the ${f.buildings.keep.toLowerCase()} provide them (${BUILDINGS.farm.food} a farm, ${BUILDINGS.keep.food} the ${f.buildings.keep.toLowerCase()}). With Military drill researched and the forge standing, soldiers' and heroes' gold and wood cost 15% less.${s === 0 ? ` A racked bow from the fletcher's yard covers ${JOBS.range.save} wood of the next archer.` : ''}`),
       para(`One of each building per town, standing or under construction; only farms and watchtowers repeat. A destroyed building may be built again at full price.`)));
@@ -206,7 +205,7 @@ export function makeGuide({ root, sim, me, live, onBack }) {
     for (const type of CLASSES) {
       const u = UNITS[type], c = el('article', 'gd-card'), h = el('h5'), bt = u.building, B = BUILDINGS[bt], tid = techFor(bt); c.dataset.type = type;
       h.append(icon(UNIT_ICON[type], s), el('span', null, f.units[type])); c.append(h);
-      const base = { gold: u.gold, wood: u.wood, grain: u.grain, gems: u.gems }; c.append(para('Base price', 'gd-k'), costCells(base));
+      c.append(para('Base price', 'gd-k'), costCells(u));
       const how = type === 'worker' ? `Trained at the ${f.buildings.keep.toLowerCase()} from the start` : bt === 'barracks' ? `${f.buildings.barracks}: built automatically, construction ${price(B)} · ${B.time}s` : `${f.buildings[bt]}: research ${tid ? TECH[tid].name[s] : '?'}, then construction ${price(B)} · ${B.time}s`;
       const ex = Object.values(GROUPS).find(G => Object.values(G.options).includes(type));
       c.append(dl([['Trained at', how], ['Training', `${u.time}s`], ['Beds', String(u.food)], ['Cap', type === 'worker' ? `${WORKFORCE.target} (+1 per staffed building)` : String(ARMY_CAPS[type])],
@@ -219,7 +218,16 @@ export function makeGuide({ root, sim, me, live, onBack }) {
     const tb = el('table', 'gd-table'), cap = el('caption', null, 'Price of the next soldier or hero, by how many the town has recruited'), hr = el('tr');
     hr.append(el('th', null, 'Recruited'), el('th', null, 'Price'), el('th', null, f.units.melee));
     const thead = el('thead'); thead.append(hr); const tbody = el('tbody');
-    for (let n = 0; ; n += RECRUIT.every) { const p = recruitPct(n), r = el('tr'), sw = UNITS.melee; r.append(el('td', null, n === 0 ? `0–${RECRUIT.every - 1}` : `${n}–${n + RECRUIT.every - 1}${p >= RECRUIT.maxPct ? '+' : ''}`), el('td', null, `${p}%`), el('td', null, price({ gold: Math.ceil(sw.gold * p / 100 - 1e-9), grain: Math.ceil(sw.grain * p / 100 - 1e-9) }))); tbody.append(r); if (p >= RECRUIT.maxPct) break; }
+    for (let n = 0; ; n += RECRUIT.every) {
+      const p = recruitPct(n), r = el('tr'), cost = {};
+      for (const k of costResources) {
+        if (UNITS.melee[k]) cost[k] = Math.ceil(UNITS.melee[k] * p / 100 - 1e-9);
+      }
+      r.append(el('td', null, n === 0 ? `0–${RECRUIT.every - 1}` : `${n}–${n + RECRUIT.every - 1}${p >= RECRUIT.maxPct ? '+' : ''}`),
+        el('td', null, `${p}%`), el('td', null, price(cost)));
+      tbody.append(r);
+      if (p >= RECRUIT.maxPct) break;
+    }
     tb.append(cap, thead, tbody); const scroller = el('div', 'gd-tablewrap'); scroller.append(tb); out.push(section('Rising prices', scroller));
     const bl = el('table', 'gd-table'), bh = el('tr'); bh.append(el('th', null, 'Building'), el('th', null, 'Construction'), el('th', null, 'Time'), el('th', null, 'Health'), el('th', null, 'Beds'));
     const bth = el('thead'); bth.append(bh); const bb = el('tbody');
@@ -247,7 +255,7 @@ export function makeGuide({ root, sim, me, live, onBack }) {
     for (const [id, h] of Object.entries(HEROES)) {
       const u = UNITS[id], sig = SPELLS.sig[id], c = el('article', 'gd-card hero'), hd = el('h5'); c.dataset.hero = id;
       hd.append(icon('hero:' + id, s), el('span', null, h.names[s])); c.append(hd, para(h.ability + '.'));
-      c.append(para('Base price', 'gd-k'), costCells({ gold: u.gold, wood: u.wood, grain: u.grain, gems: u.gems }));
+      c.append(para('Base price', 'gd-k'), costCells(u));
       const cls = h.class === 'melee' ? plural(f.units.melee).toLowerCase() : plural(f.units[h.class]).toLowerCase();
       c.append(dl([['Casualties', `${h.losses} ${cls} fallen (another ${h.losses} for each replacement)`], ['Trained at', `${f.buildings[u.building]} · ${u.time}s`], ['Beds', String(u.food)],
         ['Health', `${u.hp} (+${pct(L.hp)}% a level)`], ['Damage', `${u.dmg} every ${u.cd}s (+${pct(L.dmg)}% a level)`], ['Range', `${u.range} cells`],
@@ -300,7 +308,7 @@ export function makeGuide({ root, sim, me, live, onBack }) {
     setText(status, `${mine() ? 'Your town' : me() < 0 ? 'Spectating' : 'Enemy town'} · battle paused · read only`);
     const head = G.census(s), liveLine = page.querySelector('#gd-live'), now = G.recruitPct(s), toNext = RECRUIT.every - S.recruited % RECRUIT.every;
     if (liveLine) { liveLine.dataset.recruited = S.recruited; liveLine.dataset.pct = now; setText(liveLine, `${f.name}, live: ${head.food}/${head.cap} beds · army ${head.army}/${RULES.armyCap} · ${head.workers} ${plural(f.units.worker).toLowerCase()} · ${S.recruited} recruited, prices at ${now}%${now >= RECRUIT.maxPct ? ' (the limit)' : `, next rise in ${toNext}`}`); }
-    for (const li of page.querySelectorAll('#gd-res li')) { const v = Math.floor(S[li.dataset.k]); setText(li.querySelector('b'), v); li.dataset.n = v; }
+    for (const li of page.querySelectorAll('#gd-res li')) { const v = Math.floor(S[li.dataset.k] ?? 0); setText(li.querySelector('b'), v); li.dataset.n = v; }
     for (const b of page.querySelectorAll('.gd-sheet .tech')) { const st = G.techState(s, b.dataset.id); if (b.dataset.st !== st) { b.dataset.st = st; b.classList.remove('owned', 'ready', 'saving', 'locked', 'excluded'); b.classList.add(st); } }
     for (const e of page.querySelectorAll('.gd-edges line')) e.classList.toggle('active', e.dataset.from === 'root' || G.has(s, e.dataset.from));
     for (const p of page.querySelectorAll('.gd-state')) {
@@ -313,7 +321,7 @@ export function makeGuide({ root, sim, me, live, onBack }) {
     if (tav) { const b = G.buildings.find(x => x.s === s && x.type === 'tavern' && x.hp > 0), tn = f.buildings.tavern; tav.className = 'gd-state ' + (b && b.done ? 'owned' : 'locked'); setText(tav, `${tn}: ${b ? (b.done ? `open · ${Math.round(b.hp)}/${Math.round(b.max)} hp` : Math.floor(b.progress * 100) + '% built') : 'none standing'}`); }
     const act = page.querySelector('#gd-act');
     if (act && sel) { const [st, text] = techLine(sel); act.className = st; setText(act, text); }
-    for (const li of page.querySelectorAll('#gd-note .cost li')) li.classList.toggle('short', mine() && G.techState(s, sel) !== 'owned' && S[li.dataset.k] < +li.dataset.n);
+    for (const li of page.querySelectorAll('#gd-note .cost li')) li.classList.toggle('short', mine() && G.techState(s, sel) !== 'owned' && (S[li.dataset.k] ?? 0) < +li.dataset.n);
   }
   function upLine(k) { const G = g(), st = G.upState(side, k), n = G.upBought(side, k), U = UPGRADES[k]; return [st, `Level ${n}${U.max == null ? '' : `/${U.max}`} · ${st === 'owned' ? 'every level bought' : st === 'excluded' ? 'forfeited' : st === 'locked' ? 'locked: needs ' + U.req.map(r => TECH[r].name[side]).join(' + ') : `next level ${price(G.upCost(side, k))}`}`]; }
 

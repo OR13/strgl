@@ -1,3 +1,10 @@
+import { RESOURCES, LABELS } from './data.js';
+
+// Include stone in the local UI preview until the economy data lands.
+export const costResources = [...new Set([...RESOURCES, 'stone'])];
+export const displayResources = ['grain', ...costResources.filter(key => key !== 'grain')];
+export const resourceLabels = { stone: 'Stone', ...LABELS };
+
 // 12x12 pixel icons. Six-wide rows are mirrored.
 const A = {
   sword: ['.........www', '........wsw.', '.......wsw..', '......wsw...', '.....wsw....', 'y...wsw.....', 'yy.wsw......', '.yysw.......', '..yy........', '.nnyy.......', 'nn..yy......', 'n...........'],

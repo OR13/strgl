@@ -1,13 +1,13 @@
 // Building radial menu: a small ring of one building's own upgrades, opened by tapping that building on the battlefield.
 // A tap previews. A second tap or Confirm buys an eligible offer while the battle runs.
-import { TECH, FACTIONS, UNITS, RESOURCES, LABELS, GROUPS, HEROES, JOBS } from './data.js';
-import { icon } from './icons.js';
+import { TECH, FACTIONS, UNITS, GROUPS, HEROES, JOBS } from './data.js';
+import { icon, displayResources, resourceLabels, costResources } from './icons.js';
 import { roofOf } from './view.js';
 
 const MARGIN = 8, SLOP = 12, SETTLE = 250, DOUBLE_TAP = 550;
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const setText = (e, v) => { v = v == null ? '' : String(v); if (e.textContent !== v) e.textContent = v; e.hidden = !v; };
-export const price = c => RESOURCES.filter(k => c[k]).map(k => `${c[k]} ${LABELS[k].toLowerCase()}`).join(' · ');
+export const price = c => costResources.filter(k => c[k]).map(k => `${c[k]} ${resourceLabels[k].toLowerCase()}`).join(' · ');
 const unitOf = type => Object.keys(UNITS).find(u => UNITS[u].building === type && !HEROES[u]) || null; // the ordinary troop a building trains
 
 // What a staffed building's worker is doing and what it holds, in a line.
@@ -116,9 +116,9 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
   }
   function costList(c, S, check) {
     const rows = [];
-    for (const k of ['grain', 'gold', 'wood', 'gems']) if (c[k]) {
-      const li = el('li'), i = el('i', k), sr = el('span', 'sr', LABELS[k]), n = el('b', null, c[k]);
-      i.setAttribute('aria-hidden', 'true'); li.title = LABELS[k]; li.dataset.k = k; li.classList.toggle('short', check && S[k] < c[k]); li.append(i, sr, n); rows.push(li);
+    for (const k of displayResources) if (c[k]) {
+      const li = el('li'), i = el('i', k), sr = el('span', 'sr', resourceLabels[k]), n = el('b', null, c[k]);
+      i.setAttribute('aria-hidden', 'true'); li.title = resourceLabels[k]; li.dataset.k = k; li.classList.toggle('short', check && (S[k] ?? 0) < c[k]); li.append(i, sr, n); rows.push(li);
     }
     cost.replaceChildren(...rows); cost.hidden = !rows.length;
   }
@@ -133,7 +133,7 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
       lines.push(lost ? `${F.units[unit]}s forfeited: ${TECH[lost].name[b.s]} was chosen` : `Trains ${F.units[unit]}s · ${price(g.unitCost(b.s, unit))}`);
     }
     const job = jobLine(g, b, F); if (job) lines.push(job);
-    if (b.type === 'keep') { const S = g.sides[b.s]; lines.push(`${S.food}/${S.cap} units · ${RESOURCES.map(k => `${Math.floor(S[k])} ${LABELS[k].toLowerCase()}`).join(' · ')}`); }
+    if (b.type === 'keep') { const S = g.sides[b.s]; lines.push(`${S.food}/${S.cap} units · ${costResources.map(k => `${Math.floor(S[k] ?? 0)} ${resourceLabels[k].toLowerCase()}`).join(' · ')}`); }
     return lines.join('. ');
   }
   function render() {
@@ -224,7 +224,7 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
       if (b.hp <= 0 || !g.buildings.includes(b)) return api.close();
       const S = g.sides[b.s], ids = g.offers(b.type);
       const k = [sel, me(), over(), b.done, Math.floor(b.progress * 100), Math.round(100 * b.hp / b.max), b.train, b.next, b.train && Math.ceil(b.timer), S.food, S.cap,
-        ...RESOURCES.map(r => Math.floor(S[r] * 10)), ...ids.map(id => TECH[id] ? g.techState(b.s, id) : (({ st, why, cancel }) => st + why + cancel)(g.offer(b.s, b, id))), jobLine(g, b, FACTIONS[b.s])].join();
+        ...costResources.map(r => Math.floor((S[r] ?? 0) * 10)), ...ids.map(id => TECH[id] ? g.techState(b.s, id) : (({ st, why, cancel }) => st + why + cancel)(g.offer(b.s, b, id))), jobLine(g, b, FACTIONS[b.s])].join();
       if (k !== key) { key = k; render(); }
       place();
     },
