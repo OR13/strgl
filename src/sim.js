@@ -95,7 +95,7 @@ export const PAVE = { secs: 3, beat: 0.6, keep: 3, giveUp: 25, rest: 12, stone: 
 // stoneWant: stock below which a town with streets waiting sends a quarryman; stonePlenty: stock at which quarrymen go
 // back to gold and wood. gemsLow: a spare hand mines gems while the stock is below this.
 export const MINING = { gold: { work: 2, load: 22 }, gems: { work: 3, load: 1.25, least: 1, most: 2 }, stone: { work: 2.4, load: 11, least: 10, most: 14 }, stoneWant: 8, stonePlenty: 30, gemsLow: 6 };
-const STREETLESS = new Set(['keep', 'farm', 'lodge', 'tower', 'home', 'dock','shipyard','navy']); // towers stand out on the roads, farms and the lodge at the forest edge; homes front a street already there
+const STREETLESS = new Set(['keep', 'farm', 'lodge', 'tower', 'dock','shipyard','navy']); // towers stand out on the roads, farms and the lodge at the forest edge; homes extend the same paid civic street tree
 // A building's numbers: a hall's or trade's from BUILDINGS, a small home's from HOMES (not a hall, so not in BUILDINGS).
 export const SPEC = type => BUILDINGS[type] || (type === 'home' ? HOMES : null);
 // The town's halls and trades: every one has a lot fronting the streets. Lots of one footprint are interchangeable, and a
@@ -700,27 +700,37 @@ export class Sim {
     return { n: q.length, seen };
   }
   // Where side s's next home would stand: an unreserved dry cell in a finished civic neighborhood.
-  // Its door must reach an existing street/path by a short real walk (not through a prospective hall, water,
-  // forest, another home or its own footprint). The longer approach lets the winding Evil camp fill pockets away
-  // from its main gravel roads without inventing extra paved streets. Every reserved future plot still stays usable.
+  // The south doorway must already front the civic street or have a short connected street branch reserved
+  // for worker-laid access. A worn dirt track is not a civic root. Every prospective hall stays usable.
   homeSite(s) {
     const ban = this.homeBan(), pm = this.plotMask(), seed = this.map.seed >>> 0;
     const halls = this.buildings.filter(b => b.s === s && b.done && b.hp > 0 && b.type !== 'home' && b.type !== 'tower' && b.type !== 'farm');
     const homes = this.buildings.filter(b => b.s === s && b.hp > 0 && b.type === 'home');
     if (!halls.length) return null;
     const way = c => this.street[c] || this.streetPlan[c] || this.square[c] || this.streetParent[c] >= 0 || this.tread[c] || this.paved[c];
-    const pathDist = (door, footprint) => {
-      const seen = new Set([door]), q = [[door,0]];
-      for (let h=0;h<q.length;h++) {
-        const [c,steps]=q[h],x=c%W;
-        if(way(c))return steps;
-        if(steps>=HOMES.approach)continue;
-        for(const n of [c-W,c+W,x>0?c-1:-1,x<W-1?c+1:-1]) {
-          if(n<0||n>=W*H||footprint.includes(n)||seen.has(n)||pm[n]||this.block[n]||this.map.cells[n]!==OPEN)continue;
-          seen.add(n);q.push([n,steps+1]);
+    const K=this.sides[s].keep;
+    const rural=new Set([...(this.layout.mineTracks||[]).flat(),...(this.layout.forestryTracks||[]).flat(),...(this.layout.harbor||[]).flatMap(h=>h.track||[]),...(this.layout.campTrails||[]).flatMap(t=>t.cells||[]),...(this.layout.farmPastures||[]).flat(2)]);
+    const root=c=>{
+      let k=c,n=0;while(k>=0&&!this.square[k]&&n++<=W*H)k=this.streetParent[k];
+      return k>=0&&!!this.square[k]&&(k%W<MID)===(s===GOOD);
+    };
+    const safe=c=>{
+      const x=c%W+.5,y=(c/W|0)+.5;
+      return !rural.has(c)&&this.map.cells[c]===OPEN&&!this.block[c]&&!pm[c]&&this.map.lane[c]>=1.5&&
+        (x<MID)===(s===GOOD)&&Math.hypot(x-this.cx(K),y-this.cy(K))>=GARDEN.radius-.1;
+    };
+    const accessPath=(door,footprint)=>{
+      const q=[[door]],seen=new Set([door]);
+      for(let h=0;h<q.length;h++){
+        const route=q[h],c=route.at(-1),x=c%W;
+        if(root(c))return route;
+        if(route.length>HOMES.approach||!safe(c))continue;
+        for(const n of [c-W,c+W,x>0?c-1:-1,x<W-1?c+1:-1]){
+          if(n<0||n>=W*H||seen.has(n)||footprint.includes(n)||!safe(n))continue;
+          seen.add(n);q.push([...route,n]);
         }
       }
-      return -1;
+      return null;
     };
     const cands=[];
     // A wide cottage or a narrow deep dwelling: both occupy exactly two cells, so a winding camp's
@@ -746,17 +756,17 @@ export class Sim {
         const o=this.door(b);near=Math.min(near,Math.hypot(o.x-cx,o.y-cy));
       }
       if(near>1e8)continue;
-      const access=pathDist(d,footprint);if(access<0)continue;
+      const access=accessPath(d,footprint);if(!access)continue;
       const jit=((Math.imul(seed^0x9e3779b9,31)^Math.imul(c+1,0x85ebca6b)^(s*0x27d4eb2f))>>>0)/4294967296;
       const close=homes.filter(b=>Math.hypot(b.x+b.w*.5-cx,b.y+b.h*.5-cy)<4).length;
       const pit=s===EVIL&&this.layout.evilGraph?.pits?.length?Math.min(...this.layout.evilGraph.pits.map(p=>Math.abs(Math.hypot(cx-p.x,cy-p.y)-p.r-1.4))):0;
-      cands.push({x,y,w,h,c,d,footprint,v:near+access*.8+jit*1.5+Math.max(0,close-2)*1.1+pit*.32+(w<h?.27:0)});
+      cands.push({x,y,w,h,c,d,footprint,access,v:near+(access.length-1)*2.0+jit*1.5+Math.max(0,close-2)*1.1+pit*.32+(w<h?.27:0)});
     }
     cands.sort((a,b)=>a.v-b.v||a.c-b.c||b.w-a.w);
     const before=this.homeReach(s);
     for(const k of cands.slice(0,48)){
       if(!before.seen[k.d]||k.footprint.some(c=>!before.seen[c]))continue;
-      if(this.homeReach(s,k.footprint).n===before.n-k.footprint.length)return{x:k.x,y:k.y,w:k.w,h:k.h};
+      if(this.homeReach(s,k.footprint).n===before.n-k.footprint.length)return{x:k.x,y:k.y,w:k.w,h:k.h,access:k.access};
     }
     return null;
   }
@@ -788,6 +798,12 @@ export class Sim {
     const max = this.buildingHp(s, 'home'), look = (Math.imul((this.map.seed >>> 0) + 7, 0x9e3779b1) ^ Math.imul(idx(at.x, at.y) + 1, 0x85ebca6b) ^ s) >>> 0;
     const b = { id: this.nextId++, s, type: 'home', slot: -1, x: at.x, y: at.y, w: at.w, h: at.h, hp: max * 0.1, max, done: false, progress: 0, train: null, timer: 0, cd: 0, flash: 0, alarm: -99, look };
     for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++){const c=idx(at.x+i,at.y+j);this.block[c]=b.id;this.clearStump(c);}
+    // Reserve a continuous branch before any later dwelling can occupy it. The only
+    // way it becomes a street is through queueStreet/stepPave paying stone per tile.
+    for(let i=0;i<at.access.length-1;i++){
+      const c=at.access[i];this.streetParent[c]=at.access[i+1];if(!this.layout.streets.includes(c))this.layout.streets.push(c);
+    }
+    this.homeBanMask=null;
     this.buildings.push(b); this.changed();
     return b;
   }

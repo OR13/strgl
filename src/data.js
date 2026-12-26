@@ -164,7 +164,7 @@ export const unique = type => !REPEATABLE.includes(type) && type !== 'home'; // 
 // any building. `every`: one home allowed per this many finished halls and farms beyond the opening keep and farm, up
 // to `most`; `gap`: seconds after one is ordered before the next may be. Where one stands is chosen when it is ordered
 // (Sim.homeSite), from the town as it actually stands: never on a reserved plot, street, road, doorstep or mine mouth.
-export const HOMES = { w: 2, h: 1, hp: 180, gold: 8, wood: 12, time: 6, food: 0, most: 12, every: 1, gap: 22, warm: 25, near: 6, approach: 3, spare: { gold: 20, wood: 18 } };
+export const HOMES = { w: 2, h: 1, hp: 180, gold: 8, wood: 12, time: 6, food: 0, most: 12, every: 1, gap: 22, warm: 25, near: 6, approach: 4, spare: { gold: 20, wood: 18 } };
 export const FARM_YIELD = { base:.70, mill:.875 }; // each pasture supplies less; a completed mill still boosts production by 25%
 export const BUILDINGS = {
   keep: {w:3,h:3,hp:2300,gold:0,wood:0,time:1,food:12},

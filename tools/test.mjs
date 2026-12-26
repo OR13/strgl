@@ -3231,6 +3231,8 @@ const tests = {
         const at=`home ${b.x},${b.y} of side ${s}, seed ${seed}:`;
         assert.equal(b.w*b.h,2,at+' must occupy both real cells');
         const door=g.door(b);assert.ok(g.open(door.x|0,door.y|0),at+' its own door is blocked');
+        const cell=idx(door.x|0,door.y|0);assert.ok(Number.isFinite(g.streetSteps(cell)),at+' door does not connect to civic streets');
+        for(let c=cell,n=0;!g.square[c];n++){const p=g.streetParent[c];assert.ok(n<W*H&&p>=0&&g.open(c%W,c/W|0)&&Math.abs(c%W-p%W)+Math.abs((c/W|0)-(p/W|0))===1,at+' disconnected or blocked street link');c=p;}
         for(let y=b.y;y<b.y+b.h;y++)for(let x=b.x;x<b.x+b.w;x++){
           const c=idx(x,y);assert.equal(g.block[c],b.id,at+' missing occupied cell');
           assert.ok(s?x>=W-TOWN.edge:x<TOWN.edge,at+' outside its own town');
