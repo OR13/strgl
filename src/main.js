@@ -5,7 +5,8 @@ import { makeRadial } from './radial.js';
 import { W, H } from './map.js';
 import { mountHud, updateHud, mountPowers, powers } from './hud.js';
 import { makeGuide } from './guide.js';
-import { play, wake, resetMatchAudio, sound, set, tune, watch, stat } from './audio.js';
+import { menuPages } from './menu.js';
+import { play, wake, resetMatchAudio, sound, set, setShuffle, tune, watch, stat } from './audio.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const LANE = ['north road', 'middle road', 'south road'];
@@ -53,14 +54,15 @@ try { view = new View($('#view')); } catch (e) { $('#lead').textContent = 'strgl
 const radial = makeRadial({ root: $('#radial'), view, sim: () => sim, me: () => me, over: () => over,
   buy: (b, id) => { const ok = sim.buyAt(me, b, id); if (!ok) play('no'); refresh(); return ok; } });
 // The Main Menu owns the one real pause: no simulation tick runs while it is up, nor while its Guide is open over it.
+const menuNav=menuPages();
 const menuUp = () => $('#title').classList.contains('open'), paused = () => started && menuUp();
 // The Guide: read-only documentation scrolls (research, recruiting, heroes) opened from the Main Menu, before a match or
 // while one is paused. Back returns to the menu, still paused; only Resume restarts the battle. Nothing is bought there.
 const guide = makeGuide({ root: $('#guide'), sim: () => sim, me: () => me, live: () => started,
-  onBack: () => { $('#title').inert = false; $('#guide-open').focus({ preventScroll: true }); } });
+  onBack: () => { $('#title').inert = false; menuNav.show(); $('#guide-open').focus({ preventScroll: true }); } });
 function openGuide(s, tab) {
   if (!menuUp()) openMenu('Paused. The towns run themselves; tap a building to choose what it learns.');
-  radial.close(); keys.clear(); acc = 0; $('#title').inert = true; guide.open(s, tab);
+  radial.close(); keys.clear(); acc = 0; menuNav.show(); $('#title').inert = true; guide.open(s, tab);
 }
 
 // ---------- match setup ----------
@@ -111,6 +113,8 @@ const live = () => started && !over;
 // while one is under way they take over, switch or hand back a side of that same battle, and only Restart starts anew.
 function labelMenu() {
   const on = live();
+  $('#setup-open').textContent=on?'Game setup / switch side':'Play / choose side';
+  $('#setup-hint').textContent=on?'Switch sides or watch without resetting the match.':'Choose a difficulty and a faction, or simply watch.';
   for (const b of $$('#sides button')) {
     const s = +b.dataset.side, n = FACTIONS[s].name, act = b.querySelector('.act');
     act.hidden = !on; act.textContent = !on ? '' : me === s ? `You control ${n} · Resume` : me < 0 ? `Take control: ${n}` : `Switch to ${n}`;
@@ -124,7 +128,7 @@ function labelMenu() {
 function resume() { $('#title').classList.remove('open'); $('#field').inert = false; acc = 0; }
 // Opening the menu freezes the battle at the tick it has reached (the speed setting itself is left alone, so Resume
 // restores exactly what was running, a pause included); leftover frame time is dropped so nothing catches up later.
-function openMenu(text) { cancelPower(); radial.close(); acc=0; $('#title').classList.add('open'); $('#resume').hidden=!started||over; $('#restart').hidden=!started; labelMenu(); $('#field').inert=true; if(text) $('#lead').textContent=text; }
+function openMenu(text) { cancelPower(); radial.close(); menuNav.show(); acc=0; $('#title').classList.add('open'); $('#resume').hidden=!started||over; $('#restart').hidden=!started; labelMenu(); $('#field').inert=true; if(text) $('#lead').textContent=text; }
 
 const host = (s, id) => FACTIONS[s].buildings[TECH[id].at];
 // ---------- HUD ----------
@@ -192,6 +196,14 @@ for (const [id, key, label] of [['#mute', 'on', 'Sound'], ['#music', 'music', 'M
   const b = $(id), show = () => { b.classList.toggle('on', sound[key]); b.setAttribute('aria-pressed', sound[key]); b.textContent = `${label} ${sound[key] ? 'on' : 'off'}`; };
   b.onclick = () => { set(key, !sound[key]); show(); }; show();
 }
+const shuffleButton=$('#shuffle');
+function showShuffle(){
+  shuffleButton.classList.toggle('on',sound.shuffle);
+  shuffleButton.setAttribute('aria-pressed',String(sound.shuffle));
+  shuffleButton.textContent=sound.shuffle?'Shuffle music':'Faction music';
+}
+shuffleButton.onclick=()=>{setShuffle(!sound.shuffle);showShuffle();};
+showShuffle();
 // Weather is cosmetic and on by default; lightning flashes can be switched off on their own. Both are remembered here.
 const wpref = k => { try { return localStorage.getItem('strgl.' + k) !== '0'; } catch { return true; } };
 for (const [id, key, label, on, apply] of [['#weather', 'weather', 'Weather', wpref('weather'), v => { view.weatherOpts.enabled = v; }], ['#flashes', 'flashes', 'Flashes', wpref('flashes'), v => { view.weatherOpts.reducedFlashes = !v; }]]) {
@@ -277,7 +289,8 @@ const keys = new Set(), byKey = Object.fromEntries(Object.entries(HOTKEYS).map((
 let lastSpeed = 1;
 addEventListener('keydown', e => {
   if (guide.isOpen()) { if (e.key === 'Escape') { e.preventDefault(); guide.close(); } return; } // Escape: back to the menu, still paused
-  if (e.metaKey || e.ctrlKey || e.altKey || menuUp()) return;
+  if(menuUp()){if(e.key==='Escape'&&menuNav.page!=='home'){e.preventDefault();menuNav.show();}return;}
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === 'Escape') { if (armed) cancelPower(); else if (radial.isOpen()) radial.close(); else if (started) openMenu(); return; }
   if (armed && (e.key.startsWith('Arrow') || byKey[e.key.toUpperCase()] || ['B', ' '].includes(e.key.toUpperCase()))) cancelPower();
   if (e.key.startsWith('Arrow')) { keys.add(e.key); setFollow(false); e.preventDefault(); return; }

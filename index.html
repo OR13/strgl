@@ -13,7 +13,7 @@
 <script type="importmap">{"imports":{
 "./src/sim.js":"./src/sim.js?v=0.2.14","./src/view.js":"./src/view.js?v=0.2.14","./src/data.js":"./src/data.js?v=0.2.14","./src/map.js":"./src/map.js?v=0.2.14",
 "./src/wildlife.js":"./src/wildlife.js?v=0.2.14","./src/wildview.js":"./src/wildview.js?v=0.2.14",
-"./src/radial.js":"./src/radial.js?v=0.2.14","./src/social.js":"./src/social.js?v=0.2.14","./src/pets.js":"./src/pets.js?v=0.2.14","./src/civilians.js":"./src/civilians.js?v=0.2.14","./src/icons.js":"./src/icons.js?v=0.2.14","./src/hud.js":"./src/hud.js?v=0.2.14","./src/guide.js":"./src/guide.js?v=0.2.14","./src/audio.js":"./src/audio.js?v=0.2.14","./src/music.js":"./src/music.js?v=0.2.14","./src/post.js":"./src/post.js?v=0.2.14","./src/models.js":"./src/models.js?v=0.2.14","./src/dress.js":"./src/dress.js?v=0.2.14","./src/shore.js":"./src/shore.js?v=0.2.14","./src/weather.js":"./src/weather.js?v=0.2.14",
+"./src/radial.js":"./src/radial.js?v=0.2.14","./src/social.js":"./src/social.js?v=0.2.14","./src/pets.js":"./src/pets.js?v=0.2.14","./src/civilians.js":"./src/civilians.js?v=0.2.14","./src/icons.js":"./src/icons.js?v=0.2.14","./src/hud.js":"./src/hud.js?v=0.2.14","./src/guide.js":"./src/guide.js?v=0.2.14","./src/audio.js":"./src/audio.js?v=0.2.14","./src/music.js":"./src/music.js?v=0.2.14","./src/music-library.js":"./src/music-library.js?v=0.2.14","./src/music-groove.js":"./src/music-groove.js?v=0.2.14","./src/music-archive/ashen-drum.js":"./src/music-archive/ashen-drum.js?v=0.2.14","./src/music-archive/breakbeat.js":"./src/music-archive/breakbeat.js?v=0.2.14","./src/music-archive/dubstep.js":"./src/music-archive/dubstep.js?v=0.2.14","./src/music-archive/hollow-crown.js":"./src/music-archive/hollow-crown.js?v=0.2.14","./src/menu.js":"./src/menu.js?v=0.2.14","./src/post.js":"./src/post.js?v=0.2.14","./src/models.js":"./src/models.js?v=0.2.14","./src/dress.js":"./src/dress.js?v=0.2.14","./src/shore.js":"./src/shore.js?v=0.2.14","./src/weather.js":"./src/weather.js?v=0.2.14",
 "./vendor/three.module.js":"./vendor/three.module.js?v=0.2.14","./vendor/three.core.js":"./vendor/three.core.js?v=0.2.14"}}</script>
 </head>
 <body>
@@ -40,24 +40,43 @@
   </div>
 </div>
 <div id="title" class="open">
-  <div class="card">
-    <h1>strgl</h1>
-    <p id="lead">The towns run themselves. Tap your buildings to choose what they learn.</p>
-    <button id="resume" hidden>Resume battle</button>
-    <button id="guide-open" aria-haspopup="dialog">Guide <span>Research · Recruiting · Heroes</span></button>
-    <div id="settings" aria-label="Game controls">
-      <button data-speed="0">Pause</button><button data-speed="1">1x</button><button data-speed="2">2x</button><button data-speed="4">4x</button>
-      <button id="follow">Follow</button><button id="pixel">Pixels</button><button id="mute" aria-pressed="true">Sound on</button><button id="music" aria-pressed="true">Music on</button><button id="weather" aria-pressed="true">Weather on</button><button id="flashes" aria-pressed="true">Flashes on</button>
-    </div>
-    <div id="sides">
-      <button data-side="0" class="good"><b>Good</b><span>Clerics heal the ranks</span><span class="act" hidden></span></button>
-      <button data-side="1" class="evil"><b>Evil</b><span>Wizards burn crowds</span><span class="act" hidden></span></button>
-    </div>
-    <div id="diff" role="radiogroup" aria-label="Difficulty">
-      <button role="radio" data-rate="0.75">Easy</button><button role="radio" data-rate="1">Normal</button><button role="radio" data-rate="1.3">Hard</button>
-    </div>
-    <p id="match-note" hidden>Take either side or watch without restarting. Restart begins a new match.</p>
-    <div class="match-actions"><button id="watch">Just watch</button><button id="restart" hidden>Restart: new match</button></div>
+  <div class="card menu-pages" data-page="home">
+    <section class="menu-page" id="menu-home" data-page="home" aria-label="Main menu">
+      <h1>strgl</h1>
+      <p id="lead">The towns run themselves. Tap your buildings to choose what they learn.</p>
+      <button id="resume" hidden>Resume battle</button>
+      <button id="setup-open" class="menu-primary">Play / choose side</button>
+      <button id="settings-open">Settings</button>
+      <button id="guide-open" aria-haspopup="dialog">Guide <span>Research · Recruiting · Heroes</span></button>
+    </section>
+    <section class="menu-page" id="menu-setup" data-page="setup" aria-label="Game setup" hidden>
+      <header class="menu-heading"><button type="button" class="menu-back" data-menu-home>Back</button><h2>Game setup</h2></header>
+      <p id="setup-hint">Choose a difficulty and a faction, or simply watch.</p>
+      <h3>Difficulty</h3>
+      <div id="diff" role="radiogroup" aria-label="Difficulty">
+        <button role="radio" data-rate="0.75">Easy</button><button role="radio" data-rate="1">Normal</button><button role="radio" data-rate="1.3">Hard</button>
+      </div>
+      <h3>Faction</h3>
+      <div id="sides">
+        <button data-side="0" class="good"><b>Good</b><span>Friendships and harmony</span><span class="act" hidden></span></button>
+        <button data-side="1" class="evil"><b>Evil</b><span>Violence and pain</span><span class="act" hidden></span></button>
+      </div>
+      <p id="match-note" hidden>Take either side or watch without restarting. Difficulty applies on restart.</p>
+      <div class="match-actions"><button id="watch">Just watch</button><button id="restart" hidden>Restart: new match</button></div>
+    </section>
+    <section class="menu-page" id="menu-settings" data-page="settings" aria-label="Settings" hidden>
+      <header class="menu-heading"><button type="button" class="menu-back" data-menu-home>Back</button><h2>Settings</h2></header>
+      <h3>Battle speed</h3>
+      <div id="settings" aria-label="Game controls">
+        <button data-speed="0">Pause</button><button data-speed="1">1x</button><button data-speed="2">2x</button><button data-speed="4">4x</button>
+        <h3>Camera and visuals</h3>
+        <button id="follow">Follow</button><button id="pixel">Pixels</button><button id="weather" aria-pressed="true">Weather on</button><button id="flashes" aria-pressed="true">Flashes on</button>
+        <h3>Audio</h3>
+        <button id="mute" aria-pressed="true">Sound on</button><button id="music" aria-pressed="true">Music on</button>
+        <button id="shuffle" aria-pressed="false">Faction music</button>
+        <p id="music-caption">Faction scores follow the side you play. Shuffle cycles all original tracks.</p>
+      </div>
+    </section>
   </div>
 </div>
 <noscript>strgl needs JavaScript and WebGL.</noscript>
