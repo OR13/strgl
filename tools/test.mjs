@@ -1172,16 +1172,21 @@ const tests = {
     // No wave on the clock: the garrison simply drills.
     g.waveAt=1e9;run(12);assert.ok(army.every(u=>u.post&&!u.errand&&u.drill));
     // The wave is 33 s off: dismissed. Everyone has somewhere to be.
-    g.waveAt=g.time+33;const places=new Set(),moving=new Map(army.map(u=>[u.id,0]));let ticks=0,far=0,atDoor=0;
+    g.waveAt=g.time+33;const places=new Set(),moving=new Map(army.map(u=>[u.id,0])),previous=new Map(army.map(u=>[u.id,[u.x,u.y]])),stationaryDoor=new Map(army.map(u=>[u.id,0]));let ticks=0,far=0,atDoor=0;
     run(17.9,()=>{ticks++;assert.equal(S.drill.phase,'leave');
-      for(const u of army){assert.equal(u.state,'guard');assert.ok(g.open(u.x|0,u.y|0));if(u.moving)moving.set(u.id,moving.get(u.id)+1);far=Math.max(far,Math.hypot(u.x-g.cx(K),u.y-g.cy(K)));
+      for(const u of army){assert.equal(u.state,'guard');assert.ok(g.open(u.x|0,u.y|0));const prior=previous.get(u.id),walked=Math.hypot(u.x-prior[0],u.y-prior[1])>1e-9;prior[0]=u.x;prior[1]=u.y;if(walked)moving.set(u.id,moving.get(u.id)+1);far=Math.max(far,Math.hypot(u.x-g.cx(K),u.y-g.cy(K)));
         const e=u.errand;if(!e)continue;assert.ok(e.b.s===0&&e.b.done&&e.b.hp>0&&g.buildings.includes(e.b),'an errand must be to a standing building of their own town');
-        if(e.at){places.add(e.b.type);atDoor++;const d=g.door(e.b);assert.ok(Math.hypot(u.x-d.x,u.y-d.y)<Math.max(1.1,e.b.w/2)&&u.y>e.b.y+e.b.h,'a visitor stands at the door '+JSON.stringify({type:e.b.type,px:u.x,py:u.y,d,gap:Math.hypot(u.x-d.x,u.y-d.y),w:e.b.w,bottom:e.b.y+e.b.h}));}}});
+        if(e.at){places.add(e.b.type);atDoor++;if(!walked)stationaryDoor.set(u.id,stationaryDoor.get(u.id)+1);const d=g.door(e.b);assert.ok(Math.hypot(u.x-d.x,u.y-d.y)<Math.max(1.1,e.b.w/2)&&u.y>e.b.y+e.b.h,'a visitor stands at the door '+JSON.stringify({type:e.b.type,px:u.x,py:u.y,d,gap:Math.hypot(u.x-d.x,u.y-d.y),w:e.b.w,bottom:e.b.y+e.b.h}));}}});
     assert.ok(army.every(u=>u.visits>=1),'every soldier should have called somewhere: '+army.map(u=>u.visits|0));assert.ok(places.size>=4,'errands should go to different buildings: '+[...places]);
     assert.ok(far<24,'an errand left town: '+far.toFixed(1));assert.ok(atDoor>ticks*2,'soldiers should spend time at the doors they visit');
-    for(const [id,n] of moving)assert.ok(n<ticks*.85,'a soldier never stopped walking');
+    // `moving` is a two-tick animation latch, not displacement. Keep the same
+    // strict 85% physical movement limit and additionally prove real idle door time.
+    for(const [id,n] of moving){assert.ok(n<ticks*.85,'a soldier never stopped walking');assert.ok(stationaryDoor.get(id)>=Math.floor(2.5/RULES.tick),'a soldier did not spend the minimum visit duration standing at doors');}
     // Fifteen seconds out they are recalled; by the muster every one is back in the ranks, and the wave leaves on time.
-    assert.ok(run(14,()=>S.drill.phase==='muster'),'no muster before the wave');assert.ok(g.waveAt-g.time>1);assert.ok(army.every(u=>u.post&&!u.errand&&Math.hypot(u.post.x-u.x,u.post.y-u.y)<.2),'the ranks were not formed by the muster: '+army.map(u=>u.post?Math.hypot(u.post.x-u.x,u.post.y-u.y).toFixed(1):'-'));
+    // Muster is a phase, not instantaneous arrival at its first tick. Require
+    // the actual complete ranks with the original >1s margin before departure.
+    const formed=()=>army.every(u=>u.post&&!u.errand&&Math.hypot(u.post.x-u.x,u.post.y-u.y)<.2);
+    assert.ok(run(14,()=>S.drill.phase==='muster'&&formed()),'the ranks were not formed during muster: '+army.map(u=>u.post?Math.hypot(u.post.x-u.x,u.post.y-u.y).toFixed(1):'-'));assert.ok(g.waveAt-g.time>1,'the whole formation must be ready more than a second before the wave');
     const no=g.waveNo;g.rand=()=>.5;run(6.1);assert.equal(g.waveNo,no+1);assert.ok(army.every(u=>u.state==='march'&&!u.errand),'the wave must leave on time, whole');
   },
   'a raid during leave is answered at once, from wherever the soldiers are'(){
@@ -1523,13 +1528,15 @@ const tests = {
     const {g,S,army,workers}=mk(11);g.rand=()=>.5;g.launchWave();const ev=g.events.find(e=>e.type==='wave'&&e.s===0);assert.deepEqual([ev.n,ev.workers,ev.lane],[12,2,1]);g.events.length=0;
     const hands=workers().filter(w=>w.state==='march');assert.equal(hands.length,2);assert.ok(hands.every(w=>w.lane===1&&w.wave===g.waveNo&&w.carry===0));assert.ok(army.every(u=>u.state==='march'&&u.wave===g.waveNo));
     assert.equal(g.census(0).town,9);assert.equal(workers().length,11);
-    const F=g.sides[1];let near=0,samples=0,struck=false;const start=hands.map(w=>w.x);
+    const F=g.sides[1],home=workers().filter(w=>w.state!=='march'),townFront=S.court.face+COURT.depth;let near=0,samples=0,struck=false;const start=hands.map(w=>w.x);
     for(let i=0;i<70*20&&g.winner<0;i++){g.step();g.events.length=0;
+      // Home miners travel from the relocated keep to the rear mine, not the old x<25 town.
+      assert.ok(home.every(w=>w.hp>0&&w.state!=='march'&&w.x<townFront),'one of the original nine home workers left town');assert.ok(g.census(0).town>=WORKFORCE.min);
       for(const w of hands)if(w.hp>0){assert.equal(w.state,'march');if(i>12*20&&i%20===0){samples++;if(army.some(u=>u.hp>0&&Math.hypot(u.x-w.x,u.y-w.y)<4.5))near++;}}
       if(hands.some(w=>w.hp<w.max))struck=true;
       if(hands.some(w=>w.hp>0&&w.x>W/2+8))break;}
     assert.ok(hands.some(w=>w.x>W/2+8||w.hp<=0),'the workers never crossed with the wave: '+hands.map(w=>w.x.toFixed(1)));assert.ok(near>=samples*.85,`workers strayed from their escort: ${near}/${samples}`);
-    assert.ok(workers().filter(w=>w.state!=='march').every(w=>w.x<25),'the rest stayed in town');
+    assert.deepEqual(workers().filter(w=>w.state!=='march').map(w=>w.id),home.map(w=>w.id),'the original nine home workers all stayed in town');
   },
   'campaign workers picked far from the drill block catch up with their wave by walking, at a bounded hurry'(){
     // The browser economy fixture's real history on seed 5: a paid lodge raised by the town's workers, recruitment, then
