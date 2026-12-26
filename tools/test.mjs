@@ -6,6 +6,7 @@ import { MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCE
 import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
+import { SOCIAL } from '../src/social.js';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const run = (g, secs) => { for (let i = 0; i < secs * 20 && g.winner < 0; i++) { g.step(); g.events.length = 0; } return g; };
@@ -207,6 +208,7 @@ const tests = {
   'waiting soldiers drill in class ranks: spaced, harmless, on open ground, marching as a block'(){
     for(const s of [0,1]){
       const g=new Sim({seed:5}),S=g.sides[s],F=g.sides[1-s];g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;}
+      g.social.quiet=true; // the drill alone: nobody steps out of the ranks to talk or duel (that is tested below)
       const want={pike:4,melee:7,ranged:5,caster:2,wizard:2,heavy:3},army=[];
       for(const [type,n] of Object.entries(want)){const b=g.place(s,UNITS[type].building,0,true);for(let i=0;i<n;i++)army.push(g.spawn(s,type,b));}
       const fwd=s?-1:1,order=['pike','melee','ranged','caster','wizard','heavy'];
@@ -1087,6 +1089,119 @@ const tests = {
     const g2=new Sim({seed:8});for(const X of g2.sides){for(const k of RESOURCES)X[k]=1e4;for(const id of allTech(X.s))X.tech.add(id);}
     for(let i=0;i<300*20;i++){g2.step();g2.events.length=0;for(const X of g2.sides)assert.ok(g2.units.filter(u=>u.s===X.s&&u.type==='bard').length<=2,'more than two musicians');}
     for(const X of g2.sides)assert.ok(g2.units.some(u=>u.s===X.s&&u.type==='bard')||g2.sides[X.s].recruited>0,'side '+X.s+' trained no musician');
+  },
+  // ---------- social life (src/social.js) ----------
+  'social: two off-duty Good workers walk together, face each other, talk and become friends; one friend each; the bonus lasts while the friend lives'(){
+    const g=new Sim({seed:5}),S=g.sides[0],so=g.social;g.waveAt=1e9;so.quiet=true;
+    for(let i=0;i<60;i++)g.step();g.events.length=0;
+    const [a,b,c]=g.units.filter(u=>u.s===0&&u.type==='worker'&&u.state==='gather');
+    a.x=5.5;a.y=11.5;b.x=9.5;b.y=12.5;c.x=7.5;c.y=13.5;for(const u of [a,b,c]){u.carry=0;u.px=u.x;u.py=u.y;}
+    assert.equal(so.labour(a),1);const gap0=Math.hypot(a.x-b.x,a.y-b.y);
+    const p=so.start('talk',a,b);let chats=0,faced=0,friends=0,talked=0,maxStep=0;const ev=[];
+    for(let i=0;i<20*20&&!p.over;i++){
+      const at=[a,b].map(u=>[u.x,u.y]);g.step();
+      [a,b].forEach((u,k)=>maxStep=Math.max(maxStep,Math.hypot(u.x-at[k][0],u.y-at[k][1])));
+      for(const e of g.events){ev.push(e.type);if(e.type==='chat')chats++;if(e.type==='friends')friends++;}g.events.length=0;
+      if(p.phase==='talk'&&!p.over){talked++;assert.ok(Math.hypot(a.x-b.x,a.y-b.y)<1.2,'they talk side by side');
+        for(const [u,o] of [[a,b],[b,a]]){const d=Math.atan2(o.x-u.x,o.y-u.y)-u.dir;if(Math.abs(Math.atan2(Math.sin(d),Math.cos(d)))<.05)faced++;}
+        assert.ok(!a.friend&&!b.friend,'friendship comes only from a finished talk');}
+    }
+    assert.equal(p.why,'done');assert.ok(gap0>3&&maxStep<.2,'they walked, nobody teleported: '+maxStep);assert.ok(talked>=SOCIAL.talkTime*20-2&&faced>=talked*2-4,'they face each other throughout');
+    assert.ok(chats>=4&&friends===1);assert.equal(a.friend,b.id);assert.equal(b.friend,a.id);assert.equal(so.bonds.size,1);assert.ok(!a.social&&!b.social);
+    assert.equal(so.labour(a),SOCIAL.friend);assert.equal(so.labour(c),1);assert.equal(a.state,'gather');
+    // A real load: the friend carries more than the friendless worker beside them, and no more than the cap.
+    const load=u=>{u.kind='gold';u.carry=0;u.x=S.mine.x-.3;u.y=S.mine.y+1;u.timer=1.59;u.social=null;g.stepWorker(u,.05);return u.carry;};
+    assert.ok(Math.abs(load(a)/load(c)-SOCIAL.friend)<1e-9);
+    // No stacking: more talk makes no second friend for either, and a third party stays friendless.
+    for(const [x,y] of [[a,c],[a,b]]){x.x=5.5;x.y=11.5;y.x=6.6;y.y=11.5;x.carry=y.carry=0;const q=so.start('talk',x,y);for(let i=0;i<12*20&&!q.over;i++)g.step();assert.equal(q.why,'done');}
+    assert.equal(so.bonds.size,1);assert.equal(a.friend,b.id);assert.ok(!c.friend);assert.equal(so.labour(a),SOCIAL.friend);
+    // Soldiers get the same share on damage; a cleric on healing.
+    const bk=g.place(0,'barracks',0,true)||Object.assign(g.standing(0,'barracks'),{done:true,progress:1}),m=g.spawn(0,'melee',bk),n=g.spawn(0,'melee',bk);const base=g.dmg(m);
+    m.friend=n.id;n.friend=m.id;so.bonds.set(m.id+':'+n.id,[m,n]);assert.ok(Math.abs(g.dmg(m)/base-SOCIAL.friend)<1e-9);assert.equal(so.armour(m),1);
+  },
+  'social: a friend\'s real death ends the bonus, leaves a mourning survivor with a temporary penalty, then expires and is cleaned up'(){
+    const g=new Sim({seed:5}),so=g.social;g.waveAt=1e9;so.quiet=true;for(let i=0;i<60;i++)g.step();g.events.length=0;
+    const [a,b]=g.units.filter(u=>u.s===0&&u.type==='worker'&&u.state==='gather');
+    a.x=5.5;a.y=11.5;b.x=6.6;b.y=11.5;a.carry=b.carry=0;const p=so.start('talk',a,b);for(let i=0;i<12*20&&!p.over;i++)g.step();assert.equal(a.friend,b.id);g.events.length=0;
+    g.hurt(b,999,1);g.step();const t0=g.time; // killed by the enemy, buried by the simulation
+    assert.ok(!g.units.includes(b));assert.equal(so.bonds.size,0);assert.equal(a.friend,0);assert.equal(b.friend,0);
+    assert.ok(g.events.some(e=>e.type==='grief'));assert.ok(a.grief>g.time);assert.equal(so.labour(a),SOCIAL.grief);assert.equal(so.power(a),SOCIAL.grief);
+    const x=a.x,y=a.y;for(let i=0;i<SOCIAL.mournTime*20-4;i++)g.step();assert.ok(Math.hypot(a.x-x,a.y-y)<.2,'the survivor stands and mourns');
+    assert.ok(!so.idle(a),'a mourner is left alone');g.events.length=0;
+    let solace=0;while(g.time<t0+SOCIAL.griefTime+1){g.step();solace+=g.events.filter(e=>e.type==='solace').length;g.events.length=0;if(g.time<t0+SOCIAL.griefTime-1)assert.equal(so.labour(a),SOCIAL.grief);}
+    assert.equal(solace,1);assert.equal(a.grief,0);assert.equal(so.labour(a),1);assert.ok(Math.hypot(a.x-x,a.y-y)>.5,'and goes back to work');
+    // Both dying at once leaves nothing behind.
+    const [c,d]=g.units.filter(u=>u.s===0&&u.type==='worker'&&u!==a);c.friend=d.id;d.friend=c.id;so.bonds.set(Math.min(c.id,d.id)+':'+Math.max(c.id,d.id),[c,d]);
+    g.hurt(c,999,1);g.hurt(d,999,1);g.step();assert.equal(so.bonds.size,0);assert.ok(!g.units.some(u=>u.grief>g.time&&u!==a));
+  },
+  'social: an Evil duel is fought with real blows between the two chosen only; a death is real and bloods the winner for life, by role, capped, with no other reward'(){
+    for(const type of ['melee','worker']){
+      const g=new Sim({seed:5}),S=g.sides[1],so=g.social;g.waveAt=1e9;so.quiet=true;for(const X of g.sides){X.gold=0;X.wood=0;X.rate=0;} // no income: any reward would show
+      const bk=g.place(1,'barracks',0,true);let a,b,c;
+      if(type==='melee'){[a,b,c]=[0,1,2].map(()=>g.spawn(1,'melee',bk));for(let i=0;i<16*20;i++)g.step();}
+      else{for(let i=0;i<60;i++)g.step();[a,b,c]=g.units.filter(u=>u.s===1&&u.type==='worker'&&u.state==='gather');a.x=57.5;a.y=25.5;b.x=54.5;b.y=24.5;c.x=56;c.y=25;for(const u of [a,b,c]){u.carry=0;u.kind='gold';}}
+      g.events.length=0;const base=g.dmg(a),losses={...S.losses},kills=g.sides.map(X=>X.kills),lost=S.lost,res=()=>['gold','wood','gems'].map(k=>S[k]),r0=res();
+      const others=g.units.filter(u=>u!==a&&u!==b),hp=new Map(others.map(u=>[u.id,u.hp])),n=g.units.length,p=so.start('duel',a,b,true);
+      let hits=0,maxStep=0,close=0;
+      for(let i=0;i<60*20&&!p.over;i++){
+        const at=[a,b].map(u=>[u.x,u.y]);g.step();[a,b].forEach((u,k)=>maxStep=Math.max(maxStep,Math.hypot(u.x-at[k][0],u.y-at[k][1])));
+        hits+=g.events.filter(e=>e.type==='hit').length;g.events.length=0;if(p.phase==='fight'&&!p.over){close++;assert.ok(g.dist(a,b)<1.3);}
+        for(const u of others)assert.ok(u.hp>=hp.get(u.id)-1e-9,'a bystander was hurt: '+u.type+' side '+u.s);
+        if(type==='worker')for(const u of [a,b])if(u.hp>0)assert.equal(u.carry,0,'no gathering during a duel');
+      }
+      assert.equal(p.why,'death',type);assert.ok(hits>=3&&close>20&&maxStep<.25,'a visible fight, on foot');
+      const w=a.hp>0?a:b,l=w===a?b:a;assert.ok(l.hp<=0&&!g.units.includes(l),'the loser is really dead');assert.equal(g.units.length,n-1);
+      assert.equal(w.blood,1);assert.ok(!w.social);assert.deepEqual(g.sides.map(X=>X.kills),kills,'nobody is credited a kill');assert.equal(S.lost,lost+1);
+      assert.deepEqual(S.losses,losses,'a duel death summons no hero');
+      if(type==='melee'){assert.deepEqual(res(),r0,'a duel pays nothing');assert.ok(Math.abs(g.dmg(w)/base-(1+SOCIAL.bloodDmg))<1e-9);assert.equal(so.armour(w),1-SOCIAL.bloodArmour);assert.equal(so.labour(c),1);
+        const h=w.hp;g.hurt(w,10,0);assert.ok(Math.abs(h-w.hp-10*(1-SOCIAL.bloodArmour))<1e-9,'and takes a little less');
+        assert.ok(!g.spawn(1,'melee',bk).blood,'nothing is inherited');assert.ok(!c.blood);}
+      else{assert.equal(so.power(w),1);assert.equal(so.armour(w),1);assert.equal(so.labour(w),1+SOCIAL.bloodWork);}
+      // Capped: a second kill is the last that counts, and a twice-blooded brawler is never picked again.
+      w.blood=SOCIAL.maxBlood;assert.equal(so.labour(w),1+SOCIAL.bloodWork*SOCIAL.maxBlood);
+      for(const u of g.units)if(u.s===1&&u!==w&&u!==c)u.socialAt=1e9;w.socialAt=c.socialAt=0;w.hp=w.max;if(type==='melee')w.drill=c.drill='dress';else w.carry=c.carry=0;
+      so.quiet=false;so.next[1]=0;S.keep.alarm=-99;so.plan(1);assert.equal(so.pairs.filter(q=>!q.over).length,0,'a twice-blooded brawler is left alone');
+    }
+    // A duel that is not to the death ends when one yields: both live, nobody is blooded.
+    const g=new Sim({seed:5}),so=g.social;g.waveAt=1e9;so.quiet=true;const bk=g.place(1,'barracks',0,true),a=g.spawn(1,'melee',bk),b=g.spawn(1,'melee',bk);for(let i=0;i<16*20;i++)g.step();
+    const p=so.start('duel',a,b,false);for(let i=0;i<60*20&&!p.over;i++)g.step();assert.equal(p.why,'yield');assert.ok(a.hp>0&&b.hp>0&&!a.blood&&!b.blood);assert.ok(Math.min(a.hp/a.max,b.hp/b.max)<SOCIAL.yieldAt);
+  },
+  'social: nobody is paired in an emergency, on the march, while building or carrying; a raid or the wave breaks a pair; Good never duels, Evil never befriends'(){
+    const g=new Sim({seed:5}),so=g.social;g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;}
+    const bk=[0,1].map(s=>g.place(s,'barracks',0,true)),army=[0,1].map(s=>[0,1,2,3,4,5].map(()=>g.spawn(s,'melee',bk[s])));
+    // Left alone for three minutes with no war: Good makes friends, Evil duels, and every pairing is of off-duty units.
+    const seen=new Set();let badRand=0;const rand=g.rand;
+    for(let i=0;i<180*20;i++){
+      g.rand=()=>{badRand++;return rand();};so.step(0);g.rand=rand; // the social dice are its own: the sim's are never rolled here
+      g.step();g.events.length=0;
+      for(const p of so.pairs)if(!seen.has(p)){seen.add(p);assert.equal(p.kind,p.s?'duel':'talk');assert.equal(p.a.s,p.s);assert.equal(p.b.s,p.s);
+        for(const u of [p.a,p.b]){assert.ok(u.type==='worker'?u.state==='gather'&&!u.carry:u.state==='guard'&&!u.target,'paired while busy');assert.ok(!['champion','ranger','archmage'].includes(u.type));}
+        assert.equal(p.a.type==='worker',p.b.type==='worker');assert.ok(Math.hypot(p.a.x-p.b.x,p.a.y-p.b.y)<=SOCIAL.near+3);}
+      assert.ok(so.pairs.filter(p=>p.s===1).length<=1&&so.pairs.filter(p=>p.s===0).length<=SOCIAL.maxTalks,'bounded');
+      for(const u of g.units){assert.ok(!(u.s===0&&u.blood)&&!(u.s===1&&(u.friend||u.grief)));if(u.friend)assert.ok(g.units.some(o=>o.id===u.friend&&o.friend===u.id),'a friend is a living unit');}
+    }
+    assert.equal(badRand,0);assert.ok(so.stats.bonds>=2,'friends: '+so.stats.bonds);assert.ok(so.stats.duels>=1&&so.stats.duels<=2,'duels are rare: '+so.stats.duels);assert.ok(so.bonds.size<=g.units.length/2);
+    assert.ok([...seen].some(p=>p.a.type!=='worker'),'soldiers standing easy join in');
+    // An emergency: nobody new is paired, and a talk in progress breaks off at once.
+    for(const p of so.pairs)so.end(p,'test');so.step(0);
+    const [w1,w2]=g.units.filter(u=>u.s===0&&u.type==='worker'&&u.state==='gather');w1.carry=w2.carry=0;const talk=so.start('talk',w1,w2);
+    const raider=army[1][0];raider.x=12;raider.y=18.5;raider.state='march';g.step();assert.equal(talk.why,'broken');assert.ok(so.emergency(0));
+    for(const u of g.units)u.socialAt=0;so.next=[0,0];so.plan(0);assert.equal(so.pairs.length,0);
+    raider.hp=0;for(let i=0;i<20;i++)g.step();
+    // Busy units are never eligible, whatever the dice say.
+    const w=g.units.find(u=>u.s===0&&u.type==='worker');w.socialAt=0;w.social=null;w.grief=0;
+    w.state='gather';w.carry=0;assert.ok(so.idle(w));w.carry=5;assert.ok(!so.idle(w));w.carry=0;
+    for(const st of ['build','repair','idle'])  {w.state=st;assert.ok(!so.idle(w),st);}w.state='gather';w.errand={};assert.ok(!so.idle(w),'a town errand comes first');w.errand=null;
+    const m=army[0].find(u=>u.hp>0);m.socialAt=0;m.social=null;m.state='guard';m.target=null;m.drill='dress';assert.ok(so.idle(m));
+    for(const d of ['arms','march','muster','fall-in',null]){m.drill=d;assert.ok(!so.idle(m),'drill '+d);}m.drill='dress';
+    m.target=raider;assert.ok(!so.idle(m));m.target=null;m.state='march';assert.ok(!so.idle(m));m.state='guard';
+    g.waveAt=g.time+10;assert.ok(!so.idle(m),'the wave is nearly due');
+    // The wave leaving takes a duellist with it: the duel is off, nobody is blooded.
+    g.waveAt=1e9;const [d1,d2]=army[1].filter(u=>u.hp>0&&u.state==='guard');const duel=so.start('duel',d1,d2,true);g.step();g.waveAt=g.time;g.step();g.step();
+    assert.equal(duel.why,'broken');assert.equal(d1.state,'march');assert.ok(!d1.blood&&!d2.blood&&!d1.social&&!d2.social);
+    // Too few hands or soldiers: no duel.
+    const h=new Sim({seed:5}),hs=h.social;h.waveAt=1e9;for(let i=0;i<60;i++)h.step();for(const u of h.units)if(u.s===1){u.socialAt=0;u.carry=0;}
+    assert.ok(h.units.filter(u=>u.s===1&&u.type==='worker').length<SOCIAL.minWorkers);for(let i=0;i<40;i++){hs.next[1]=0;hs.plan(1);}assert.equal(hs.stats.duels,0);
   },
   'matches end'() { for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), 1800).winner >= 0); },
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {

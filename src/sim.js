@@ -2,6 +2,7 @@
 import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC } from './data.js';
 import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
 import { Wildlife } from './wildlife.js';
+import { Social } from './social.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const SOLDIERS = ['melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy', 'bard'];
@@ -21,6 +22,7 @@ export class Sim {
     this.wood = new Map();                          // lumber left per tree cell
     this.animals = []; this.arand = rng(seed * 31 + 977); // farm animals wander on their own dice, so they never change a battle
     this.fields = new Map(); this.waveAt = R.waveFirst; this.waveNo = 0;
+    this.social = new Social(this, seed); // friendships and feuds, on their own dice (see social.js)
     this.map.cells.forEach((c, i) => { if (c === TREE) this.wood.set(i, 70); });
     this.sides = [0, 1].map(s => ({
       s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
@@ -75,7 +77,7 @@ export class Sim {
     let d=UNITS[u.type].dmg*this.heroK(u,'dmg');
     if (this.active(u.s,'a1') && ['melee','pike','heavy'].includes(u.type)) d*=1.4;
     if (this.active(u.s,'h3') && u.type==='ranged') d*=1.3;
-    return d;
+    return d*this.social.power(u);
   }
   range(u) { return UNITS[u.type].range + (u.type==='ranged' && this.active(u.s,'h3') ? 1 : 0); }
   cooldown(u) { return UNITS[u.type].cd / (u.type!=='worker' && this.active(u.s,'c1') ? 1.2 : 1); }
@@ -433,6 +435,7 @@ export class Sim {
     }
     if (this.time >= this.waveAt) this.launchWave();
     for (const S of this.sides) this.planDrill(S, dt);
+    this.social.step(dt);
     // Alternate update order so neither side always strikes first.
     const n = this.units.length, flip = (this.time / R.tick | 0) & 1;
     for (let k = 0; k < n; k++) { const u = this.units[flip ? n - 1 - k : k]; u.px = u.x; u.py = u.y; if (u.hp > 0) this.stepUnit(u, dt); }
@@ -620,6 +623,7 @@ export class Sim {
         const c = !u.rest && this.huntCamp(u);
         if (c) { if (Math.hypot(c.x - u.x, c.y - u.y) > 1.5) this.approach(u, { x: c.x, y: c.y, r: 0 }, dt); return; }
       }
+      if (this.social.act(u, dt)) return; // talking, duelling or mourning: the ranks can wait
       return this.drillStep(u, dt);
     }
     // March: lane waypoints, then the enemy keep.
@@ -787,11 +791,11 @@ export class Sim {
   clericHeal(u) {
     if (u.cd > 0) return false;
     let best = null, need = 0.92;
-    for (const a of this.units) if (a.s === u.s && a !== u && a.hp > 0 && a.type !== 'worker') {
+    for (const a of this.units) if (a.s === u.s && a !== u && a.hp > 0 && a.type !== 'worker' && !this.social.feuding(a)) {
       const f = a.hp / a.max; if (f < need && Math.hypot(a.x - u.x, a.y - u.y) < 5.5) { need = f; best = a; }
     }
     if (!best) return false;
-    const up = this.active(u.s,'m3'), amt = up ? 28 : 20;
+    const up = this.active(u.s,'m3'), amt = (up ? 28 : 20) * this.social.power(u);
     u.cd = this.cooldown(u); u.swing = 0.35; u.dir = Math.atan2(best.x - u.x, best.y - u.y);
     this.heal(best, amt, u);
     if (up) {
@@ -873,6 +877,7 @@ export class Sim {
       t.alarm = this.time;
     }
     if(!t.w && t.s!==2 && this.active(t.s,'a2') && t.type!=='worker') dmg*=.9;
+    if(!t.w && t.s!==2) dmg*=this.social.armour(t);
     t.hp -= dmg; t.flash = 0.12; t.by = s;
     // Remember which hero struck, and when: the last blow is the kill, recent ones are assists.
     if (!t.w) { t.last = hero && hero.id ? hero.id : 0; if (t.last) (t.hits ||= new Map()).set(hero.id, this.time); }
@@ -930,11 +935,12 @@ export class Sim {
       return;
     }
     if (u.state !== 'gather') return;
+    if (this.social.act(u, dt)) return;
     if (u.carry) {
       if (this.dist(u, S.keep) > 0.35) return this.approach(u, S.keep, dt);
       S[u.carryKind] += u.carry * S.rate; if(u.carryKind==='gold') S.gems+=.14*S.rate; u.carry = 0; return;
     }
-    const haul = this.active(u.s,'t1') ? 1.35 : 1;
+    const haul = (this.active(u.s,'t1') ? 1.35 : 1) * this.social.labour(u);
     if (u.kind === 'gold') {
       if (this.dist(u, S.mine) > 0.35) { u.timer = 0; return this.approach(u, S.mine, dt); }
       if (this.work(u, S.mine, dt) > 1.6) { u.carry = 17 * haul; u.carryKind = 'gold'; u.timer = 0; }
@@ -1047,12 +1053,12 @@ export class Sim {
     let dead = this.units.filter(u => u.hp <= 0);
     for (let guard = 0; dead.length && guard < 4; guard++) { // corpse explosions may chain
       for (const u of dead) {
-        u.gone = true;
+        u.gone = true; this.social.died(u);
         if (u.meat > 0 && this.wild) { this.wild.ledger[u.s].lost += u.meat; u.meat = 0; } // a hunter cut down on the way home: the meat is lost, and counted
         if(u.s===2){
           if(u.by===0||u.by===1){this.sides[u.by].gold+=u.type==='troll'?35:18;this.sides[u.by].gems+=u.type==='troll'?1:.35;}
         }else{
-          const S=this.sides[u.s];S.lost++;S.losses[u.type]=(S.losses[u.type]||0)+1;
+          const S=this.sides[u.s];S.lost++;if(!u.feud)S.losses[u.type]=(S.losses[u.type]||0)+1; // a death in a duel summons no hero
           if(u.by===0||u.by===1)this.sides[u.by].kills++;
         }
         if (u.hits && (u.by === 0 || u.by === 1)) for (const [id, at] of u.hits) { // each death pays its experience exactly once

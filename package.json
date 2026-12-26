@@ -15,6 +15,7 @@
     "test:economy": "node tools/economy-fixture.mjs",
     "test:townlife": "node tools/browser-townlife.mjs",
     "test:drill": "node tools/drill-fixture.mjs",
+    "test:social": "node tools/social-fixture.mjs",
     "balance": "node tools/balance.mjs"
   }
 }

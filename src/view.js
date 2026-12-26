@@ -187,6 +187,14 @@ export class View {
         else for (const [x, y] of e.to) { for (let i = 1; i <= 5; i++) { const f = i / 6; this.bit({ x: e.x + (x - e.x) * f, y: 1 + Math.sin(f * Math.PI) * 0.9, z: e.y + (y - e.y) * f, life: 0.5, c: '#ffe67a', k: 'glow', size: 0.09 }); } this.burst(5, x, 0.9, y, 0.6, { c: '#ffe67a', k: 'glow', g: -2, life: 0.6, size: 0.08 }); }
         break;
       case 'drill': for (let i = 0; i < 4; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.4, y: 1.3 + i * 0.12, z: e.y + 0.2, vy: 1.1, life: 0.6, c: e.unit === 'wizard' ? '#ff9a3a' : '#fff0a0', k: 'glow', size: 0.08 }); break;
+      // Social life (social.js): talk, friendship, grief, duels.
+      case 'chat': for (let i = 0; i < 3; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.2, y: 1.75 + i * 0.1, z: e.y + 0.1, vy: 0.9, vx: (Math.random() - 0.5) * 0.6, life: 0.7, c: '#f6f4ea', size: 0.08 }); break;
+      case 'friends': for (const [x, y] of [[e.x, e.y], [e.tx, e.ty], [(e.x + e.tx) / 2, (e.y + e.ty) / 2]]) for (let i = 0; i < 2; i++) this.heart(x + (Math.random() - 0.5) * 0.5, 1.6 + Math.random() * 0.6, y, 0.075); this.light((e.x + e.tx) / 2, 1.4, (e.y + e.ty) / 2, '#ffb0c8', 10, 0.8); break;
+      case 'grief': this.burst(12, e.x, 1.5, e.y, 1.3, { c: '#6fa8ff', life: 0.9, size: 0.09 }); this.burst(5, e.x, 1.6, e.y, 0.6, { c: '#3a3646', g: -0.6, life: 1.6, size: 0.26 }); break;
+      case 'solace': this.burst(6, e.x, 1.3, e.y, 0.9, { c: '#fff0a0', k: 'glow', g: -2, life: 0.7, size: 0.08 }); break;
+      case 'challenge': for (const [x, y] of [[e.x, e.y], [e.tx, e.ty]]) { this.burst(8, x, 1.5, y, 1.6, { c: '#ff3a20', k: 'glow', life: 0.5, size: 0.1 }); this.bit({ x, y: 2.1, z: y, vy: 0.5, life: 1.1, c: '#ff3a20', k: 'glow', size: 0.14, bang: true }); } break;
+      case 'blooded': hot(2); this.burst(18, e.x, 0.5, e.y, 2.4, { c: '#ff3a20', k: 'glow', g: -2, life: 1 }); this.burst(8, e.x, 0.8, e.y, 1.8, { c: '#8f1a14', life: 0.9, size: 0.16 }); this.light(e.x, 1.5, e.y, '#ff3a20', 12, 0.9); break;
+      case 'yield': this.burst(7, e.x, 1.2, e.y, 1.1, { c: '#d8cfae', life: 0.6, size: 0.1 }); break;
       case 'chop': this.burst(2, e.x, 0.8, e.y, 1.5, { c: e.gold ? '#fcc84a' : '#cba56b', life: 0.4, size: 0.08 }); break;
       case 'timber': this.burst(12, e.x, 1, e.y, 1.8, { c: '#6fa548', life: 0.8 }); this.plant(); break;
       default: wildEvent(this, e);
@@ -252,6 +260,7 @@ export class View {
       const y = sim.map.bridge[i] ? 0.14 : 0; drawUnit(p, u, x, y, z, u.face, t);
       if (u.hp < u.max * 0.995 || ['champion','ranger','archmage'].includes(u.type)) this.bar(x, y + (['champion','ranger','archmage'].includes(u.type) ? u.type === 'archmage' ? 1.98 : 1.7 : u.type === 'heavy' ? 2.2 : 1.65), z, u.type === 'champion' ? 1.4 : 0.8, u.hp / u.max, u.s);
       if (u.level) for (let k = 0; k < u.level; k++) p.at(x, y + (u.type === 'archmage' ? 2.25 : 1.97), z, 0, 1, -PITCH).put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0, 0.14, 0.14, 0.02, '#0b0a12').put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0.03, 0.09, 0.09, 0.02, '#fcc84a'); // one pip per hero level
+      if (u.social || u.friend || u.grief || u.blood) this.social(u, x, y, z, dt);
       if (['champion','ranger','archmage'].includes(u.type)) lamps.push({ x, y: 2.6, z: z + 1, c: u.s ? '#ff5a24' : '#fff0b0', power: 3 + night * 6 });
     }
     // Projectiles
@@ -273,7 +282,9 @@ export class View {
     for (const b of this.bits) {
       b.age += dt; b.vy -= b.g * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; if (b.y < 0.05) { b.y = 0.05; b.vy = 0; b.vx *= 0.8; b.vz *= 0.8; }
       const s = b.size * (1 - 0.7 * b.age / b.life); p.at(b.x, b.y, b.z);
-      if (b.plus) p.put(b.k, 0, 0, 0, s * 3, s, s, b.c).put(b.k, 0, 0, 0, s, s * 3, s, b.c); else p.put(b.k, 0, 0, 0, s, s, s, b.c);
+      if (b.heart) p.at(b.x, b.y, b.z, 0, 1, -PITCH).put(b.k, -s * 0.55, s * 0.5, 0, s * 1.1, s * 1.1, s, b.c).put(b.k, s * 0.55, s * 0.5, 0, s * 1.1, s * 1.1, s, b.c).put(b.k, 0, 0, 0, s * 2.2, s, s, b.c).put(b.k, 0, -s * 0.8, 0, s * 1.1, s * 0.8, s, b.c);
+      else if (b.bang) p.at(b.x, b.y, b.z, 0, 1, -PITCH).put(b.k, 0, s * 1.3, 0, s, s * 2.6, s, b.c).put(b.k, 0, -s * 0.9, 0, s, s, s, b.c);
+      else if (b.plus) p.put(b.k, 0, 0, 0, s * 3, s, s, b.c).put(b.k, 0, 0, 0, s, s * 3, s, b.c); else p.put(b.k, 0, 0, 0, s, s, s, b.c);
     }
     this.bits = this.bits.filter(b => b.age < b.life);
     for (const f of this.flashes) f.age += dt; this.flashes = this.flashes.filter(f => f.age < f.life);
@@ -281,6 +292,32 @@ export class View {
     lamps.sort((a, b) => b.power - a.power);
     this.lamps.forEach((l, i) => { const s = lamps[i]; l.intensity = s ? s.power : 0; if (s) { l.position.set(s.x, s.y, s.z); l.color.set(s.c); } });
     this.pix.render(this.scene, C);
+  }
+  heart(x, y, z, size) { this.bit({ x, y, z, vy: 0.7, vx: (Math.random() - 0.5) * 0.3, life: 1.3, c: '#ff5c93', size, heart: true }); }
+  // What a relationship looks like on the field: a speech bubble over whoever is talking, hearts between friends who
+  // stand together, tears and a cloud over a mourner, a red sash and embers on a blooded duellist, dust around a duel.
+  social(u, x, y, z, dt) {
+    const p = this.pen, P = u.social, sim = this.sim, tall = u.type === 'heavy' ? 2.5 : 2;
+    if (P && P.phase === 'talk' && P.speaker === u) {
+      const k = 1 + Math.sin(this.t * 9) * 0.06; p.at(x, y + tall + 0.1, z, 0, k, -PITCH);
+      p.put('flat', 0, 0, 0, 0.74, 0.5, 0.02, '#0b0a12').put('flat', 0, 0, 0.03, 0.62, 0.38, 0.02, '#f6f4ea').put('flat', -0.12, -0.28, 0, 0.16, 0.14, 0.02, '#0b0a12').put('flat', -0.12, -0.24, 0.03, 0.08, 0.1, 0.02, '#f6f4ea');
+      for (let i = -1; i <= 1; i++) p.put('flat', i * 0.17, Math.sin(this.t * 8 + i) * 0.03, 0.06, 0.09, 0.09, 0.02, '#3a3646');
+    }
+    if (P && P.phase === 'fight' && Math.random() < dt * 7) this.bit({ x: x + (Math.random() - 0.5) * 0.6, y: 0.1, z: z + (Math.random() - 0.5) * 0.6, vy: 0.8, life: 0.5, c: Math.random() < 0.5 ? '#8a6b4c' : '#ff3a20', size: 0.13 });
+    if (u.friend) {
+      const f = sim.social.bonds.get(u.id < u.friend ? u.id + ':' + u.friend : u.friend + ':' + u.id), o = f && (f[0] === u ? f[1] : f[0]);
+      if (o && Math.hypot(o.x - u.x, o.y - u.y) < 2.5 && Math.random() < dt * (P ? 1.6 : 0.35)) this.heart(x, tall - 0.2, z, 0.06);
+    }
+    if (u.grief > sim.time) {
+      p.at(x, y + tall + 0.25 + Math.sin(this.t * 2 + u.id) * 0.04, z, 0, 1, -PITCH).put('flat', 0, 0, 0, 0.78, 0.36, 0.02, '#0b0a12').put('flat', 0, 0, 0.03, 0.66, 0.24, 0.02, '#5a566c').put('flat', -0.12, 0.14, 0.03, 0.3, 0.16, 0.02, '#5a566c').put('flat', 0.16, 0.12, 0.03, 0.22, 0.12, 0.02, '#6f6a84');
+      for (let i = -1; i <= 1; i++) { const f = (this.t * 1.6 + i * 0.37 + u.id * 0.21) % 1; p.put('flat', i * 0.2, -0.24 - f * 0.4, 0.03, 0.07, 0.13, 0.02, '#6fa8ff'); } // rain from their own small cloud
+      if (Math.random() < dt * 5) this.bit({ x: x + (Math.random() - 0.5) * 0.4, y: y + 1, z: z + 0.05, vy: -0.3, g: 6, life: 0.5, c: '#6fa8ff', size: 0.07 });
+    }
+    if (u.blood) {
+      const big = u.type === 'heavy' ? 1.25 : u.type === 'worker' ? 0.95 : 1.15, h = u.type === 'heavy' ? 0.66 : 0.4;
+      p.at(x, y, z, u.face, big).glow(0, h, 0, 0.52, 0.07, 0.4, '#ff3a20'); if (u.blood > 1) p.glow(0, h + 0.2, 0, 0.5, 0.06, 0.38, '#ffb02a');
+      if (Math.random() < dt * 2.5 * u.blood) this.bit({ x: x + (Math.random() - 0.5) * 0.4, y: 0.5, z, vy: 1.2, life: 0.7, c: '#ff3a20', k: 'glow', size: 0.07 });
+    }
   }
   bar(x, y, z, w, f, s) {
     f = Math.max(0.02, Math.min(1, f));
