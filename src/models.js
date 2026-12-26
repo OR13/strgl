@@ -716,21 +716,29 @@ export function drawPet(p, a, x, y, z, dir, t) {
 }
 
 // Town children (sim.civ.kids): Good children in bright smocks, Evil little skeletons. Origin at their feet, facing +z.
+// A sparring skeleton (civilians.js bouts) bounces with its fists up, lunges with one arm on a blow and rocks back
+// when struck; one that yielded runs off flailing, then sits with its legs out to recover; a winner hops, arms high.
 export function drawKid(p, k, x, y, z, dir, t) {
   const walk = k.moving ? Math.sin(t * 14 + k.id) : 0, bob = k.moving ? Math.abs(walk) * 0.04 : Math.sin(t * 3 + k.id) * 0.01;
   const bone = '#e3d9b8', smock = ['#e2553a', '#6cb0f2', '#99c25d', '#fcc84a'][k.id % 4];
   const body = k.s ? bone : smock, limb = k.s ? bone : SKIN[0], legC = k.s ? bone : '#6a432b';
-  p.at(x, y + bob, z, dir, 0.62);
-  p.bend(-0.1, 0.3, 0, walk * 0.9).box(0, -0.15, 0, k.s ? 0.07 : 0.13, 0.3, k.s ? 0.07 : 0.14, legC); p.flat();
-  p.bend(0.1, 0.3, 0, -walk * 0.9).box(0, -0.15, 0, k.s ? 0.07 : 0.13, 0.3, k.s ? 0.07 : 0.14, legC); p.flat();
+  const spar = k.state === 'spar', sit = k.state === 'recover', flail = k.state === 'scatter', cheer = k.cheer > 0, jab = k.swing > 0;
+  const lean = k.recoil > 0 ? -0.32 : jab ? 0.22 : spar ? 0.08 : 0;
+  const hop = cheer ? Math.abs(Math.sin(t * 12 + k.id)) * 0.09 : spar ? Math.abs(Math.sin(t * 9 + k.id)) * 0.03 : 0;
+  p.at(x, y + bob + hop - (sit ? 0.17 : 0), z, dir, 0.62, lean);
+  const leg = sit ? -1.45 : walk * 0.9;
+  p.bend(-0.1, 0.3, 0, leg).box(0, -0.15, 0, k.s ? 0.07 : 0.13, 0.3, k.s ? 0.07 : 0.14, legC); p.flat();
+  p.bend(0.1, 0.3, 0, sit ? leg : -leg).box(0, -0.15, 0, k.s ? 0.07 : 0.13, 0.3, k.s ? 0.07 : 0.14, legC); p.flat();
   if (k.s) p.box(0, 0.48, 0, 0.08, 0.36, 0.08, bone).box(0, 0.52, 0.02, 0.3, 0.05, 0.16, bone).box(0, 0.42, 0.02, 0.26, 0.05, 0.15, bone).box(0, 0.62, 0.02, 0.28, 0.05, 0.15, bone);
   else p.box(0, 0.48, 0, 0.34, 0.38, 0.24, body);
   p.box(0, 0.86, 0.02, 0.36, 0.34, 0.34, k.s ? bone : SKIN[0]);
   if (k.s) p.box(-0.08, 0.88, 0.19, 0.08, 0.08, 0.02, '#0b0a12').box(0.08, 0.88, 0.19, 0.08, 0.08, 0.02, '#0b0a12').glow(-0.08, 0.88, 0.2, 0.03, 0.03, 0.02, '#ff6a32').glow(0.08, 0.88, 0.2, 0.03, 0.03, 0.02, '#ff6a32');
   else p.box(0, 1.04, 0, 0.38, 0.08, 0.36, ['#6a432b', '#cba56b', '#2c2526', '#ab7e4c'][k.id % 4]).box(-0.08, 0.88, 0.19, 0.05, 0.05, 0.02, '#0b0a12').box(0.08, 0.88, 0.19, 0.05, 0.05, 0.02, '#0b0a12');
-  const reach = k.it && k.moving ? 1.3 : 0;
-  p.bend(-0.22, 0.64, 0, -walk * 0.8 - reach).box(0, -0.13, 0.02, k.s ? 0.06 : 0.1, 0.28, k.s ? 0.06 : 0.11, limb); p.flat();
-  p.bend(0.22, 0.64, 0, walk * 0.8 - reach).box(0, -0.13, 0.02, k.s ? 0.06 : 0.1, 0.28, k.s ? 0.06 : 0.11, limb);
+  const reach = k.it && k.moving ? 1.3 : 0, wave = Math.sin(t * 18 + k.id) * 0.45;
+  const armL = flail ? -2.75 + wave : cheer ? -2.9 : spar ? -1.15 : sit ? -0.35 : -walk * 0.8 - reach;
+  const armR = flail ? -2.75 - wave : cheer ? -2.9 : spar ? (jab ? -1.7 : -0.95) : sit ? -0.35 : walk * 0.8 - reach;
+  p.bend(-0.22, 0.64, 0, armL).box(0, -0.13, 0.02, k.s ? 0.06 : 0.1, 0.28, k.s ? 0.06 : 0.11, limb); p.flat();
+  p.bend(0.22, 0.64, 0, armR).box(0, -0.13, 0.02, k.s ? 0.06 : 0.1, 0.28, k.s ? 0.06 : 0.11, limb);
   p.flat();
 }
 

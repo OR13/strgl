@@ -10,9 +10,14 @@
 //   grief  the friend dies: the bonus is gone, the survivor mourns on the spot when off duty and works or fights worse
 //          until the grief runs out. Then they are free to make a new friend.
 //   duel   two off-duty Evil brawlers (thralls, swords, pikes, cavalry) walk up and strike each other with their real
-//          attacks. Nobody else is ever hurt. Half of duels are to the death; the rest end when one yields. A killer is
-//          blooded for the rest of their own life: fighters hit harder and shrug off a little, thralls carry more.
-//          It pays nothing else, counts for no hero recruitment, and dies with the winner.
+//          attacks. Nobody else is ever hurt. Half of duels are to the death; the rest end when one yields. Winning
+//          bloods the victor for the rest of their own life: a kill is worth a whole level, an honest yield half a
+//          level, at most maxBlood levels. Per level fighters deal 30% more and take 13% less, thralls carry 30% more.
+//          Yields are guarded against farming: they count only up to yieldCap (one level), only against a peer (not a
+//          much smaller unit) and never twice against the same opponent. It pays nothing else, counts for no kill and
+//          no hero recruitment, and dies with the winner.
+//   spar   an off-duty Evil soldier may be dared by one of the town's little skeletons (civilians.js referees the bout).
+//          Play only: nobody is hurt, the grown-up earns nothing, and rests a long while before another.
 import { HEROES, GOOD, EVIL } from './data.js';
 import { rng } from './map.js';
 
@@ -20,9 +25,11 @@ export const SOCIAL = {
   near: 6, meetTime: 9, talkTime: 4, sayEvery: 0.9, talkEvery: [7, 15], again: [40, 70], maxTalks: 2,
   friend: 1.08, grief: 0.85, griefTime: 22, mournTime: 2.5,
   duelFirst: 80, duelEvery: [100, 160], duelRetry: [6, 12], duelTime: 26, mortal: 0.5, yieldAt: 0.35, duelHp: 0.8,
-  minWorkers: 8, minSoldiers: 5, maxBlood: 2, bloodDmg: 0.10, bloodArmour: 0.05, bloodWork: 0.12,
+  minWorkers: 8, minSoldiers: 5, maxBlood: 2, bloodDmg: 0.30, bloodArmour: 0.13, bloodWork: 0.30,
+  yieldGain: 0.5, yieldCap: 1, yieldPeer: 0.75, // a yield: half a level, never past one level, only over a unit at least 3/4 the winner's size
 };
-const K = SOCIAL, BRAWLERS = ['worker', 'melee', 'pike', 'heavy'], ARMOURED = ['melee', 'pike', 'heavy'];
+export const BRAWLERS = ['worker', 'melee', 'pike', 'heavy'];
+const K = SOCIAL, ARMOURED = ['melee', 'pike', 'heavy'];
 const key = (a, b) => a < b ? a + ':' + b : b + ':' + a;
 
 export class Social {
@@ -32,7 +39,7 @@ export class Social {
     this.bonds = new Map(); // 'idA:idB' -> [unitA, unitB], living friends only
     this.next = [20 + this.rand() * 10, K.duelFirst + this.rand() * 40];
     this.quiet = false;     // true: nobody new is paired up (tests of other systems; existing pairs and bonds carry on)
-    this.sweep = 0; this.stats = { talks: 0, bonds: 0, duels: 0, slain: 0, yields: 0 };
+    this.sweep = 0; this.stats = { talks: 0, bonds: 0, duels: 0, slain: 0, yields: 0, honours: 0 };
   }
   span([a, b]) { return a + this.rand() * (b - a); }
 
@@ -133,6 +140,7 @@ export class Social {
       return false;
     }
     const o = p.a === u ? p.b : p.a, face = () => { u.dir = Math.atan2(o.x - u.x, o.y - u.y); };
+    if (p.kind === 'spar') { face(); return true; } // a little skeleton's dare: stand and play along (civilians.js referees)
     if (p.kind === 'talk') {
       if (p.phase === 'meet') {
         if (Math.hypot(o.x - u.x, o.y - u.y) > 0.95) { g.approach(u, o, dt); return true; }
@@ -156,13 +164,21 @@ export class Social {
       o.feud = u.id; u.blood = Math.min(K.maxBlood, (u.blood || 0) + 1); this.stats.slain++;
       g.emit('blooded', { s: u.s, unit: u.type, x: u.x, y: u.y, blood: u.blood });
       this.end(p, 'death');
-    } else if (!p.mortal && o.hp < o.max * K.yieldAt) { this.stats.yields++; g.emit('yield', { s: o.s, x: o.x, y: o.y }); this.end(p, 'yield'); }
+    } else if (!p.mortal && o.hp < o.max * K.yieldAt) {
+      this.stats.yields++; g.emit('yield', { s: o.s, x: o.x, y: o.y });
+      const b = u.blood || 0;
+      if (b < K.yieldCap && o.max >= u.max * K.yieldPeer && u.beat !== o.id) { // an honest win over a peer, once per opponent
+        u.blood = Math.min(K.yieldCap, b + K.yieldGain); u.beat = o.id; this.stats.honours++;
+        g.emit('blooded', { s: u.s, unit: u.type, x: u.x, y: u.y, blood: u.blood, yield: true });
+      }
+      this.end(p, 'yield');
+    }
   }
 
   // ---------- death ----------
   // Called once for every unit the simulation buries. Ends its pair, forgets its friendship, and leaves the friend grieving.
   died(u) {
-    if (u.social) this.end(u.social, 'death');
+    if (u.social) { if (u.social.kind === 'spar') this.sim.civ.part(u.social, 'death'); else this.end(u.social, 'death'); }
     if (!u.friend) return;
     const k = key(u.id, u.friend), bond = this.bonds.get(k), o = bond && (bond[0] === u ? bond[1] : bond[0]);
     this.bonds.delete(k); u.friend = 0;

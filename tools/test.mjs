@@ -1352,12 +1352,39 @@ const tests = {
       for(const u of g.units)if(u.s===1&&u!==w&&u!==c)u.socialAt=1e9;w.socialAt=c.socialAt=0;w.hp=w.max;if(type==='melee')w.drill=c.drill='dress';else w.carry=c.carry=0;
       so.quiet=false;so.next[1]=0;S.keep.alarm=-99;so.plan(1);assert.equal(so.pairs.filter(q=>!q.over).length,0,'a twice-blooded brawler is left alone');
     }
-    // A duel that is not to the death ends when one yields: both live, nobody is blooded.
-    const g=new Sim({seed:5}),so=g.social;g.waveAt=1e9;so.quiet=true;const bk=g.place(1,'barracks',0,true),a=g.spawn(1,'melee',bk),b=g.spawn(1,'melee',bk);for(let i=0;i<16*20;i++)g.step();
-    const p=so.start('duel',a,b,false);for(let i=0;i<60*20&&!p.over;i++)g.step();assert.equal(p.why,'yield');assert.ok(a.hp>0&&b.hp>0&&!a.blood&&!b.blood);assert.ok(Math.min(a.hp/a.max,b.hp/b.max)<SOCIAL.yieldAt);
+    // A duel that is not to the death ends when one yields: both live, and the victor of an honest yield over a peer
+    // is blooded by half a level (the loser by nothing), with no kill, no hero credit and no pay.
+    const g=new Sim({seed:5}),so=g.social,S=g.sides[1];g.waveAt=1e9;so.quiet=true;for(const X of g.sides){X.gold=0;X.wood=0;X.rate=0;}
+    const bk=g.place(1,'barracks',0,true),a=g.spawn(1,'melee',bk),b=g.spawn(1,'melee',bk);for(let i=0;i<16*20;i++)g.step();
+    const kills=g.sides.map(X=>X.kills),losses={...S.losses},lost=S.lost,res=()=>['gold','wood','gems'].map(k=>S[k]),r0=res();g.events.length=0;
+    const p=so.start('duel',a,b,false);let honour=null;for(let i=0;i<60*20&&!p.over;i++){g.step();honour||=g.events.find(e=>e.type==='blooded');g.events.length=0;}
+    assert.equal(p.why,'yield');assert.ok(a.hp>0&&b.hp>0);assert.ok(Math.min(a.hp/a.max,b.hp/b.max)<SOCIAL.yieldAt);
+    const w=a.hp/a.max>b.hp/b.max?a:b,l=w===a?b:a;assert.equal(w.blood,SOCIAL.yieldGain);assert.ok(!l.blood,'the one who yielded gains nothing');assert.equal(w.beat,l.id);
+    assert.ok(honour&&honour.yield===true&&honour.blood===SOCIAL.yieldGain);assert.equal(so.stats.honours,1);
+    assert.deepEqual(g.sides.map(X=>X.kills),kills,'a yield is no kill');assert.deepEqual(S.losses,losses);assert.equal(S.lost,lost);assert.deepEqual(res(),r0,'a yield pays nothing');
+    assert.ok(Math.abs(so.power(w)-(1+SOCIAL.bloodDmg*SOCIAL.yieldGain))<1e-9);
+  },
+  'social: winning is worth much more by role (30% blows or loads, 13% less harm, per level, two levels); yields are capped, peers only, once per opponent'(){
+    assert.ok(SOCIAL.bloodDmg>=0.25&&SOCIAL.bloodDmg<=0.35&&SOCIAL.bloodWork>=0.25&&SOCIAL.bloodWork<=0.35&&SOCIAL.bloodArmour>=0.12&&SOCIAL.bloodArmour<=0.15&&SOCIAL.maxBlood===2);
+    const g=new Sim({seed:5}),so=g.social;g.waveAt=1e9;so.quiet=true;g.civ.adults=false;for(let i=0;i<40;i++)g.step();
+    const bk=g.place(1,'barracks',0,true)||Object.assign(g.standing(1,'barracks'),{done:true,progress:1}),thrall=g.units.find(u=>u.s===1&&u.type==='worker');let [m,n,o,q]=[0,1,2,3].map(()=>g.spawn(1,'melee',bk));
+    // by role, at each level
+    for(const lv of [0,0.5,1,1.5,2]){m.blood=thrall.blood=lv;
+      assert.ok(Math.abs(so.power(m)-(1+SOCIAL.bloodDmg*lv))<1e-9);assert.ok(Math.abs(so.armour(m)-(1-SOCIAL.bloodArmour*lv))<1e-9);
+      assert.ok(Math.abs(so.labour(thrall)-(1+SOCIAL.bloodWork*lv))<1e-9);assert.equal(so.power(thrall),1);assert.equal(so.armour(thrall),1,'a thrall carries more, never fights better');}
+    assert.ok(so.power(m)>=1.5&&so.armour(m)<=0.75&&so.labour(thrall)>=1.5,'two wins are a big deal');
+    // Yields: forced to the brink, one blow ends each; a second yield over the same opponent earns nothing; a peer does.
+    const yieldTo=(w,l)=>{w.hp=w.max;l.hp=l.max*SOCIAL.yieldAt+0.01;w.socialAt=l.socialAt=0;l.x=w.x+.3;l.y=w.y;const p=so.start('duel',w,l,false);p.phase='fight';so.strike(p,w,l);assert.equal(p.why,'yield');assert.ok(l.hp>0&&!w.social&&!l.social);};
+    m.blood=0;yieldTo(m,n);assert.equal(m.blood,0.5);yieldTo(m,n);assert.equal(m.blood,0.5,'the same opponent twice earns nothing');
+    yieldTo(m,o);assert.equal(m.blood,SOCIAL.yieldCap);yieldTo(m,q);assert.equal(m.blood,SOCIAL.yieldCap,'yields stop at one level');
+    // a much smaller opponent is no honour
+    q.blood=0;q.beat=0;n.max=q.max*SOCIAL.yieldPeer-1;yieldTo(q,n);assert.ok(!q.blood,'beating a much smaller brawler earns nothing');n.max=m.max;
+    // only a kill takes a brawler past one level, and never past two
+    for(const [b0,b1] of [[1,2],[0.5,1.5],[1.5,2],[2,2]]){m.blood=b0;m.hp=m.max;n.hp=1;n.x=m.x+.3;n.y=m.y;n.socialAt=0;const p=so.start('duel',m,n,true);p.phase='fight';so.strike(p,m,n);assert.equal(p.why,'death');assert.equal(m.blood,b1);
+      g.reap();n=g.spawn(1,'melee',bk);}
   },
   'social: nobody is paired in an emergency, on the march, while building or carrying; a raid or the wave breaks a pair; Good never duels, Evil never befriends'(){
-    const g=new Sim({seed:5}),so=g.social;g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;}
+    const g=new Sim({seed:5}),so=g.social;g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;}g.civ.adults=false; // the skeletons' dares to grown-ups are tested on their own
     const bk=[0,1].map(s=>g.place(s,'barracks',0,true)),army=[0,1].map(s=>[0,1,2,3,4,5].map(()=>g.spawn(s,'melee',bk[s])));
     // Left alone for three minutes with no war: Good makes friends, Evil duels, and every pairing is of off-duty units.
     const seen=new Set();let badRand=0;const rand=g.rand;
@@ -1470,13 +1497,14 @@ const tests = {
     }
     assert.ok(tags>=4,'only '+tags+' tags');assert.equal(JSON.stringify(C.kids.map(k=>k.route)),routes,'routes are fixed');for(const k of C.kids)assert.ok(moved.get(k.id)>10,'child '+k.id+' barely moved');
     assert.ok(g.units.every(u=>!['child','skeleton'].includes(u.type)));
-    const f=off=>{const h=new Sim({seed:7});if(off)h.civ.step=()=>{};run(h,200);return JSON.stringify([h.units.map(u=>[u.x,u.y,u.hp]),h.sides.map(s=>[s.gold,s.kills])]);};assert.equal(f(false),f(true),'children changed the battle');
+    // skeletons sparring each other change nothing (a dared grown-up is tested below)
+    const f=off=>{const h=new Sim({seed:7});h.civ.adults=false;if(off)h.civ.step=()=>{};run(h,200);return JSON.stringify([h.units.map(u=>[u.x,u.y,u.hp]),h.sides.map(s=>[s.gold,s.kills])]);};assert.equal(f(false),f(true),'children changed the battle');
   },
   'children: a raid sends each child to a reachable door of its own building to hide; they emerge once it is calm; a fallen shelter turns them out; never hurt, nothing gained'(){
     const g=new Sim({seed:5}),C=g.civ;g.waveAt=1e9;g.social.quiet=true;for(let i=0;i<40;i++)g.step();g.place(0,'farm',1,true);g.place(0,'barracks',0,true);g.events.length=0;
     const K0=g.sides[0].keep,good=C.kids.filter(k=>k.s===0),evil=C.kids.filter(k=>k.s===1),kills=g.sides.map(s=>s.kills),front=g.regionAt(g.cx(K0),K0.y+K0.h+.5);
     const raider=g.spawn(1,'worker',g.sides[1].keep),hold=()=>{raider.x=g.cx(K0)+6;raider.y=g.cy(K0)+3;raider.hp=raider.max;raider.state='idle';raider.target=null;};
-    const raid=secs=>{for(let i=0;i<secs*20&&!good.every(k=>k.state==='hide');i++){hold();g.step();assert.ok(evil.every(k=>k.state==='play'),'the other town stays at play');}};
+    const raid=secs=>{for(let i=0;i<secs*20&&!good.every(k=>k.state==='hide');i++){hold();g.step();assert.ok(evil.every(k=>k.state!=='flee'&&k.state!=='hide'),'the other town stays at play');assert.ok(good.every(k=>!k.bout),'Good children never spar');}};
     raid(20);assert.ok(good.every(k=>k.state==='hide'),'every child is hidden: '+good.map(k=>k.state));
     for(const k of good){const b=g.buildings.find(b=>b.id===k.shelter);assert.ok(b&&b.s===0&&b.type!=='tower');const d=C.door(b,front);assert.deepEqual([k.x,k.y],d,'hid at that building\'s reachable door');assert.ok(g.open(d[0]|0,d[1]|0));}
     assert.equal(g.events.filter(e=>e.type==='hide').length,4);
@@ -1488,6 +1516,70 @@ const tests = {
     const inside=good.filter(k=>k.shelter===fell.id);fell.hp=0;g.reap();hold();g.step();assert.ok(inside.every(k=>k.state==='flee'&&k.shelter!==fell.id),'turned out of a fallen shelter');
     raid(20);assert.ok(inside.every(k=>k.state==='hide'&&g.buildings.some(b=>b.id===k.shelter)),'found another shelter');
     assert.deepEqual(g.sides.map(s=>s.kills),kills,'nobody gained anything');assert.ok(C.kids.every(k=>k.hp===undefined&&!g.units.includes(k)),'children are never units');
+  },
+  'children: little skeletons dare, square up, trade play blows in reach, yield, scatter and recover; one bout at a time, never "it", never Good children, no stale bouts'(){
+    const g=new Sim({seed:9}),C=g.civ;g.waveAt=1e9;g.social.quiet=true;g.step();
+    const evil=C.kids.filter(k=>k.s===1),good=C.kids.filter(k=>k.s===0),rand=g.rand;let rolled=0;
+    let dares=0,blows=0,yields=0,rallies=0;const scat=new Set(),rec=new Set(),bouts=new Set(),why={};
+    for(let i=0;i<240*20;i++){
+      g.rand=()=>{rolled++;return rand();};C.step(0);g.rand=rand;const prev=new Map(evil.map(k=>[k.id,k.bout]));g.step();
+      for(const e of g.events){
+        if(e.type==='dare'){dares++;assert.equal(C.get(e.kid).s,1);assert.equal(e.adult,false,'social is quiet: no grown-up is dared');}
+        if(e.type==='spar'){blows++;const p=prev.get(e.kid);assert.ok(p&&p.phase==='spar','a blow outside a bout');assert.ok(Math.hypot(p.a.x-p.b.x,p.a.y-p.b.y)<=CIV.reach*1.2+1e-9,'a blow out of reach');}
+        if(e.type==='yield'&&e.kid){yields++;assert.equal(C.get(e.kid).s,1);}
+        if(e.type==='rally')rallies++;
+        assert.ok(!(e.type==='hit'&&e.kid),'a play blow raised a combat event');
+      }
+      g.events.length=0;
+      for(const k of good)assert.ok(!k.bout&&!['spar','scatter','recover'].includes(k.state),'a Good child sparred');
+      for(const k of evil){if(k.state==='spar'){assert.ok(k.bout&&!k.bout.over&&C.bouts.includes(k.bout),'a sparring skeleton without a live bout');assert.ok(!k.it,'"it" never spars');}else assert.ok(!k.bout,'a stale bout on '+k.id);
+        if(k.state==='scatter')scat.add(k.id);if(k.state==='recover')rec.add(k.id);assert.ok(k.pluck>=0&&k.pluck<=1+1e-9);}
+      assert.ok(C.bouts.length<=1,'one bout at a time');
+      for(const p of C.bouts){bouts.add(p);assert.ok(!p.over&&!p.adult&&p.a!==p.b&&p.a.bout===p&&p.b.bout===p&&C.kids.includes(p.a)&&C.kids.includes(p.b));assert.ok(g.time-p.at<=CIV.dareTime+CIV.sparTime+.1,'a bout ran on');}
+      for(const s of [0,1])assert.equal(C.kids.filter(k=>k.s===s&&k.it).length,1,'exactly one "it" per town');
+      assert.ok(g.units.every(u=>!u.social||u.social.kind!=='spar'),'social is quiet: no grown-up in a bout');
+    }
+    for(const p of bouts)why[p.why]=(why[p.why]||0)+1;
+    assert.equal(rolled,0,'bouts rolled the sim\'s dice');
+    assert.ok(dares>=2&&blows>=10&&yields>=1&&rallies>=1,JSON.stringify({dares,blows,yields,rallies,why}));assert.ok(scat.size>=1&&rec.size>=1,'the loser scatters and recovers');
+    assert.ok(why.yield>=1,'bouts are decided: '+JSON.stringify(why));assert.ok(evil.some(k=>k.wins>0));
+    assert.deepEqual(C.kids.map(k=>k.id),[1,2,3,4,5,6,7,8],'kid ids are their own and stable');assert.ok(C.kids.every(k=>k.hp===undefined&&!g.units.includes(k)),'children are never units');
+  },
+  'children: a skeleton may dare an off-duty Evil soldier who plays along unhurt, earns nothing and rests long; the muster, a raid or a death end a bout cleanly'(){
+    const make=()=>{const g=new Sim({seed:5});g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;X.rate=0;}for(let i=0;i<40;i++)g.step();
+      const bk=g.place(1,'barracks',0,true)||Object.assign(g.standing(1,'barracks'),{done:true,progress:1}),m=g.spawn(1,'melee',bk),C=g.civ,k=C.kids.find(k=>k.s===1&&!k.it&&k.state==='play');
+      C.next=1e9;g.social.next[1]=1e9;for(const p of [...C.bouts])C.part(p,'test'); // nothing else going on
+      let x=k.x+1.2,y=k.y;if(!g.open(x|0,y|0)){x=k.x;y=k.y;}Object.assign(m,{x,y,px:x,py:y,state:'guard',target:null,drill:'dress',socialAt:0});
+      return {g,C,m,k,S:g.sides[1]};};
+    // 1. Chosen only when allowed: social quiet, grown-ups off, or the ranks not at ease means no grown-up is dared.
+    {const {g,C,m,k,S}=make(),so=g.social,calm=()=>C.kids.filter(o=>o.s===1);for(const o of calm())if(o!==k)o.sparAt=1e9;const dice=C.dice;C.dice=()=>0;
+      so.quiet=true;C.plan(calm(),false);assert.equal(C.bouts.length,0);so.quiet=false;
+      C.adults=false;C.plan(calm(),false);assert.equal(C.bouts.length,0);C.adults=true;
+      m.drill='arms';C.plan(calm(),false);assert.equal(C.bouts.length,0,'drilling soldiers are not dared');m.drill='dress';
+      C.plan(calm(),true);assert.equal(C.bouts.length,0,'never in a raid');
+      assert.ok(C.sparrable(m));C.plan(calm(),false);C.dice=dice;const p=C.bouts[0];assert.ok(p&&p.adult&&p.a===k&&p.b===m&&m.social===p&&k.bout===p);
+      const hp0=m.hp,x0=m.x,y0=m.y,kills=g.sides.map(X=>X.kills),losses={...S.losses},res=()=>['gold','wood','gems'].map(r=>S[r]),r0=res();let kid=0,grown=0;
+      for(let i=0;i<30*20&&!p.over;i++){g.step();
+        for(const e of g.events){
+          if(e.type==='spar'){assert.ok(e.adult&&e.kid===k.id);assert.ok(Math.hypot(k.x-m.x,k.y-m.y)<=CIV.adultReach*1.2+1e-9,'a blow out of reach');if(e.grown)grown++;else kid++;}
+          assert.ok(!(e.type==='hit'&&e.duel),'no real duel blows');}
+        g.events.length=0;assert.ok(m.hp>=hp0,'the grown-up was hurt');assert.ok(Math.hypot(m.x-x0,m.y-y0)<0.3,'the grown-up stands and plays along');
+        if(!p.over){assert.equal(m.social,p);assert.ok(!so.idle(m)&&!C.sparrable(m),'busy in a bout');}}
+      assert.ok(['yield','draw'].includes(p.why),p.why);assert.ok(kid>=3&&grown>=1,'both sides really struck: '+kid+'/'+grown);
+      assert.equal(m.social,null);assert.equal(k.bout,null);assert.ok(m.socialAt>=g.time+CIV.adultRest[0]-1,'the grown-up rests long');assert.ok(!C.sparrable(m)&&!so.idle(m));
+      assert.ok(!m.blood&&!m.beat&&so.stats.honours===0,'no blood for sparring a child');assert.deepEqual(g.sides.map(X=>X.kills),kills);assert.deepEqual(S.losses,losses);assert.deepEqual(res(),r0,'a bout pays nothing');
+      if(p.why==='yield'){if(p.winner===k)assert.equal(k.wins,1);else assert.equal(k.state,'scatter');}}
+    // 2. The muster ends a bout before the wave, and the soldier marches with it.
+    {const {g,C,m,k}=make(),p=C.dare(k,m,true);for(let i=0;i<20;i++)g.step();g.waveAt=g.time+3;g.step();
+      assert.equal(p.why,'broken');assert.ok(!m.social&&!k.bout&&k.state!=='spar'&&!C.bouts.length);g.waveAt=g.time;g.step();g.step();assert.equal(m.state,'march','a bout never holds back the wave');}
+    // 3. A raid on the town ends every bout at once and the skeletons run for shelter.
+    {const {g,C,m,k}=make(),[k2,k3]=C.kids.filter(o=>o.s===1&&o!==k&&!o.it),p=C.dare(k,m,true),q=C.dare(k2,k3,false);g.step();
+      const K1=g.sides[1].keep,r=g.spawn(0,'worker',g.sides[0].keep);r.x=g.cx(K1)+4;r.y=g.cy(K1)+3;r.state='idle';g.step();
+      assert.ok(p.why==='broken'&&q.why==='broken');for(const o of [k,k2,k3])assert.ok(!o.bout&&['flee','hide'].includes(o.state),o.state);assert.ok(!m.social&&!C.bouts.length);}
+    // 4. The grown-up dies (of something else): the bout ends with no reference left behind.
+    {const {g,C,m,k}=make(),p=C.dare(k,m,true);for(let i=0;i<20;i++)g.step();m.hp=0;g.step();
+      assert.equal(p.why,'death');assert.ok(!g.units.includes(m)&&!m.social&&!k.bout&&k.state!=='spar'&&!C.bouts.length);
+      for(let i=0;i<40;i++)g.step();assert.ok(C.kids.every(o=>!o.bout||C.bouts.includes(o.bout)));}
   },
   // ---------- hero rivalry ----------
   'heroes hunt camps first; with none left a fit hero seeks the enemy hero, they really fight, the badly hurt one breaks off for the tavern, and nobody dives under towers'(){

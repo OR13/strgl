@@ -5,25 +5,40 @@
 // runs to the nearest building of its own side whose door it can reach, goes in and hides. Once nothing has threatened
 // them for a while they come out of the same door and go back to playing. If their shelter falls they come out and
 // run for another.
+// Little skeletons also spar (a bout): now and then one who is not "it" dares a playmate, or an off-duty Evil soldier
+// standing easy nearby (the same test social.js uses for duels, at most one bout at a time), squares up and trades
+// play blows. Blows knock "pluck" out of a skeleton (never hit points); whoever runs low yields, the loser scatters
+// to its far spot, sits down to recover and goes back to play. A grown-up pulls their punches, takes no harm, gains
+// nothing and rests a long while afterwards. Any danger, the muster or a death ends a bout at once. Good children never
+// spar and are never anyone's target.
 // Children roll their own dice, are never units, cannot be targeted or hurt, never fight back and are worth nothing to
-// anyone. Nothing here changes the battle.
+// anyone. Nothing here changes the battle beyond the single grown-up standing still for a bout.
 import { GOOD, EVIL } from './data.js';
 import { rng, idx } from './map.js';
 import { trot } from './pets.js';
+import { BRAWLERS } from './social.js';
 
 export const CIV = {
   perSide: 4, legs: 5, ring: [3.4, 6.5], walk: 1.1, run: 1.6, chase: 1.7, flee: 2.2,
   sight: 3, tagR: 0.45, noTagBack: 4, stun: 1, threat: 9, calm: 8, door: 0.4,
+  // bouts (little skeletons only)
+  sparFirst: 20, sparEvery: [9, 16], sparRest: [25, 45], sparNear: 7, adultNear: 8, adultChance: 0.35, adultHp: 0.8,
+  adultRest: [100, 150], adultPluck: 1.5, dareTime: 7, sparTime: 12, reach: 0.55, adultReach: 0.9, jab: [0.6, 0.95], adultJab: 1.1,
+  blow: [0.08, 0.16], pulled: 0.7, yieldAt: 0.3, scatterTime: 2.4, recoverTime: 3, ready: 0.9, regain: 0.08,
 };
-const K = CIV;
+const K = CIV, GROWN = BRAWLERS.filter(t => t !== 'worker'); // soldiers standing easy; thralls keep working
 
 export class Civilians {
   constructor(sim, seed) {
     this.sim = sim; this.rand = rng(seed * 71 + 2203);
+    this.dice = rng(seed * 89 + 5113); // bouts have their own dice, so the children's routes never depend on them
     this.kids = []; this.born = [false, false];
-    this.stats = { tags: 0, hides: 0, emerges: 0 };
+    this.bouts = []; this.next = K.sparFirst; this.bid = 0;
+    this.adults = true; // false: no grown-up is ever dared (tests that need the battle untouched)
+    this.stats = { tags: 0, hides: 0, emerges: 0, bouts: 0, blows: 0, yields: 0, broken: 0, adults: 0 };
   }
   get(id) { return this.kids.find(k => k.id === id) || null; }
+  span([a, b]) { return a + this.dice() * (b - a); }
 
   // ---------- setting up ----------
   spawn(s) {
@@ -39,7 +54,8 @@ export class Civilians {
       if (!route.length) route.push(this.door(keep, c) || [cx, keep.y + keep.h + 0.5]);
       const [x, y] = route[0];
       this.kids.push({ id: s * K.perSide + i + 1, s, kind: s ? 'skeleton' : 'child', route, leg: 1 % route.length,
-        x, y, px: x, py: y, dir: 0, moving: 0, state: 'play', it: i === 0, stun: 0, noBack: 0, noBackAt: 0, shelter: 0, calm: 0, tagged: 0 });
+        x, y, px: x, py: y, dir: 0, moving: 0, state: 'play', it: i === 0, stun: 0, noBack: 0, noBackAt: 0, shelter: 0, calm: 0, tagged: 0,
+        bout: null, pluck: 1, sparAt: 0, until: 0, swing: 0, recoil: 0, cheer: 0, wins: 0 });
     }
   }
   // The open cell a child would use to go in and out of building b: the middle of its front first, then round the
@@ -70,13 +86,23 @@ export class Civilians {
     if (!this.kids.length) return;
     const raid = [GOOD, EVIL].map(s => g.social.emergency(s));
     const foes = [GOOD, EVIL].map(s => g.units.filter(e => e.s === 1 - s && e.hp > 0)); // creeps never come to town
+    const near = k => raid[k.s] || foes[k.s].some(e => Math.abs(e.x - k.x) < K.threat && Math.hypot(e.x - k.x, e.y - k.y) < K.threat);
+    const calm = [];
     for (const k of this.kids) {
       k.px = k.x; k.py = k.y; k.moving = 0;
-      const danger = raid[k.s] || foes[k.s].some(e => Math.abs(e.x - k.x) < K.threat && Math.hypot(e.x - k.x, e.y - k.y) < K.threat);
+      if (k.swing > 0) k.swing -= dt; if (k.recoil > 0) k.recoil -= dt; if (k.cheer > 0) k.cheer -= dt;
+      const danger = near(k);
+      if (danger && k.bout) this.part(k.bout, 'broken'); // shelter first, always
+      if (!danger && k.s === EVIL) calm.push(k);
       if (k.state === 'hide') this.hide(k, danger, dt);
       else if (danger || k.state === 'flee') this.flee(k, danger, dt);
-      else this.play(k, dt);
+      else if (k.state === 'spar') { if (!k.bout || k.bout.over) { k.bout = null; k.state = 'play'; } continue; } // the referee below moves both sides of a bout
+      else if (k.state === 'scatter' || k.state === 'recover') this.mend(k, dt);
+      else { if (k.pluck < 1) k.pluck = Math.min(1, k.pluck + K.regain * dt); this.play(k, dt); }
     }
+    for (const p of this.bouts) if (!p.over) this.referee(p, dt);
+    this.bouts = this.bouts.filter(p => !p.over);
+    if (g.time >= this.next) this.plan(calm, raid[EVIL]);
   }
   flee(k, danger, dt) {
     const g = this.sim;
@@ -111,9 +137,7 @@ export class Civilians {
     } else {
       const it = mates.find(o => o.it);
       if (it && Math.hypot(it.x - k.x, it.y - k.y) < K.sight) { // run for whichever of their own spots is furthest from "it"
-        let best = k.leg, bd = -1;
-        k.route.forEach(([x, y], i) => { const d = Math.hypot(x - it.x, y - it.y) - Math.hypot(x - k.x, y - k.y) * 0.3; if (d > bd) { bd = d; best = i; } });
-        k.leg = best; const [x, y] = k.route[k.leg];
+        k.leg = this.far(k, it); const [x, y] = k.route[k.leg];
         if (trot(g, k, x, y, K.run, dt) < 0.2) k.leg = (k.leg + 1) % k.route.length;
         return;
       }
@@ -121,9 +145,113 @@ export class Civilians {
     const [x, y] = k.route[k.leg];
     if (trot(g, k, x, y, k.it ? K.run : K.walk, dt) < 0.2) k.leg = (k.leg + 1) % k.route.length;
   }
+  // The child's own spot furthest from o (and not too far from the child).
+  far(k, o) {
+    let best = k.leg, bd = -1;
+    k.route.forEach(([x, y], i) => { const d = Math.hypot(x - o.x, y - o.y) - Math.hypot(x - k.x, y - k.y) * 0.3; if (d > bd) { bd = d; best = i; } });
+    return best;
+  }
   tag(k, o) {
     const g = this.sim, t = g.time;
     k.it = false; o.it = true; o.stun = t + K.stun; o.noBack = k.id; o.noBackAt = t + K.noTagBack; o.tagged++; this.stats.tags++;
     g.emit('tag', { s: k.s, kid: o.id, by: k.id, x: (k.x + o.x) / 2, y: (k.y + o.y) / 2 });
+  }
+
+  // ---------- bouts: little skeletons spar ----------
+  // A grown-up who may be dared: an off-duty Evil soldier standing easy (social.idle: rested, ranks at ease, wave not
+  // due, no enemy in mind), unhurt, never a hero.
+  sparrable(u) { return u.s === EVIL && GROWN.includes(u.type) && u.hp >= u.max * K.adultHp && this.sim.social.idle(u); }
+  // Still fit to carry on: alive, still off duty, the muster not about to sound.
+  fit(u) { const g = this.sim; return u.hp > 0 && !u.gone && g.units.includes(u) && g.social.free(u) && g.waveAt - g.time > 5; }
+  plan(calm, raided) {
+    const g = this.sim, t = g.time;
+    this.next = t + this.span(K.sparEvery);
+    if (raided || this.bouts.length) return; // one bout per town at a time; never while the town is threatened
+    const ready = calm.filter(k => k.state === 'play' && !k.it && !k.bout && t >= k.sparAt && k.stun <= t && k.pluck >= K.ready);
+    if (!ready.length) return;
+    const a = ready[(this.dice() * ready.length) | 0], c = g.regionAt(a.x, a.y);
+    let b = null, bd = K.adultNear;
+    if (this.adults && !g.social.quiet && this.dice() < K.adultChance)
+      for (const u of g.units) if (this.sparrable(u) && g.regionAt(u.x, u.y) === c) { const d = Math.hypot(u.x - a.x, u.y - a.y); if (d < bd) { bd = d; b = u; } }
+    if (b) return this.dare(a, b, true);
+    bd = K.sparNear;
+    for (const o of ready) if (o !== a) { const d = Math.hypot(o.x - a.x, o.y - a.y); if (d < bd) { bd = d; b = o; } }
+    if (b) this.dare(a, b, false);
+  }
+  dare(a, b, adult) {
+    const t = this.sim.time, p = { kind: 'spar', id: ++this.bid, s: a.s, a, b, adult, phase: 'dare', at: t, until: t + K.dareTime,
+      cd: [0.3, adult ? K.adultJab : 0.5], pluck: adult ? K.adultPluck : 1, over: false, why: null, winner: null }; // pluck: the grown-up's, for this bout only
+    a.bout = p; a.state = 'spar';
+    if (adult) { b.social = p; this.stats.adults++; } else { b.bout = p; b.state = 'spar'; }
+    this.bouts.push(p); this.stats.bouts++;
+    this.sim.emit('dare', { s: a.s, kid: a.id, adult, x: a.x, y: a.y, tx: b.x, ty: b.y });
+    return p;
+  }
+  // Once a tick for a live bout: walk up, face off, trade play blows, and stop it the moment it should stop.
+  referee(p, dt) {
+    const g = this.sim, t = g.time, { a, b } = p;
+    if (p.adult && !this.fit(b)) return this.part(p, 'broken');
+    if (t >= p.until) return this.part(p, p.phase === 'dare' ? 'timeout' : 'draw');
+    const reach = p.adult ? K.adultReach : K.reach;
+    let d = Math.hypot(b.x - a.x, b.y - a.y);
+    if (d > reach) { // the challenger closes in; another skeleton steps up to meet them
+      trot(g, a, b.x, b.y, K.run, dt);
+      if (!p.adult) trot(g, b, a.x, a.y, K.walk, dt);
+      d = Math.hypot(b.x - a.x, b.y - a.y);
+    }
+    a.dir = Math.atan2(b.x - a.x, b.y - a.y); b.dir = Math.atan2(a.x - b.x, a.y - b.y);
+    if (d > reach * 1.2) return;
+    if (p.phase === 'dare') { p.phase = 'spar'; p.until = t + K.sparTime; }
+    p.cd[0] -= dt; p.cd[1] -= dt;
+    if (p.cd[0] <= 0) this.blow(p, a, b, 0);
+    if (!p.over && p.cd[1] <= 0) this.blow(p, b, a, 1);
+  }
+  blow(p, u, o, i) {
+    const g = this.sim, grown = p.adult && i === 1;
+    p.cd[i] = grown ? K.adultJab : this.span(K.jab);
+    const hit = this.span(K.blow) * (grown ? K.pulled : 1);
+    u.swing = grown ? 0.35 : 0.3;
+    if (p.adult && i === 0) p.pluck -= hit; else { o.pluck -= hit; o.recoil = 0.3; }
+    this.stats.blows++;
+    g.emit('spar', { s: p.s, kid: (grown ? o : u).id, adult: p.adult, grown, x: (u.x + o.x) / 2, y: (u.y + o.y) / 2 }); // grown: the grown-up struck
+    const left = p.adult && i === 0 ? p.pluck : o.pluck;
+    if (left < K.yieldAt) this.yielded(p, o, u);
+  }
+  yielded(p, l, w) {
+    const g = this.sim, t = g.time;
+    const grown = p.adult ? p.b : null; p.winner = w; this.stats.yields++;
+    g.emit('yield', { s: p.s, kid: (l === grown ? w : l).id, adult: p.adult, x: l.x, y: l.y });
+    if (w !== grown) { w.wins++; w.cheer = 1.4; } // a skeleton's brag: drawn, counted, worth nothing
+    this.part(p, 'yield');
+    if (l !== grown) { l.state = 'scatter'; l.until = t + K.scatterTime; l.leg = this.far(l, w); }
+  }
+  // Ends a bout for good, from any cause, and leaves no reference to it behind on either side.
+  part(p, why) {
+    if (p.over) return;
+    const g = this.sim, t = g.time; p.over = true; p.why = why;
+    if (why === 'broken' || why === 'death') this.stats.broken++;
+    for (const u of [p.a, p.b]) {
+      if (u === p.a || !p.adult) { // a skeleton (the challenger always is)
+        if (u.bout === p) u.bout = null;
+        if (u.state === 'spar') u.state = 'play';
+        u.sparAt = t + this.span(K.sparRest);
+      } else { // the grown-up: back to the ranks or the work, rested a long while before another dare or duel
+        if (u.social === p) u.social = null;
+        u.socialAt = Math.max(u.socialAt || 0, t + this.span(K.adultRest));
+      }
+    }
+    this.bouts = this.bouts.filter(q => q !== p);
+  }
+  // A skeleton that yielded: scatters to its far spot, then sits and gathers itself, then plays again.
+  mend(k, dt) {
+    const g = this.sim, t = g.time;
+    if (k.state === 'scatter') {
+      const [x, y] = k.route[k.leg];
+      if (trot(g, k, x, y, K.run, dt) < 0.2) k.leg = (k.leg + 1) % k.route.length;
+      if (t >= k.until) { k.state = 'recover'; k.until = t + K.recoverTime; }
+      return;
+    }
+    k.pluck = Math.min(1, k.pluck + dt / K.recoverTime);
+    if (t >= k.until) { k.state = 'play'; g.emit('rally', { s: k.s, kid: k.id, x: k.x, y: k.y }); }
   }
 }

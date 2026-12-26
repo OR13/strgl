@@ -408,9 +408,12 @@ export class View {
       case 'bonded': for (let i = 0; i < 5; i++) this.heart(e.x + (Math.random() - 0.5) * 0.6, 1.8 + Math.random() * 0.6, e.y, 0.075); this.light(e.x, 1.4, e.y, '#ffb0c8', 10, 0.8); break;
       case 'pine': this.burst(6, e.x, 0.6, e.y, 0.7, { c: '#6fa8ff', life: 0.8, size: 0.07 }); break;
       case 'strayed': this.burst(5, e.x, 0.2, e.y, 0.8, { c: '#8a6b4c', life: 0.5, size: 0.1 }); break;
-      // Children (civilians.js): a tag, ducking indoors from a raid, peeking out again. Never anything worse.
+      // Children (civilians.js): a tag, ducking indoors from a raid, peeking out again, a skeleton's play bout. Never anything worse.
       case 'tag': this.burst(5, e.x, 0.6, e.y, 1, { c: e.s ? '#d8cfae' : '#fff0a0', k: 'glow', g: -1, life: 0.45, size: 0.06 }); break;
       case 'hide': case 'emerge': this.burst(4, e.x, 0.2, e.y, 0.7, { c: '#b89b71', life: 0.4, size: 0.08 }); break;
+      case 'dare': for (const [x, y] of [[e.x, e.y], [e.tx, e.ty]]) this.bit({ x, y: e.adult && x === e.tx ? 2.1 : 1.05, z: y, vy: 0.4, life: 0.9, c: '#ff6a32', k: 'glow', size: 0.09, bang: true }); break; // a little "!" over both
+      case 'spar': this.burst(3, e.x, 0.45, e.y, 0.9, { c: '#e3d9b8', life: 0.3, size: 0.06 }); break; // bone dust, no sparks
+      case 'rally': this.burst(4, e.x, 0.3, e.y, 0.6, { c: '#b89b71', life: 0.4, size: 0.06 }); break; // dusts itself off
       case 'bake': if (Math.random() < 0.6) this.bit({ x: e.x + 0.6, y: 1.6 + (e.s ? 0.4 : 0), z: e.y - 0.2, vy: 0.8, vx: 0.15, life: 1.6, c: e.s ? '#3a3646' : '#b3aeb8', size: 0.15 }); break; // oven smoke while bread bakes
       case 'ration': this.burst(3, e.x, 0.6, e.y, 0.6, { c: e.s ? '#7a5030' : '#e0b070', life: 0.35, size: 0.06 }); break; // a loaf handed to a soldier
       case 'loaf': this.burst(5, e.x, 0.8, e.y, 0.8, { c: e.s ? '#7a5030' : '#e0b070', life: 0.4, size: 0.07 }); for (let i = 0; i < 3; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.4, y: 0.7, z: e.y + 0.3, vy: 1.2, life: 0.7, c: '#c6ffb0', k: 'glow', plus: true, size: 0.09 }); break; // a soldier eats
@@ -582,6 +585,8 @@ export class View {
       const big = u.type === 'heavy' ? 1.25 : u.type === 'worker' ? 0.95 : 1.15, h = u.type === 'heavy' ? 0.66 : 0.4;
       p.at(x, y, z, u.face, big).glow(0, h, 0, 0.52, 0.07, 0.4, '#ff3a20'); if (u.blood > 1) p.glow(0, h + 0.2, 0, 0.5, 0.06, 0.38, '#ffb02a');
       if (Math.random() < dt * 2.5 * u.blood) this.bit({ x: x + (Math.random() - 0.5) * 0.4, y: 0.5, z, vy: 1.2, life: 0.7, c: '#ff3a20', k: 'glow', size: 0.07 });
+      const n = Math.ceil(u.blood - 1e-9); // the win tally over the head: a red mark per whole level, a smaller amber one for a half (a yield)
+      for (let i = 0; i < n; i++) { const full = u.blood >= i + 1 - 1e-9, r = full ? 0.1 : 0.065; p.at(x + (i - (n - 1) / 2) * 0.26, y + tall - 0.12, z, this.t * 2 + i).glow(0, 0, 0, r, r, r, full ? '#ff3a20' : '#ffb02a'); }
     }
   }
   bar(x, y, z, w, f, s) {

@@ -165,11 +165,11 @@ async function suite(name, opts) {
           kills: g.sides.map(X => X.kills), kills0: before.kills, losses: JSON.stringify(S.losses) === before.losses, paid: [S.gold - before.gold, S.wood - before.wood, S.gems - before.gems], free: !w.social };
       });
       assert.equal(B.why, 'death'); assert.ok(B.loserGone && B.death === 1 && B.blooded === 1, JSON.stringify(B)); assert.equal(B.harmed, null, 'an unselected unit was hurt'); assert.equal(B.creepHp, 1);
-      assert.equal(B.blood, 1); assert.ok(Math.abs(B.dmg - 1.1) < 1e-9); assert.equal(B.armour, 0.95); assert.deepEqual(B.kills, B.kills0); assert.ok(B.losses, 'a duel death counted toward a hero'); assert.deepEqual(B.paid, [0, 0, 0]); assert.ok(B.free);
+      assert.equal(B.blood, 1); assert.ok(Math.abs(B.dmg - 1.3) < 1e-9, JSON.stringify(B)); assert.ok(Math.abs(B.armour - 0.87) < 1e-9, JSON.stringify(B)); assert.deepEqual(B.kills, B.kills0); assert.ok(B.losses, 'a duel death counted toward a hero'); assert.deepEqual(B.paid, [0, 0, 0]); assert.ok(B.free);
       await shot('6-evil-blooded');
     });
 
-    await step('Evil: the blooded swordsman really hits an enemy 10% harder than a comrade does, and is hurt 5% less, for the rest of their life', async () => {
+    await step('Evil: the blooded swordsman really hits an enemy 30% harder than a comrade does, and is hurt 13% less, for the rest of their life', async () => {
       const R = await until(async () => {
         const g = __strgl.sim, fx = __fx, { w, squad } = __d, plain = squad.find(u => u.hp > 0 && u !== w);
         for (const u of [w, plain]) u.hp = u.max;
@@ -181,7 +181,7 @@ async function suite(name, opts) {
         for (const u of [v1, v2]) u.hp = 0; await fx.run(3); // the sparring partners leave the field
         await fx.run(400, null, 30); fx.look(w.x, w.y - 0.5, 10); await fx.run(12); await fx.frame(); return { ...out, still: w.blood, alive: w.hp > 0 };
       });
-      assert.ok(Math.abs(R.dealt / R.plainDealt - 1.1) < 1e-9 && Math.abs(R.taken - R.plainTaken * 0.95) < 0.01, JSON.stringify(R)); // both blows land in a tick that also regenerates 0.075 assert.ok(R.alive && R.still === 1, 'the bonus is for life');
+      assert.ok(Math.abs(R.dealt / R.plainDealt - 1.3) < 1e-9 && Math.abs(R.taken - R.plainTaken * 0.87) < 0.01, JSON.stringify(R)); // both blows land in a tick that also regenerates 0.075 assert.ok(R.alive && R.still === 1, 'the bonus is for life');
       await shot('7-evil-blooded-later');
     });
 
@@ -196,7 +196,7 @@ async function suite(name, opts) {
         await fx.run(700, () => { for (const u of [w, c]) if (u.carry) got.set(u, u.carry); return got.size === 2; }, 30); fx.look(w.x, w.y - 0.5, 10); await fx.frame();
         return { why: p.why, blood: w.blood, power: so.power(w), armour: so.armour(w), labour: so.labour(w), load: got.get(w) / got.get(c), cHp: c.hp / c.max };
       });
-      assert.equal(R.why, 'death'); assert.equal(R.blood, 1); assert.equal(R.power, 1); assert.equal(R.armour, 1); assert.equal(R.labour, 1.12); assert.ok(Math.abs(R.load - 1.12) < 1e-9, JSON.stringify(R)); assert.equal(R.cHp, 1);
+      assert.equal(R.why, 'death'); assert.equal(R.blood, 1); assert.equal(R.power, 1); assert.equal(R.armour, 1); assert.ok(Math.abs(R.labour - 1.3) < 1e-9); assert.ok(Math.abs(R.load - 1.3) < 1e-9, JSON.stringify(R)); assert.equal(R.cHp, 1);
       await shot('8-evil-thrall-blooded');
     });
 
