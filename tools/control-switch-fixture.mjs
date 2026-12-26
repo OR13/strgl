@@ -68,6 +68,12 @@ async function suite(name, opts) {
       assert.equal(await page.locator('#watch').isVisible(), true, 'Just watch is available on the initial main menu');
       assert.equal(await page.locator('#sides [data-side="0"]').isVisible(),true);assert.equal(await page.locator('#sides [data-side="1"]').isVisible(),true);
       assert.equal(await page.locator('#menu-home > :last-child').getAttribute('id'),'watch');
+      const source = page.locator('#github-source');
+      assert.ok(await source.isVisible(),'source link visible below gameplay actions');
+      assert.equal(await source.getAttribute('href'),'https://github.com/OR13/strgl');
+      assert.equal(await source.getAttribute('target'),'_blank');
+      assert.equal(await source.getAttribute('rel'),'noopener noreferrer');
+
       assert.equal(await page.locator('#setup-open').textContent(),'Difficulty');
       await press('.watch-speed [data-speed="4"]'); await press('#watch');
       await page.waitForFunction(() => !__strgl.paused && __strgl.sim.time > 0.5);

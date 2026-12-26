@@ -500,6 +500,15 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 #menu-home #watch { min-height:44px; }
 #menu-home #sides .act { color:var(--gold); font-size:15px; }
 #menu-home #sides button.current { outline-offset:0; }
+/* The external project source is a quiet footer, not a gameplay action. */
+.menu-source { display:none; justify-content:center; margin-top:6px; }
+.card.menu-pages[data-page="home"] > .menu-source { display:flex; }
+.menu-source a { display:inline-flex; align-items:center; justify-content:center; gap:5px; min-height:32px; padding:2px 12px; color:#c9c4cf; font-size:17px; text-decoration:underline; text-underline-offset:3px; }
+.menu-source a:hover {color:var(--gold);}
+.menu-source a:focus-visible {outline:2px solid var(--gold);outline-offset:1px;}
+@media(pointer:coarse){.menu-source a{min-height:44px;}}
+@media(max-height:520px) and (min-width:640px){.menu-source{margin-top:3px;}.menu-source a{min-height:30px;}}
+
 @media(max-height:520px) and (min-width:640px) {
  .card.menu-pages[data-page="home"] { width:min(700px,100%); padding:12px 18px; }
  #menu-home { grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:5px 8px; }
