@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
+import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawMountain, drawTree, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
 import { W, H, MID, TREE, idx, rng, distToLane, riverX, riverHalf, BRIDGES, COURT, PIT, courtCells } from './map.js';
 import { GOOD, EVIL, RULES } from './data.js';
@@ -358,6 +358,7 @@ export class View {
       }
     }
     dress(p, this.sim.map, this.sim);
+    for (const m of this.sim.layout.mountains ?? []) drawMountain(p, m.x - 1, m.y - 1, m.height, m.seed, m.x >= MID ? 1 : 0);
     shore(p, this.sim.map);
     // Each forecourt is marked out: banner poles at its mouth and by the gate, low stones along its edges.
     for (const [s, C] of this.sim.layout.court.entries()) {
@@ -673,7 +674,7 @@ export class View {
     }
     const lamps = this.flashes.map(f => ({ ...f, power: f.power * (1 - f.age / f.life) }));
     // Buildings
-    for (const S of sim.sides) drawMine(p, S.mine, S.s, t);
+    for (const S of sim.sides) for (const m of [S.mine, S.gemMine, S.stoneMine]) if (m) drawMine(p, m, S.s, t);
     for (const b of sim.buildings) {
       drawBuilding(p, b, t, night);
       const bx = b.x + b.w / 2, bz = b.y + b.h / 2, f = b.hp / b.max;

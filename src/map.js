@@ -4,7 +4,7 @@ import { BUILDINGS } from './data.js';
 // lies a wide belt of wild forest, so a march through the middle is a long one. Nothing here assumes a width: the
 // river, bridges, roads and camps are all placed from W, H and MID.
 export const W = 106, H = 37, MID = W / 2;
-export const OPEN = 0, WATER = 1, TREE = 2;
+export const OPEN = 0, WATER = 1, TREE = 2, ROCK = 3;
 
 export const idx = (x, y) => y * W + x;
 export const inside = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
@@ -423,11 +423,11 @@ function allocateResources(seed, layout, cells, lane) {
       const score = -group.length * 2 + random() + (cells[group[0]] === OPEN ? 0 : 0.5);
       if (score < bestScore) { pocket = group; bestScore = score; }
     }
-    for (const i of pocket) cells[i] = OPEN;
+    for (const i of pocket) cells[i] = ROCK;
     for (let n = 0; n < 3 && pocket.length; n++) {
       const i = pocket[Math.floor(n * pocket.length / 3)];
       layout.mountains.push({ x: i % W + 0.28 + n * 0.19, y: Math.floor(i / W) + (n === 1 ? 0.32 : 0.65),
-        seed: Math.floor(random() * 4294967296), height: 0.8 + random() * 0.8 });
+        seed: Math.floor(random() * 4294967296), height: 1.55 + random() * 1.4 });
     }
   }
 }

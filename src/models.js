@@ -1052,7 +1052,7 @@ export function drawKid(p, k, x, y, z, dir, t) {
 // height in world units (clamped to .65–1.65, default 1.2). seed is numeric.
 // side is optional: GOOD (0, default) or EVIL (1). Ground level is y=0.
 export function drawMountain(p, x, z, height = 1.2, seed = 0, side = GOOD) {
-  const h = Number.isFinite(height) ? Math.max(.65, Math.min(1.65, height)) : 1.2;
+  const h = Number.isFinite(height) ? Math.max(.65, Math.min(3.2, height)) : 1.2;
   const turn = Math.sin(Number.isFinite(seed) ? seed : 0);
   const evil = side !== GOOD;
   const foot = evil ? '#39353c' : '#666856', face = evil ? '#565156' : '#898777';

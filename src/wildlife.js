@@ -1,7 +1,7 @@
 // Wildlife: deer and rabbits that live in the woods, birds in the trees and fish in the river. Headless, like the
 // rest of the simulation. Everything here rolls its own dice (this.rand), reads the map through cell queries and
 // never touches a soldier, so the woods can be switched off (new Sim({ wildlife: false })) without changing a battle.
-import { W, H, WATER, TREE, idx, inside, rng, riverX, riverHalf } from './map.js';
+import { W, H, WATER, TREE, idx, inside, rng, riverX, riverHalf , ROCK } from './map.js';
 
 // cap: most animals one bank's woods will carry; trees: forest cells needed per animal; scare: how near anyone may come.
 export const WILD = {
@@ -73,7 +73,7 @@ export class Wildlife {
   pass(x, y, bank, clear = false) { // clear: not under a tree either
     if (!(x > 0.3 && y > 0.3 && x < W - 0.3 && y < H - 0.3)) return false;
     const i = idx(x | 0, y | 0), m = this.sim.map;
-    return m.cells[i] !== WATER && !(clear && m.cells[i] === TREE) && !m.bridge[i] && !this.sim.block[i] && (x - riverX(y)) * (bank ? 1 : -1) > riverHalf + 0.45;
+    return m.cells[i] !== WATER && m.cells[i] !== ROCK && !(clear && m.cells[i] === TREE) && !m.bridge[i] && !this.sim.block[i] && (x - riverX(y)) * (bank ? 1 : -1) > riverHalf + 0.45;
   }
   hiddenAt(x, y) { return this.sim.map.cells[idx(clamp(x | 0, 0, W - 1), clamp(y | 0, 0, H - 1))] === TREE; }
   rehome(a) {

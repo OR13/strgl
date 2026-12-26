@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { BUILDINGS } from '../src/data.js';
-import { makeMap, W, H, idx, CAMPS, BRIDGES, courtCells, TREE, OPEN } from '../src/map.js';
+import { makeMap, W, H, idx, CAMPS, BRIDGES, courtCells, TREE, OPEN, ROCK } from '../src/map.js';
 
 let maxDifference = 0, shortest = Infinity, longest = 0;
 for (let seed = 1; seed <= 150; seed++) {
@@ -64,7 +64,7 @@ for (let seed = 1; seed <= 150; seed++) {
   assert.equal(layout.mountains.length,6);
   for (const peak of layout.mountains) {
     const i=idx(Math.floor(peak.x),Math.floor(peak.y));
-    assert.equal(blocked[i],OPEN);
+    assert.equal(blocked[i],ROCK);
     for (const d of [-W,W,1,-1]) if (i+d>=0 && i+d<W*H && !layout.mountains.some(p => idx(Math.floor(p.x),Math.floor(p.y)) === i+d)) assert.equal(cells[i+d],TREE);
   }
   if (seed===1) assert.deepEqual(makeMap(seed).layout,layout);
