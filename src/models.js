@@ -1400,6 +1400,51 @@ function streetProps(p, b, t) {
   }
 }
 
+// One adult's market booth: a modest counter and stock appear in the opening settlement;
+// a canvas or hide canopy is raised as the civic market/construction expands. All solid pieces
+// fit one genuine occupied shoulder cell (the browsing ground in front remains open).
+export function drawGateStall(p,d,side,y,grown,t){
+  p.at(d.x,y+.012,d.z,d.face+(d.look-.5)*.06);
+  const wood=side?'#483126':'#875a34',edge=side?'#6b4939':'#ac8150',board=side?'#5b4037':'#c9a16a';
+  p.put('blob',0,.025,0,.88,.065,.87,side?'#493b36':'#89734f');
+  p.box(0,.32,-.03,.73,.47,.43,wood).box(0,.59,-.03,.85,.08,.55,board);
+  for(const x of [-.32,.32])p.box(x,.23,.16,.07,.44,.07,edge);
+  p.box(0,.12,.20,.73,.06,.09,edge);
+  if(!side){
+    // Wicker fruit baskets and folded lengths of dyed cloth, with different local goods.
+    for(const [x,z]of [[-.25,.04],[.23,-.13]]){
+      p.put('drum',x,.68,z,.27,.12,.24,'#b69b6a').put('drum',x,.74,z,.29,.04,.26,'#d6b47f');
+      for(let j=0;j<3;j++)p.put('blob',x+(j-1)*.07,.79,z+.03*Math.sin(j*2),.083,.08,.08,(j+(d.look>.5?1:0))%3===0?'#b34636':'#c2ad47');
+    }
+    p.box(.03,.69,.13,.19,.07,.18,d.look>.5?'#537d9b':'#b76e55').box(.03,.74,.12,.18,.035,.18,'#e8c99d');
+    p.box(-.25,.13,-.33,.32,.22,.24,wood).box(-.25,.26,-.33,.33,.045,.25,edge);
+    if(grown){
+      const canvas=d.look>.55?'#8f5045':'#497e98';
+      for(const x of [-.36,.36]){p.box(x,.93,-.32,.065,.71,.065,edge);p.box(x,.93,.29,.065,.71,.065,edge);}
+      p.box(0,1.26,-.32,.83,.06,.075,wood).box(0,1.26,.29,.83,.06,.075,wood);
+      for(let i=0;i<5;i++)p.box((i-2)*.171,1.33,0,.168,.058,.84,i%2?'#e7d9b7':canvas,-.14);
+      for(let i=0;i<4;i++)p.box((i-1.5)*.205,1.19,.39,.19,.14,.04,i%2?'#e7d9b7':canvas);
+    }
+  }else{
+    // A rough lean-to vendor: stitched hide, little bone pegs, a barrel and bundles of roots.
+    p.put('drum',-.27,.67,.09,.25,.15,.25,'#4c362a').put('drum',-.27,.74,.09,.28,.045,.28,'#907051');
+    for(let i=0;i<3;i++)p.box(-.34+i*.07,.79,.09,.06,.11,.15,i%2?'#806744':'#d3be9b',.08,0,(i-1)*.21);
+    p.put('blob',.22,.69,-.05,.30,.13,.25,'#88634b').put('blob',.17,.79,-.05,.16,.12,.17,'#674633');
+    p.put('drum',.27,.18,-.32,.29,.31,.26,wood).put('drum',.27,.31,-.32,.32,.05,.28,'#9a7750');
+    if(grown){
+      for(const x of [-.34,.34]){p.box(x,.94,-.32,.075,.73,.08,'#9f896f',.08,0,x*.2);p.box(x,.93,.31,.075,.72,.08,wood,0,0,x*.2);}
+      p.box(0,1.28,-.31,.83,.08,.095,edge).box(0,1.17,.31,.83,.08,.095,wood);
+      p.put('blob',-.11,1.28,-.01,.64,.15,.83,'#714535',-.13,0,-.06)
+        .put('blob',.20,1.28,.03,.44,.11,.70,'#543234',-.13,0,.17)
+        .box(-.14,1.35,.04,.18,.06,.70,'#97584a',-.13,0,-.14);
+      for(const x of [-.25,.19])p.box(x,1.17,.36,.21,.045,.045,'#c3a27b',0,0,x*.23);
+      for(const sign of [-1,1])p.put('cone',sign*.29,1.41,.27,.10,.36,.10,'#cbb697',0,0,-sign*.25);
+      p.put('blob',-.31,1.14,.34,.155,.19,.13,'#cdb999').put('blob',-.31,1.04,.36,.09,.08,.08,'#d4c3a5');
+      p.box(.22,1.11,.34,.25,.24,.04,'#963a2e',0,0,.08);
+    }
+  }
+}
+
 // Low edible cultivation beds in real pasture cells. The fields share the actual animal roaming area;
 // their rooted crops are sufficiently short to remain traversable and carry no extra economy yield.
 export function drawFarmCrop(p,x,y,z,side,seed){

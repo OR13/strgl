@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawFarmCrop, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent } from './models.js';
+import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawFarmCrop, drawGateStall, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent } from './models.js';
 import { islandScorch } from './habitat.js';
 export { islandScorch } from './habitat.js';
 import { drawCoastalWildlife } from './coastal-view.js';
@@ -2003,6 +2003,10 @@ export class View {
         for(const sign of [-1,1]){const y=-.25+.025*Math.sin(t*1.7+k+sign);p.at(x+sign*.39,y,z).put('drum',0,.02,0,.13,.12,.13,sign<0?'#9c6348':'#62866d').box(0,.1,0,.045,.16,.045,dark);}
       }
     }
+    // The small gate vendors inhabit the outer shoulders, never the main paid approach.
+    // Initial tables are visible immediately; market/civic growth raises awnings without a fake transaction.
+    for(const S of sim.sides){const grown=!!sim.finished(S.s,'market')||sim.buildings.filter(b=>b.s===S.s&&b.done&&b.hp>0&&!['keep','farm','tower','home'].includes(b.type)).length>=3;
+      for(const d of sim.layout.gateStalls?.[S.s]||[])drawGateStall(p,d,S.s,groundY(sim.map.terrain,d.x,d.z),grown,t);}
     // Buildings
     for (const S of sim.sides) for (const m of [S.mine, S.gemMine, S.stoneMine]) if (m) drawMine(p, m, S.s, t);
     for (const b of sim.buildings) {

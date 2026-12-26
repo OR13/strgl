@@ -1,6 +1,6 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
 import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES, GOD_POWERS, GOD_POWER_IDS, GOD, HOMES, FARM_YIELD } from './data.js';
-import { W, H, MID, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, bankHalf, ISLE, DUEL_STANDS, courtCells, TOWN, GARDEN, FARM_PASTURE } from './map.js';
+import { W, H, MID, OPEN, TREE, WATER, ROCK, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, bankHalf, ISLE, DUEL_STANDS, courtCells, TOWN, GARDEN, FARM_PASTURE } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social, PIG_RITUAL } from './social.js';
 import { Pets } from './pets.js';
@@ -167,6 +167,7 @@ export class Sim {
       S.food=5+(startingHeroes?UNITS.champion.food:0); S.cap=BUILDINGS.keep.food+BUILDINGS.farm.food;
     }
     this.planStreets();
+    this.planGateStalls();
     this.camps=CAMPS.map((c,i)=>({...c,id:i,cleared:false}));
     for(const c of this.camps) for(let i=0;i<(c.type==='troll'?2:3);i++) this.spawnCreep(c,i);
     this.naval=new Naval(this);
@@ -2584,6 +2585,43 @@ export class Sim {
       for(const gate of this.gateStreets[S.s])this.queueStreet(S,gate);
       for(const lip of gateAprons[S.s])this.queueStreet(S,lip);
     }
+  }
+  // Real single-cell vendor booths at the outside shoulders of the civic throat, never in its centre,
+  // paid pavement, parade ground, or a future building doorway. They start as a modest table of wares;
+  // the renderer adds cloth/hides as the market opens. Their tiny physical obstruction exists from the start.
+  planGateStalls() {
+    this.layout.gateStalls=[[],[]];
+    const pm=this.plotMask(),reserve=new Set([...this.layout.streets,...(this.layout.mineTracks||[]).flat(),...(this.layout.forestryTracks||[]).flat(),...(this.layout.millTracks||[]).flat(),...(this.layout.harbor||[]).flatMap(h=>h.track||[]),...(this.layout.farmPastures||[]).flat(2)]);
+    const mark=(x,y,w,h,r=0)=>{for(let j=-r;j<h+r;j++)for(let i=-r;i<w+r;i++)if(inside(x+i,y+j))reserve.add(idx(x+i,y+j));};
+    for(const C of this.layout.court)for(const i of courtCells(C))reserve.add(i);
+    for(const S of this.sides)for(const [t,plots]of Object.entries(this.layout.plots[S.s]))for(const [x,y]of plots){
+      const d=BUILDINGS[t],door=this.door({type:t,x,y,w:d.w,h:d.h});mark(x,y,d.w,d.h);mark(door.x|0,door.y|0,1,2,1);
+    }
+    for(const u of this.units)reserve.add(idx(u.x|0,u.y|0));
+    for(const S of this.sides){
+      const s=S.s,C=S.court,R=rng(this.map.seed*3391+s*811+793),K=S.keep;
+      for(const sign of R()<.5?[-1,1]:[1,-1]){
+        const sites=[];
+        for(let u=.5;u<=7.5;u++)for(let v=4;v<=7;v++){
+          const x=Math.floor(C.face+C.dir*u),y=Math.floor(C.axis+sign*v),i=idx(x,y),front=idx(x,y-sign);
+          if(!inside(x,y)||reserve.has(i)||pm[i]||!this.open(x,y)||!this.open(x,y-sign)||pm[front]||this.streetParent[i]>=0||this.streetPlan[i]||this.street[i]||this.square[i])continue;
+          if(Math.hypot(x+.5-this.cx(K),y+.5-this.cy(K))<GARDEN.radius+.55)continue;
+          // An open browsing position on the aisle-facing side is kept clear by the same walkability proof.
+          if(this.map.lane[i]<1.6||this.units.some(a=>Math.hypot(a.x-x-.5,a.y-y-.5)<1.1))continue;
+          const beside=[i-1,i+1,i-W,i+W].filter(c=>pm[c]).length;
+          sites.push({i,x:x+.5,y:y+.5,front,u,v,q:Math.abs(u-4.1)*1.35+(v-4)*1.5+beside*2+R()*.6,look:R()});
+        }
+        sites.sort((a,b)=>a.q-b.q);
+        const before=this.homeReach(s);
+        for(const t of sites){
+          if(!before.seen[t.i]||!before.seen[t.front]||this.homeReach(s,[t.i]).n!==before.n-1)continue;
+          this.map.cells[t.i]=ROCK;reserve.add(t.i);reserve.add(t.front);
+          this.layout.gateStalls[s].push({cell:t.i,x:t.x,z:t.y,face:sign>0?Math.PI:0,front:t.front,look:t.look});break;
+        }
+      }
+    }
+    // Only the four tiny, verified shoulder cells can have changed; all existing route caches are refreshed.
+    this.changed();
   }
   // A building just finished: queue its branch, from the nearest stone already laid or queued out to its doorstep, in
   // laying order, on its own side's list. Returns how many tiles were queued.
