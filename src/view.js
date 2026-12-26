@@ -114,7 +114,7 @@ const BEYOND = '#0c1a16'; // the clear colour; the backdrop (mountains, wood and
 export const FIXED_CAP = 28000; // instances per fixed batch (trees, bridges, crags, ground dress): room for the whole valley, checked in tools/test.mjs
 // The backdrop: lattice step and reach past the map on every side, enough for a portrait phone's far view.
 export const BACK = { step: 3, x: 150, z: 240 };
-export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : b.type === 'home' ? homeRoofHeight(b) : b.type==='dock'?1.78:b.type==='shipyard'?2.38:b.type==='navy'?2.35:b.type==='forestry'?1.91:b.type==='mill'?(b.s?4.23:5.39):2.4; // drawn height of each building, for picking and markers
+export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : b.type === 'home' ? homeRoofHeight(b) : b.type==='dock'?1.78:b.type==='shipyard'?2.38:b.type==='navy'?2.35:b.type==='forestry'?1.91:b.type==='academy'?3.34:b.type==='mill'?(b.s?4.23:5.39):2.4; // drawn height of each building, for picking and markers
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
 // Screen-relative impact locality, independent of pan and zoom. No shake beyond the central 55% of view radius.
@@ -2673,7 +2673,7 @@ export class View {
     if (b.done && b.type === 'home' && Math.random() < dt * 0.55) { const [x,y,z]=homeVent(b); this.bit({ x: bx+x, y:base+y, z: bz+z, vy: 0.6, vx: 0.2 * (1 - fx.wind), life: 1.5, c: b.s ? '#6e6672' : '#b3aeb8', size: 0.095, wind: 1 }); } // chimney or smoke hole
     if (b.done && b.type === 'tavern' && night > 0.3) lamps.push({ x: bx - 0.3, y: base+1, z: bz + 1.2, c: '#ffb860', power: 2 + night * 7 });
     if(!b.done&&b.accessWaiting&&b.progress>=.9){p.at(bx,base+roofOf(b)+.32,bz,0,1,-PITCH).put('flat',0,0,0,.50,.36,.02,'#27242a').put('flat',-.12,.045,.03,.18,.13,.02,'#a6a099').put('flat',.08,-.055,.035,.22,.13,.02,'#c7b88a');}
-    if (b.done && f < 0.999) this.bar(bx, base+(b.type === 'keep' ? 4.6 : b.type === 'tower' ? 3.5 : ['home','mill'].includes(b.type) ? roofOf(b)+.18 : 2.6), bz, b.w * 0.8, f, b.s);
+    if (b.done && f < 0.999) this.bar(bx, base+(b.type === 'keep' ? 4.6 : b.type === 'tower' ? 3.5 : ['home','mill','academy'].includes(b.type) ? roofOf(b)+.18 : 2.6), bz, b.w * 0.8, f, b.s);
     if (this.cues.has(b.id) && b.s === this.me) { // an upgrade here can be bought now: a small outlined exclamation mark above the roof
       const y=base+roofOf(b)+1.1+(this.weatherOpts.reducedMotion?0:Math.sin(t*2)*.05),good=b.s===GOOD,P=FX[b.s];
       // Keep the familiar exclamation silhouette, but put it in a faction-shaped enamel seal.

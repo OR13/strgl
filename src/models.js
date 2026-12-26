@@ -563,7 +563,7 @@ export function drawPortPlatform(p,b,height){
 // Land-building art is deterministic from the actual world and plot identity,
 // not animation time, AI/random streams, or resources. The full foundation is
 // sampled once per building by the view; no terrain queries per frame.
-export const EARTHEN_BUILDINGS=Object.freeze(['keep','farm','barracks','tavern','temple','stable','forge','armory','range','pikehall','lodge']);
+export const EARTHEN_BUILDINGS=Object.freeze(['keep','farm','barracks','tavern','temple','stable','forge','armory','range','pikehall','lodge','guild','academy','bakery']);
 export function buildingArt(b,worldSeed=0,ground=()=>0,base=0){
   let h=(worldSeed>>>0)^Math.imul(b.id||0,0x9e3779b1)^Math.imul(b.x+1,0x85ebca6b)^Math.imul(b.y+1,0xc2b2ae35)^Math.imul((b.slot||0)+1,0x27d4eb2f);
   for(const c of b.type)h=Math.imul(h^c.charCodeAt(0),0x85ebca6b);
@@ -609,6 +609,24 @@ export function buildingArt(b,worldSeed=0,ground=()=>0,base=0){
     earth(-.17,-.12,1.65,1.30);earth(-.45,.64,.63,.65);earth(.52,.53,.66,.61);
     for(const xx of [-.79,.55])for(const zz of [-.72,.41])add('blob',xx,zz,.29,.24,.071,stone[variant],dice()*.45);
     for(const xx of [-.80,.48])add('blob',xx,.64,.17,.15,.037,s?'#6f5850':'#65734c',dice()*.65);
+  }else if(b.type==='guild'||b.type==='academy'){
+    // Fitted stones support the actual circular observatory/library walls.
+    // Broken perimeter follows soil and leaves the southern door open.
+    const round=b.type==='guild'||s,rx=b.type==='guild'?.69:.80,rz=b.type==='guild'?.69:.67;
+    earth(0,-.06,rx*1.95,rz*1.95);
+    for(let i=0;i<10;i++){
+      const a=i*Math.PI/5+(dice()-.5)*.12;
+      if(Math.cos(a)>.65&&Math.abs(Math.sin(a))<.57)continue;
+      const dx=Math.sin(a)*rx,dz=Math.cos(a)*rz-.06;
+      add(round?'blob':'box',round?dx:Math.max(-rx,Math.min(rx,dx*1.2)),round?dz:Math.max(-rz,Math.min(rz,dz*1.2)),.27+dice()*.10,.24+dice()*.08,.055+dice()*.045,stone[(i+variant)%3],round?a*.25:(dice()-.5)*.08);
+    }
+    for(const dx of [-.62,.62])add('blob',dx,.61,.24,.19,.033,s?'#655044':'#6e785b',dice()*.5);
+  }else if(b.type==='bakery'){
+    // Clay oven, timber shop and trampled working yard each touch native
+    // ground independently; no square pavilion floor.
+    earth(-.27,-.22,1.30,1.16);earth(.46,.09,.94,.88);earth(-.44,.57,.64,.61);
+    for(const xx of [-.78,.34])for(const zz of [-.72,.18])add('blob',xx,zz,.29,.24,.070,stone[variant],dice()*.48);
+    for(const zz of [-.23,.33])add('blob',.60,zz,.37,.31,.053,stone[0],dice()*.30);
   }else if(!s){
     const specs={
       keep:[2.72,2.64,-.04,0],barracks:[2.53,1.43,-.17,0],tavern:[1.62,1.33,-.17,-.07],
@@ -689,12 +707,12 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
   const door = (dx,dz,w=.5,h=.65) => {
     // Workers stand ~1.0 units tall. The larger civic halls have enough wall
     // above their old undersized apertures for a clearer full-height entrance.
-    const hall=['barracks','range','pikehall','temple','academy','tavern','guild','armory','forge','musichall','stable','lodge'].includes(b.type);
+    const hall=['barracks','range','pikehall','temple','academy','tavern','guild','armory','forge','musichall','stable','lodge','bakery'].includes(b.type);
     if(hall){w=Math.max(w,.46);h=Math.max(h,.96);}
     return p.box(dx,h/2,dz,w+.14,h+.12,.08,BEAM[s]).box(dx,h/2,dz+.03,w,h,.08,'#1a141a');
   };
   const flag = (fx, fy, fz) => { p.box(fx, fy + 0.45, fz, 0.07, 0.9, 0.07, '#3a2c28'); for (let i = 0; i < 3; i++) p.box(fx + 0.17 + i * 0.2, fy + 0.72 + Math.sin(t * 5 + fx - i * 1.1) * 0.05, fz, 0.21, 0.32 - i * 0.05, 0.06, TEAM[s].main); };
-  const materialRoof=['barracks','stable','forge','range','pikehall','lodge'].includes(b.type);
+  const materialRoof=['barracks','stable','forge','range','pikehall','lodge','academy','bakery'].includes(b.type);
   // Broad hide skirt and raised smoke cap share one pole axis.
   const hideCap = (cx, y, cz, w, h, d, hide, binding) => {
     p.put('drum', cx, y + .04, cz, w, .1, d, binding)
@@ -997,8 +1015,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
       const kind=b.type;
       const GOOD=s===0;
       // Foundation meets the terrain; style follows the building (round bases for round halls, packed earth for the range).
-      if(kind==='guild'||kind==='academy') p.put('drum',0,.07,0,2.0,.14,2.0,STONE2[s]);
-      else if(!EARTHEN_BUILDINGS.includes(kind))p.box(0,.07,0,1.94,.14,1.94,STONE2[s]);
+      if(!EARTHEN_BUILDINGS.includes(kind))p.box(0,.07,0,1.94,.14,1.94,STONE2[s]);
       if(kind==='pikehall'){
         // open training pavilion: corner posts + gable roof, weapon rack inside
         for(const px of [-.76,.76])for(const pz of [-.76,.76]){
@@ -1133,33 +1150,60 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         }
       }
       if(kind==='guild'){
-        // astral observatory: drum + dome, telescope, orbiting starlight
-        p.put('drum',0,.8,0,1.3,1.4,1.3,STONE[s]);
-        p.put('blob',0,1.62,0,1.32,.75,1.32,GOOD?'#2f4f8f':'#5c1f24');
-        p.box(.4,1.95,.4,.1,.85,.1,STEEL,0,0,-.7);
-        p.glow(.62,2.28,.4,.12,.12,.12,GOOD?'#bcd7ff':'#e0b06a');
-        const a=t*.8;
-        p.glow(Math.cos(a)*.95,1.75,Math.sin(a)*.95,.09,.09,.09,GOOD?'#8fe3d2':'#e0b06a');
-        window_(0,.85,.66);
-        if(s){ // tusks on the dome crown and a crimson pennant on the drum
-          hornPair(p,2.02,0,.5,.09,.55,'#e3d9b8');
-          p.box(-.62,1.75,-.35,.03,.55,.18,'#8a1414');
+        // Observatory: a stout masonry octagon supports a true dome and
+        // a brass sighting tube. The evil diviner's hall is a lower basalt
+        // circle with bone ribs and a glowing scrying stone instead.
+        const wall=GOOD?['#b4b6ac','#b8b3a6','#a9b5af'][art.variant]:['#534148','#5d454b','#4c4146'][art.variant],
+          band=GOOD?'#d1cbb7':'#766258',baseRoof=GOOD?['#45688d','#426b83','#3e617d'][art.variant]:['#744145','#673843','#793d43'][art.variant];
+        p.put('drum',0,.69,-.08,1.42,1.36,1.40,wall)
+          .put('drum',0,.16,-.08,1.51,.18,1.49,band)
+          .put('drum',0,1.34,-.08,1.54,.13,1.52,band);
+        for(let i=0;i<6;i++){
+          const a=(i+.5)*Math.PI/3,dx=.64*Math.sin(a),dz=.64*Math.cos(a)-.08;
+          if(Math.cos(a)>.7&&Math.abs(Math.sin(a))<.55)continue;
+          p.box(dx,.75,dz,.15,.89,.15,GOOD?'#a3a697':'#725b52',0,a);
+          p.box(dx,.26,dz,.19,.15,.18,band,0,a);
         }
+        door(0,.65,.48,.96);
+        p.box(-.33,.53,.67,.12,.96,.13,band).box(.33,.53,.67,.12,.96,.13,band);
+        p.box(0,1.06,.68,.74,.12,.19,band);
+        if(GOOD){
+          p.put('blob',0,1.64,-.08,1.51,.66,1.49,baseRoof);
+          p.put('drum',0,1.43,-.08,1.58,.08,1.55,'#3c576c');
+          // Brass telescope seated on a gimbal at the roof's ridge.
+          p.put('drum',.27,1.86,.02,.31,.22,.30,'#8a7755');
+          p.box(.30,2.05,.02,.09,.46,.09,'#574d40');
+          p.put('drum',.39,2.10,.02,.15,.66,.15,'#a58a50',0,0,-.88);
+          p.put('drum',.60,2.27,.02,.22,.15,.22,'#d5ba76',0,0,-.88);
+          p.glow(.66,2.33,.02,.10,.10,.10,'#bcd7ff');
+          p.put('blob',-.48,1.63,.29,.16,.08,.16,roofMix(baseRoof,'#75867b',.35));
+        }else{
+          p.put('drum',0,1.40,-.08,1.56,.13,1.54,'#3f3038')
+            .put('blob',0,1.66,-.08,1.44,.62,1.42,baseRoof);
+          for(const side of [-1,1])for(const zz of [-.44,.34])horn(p,side*.60,1.67,zz,.085,.47,side*.28,'#ccbc9a');
+          p.put('drum',0,1.96,-.08,.33,.18,.32,'#372a35')
+            .put('blob',0,2.13,-.08,.27,.44,.26,'#af574e');
+          p.glow(0,2.14,.045,.11,.18,.065,'#ff7444');
+          p.box(-.67,1.14,.21,.04,.53,.18,'#8a1414');
+        }
+        window_(.46,.89,.43,.16,.25);window_(-.46,.89,.43,.16,.25);
+        const a=t*.8;
+        p.glow(Math.cos(a)*.78,1.82,Math.sin(a)*.78-.08,.085,.085,.085,GOOD?'#8fe3d2':'#e0b06a');
       }
       if(kind==='academy'){
         // A broad library and an offset stair tower; the huge open-book crest reads at battlefield scale.
         const stone=GOOD?'#b9b5a7':'#463b42', trim=GOOD?'#e0d6b9':'#79615b', ink=GOOD?'#343b50':'#1d171e';
-        const roof=GOOD?'#405d91':'#762c35', paper=GOOD?'#eee1b7':'#c7ad8b', magic=GOOD?'#a98cf0':'#ff6540';
+        const roof=GOOD?['#405d91','#4d6686','#405f83'][art.variant]:['#762c35','#753d47','#713137'][art.variant], paper=GOOD?'#eee1b7':'#c7ad8b', magic=GOOD?'#a98cf0':'#ff6540';
         if (s) {
-          p.put('drum', 0, .61, -.15, 1.7, 1.04, 1.42, stone);
+          p.put('drum',0,.52,-.15,1.7,1.04,1.42,stone);
           hideCap(0, 1.12, -.15, 1.9, .52, 1.62, roof, '#48303b');
           p.put('drum', -.48, 1.75, -.32, .76, 1.44, .74, stone)
             .put('drum', -.48, 2.43, -.32, .86, .16, .84, trim);
           hideCap(-.48, 2.48, -.32, .97, .64, .95, '#783f58', '#492d41');
         } else {
-          p.box(0,.58,-.15,1.68,1.02,1.38,stone).box(0,.2,-.15,1.8,.22,1.5,trim)
+          p.box(0,.51,-.15,1.68,1.02,1.38,stone).box(0,.13,-.15,1.8,.16,1.5,trim)
             .box(0,1.05,-.15,1.8,.14,1.48,trim).box(0,.61,.552,1.68,.08,.05,ink);
-          gable(0,1.12,-.15,1.9,.52,1.62,roof,GOOD?'#293e68':'#421c28');
+          gable(0,1.12,-.15,1.88,.52*art.pitch,1.59,roof,'#293e68');
           // The tower is square and tiered, not another cone rising directly from the foundation.
           p.box(-.48,1.43,-.32,.62,1.72,.7,stone).box(-.48,.75,-.32,.72,.14,.8,trim)
             .box(-.48,1.82,-.32,.72,.14,.8,trim).box(-.48,2.14,-.32,.54,.56,.62,stone)
@@ -1360,12 +1404,17 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
     case 'bakery': { // Good: a bakehouse with a clay oven dome; Evil: a black stone oven under a sooty chimney. The oven mouth glows while bread bakes; loaves sit on the counter.
       const fire = b.dough ? 0.75 + Math.sin(t * 11 + b.id) * 0.25 : 0, n = b.stock || 0;
       if (!s) {
-        p.box(0, .06, 0, 1.95, .12, 1.95, '#8a6a3a').box(-.25, .55, -.3, 1.3, 1.0, 1.1, WALL[0]); gable(-.25, 1.05, -.3, 1.55, .7, 1.35, ROOF[0], ROOF2[0]);
+        p.box(-.25,.51,-.3,1.3,1.02,1.1,WALL[0]); gable(-.25,1.05,-.30,1.52,.64*art.pitch,1.32,['#986d4c','#8e6145','#a27850'][art.variant],'#614631');
         door(-.55, .26, .4, .6); window_(.05, .6, .26, .24, .24);
-        p.put('blob', .6, .45, .1, .75, .75, .85, '#b5572f').box(.6, .3, .54, .34, .3, .06, '#2a1b12').box(.6, 1.0, -.2, .2, .6, .2, STONE2[0]);
+        p.put('drum',.58,.10,.1,.76,.17,.86,'#92755a')
+          .put('blob',.58,.45,.1,.75,.75,.85,['#b5572f','#b7643a','#a85132'][art.variant])
+          .box(.58,.30,.54,.34,.30,.06,'#2a1b12').box(.58,.94,-.20,.23,.63,.23,STONE2[0])
+          .box(.58,1.27,-.20,.29,.075,.29,'#75665b');
+        for(const xx of [.38,.78])p.box(xx,.31,.54,.09,.32,.07,'#a97b52');
+        p.box(.58,.48,.54,.43,.08,.07,'#be8f62');
       } else {
-        p.box(0, .06, 0, 1.95, .12, 1.95, '#2c2224').put('drum', -.25, .55, -.3, 1.3, 1, 1.1, '#624b43');
-        hideCap(-.25, 1.05, -.3, 1.5, .62, 1.3, '#7e4c37', '#513631');
+        p.put('drum',-.25,.50,-.3,1.3,1.0,1.1,['#624b43','#5e4741','#694c46'][art.variant]);
+        hideCap(-.25,1.05,-.3,1.5,.62*art.pitch,1.3,['#7e4c37','#85503d','#75433b'][art.variant],'#513631');
         door(-.55, .26, .4, .6);
         p.put('blob', .6, .45, .1, .8, .8, .9, '#4a3f48').box(.6, .3, .56, .34, .3, .06, '#120d12').box(.6, 1.25, -.2, .24, 1.1, .24, '#2b2430');
         // Tusks on the flue above the crimson banner.
@@ -1373,8 +1422,13 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         p.box(.6, 1.05, -.07, .18, .5, .03, '#8a1414');
       }
       if (fire) p.glow(.6, .3, .6, .26 * fire, .22 * fire, .04, s ? '#ff5a1a' : '#ff9a3a');
-      p.box(-.3, .3, .66, 1.0, .08, .3, BEAM[s]); // the counter
-      for (let i = 0; i < n; i++) p.put('blob', -.62 + i * .32, .4, .66, .24, .14, .16, s ? '#4a2f22' : '#c98a42');
+      // Front service counter is to the right of the doorway, not across
+      // the baker's actual entry tile. Finished stock still matches state.
+      p.box(.52,.29,.78,.73,.08,.28,BEAM[s]);
+      for(const xx of [.24,.80])p.box(xx,.13,.78,.07,.26,.08,BEAM[s]);
+      for(let i=0;i<n;i++)p.put('blob',.32+i*.20,.40,.78,.17,.14,.16,s?'#4a2f22':'#c98a42');
+      p.put('blob',-.75,.18,.66,.25,.34,.28,s?'#76604a':'#b8a17a');
+      p.put('blob',-.86,.15,.51,.20,.28,.24,s?'#684e40':'#c5ac82');
       break;
     }
     case 'market': { // a trading stall under a striped awning (Evil: a hide awning on bone poles); an order waits on the counter until the trader carts it off
@@ -1572,7 +1626,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
     }
   }
   if (b.type === 'home') home(p, b, t, lit, win);
-  if (b.w > 1 && !['keep','farm','dock','shipyard','navy','forestry','home','mill','temple','stable','forge','armory','range','pikehall','lodge'].includes(b.type)) streetProps(p.at(x, base, z), b, t);
+  if (b.w > 1 && !['keep','farm','dock','shipyard','navy','forestry','home','mill','temple','stable','forge','armory','range','pikehall','lodge','guild','academy','bakery'].includes(b.type)) streetProps(p.at(x, base, z), b, t);
   p.flash = 0;
 }
 

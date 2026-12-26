@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three.module.js';
 import {Sim} from '../src/sim.js';
 import{buildingArt,drawBuilding,drawBuildingFooting,EARTHEN_BUILDINGS,Pen}from '../src/models.js';
-import{groundY}from '../src/view.js';
+import{groundY,roofOf}from '../src/view.js';
+import{buildingSupportY}from '../src/ground.js';
 const kinds=['box','blob','drum','cone','pyr','glow','flat','crystal'];
 function capture(fn){const parts=[];const p=new Pen(Object.fromEntries(kinds.map(k=>[k,{add(m,c){parts.push({k,m:m.clone(),c:c.getHexString()});}}])));fn(p);return parts;}
 const seen=new Map();
@@ -40,7 +41,7 @@ for(const seed of [1,3,7,23,73,127]){
    assert(sloped.length<=38,'bounded roof detail');
    assert(tiles.some((o,i)=>i&&o.c!==tiles[0].c),'subtle deterministic slate shade variation');
   }
-  if(['temple','stable','forge','armory','range','pikehall','lodge'].includes(type)){
+  if(['temple','stable','forge','armory','range','pikehall','lodge','guild','academy','bakery'].includes(type)){
    const partScale=new THREE.Vector3(),center=new THREE.Vector3(),rot=new THREE.Quaternion();
    // Entire new silhouette and footing share the existing footprint; not
    // even decorative parts protrude into neighboring routes or future lots.
@@ -60,6 +61,22 @@ for(const seed of [1,3,7,23,73,127]){
      assert(!(a.x<cx+.20&&z.x>cx-.20&&a.z<b.y+b.h-.08&&z.z>cz+.31&&a.y<1.01&&z.y>.17),tag+' blocked entrance '+o.k+' '+o.c);
     }
    }
+   if(['guild','academy','bakery'].includes(type)){
+    // The shared terrain base is applied identically to the body and
+    // sampled foundation; the actual roof bounds agree with picking.
+    const hillside=(_T,x,z)=>.16+.08*(x-(b.x+b.w*.5))+.04*(z-(b.y+b.h*.5)),
+      base=buildingSupportY(g,b,hillside),slopedArt=buildingArt(b,seed,(x,z)=>hillside(null,x,z),base);
+    assert(Math.abs(base-.16)<1e-9);
+    const grown={...b,...(type==='bakery'?{stock:3,dough:1}:{})};
+    const raised=capture(p=>drawBuilding(p,grown,1,0,slopedArt,base));
+    assert(raised.length<=170);
+    for(const o of raised)for(const i of [-.5,.5])for(const j of [-.5,.5])for(const k of [-.5,.5]){
+      const q=new THREE.Vector3(i,j,k).applyMatrix4(o.m);
+      assert(q.x>=b.x-.025&&q.x<=b.x+b.w+.025&&q.z>=b.y-.025&&q.z<=b.y+b.h+.025,tag+' stock or raised art outside plot');
+      assert(q.y<=base+roofOf(b)+.025,tag+' roof higher than pick bounds: '+q.y);
+    }
+    for(const o of slopedArt.parts){assert(o.y+o.h*.5>o.bed&&o.y-o.h*.5<o.bed+.025,'footing terrain contact');}
+   }
    if(type==='lodge'&&!s){
     const trophy=first.filter(o=>o.c==='eadbb7'||o.c==='e9dfc2');
     assert.equal(trophy.length,7,'readable paired antlers/ivory skull');
@@ -69,7 +86,7 @@ for(const seed of [1,3,7,23,73,127]){
      assert(center.y-partScale.y/2>1.15,'trophy above adult doorway');
     }
    }
-   if(type==='stable'||type==='armory'||type==='lodge'||type==='temple'&&!s){
+   if(['stable','armory','lodge','guild','academy','bakery'].includes(type)||type==='temple'&&!s){
     const doors=first.filter(o=>o.c==='1a141a');
     assert(doors.length>=1);
     for(const d of doors){d.m.decompose(center,rot,partScale);assert(partScale.y>=.90,'adult doorway');}
