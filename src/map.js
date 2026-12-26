@@ -591,7 +591,7 @@ function placeTowers(seed, layout, cells, lane, terrain) {
         if (riverDist(cx, cy) < 4 || standEdge(cx, cy) < 3) continue;
         if (CAMPS.some(c => Math.hypot(c.x - cx, c.y - cy) < 5.5 || (Math.abs(c.x - cx) < 2.5 && cy > Math.min(c.y, H / 2) - 1 && cy < Math.max(c.y, H / 2) + 1))) continue;
         if (mines.some(([mx, my]) => Math.hypot(mx - cx, my - cy) < 4.5) || placed.some(([px, py]) => Math.hypot(px - x, py - y) < 4)) continue;
-        if (near(x, y, 3, ROCK) || near(x, y, 2, WATER)) continue;
+        if (near(x, y, 3, ROCK) || near(x, y, 2, WATER) || harborNear(layout,cx,cy,x,y)) continue;
         const v = Math.abs(gx - target) + r() * 2;
         if (v < bs) { bs = v; best = [x, y]; }
       }
@@ -732,6 +732,11 @@ function allocateHarbors(seed, layout, cells, lane, terrain) {
     const road = i => lane[i] < 1.6 && cells[i] !== WATER && own(i % W) && riverDist(i % W + 0.5, ((i / W) | 0) + 0.5) > 4;
     const tryHarbor = (x, y) => {
       const trial = cells.slice(), blocked = new Set(), plots = {};
+      // The harbor access route may run beside town plots, never through a present or future building.
+      for(const ps of layout.plots)for(const [type,spots] of Object.entries(ps)){
+        const d=BUILDINGS[type];if(!d)continue;for(const [px,py]of spots)for(let dy=0;dy<d.h;dy++)for(let dx=0;dx<d.w;dx++)blocked.add(idx(px+dx,py+dy));
+      }
+      for(const [px,py]of [...layout.mine,...layout.gemMine,...layout.stoneMine])for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++)blocked.add(idx(px+dx,py+dy));
       for (let dy = by0; dy <= by1; dy++) for (let dx = bx0; dx <= bx1; dx++) { const i = T(x + dx, y + dy); if (trial[i] === TREE) trial[i] = OPEN; }
       for (const t in HARBOR_PLOTS) {
         const [w, h] = HARBOR_PLOTS[t], px = mx(x + HARBOR_FRAME[t][0], w), py = y + HARBOR_FRAME[t][1];
