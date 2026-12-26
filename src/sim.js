@@ -56,6 +56,7 @@ const LEAVE = { from: 33, until: 15 }; // off duty while the next wave is betwee
 // Long hauling routes leave fewer spare coins; avoid researching a whole town while its halls sit empty.
 const MUSTER = { army: 4, after: R.armyCap, opening: 3 };
 const START_TOWERS = [0,1]; // middle and northern approach posts; coastal and farther posts remain buildable
+export const PIER = {wood:3,secs:1.8,dredgeWood:1,dredgeSecs:1.4};
 const WORKER_COVER = 4.5; // local threat radius for workers, including the remote countryside
 const ESCORT_BOOST = 0.3, ESCORT_MAX = 1.5; // a campaign worker who trails their wave hurries, never past 1.5x their own pace
 
@@ -69,6 +70,7 @@ export class Sim {
     this.duel = { seat: [null, null], phase: 'idle', truce: false, challenge: null, nextChallenge: 12, waitSince: null };
     this.duelRand = rng(seed*173+8741); // the duel isle: one hero per side admitted (see stepDuel)
     this.block = new Int32Array(W * H);             // building id per cell
+    this.pierBuilt=new Uint8Array(W*H); this.dredged=new Uint8Array(W*H);
     this.wood = new Map(); this.stumps = new Map(); this.saplings = new Map(); this.forestRev = 0;                          // lumber left per tree cell
     this.wear = new Float32Array(W * H * WEAR.res * WEAR.res); this.tread = new Uint8Array(W * H); this.paved = new Uint8Array(W * H); this.paveAge = new Uint16Array(W * H); this.wearRev = 0; this.wearT = 0; this.wfields = new Map();
     this.erand = rng(seed * 53 + 411); // errands roll their own dice
@@ -272,7 +274,7 @@ export class Sim {
   door(b) { const offset = SPEC(b.type).door; if (offset) return { x: b.x + offset[0], y: b.y + offset[1], r: 0 }; return { x: b.x + b.w / 2, y: b.y + b.h + 0.5, r: 0 }; } // every building's door is in its south wall; this is the ground just outside it
   cx(t) { return t.w ? t.x + t.w / 2 : t.x; }
   cy(t) { return t.h ? t.y + t.h / 2 : t.y; }
-  open(x, y) { if (!inside(x, y)) return false; const i = idx(x, y); return this.map.cells[i] === OPEN && !this.block[i]; }
+  open(x, y) { if (!inside(x, y)) return false; const i = idx(x, y); return (this.map.cells[i] === OPEN || this.pierBuilt[i]===1) && !this.block[i]; }
   changed() { this.version++; this.fields.clear(); this.wfields.clear(); this.regions = null; }
 
   // Connected regions of walkable ground, rebuilt when the map changes. Two cells can reach each other only inside one region.
@@ -597,7 +599,14 @@ export class Sim {
     const [x, y] = this.plot(s, type, slot), d = BUILDINGS[type], max = this.buildingHp(s, type);
     const b = { id: this.nextId++, s, type, slot, x, y, w: d.w, h: d.h, hp: done ? max : max * 0.1, max, done, progress: done ? 1 : 0, train: null, timer: 0, cd: 0, flash: 0, alarm: -99 };
     for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) { const c=idx(x+i,y+j); this.block[c]=b.id;this.clearStump(c); }
-    this.buildings.push(b); this.changed();
+    this.buildings.push(b);
+    // A finished building from an explicit setup/fixture already includes its finished access; ordinary paid
+    // construction never takes that shortcut. Piers remain after a port falls and can support rebuilding.
+    if(done&&(type==='dock'||type==='shipyard')){
+      const h=this.layout.harbor[s];for(const c of h.piers?.[type]||[])if(this.map.cells[c]===WATER)this.pierBuilt[c]=1;
+      for(const c of h.channels?.[type]||[])this.dredged[c]=1;this.naval?.fields.clear();
+    }
+    this.changed();
     return b;
   }
 
@@ -2398,6 +2407,33 @@ export class Sim {
     this.emit('paved', { s: u.s, cell: c, x: cx, y: cy });
   }
 
+  // Workers construct offshore decks in order, always standing at the last completed segment. Dredging
+  // happens from the finished pier's winch, opening the actual blocked navigation channel cell by cell.
+  portAccess(u,b,dt) {
+    if(b.type!=='dock'&&b.type!=='shipyard')return false;
+    const h=this.layout.harbor[b.s], path=h.piers?.[b.type]||[], channel=h.channels?.[b.type]||[];
+    const i=path.findIndex(c=>this.map.cells[c]===WATER&&!this.pierBuilt[c]);
+    let work, at, cost, duration, dredge=false;
+    if(i>=0){work=path[i];at=path[i-1];cost=PIER.wood;duration=PIER.secs;}
+    else {
+      work=channel.find(c=>!this.dredged[c]);if(work==null){u.pierWork=null;return false;}
+      at=path.at(-1);cost=PIER.dredgeWood;duration=PIER.dredgeSecs;dredge=true;
+    }
+    if(at==null||!this.open(at%W,(at/W)|0))return true;
+    const point={x:at%W+.5,y:((at/W)|0)+.5,r:0};
+    if(u.pierWork!==work){u.pierWork=work;u.timer=0;}
+    if(Math.hypot(u.x-point.x,u.y-point.y)>.3){u.timer=0;this.approach(u,point,dt);return true;}
+    const S=this.sides[u.s];if(S.wood<cost){u.timer=0;return true;}
+    const x=work%W+.5,y=((work/W)|0)+.5;u.dir=Math.atan2(x-u.x,y-u.y);
+    if(u.cd<=0){u.cd=.7;u.swing=.35;this.emit('tap',{s:u.s,x:u.x,y:u.y,pier:!dredge,dredge});}
+    if((u.timer+=dt)<duration)return true;
+    S.wood-=cost;u.timer=0;u.pierWork=null;
+    if(dredge){this.dredged[work]=1;this.naval.fields.clear();}
+    else {this.pierBuilt[work]=1;this.changed();}
+    this.emit(dredge?'dredge':'pier',{s:u.s,x,y,cell:work});
+    return true;
+  }
+
   stepWorker(u, dt) {
     const S = this.sides[u.s];
     if (u.state === 'march') return this.stepFollower(u, dt);
@@ -2408,7 +2444,8 @@ export class Sim {
     if (u.state === 'pave') return this.stepPave(u, dt);
     if (u.state === 'build') {
       const b = u.site;
-      if (!b || b.hp <= 0 || b.done) { u.state = u.kind ? 'gather' : 'idle'; u.site = null; return; }
+      if (!b || b.hp <= 0 || b.done) { u.state = u.kind ? 'gather' : 'idle'; u.site = null;u.pierWork=null; return; }
+      if(this.portAccess(u,b,dt))return;
       if (this.dist(u, b) > 0.35) return this.approach(u, b, dt);
       u.dir = Math.atan2(this.cx(b) - u.x, this.cy(b) - u.y);
       const g = dt / SPEC(b.type).time;

@@ -399,12 +399,12 @@ const tests = {
         for(const a of R){
           assert.ok(a.x>=1&&a.y>=1&&a.x+a.w<=W-1&&a.y+a.h<=H-1&&(a.t==='tower'?(s?a.x>MID:a.x<MID):s?a.x>=W-TOWN.edge:a.x+a.w<=TOWN.edge),`${a.t} off its bank, seed ${seed}`);
           for(let j=0;j<a.h;j++)for(let i=0;i<a.w;i++){const x=a.x+i,y=a.y+j,u=(x+.5-C.face)*C.dir;
-            assert.ok(c[idx(x,y)]===0||a.t==='mine','a site must be open ground');if(a.t!=='keep')assert.ok(g.map.lane[idx(x,y)]>=1.75,`${a.t} stands on a road, seed ${seed}`);
+            assert.ok(['dock','shipyard'].includes(a.t)?c[idx(x,y)]===WATER:c[idx(x,y)]===0||a.t==='mine','land sites are open; maritime sites are offshore');if(a.t!=='keep')assert.ok(g.map.lane[idx(x,y)]>=1.75,`${a.t} stands on a road, seed ${seed}`);
             assert.ok(!(u>0&&u<COURT.depth&&Math.abs(y+.5-C.axis)<COURT.half),`${a.t} stands on the forecourt, seed ${seed}`);}
           for(const b of R)if(a!==b){assert.ok(gap(a,b)>=1,`${a.t} touches ${b.t}, seed ${seed}`);if(a.t<b.t&&!['farm','tower'].includes(a.t)&&!['farm','tower'].includes(b.t)){halls[s]++;if(gap(a,b)<2)tight[s]++;}}
           // Actual doorway (shore buildings face inland) remains open ground and under no other site.
           if(a.w>1&&a.t!=='mine'){const d=g.door({type:a.t,x:a.x,y:a.y,w:a.w,h:a.h});for(const x of [d.x|0]){const y=d.y|0;
-            assert.equal(c[idx(x,y)],0,`${a.t} doorstep blocked by trees or water, seed ${seed}`);for(const b of R)assert.ok(!(x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+b.h),`${b.t} stands on the doorstep of ${a.t}, seed ${seed}`);}}
+            if(['dock','shipyard'].includes(a.t))assert.ok(L.harbor[s].piers[a.t].includes(idx(x,y)),`${a.t} doorway needs built pier`);else assert.equal(c[idx(x,y)],0,`${a.t} doorstep blocked by trees or water, seed ${seed}`);for(const b of R)assert.ok(!(x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+b.h),`${b.t} stands on the doorstep of ${a.t}, seed ${seed}`);}}
         }
         // The forecourt runs from the gate toward the enemy and is open, uncut by trees or water.
         assert.equal(C.face,s?g.sides[s].keep.x:g.sides[s].keep.x+3);assert.equal(C.axis,g.cy(g.sides[s].keep));assert.equal(C.dir,s?-1:1);

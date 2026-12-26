@@ -1791,9 +1791,35 @@ export class View {
       const j=cell*4,x=this.treePos[j],z=this.treePos[j+1],k=this.treePos[j+2],ry=this.treePos[j+3];
       drawSapling(p,x,z,ry,k,g.s,g.duration>0?g.age/g.duration:0,Math.max(0,groundY(sim.map.terrain,x,z)));
     }
+    // Actual paid timber access. Pier cells remain sea in the map; only completed planks carry workers.
+    for(const h of sim.layout.harbor||[])for(const type of ['dock','shipyard']){
+      const path=h.piers?.[type]||[],channel=h.channels?.[type]||[],dark=h.side?'#413137':'#61472f',wood=h.side?'#74605a':'#ab8959';
+      for(const c of path)if(sim.pierBuilt[c]){
+        const x=c%W+.5,z=(c/W|0)+.5,bed=groundY(sim.map.terrain,x,z),depth=Math.max(.48,-bed+.05);
+        p.at(x,0,z).box(-.36,-depth*.5,.35,.12,depth,.12,dark).box(.36,-depth*.5,-.35,.12,depth,.12,dark);
+        for(let j=0;j<5;j++)p.box(0,.015,-.4+j*.2,.96,.12,.185,j%3?wood:dark);
+        p.box(-.42,.04,0,.07,.07,.98,dark).box(.42,.04,0,.07,.07,.98,dark);
+      }
+      // The winched, dredged shipping lane is marked only as it becomes navigable, with alternating port and
+      // starboard floats outside the clear centerline; it never becomes a wood/stone road over the sea.
+      for(let k=0;k<channel.length;k++){const c=channel[k];if(!sim.dredged[c])continue;const x=c%W+.5,z=(c/W|0)+.5;
+        for(const sign of [-1,1]){const y=-.25+.025*Math.sin(t*1.7+k+sign);p.at(x+sign*.39,y,z).put('drum',0,.02,0,.13,.12,.13,sign<0?'#9c6348':'#62866d').box(0,.1,0,.045,.16,.045,dark);}
+      }
+    }
     // Buildings
     for (const S of sim.sides) for (const m of [S.mine, S.gemMine, S.stoneMine]) if (m) drawMine(p, m, S.s, t);
     for (const b of sim.buildings) {
+      if(b.type==='dock'||b.type==='shipyard'){
+        const h=sim.layout.harbor[b.s],path=h.piers?.[b.type]||[];
+        // Never show a floating unfinished structure ahead of the workers' construction access.
+        if(path.some(c=>sim.map.cells[c]===WATER&&!sim.pierBuilt[c]))continue;
+        const dark=b.s?'#413137':'#61472f',wood=b.s?'#66514a':'#9d7d4c';
+        for(let dx=.18;dx<b.w;dx+=.82)for(const dz of [.18,b.h-.18]){
+          const x=b.x+dx,z=b.y+dz,depth=Math.max(.5,-groundY(sim.map.terrain,x,z)+.05);
+          p.at(x,0,z).box(0,-depth*.5,0,.16,depth,.16,dark).box(0,.02,0,.2,.12,.2,wood);
+        }
+        p.at(b.x+b.w*.5,-.025,b.y+b.h*.5).box(0,0,0,b.w*.95,.12,b.h*.95,wood);
+      }
       drawBuilding(p, b, t, night);
       const bx = b.x + b.w / 2, bz = b.y + b.h / 2, f = b.hp / b.max;
       if (b.done && f < 0.55 && Math.random() < dt * 14 * (1 - f)) { const o = { x: bx + (Math.random() - 0.5) * b.w * 0.7, y: 1 + Math.random(), z: bz + 0.3 }; this.bit({ ...o, vy: 1.4, life: 0.6, c: '#ff8a2a', k: 'glow', size: 0.2 }); this.bit({ ...o, vy: 1.1, life: 1.6, c: '#3a3646', size: 0.3, wind: 1 }); }

@@ -1147,6 +1147,7 @@ function placeTowers(seed, layout, cells, lane, terrain) {
       if(k===2 && layout.harbor?.[side]){
         const h=layout.harbor[side],blocked=new Set(),track=new Set(h.track);
         for(const [t,[w,l]] of Object.entries(HARBOR_PLOTS)){const [x,y]=h[t];for(let dy=-1;dy<=l;dy++)for(let dx=-1;dx<=w;dx++)if(inside(x+dx,y+dy))blocked.add(idx(x+dx,y+dy));}
+        for(const path of Object.values(h.piers||{}))for(const c of path)blocked.add(c);
         let best=null,score=Infinity;
         for(let y=H-20;y<H-2;y++)for(let x=1;x<W-1;x++){
           const cx=x+.5,cy=y+.5,i=idx(x,y),coast=terrain.shoreY(cx)-cy;
@@ -1338,15 +1339,16 @@ function markRuin(layout, cells, bridge, lane, ruin) {
 
 // ---------- the harbors ----------
 // Each town gets a port: plots for a fishing dock, a shipyard and a naval academy on the shore nearest its keep, a
-// berth in the sea off the dock, and a winding forest track from the yard between the plots to the nearest road, and
+// berth and launch berth off two offshore structures, ordered pier and dredging cells, and a winding forest track from the yard to the nearest road, and
 // so to the keep. These are plots only: nothing stands here until it is built. Both sides are searched in the same
 // east-west mirrored frame and by the same rules. The two keeps differ, so the sites are fair but not copies.
 // layout.harbor[side] = { side, kind: 'sand' | 'mud', dock, shipyard, navy: [x, y] top-left corners on the map,
-//   berth: [x, y] the sea cell off the dock, yard: [x, y] the track's first cell, track: cells from yard to road, in order }.
+//   berth, shipBerth: [x,y] sea cells; piers/channels: ordered cell arrays per building; yard, track: inland access }.
 export const HARBOR_PLOTS = { dock: [3, 2], shipyard: [3, 2], navy: [2, 2] }; // [w, h]
 export const HARBOR = { search: 20, reach: 14, river: 6, camp: 7, road: 4, rock: 4, tries: 12, wiggle: [4, 7], via: [0.35, 0.68] };
 // Offsets from the dock's corner in the town's own frame (Good's orientation). box: [x0, y0, x1, y1], inclusive: the
-// plots and a street round them. All of it must be dry ground off the roads, and it is cleared of trees.
+// original shore apron and street around it. All of it must be dry ground off the roads, cleared of trees.
+// The two maritime plots move seaward of this apron; navy stays on dry ground.
 const HARBOR_FRAME = { dock: [0, 0], shipyard: [4, -1], navy: [0, -3], yard: [3, -2], berth: [1, 2], box: [-1, -4, 7, 1] };
 function allocateHarbors(seed, layout, cells, lane, terrain) {
   layout.harbor = [];
@@ -1358,7 +1360,40 @@ function allocateHarbors(seed, layout, cells, lane, terrain) {
     const [kx, ky] = layout.plots[side].keep[0], door = [mx(kx, 3) + 1.5, ky + 1.5]; // the keep, in the frame
     const road = i => lane[i] < 1.6 && cells[i] !== WATER && own(i % W) && riverDist(i % W + 0.5, ((i / W) | 0) + 0.5) > 4;
     const tryHarbor = (x, y) => {
-      const trial = cells.slice(), blocked = new Set(), plots = {};
+      const trial = cells.slice(), blocked = new Set(), plots = {}, piers={}, channels={}, berths={};
+      // Each maritime building gets a genuinely offshore footprint, dry landfall, and a straight navigable
+      // dredging corridor. Reserve the pier independently of land roads; it is still water until workers build it.
+      for(const type of ['dock','shipyard']){
+        const fx=x+HARBOR_FRAME[type][0],w=HARBOR_PLOTS[type][0],cx=fx+1;
+        let py=-1;
+        for(let z=y+2;z<H-4;z++){
+          let ok=true;
+          for(let dz=0;dz<2;dz++)for(let dx=0;dx<w;dx++){
+            const wx=mx(fx+dx)+.5,wz=z+dz+.5;
+            if(trial[T(fx+dx,z+dz)]!==WATER||terrain.seaDepth(wx,wz)<.8||terrain.rockSea(wx,wz))ok=false;
+          }
+          if(ok){py=z;break;}
+        }
+        if(py<0)return null;
+        let land=y+1;
+        while(land>=y-2&&trial[T(cx,land)]===WATER)land--;
+        if(land<y-2||trial[T(cx,land)]===ROCK)return null;
+        const path=[];
+        for(let z=land;z<py;z++){
+          const i=T(cx,z),wx=mx(cx)+.5,wz=z+.5;
+          if(trial[i]===ROCK||terrain.rockSea(wx,wz))return null;
+          if(trial[i]===TREE)trial[i]=OPEN;
+          path.push(i);
+        }
+        const channel=[];
+        for(let z=py+2;z<Math.min(H,py+6);z++){
+          const i=T(cx,z),wx=mx(cx)+.5,wz=z+.5;
+          if(trial[i]!==WATER||!terrain.sea(wx,wz)||terrain.rockSea(wx,wz))return null;
+          channel.push(i);
+        }
+        if(channel.length<2)return null;
+        piers[type]=path;channels[type]=channel;berths[type]=[mx(cx),py+2];plots[type]=[mx(fx,w),py];
+      }
       // The harbor access route may run beside town plots, never through a present or future building.
       for(const ps of layout.plots)for(const [type,spots] of Object.entries(ps)){
         const d=BUILDINGS[type];if(!d)continue;for(const [px,py]of spots)for(let dy=0;dy<d.h;dy++)for(let dx=0;dx<d.w;dx++)blocked.add(idx(px+dx,py+dy));
@@ -1366,10 +1401,11 @@ function allocateHarbors(seed, layout, cells, lane, terrain) {
       for(const [px,py]of [...layout.mine,...layout.gemMine,...layout.stoneMine])for(let dy=0;dy<2;dy++)for(let dx=0;dx<2;dx++)blocked.add(idx(px+dx,py+dy));
       for (let dy = by0; dy <= by1; dy++) for (let dx = bx0; dx <= bx1; dx++) { const i = T(x + dx, y + dy); if (trial[i] === TREE) trial[i] = OPEN; }
       for (const t in HARBOR_PLOTS) {
-        const [w, h] = HARBOR_PLOTS[t], px = mx(x + HARBOR_FRAME[t][0], w), py = y + HARBOR_FRAME[t][1];
+        const [w, h] = HARBOR_PLOTS[t], [px,py] = plots[t] || [mx(x + HARBOR_FRAME[t][0], w), y + HARBOR_FRAME[t][1]];
         plots[t] = [px, py];
         for (let j = 0; j < h; j++) for (let k = 0; k < w; k++) blocked.add(idx(px + k, py + j));
       }
+      for(const path of Object.values(piers))if(path.some(c=>blocked.has(c)))return null;
       const start = T(x + yx, y + yy), sx = mx(x + yx) + 0.5, sy = y + yy + 0.5;
       let goal = -1, gd = Infinity;
       for (let i = 0; i < W * H; i++) if (road(i)) { const d = Math.hypot(i % W + 0.5 - sx, ((i / W) | 0) + 0.5 - sy); if (d < gd) { gd = d; goal = i; } }
@@ -1396,7 +1432,7 @@ function allocateHarbors(seed, layout, cells, lane, terrain) {
       });
       if (!leg(road)) return null;
       cells.set(trial);
-      return { side, kind: side ? 'mud' : 'sand', ...plots, berth: [mx(x + ox), y + oy], yard: [mx(x + yx), y + yy], track: path };
+      return { side, kind: side ? 'mud' : 'sand', ...plots, piers, channels, berth: berths.dock, shipBerth: berths.shipyard, yard: [mx(x + yx), y + yy], track: path };
     };
     let site = null;
     for (let pass = 0; pass < 2 && !site; pass++) {
@@ -1422,7 +1458,7 @@ function allocateHarbors(seed, layout, cells, lane, terrain) {
 function harborNear(layout, x, y, cx, cy) {
   const r = HARBOR.rock, cell = idx(cx, cy);
   for (const h of layout.harbor || []) {
-    if (h.track.includes(cell) || Math.hypot(h.berth[0] + 0.5 - x, h.berth[1] + 0.5 - y) < r) return true;
+    if (h.track.includes(cell) || Object.values(h.piers||{}).some(p=>p.includes(cell)) || Object.values(h.channels||{}).some(p=>p.includes(cell)) || Math.hypot(h.berth[0] + 0.5 - x, h.berth[1] + 0.5 - y) < r) return true;
     for (const t in HARBOR_PLOTS) { const [w, d] = HARBOR_PLOTS[t], [px, py] = h[t]; if (x > px - r && x < px + w + r && y > py - r && y < py + d + r) return true; }
   }
   return false;

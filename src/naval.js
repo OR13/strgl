@@ -20,14 +20,21 @@ export class Naval {
     this.sim=sim; this.ships=[]; this.shots=[]; this.queue=[[],[]]; this.nextId=1;
     this.ledger=Array.from({length:2},()=>({fish:0,food:0,loaded:0,returned:0,tradeGold:0,lostCargo:0,lostFish:0}));
     this.width=W; this.height=H+NAVAL.offshore; this.nav=new Uint8Array(W*this.height);
-    this.fields=new Map(); this.berths=[[],[]]; this.shoals=[]; this.buoys=[]; this.guards=[null,null]; this.towerAt=new Map();
+    this.fields=new Map(); this.channelCells=new Set();this.initializing=true; this.berths=[[],[]]; this.shoals=[]; this.buoys=[]; this.guards=[null,null]; this.towerAt=new Map();
     if(!NAVAL.enabled||!sim.layout?.harbor?.[0]||!sim.layout?.harbor?.[1])return;
     // Permit only water south of the ruined crossing; flood from the outer ocean.
-    const {map}=sim; const wet=new Uint8Array(this.nav.length);
+    const {map}=sim; const wet=new Uint8Array(this.nav.length),deck=new Set();
+    for(const h of sim.layout.harbor){
+      for(const type of ['dock','shipyard']){
+        for(const c of h.piers?.[type]||[])deck.add(c);
+        for(const c of h.channels?.[type]||[])this.channelCells.add(c);
+        const [x,y]=h[type]||[];if(x!=null)for(let dy=0;dy<2;dy++)for(let dx=0;dx<3;dx++)deck.add((y+dy)*W+x+dx);
+      }
+    }
     for(let y=NAVAL.riverLimit;y<this.height;y++) for(let x=0;x<W;x++){
       const i=y*W+x;
-      if(y<H) wet[i]=map.cells[i]===WATER&&!map.bridge?.[i]?1:0;
-      else wet[i]=map.terrain?.sea?.(x+.5,y+.5)?1:0;
+      if(y<H) wet[i]=map.cells[i]===WATER&&!map.bridge?.[i]&&!deck.has(i)&&!map.terrain?.rockSea?.(x+.5,y+.5)?1:0;
+      else wet[i]=map.terrain?.sea?.(x+.5,y+.5)&&!map.terrain?.rockSea?.(x+.5,y+.5)?1:0;
     }
     const q=new Int32Array(wet.length);let head=0,tail=0;
     for(let x=0;x<W;x++){const i=(this.height-1)*W+x;if(wet[i]){q[tail++]=i;this.nav[i]=1;}}
@@ -38,7 +45,7 @@ export class Naval {
     for(const s of [0,1]){
       const [x,y]=sim.layout.harbor[s].berth; const b=this.nearest(x+.5,y+.5);
       if(!b)continue;
-      const second=this.nearest(b.x+ (s?-1:1),b.y+1);
+      const sb=sim.layout.harbor[s].shipBerth;const second=sb?this.nearest(sb[0]+.5,sb[1]+.5):this.nearest(b.x+ (s?-1:1),b.y+1);
       this.berths[s]=[b]; if(second&&second.i!==b.i)this.berths[s].push(second);
       this.guards[s]=this.nearest(b.x+(s?-5:5),b.y+4);
       for(let k=0;k<2;k++){
@@ -51,10 +58,11 @@ export class Naval {
       const x=(this.berths[0][0].x+this.berths[1][0].x)/2,n=this.nearest(x,this.height-4);
       if(n){this.contested=n;this.shoals.push({...n,s:-1,fish:32,max:32,regen:0});}
     }
+    this.initializing=false;
   }
   cell(x,y){return x>=0&&y>=0&&x<W&&y<this.height?Math.floor(y)*W+Math.floor(x):-1;}
   pass(x,y,s=-1){
-    const i=this.cell(x,y);if(i<0||!this.nav[i])return false;
+    const i=this.cell(x,y);if(i<0||!this.nav[i]||(!this.initializing&&this.channelCells.has(i)&&!this.sim.dredged?.[i]))return false;
     return s<0||!this.berths[1-s].some(b=>Math.hypot(x-b.x,y-b.y)<2.5);
   }
   nearest(x,y,s=-1){
@@ -134,7 +142,7 @@ export class Naval {
   }
   event(type,a,more={}){this.sim.emit(type,{s:a.s,x:a.x,y:a.y,ship:a.type,id:a.id,...more});}
   threat(a,r){return this.ships.find(b=>b.s!==a.s&&b.type==='galley'&&alive(b)&&distance(a,b)<r);}
-  home(a){return this.berths[a.s].reduce((b,n)=>!b||distance(a,n)<distance(a,b)?n:b,null);}
+  home(a){if(this.sim.layout.harbor[a.s].shipBerth)return this.berths[a.s][a.type==='fishing'?0:1]||this.berths[a.s][0];return this.berths[a.s].reduce((b,n)=>!b||distance(a,n)<distance(a,b)?n:b,null);}
   deliver(a){
     const S=this.sim.sides[a.s],L=this.ledger[a.s]; if(!this.yard(a.s)||(a.type==='fishing'&&!this.dock(a.s)))return;
     if(a.fish){const rate=this.sim.finished?.(a.s,'fishery')?5:4,food=a.fish*rate;S.grain+=food;L.fish+=a.fish;L.food+=food;a.fish=0;}
@@ -221,7 +229,7 @@ export class Naval {
     for(const s of [0,1]){
       const q=this.queue[s];if(q.length&&this.yard(s)){
         q[0].left-=dt*(1+.1*Math.min(5,this.sim.upLevel?.(s,'shipyard')||0));
-        if(q[0].left<=0){const b=this.berths[s].find(n=>!this.ships.some(a=>alive(a)&&distance(a,n)<.9));if(b)this.launch(s,q.shift().type,b);}
+        if(q[0].left<=0){const wanted=this.berths[s][q[0].type==='fishing'?0:1],b=[wanted,...this.berths[s]].find(n=>n&&this.pass(n.x,n.y,s)&&!this.ships.some(a=>alive(a)&&distance(a,n)<.9));if(b)this.launch(s,q.shift().type,b);}
       }
     }
     for(const a of this.ships){
