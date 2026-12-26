@@ -1,6 +1,6 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
-import { Sim as GameSim, WEAR, PAVE, SOLDIERS, MINING, TOWN_LOTS, DEFEND, WATCH, DUEL_RITUAL } from '../src/sim.js';
+import { Sim as GameSim, WEAR, PAVE, SOLDIERS, MINING, FOOD_STORE, TOWN_LOTS, DEFEND, WATCH, DUEL_RITUAL } from '../src/sim.js';
 class Sim extends GameSim { constructor(opts={}) { super({startingHeroes:false,startingTowers:false,...opts}); } }
 const Sim0=Sim;
 // Place real spectators in the combat-rule fixtures where only the heroes were previously present.
@@ -729,24 +729,48 @@ const tests = {
     S.stone=PAVE.stone;g.assignPaver(S,ws,blds,null);assert.ok(ws.some(w=>w.state==='pave'),'stone in the keep: a crew again');
     for(let t=0;t<60*20&&!g.street[tile];t++){g.step();g.events.length=0;}assert.equal(g.street[tile],1);assert.equal(S.stone,0);
   },
-  'worker allocation: gold and wood first; gems and stone only from spare hands as needed, never fewer than two on gold and wood, and handed back'(){
+  'worker allocation: gold and wood first, regular farm harvest and mineral reserves, never fewer than two core gatherers, and handed back'(){
     const g=new Sim({seed:3});g.waveAt=1e9;const S=g.sides[0];
     g.runTown(S);const realNeed=g.gemNeed(S);assert.ok(Number.isFinite(realNeed)&&realNeed>=0);
     g.gemNeed=X=>(X.wants&&X.wants.gems)||0; // the allocation alone: what the town waits on is given here
     const ws=()=>g.units.filter(u=>u.s===0&&u.type==='worker'),kinds=()=>ws().filter(w=>w.state==='gather').map(w=>w.kind);
-    assert.ok(kinds().every(k=>k==='gold'||k==='wood'),'a young town starts on gold and wood: '+kinds());
-    const set=(n,o)=>{const all=ws();while(all.length<n){g.spawn(0,'worker',S.keep);all.splice(0,all.length,...ws());}all.forEach((w,i)=>{Object.assign(w,{state:i<n?'gather':'build',kind:i%2?'wood':'gold',carry:0});});Object.assign(S,o);g.assignMiners(S,ws());const k=kinds();return {gems:k.filter(x=>x==='gems').length,stone:k.filter(x=>x==='stone').length,core:k.filter(x=>x==='gold'||x==='wood').length};};
-    let c=set(3,{gems:0,wants:{gems:3},stone:50,paveQ:[]});assert.deepEqual(c,{gems:1,stone:0,core:2},'urgent gems, but two stay on gold and wood');
-    c=set(2,{gems:0,wants:{gems:3},stone:0,paveQ:[1,2,3,4,5,6,7,8]});assert.deepEqual(c,{gems:0,stone:0,core:2},'no specialist from the last two hands');
-    c=set(8,{gems:0,wants:{gems:3},stone:0,paveQ:[1,2,3,4,5,6,7,8]});assert.deepEqual(c,{gems:2,stone:2,core:4},'a short town with streets waiting');
-    c=set(5,{gems:50,wants:null,stone:3,paveQ:[1]});assert.deepEqual(c,{gems:0,stone:1,core:4},'a quarryman while the street waits on stone');
-    c=set(5,{gems:50,wants:null,stone:3,paveQ:[]});assert.deepEqual(c,{gems:0,stone:0,core:5},'no street, no quarrying');
-    c=set(6,{gems:2,wants:null,stone:100,paveQ:[]});assert.deepEqual(c,{gems:1,stone:0,core:5},'a spare hand on gems while the stock is low');
+    assert.ok(kinds().includes('gold')&&kinds().includes('wood')&&kinds().includes('grain'),'a young town keeps core gatherers and harvests food: '+kinds());
+    const set=(n,o)=>{const all=ws();while(all.length<n){g.spawn(0,'worker',S.keep);all.splice(0,all.length,...ws());}all.forEach((w,i)=>{Object.assign(w,{state:i<n?'gather':'build',kind:i%2?'wood':'gold',carry:0});});Object.assign(S,o);g.assignMiners(S,ws());const k=kinds();return {grain:k.filter(x=>x==='grain').length,gems:k.filter(x=>x==='gems').length,stone:k.filter(x=>x==='stone').length,core:k.filter(x=>x==='gold'||x==='wood').length};};
+    let c=set(3,{gems:0,wants:{gems:3},stone:50,paveQ:[]});assert.deepEqual(c,{grain:0,gems:1,stone:0,core:2},'urgent gems, but two stay on gold and wood');
+    c=set(2,{gems:0,wants:{gems:3},stone:0,paveQ:[1,2,3,4,5,6,7,8]});assert.deepEqual(c,{grain:0,gems:0,stone:0,core:2},'no specialist from the last two hands');
+    c=set(8,{gems:0,wants:{gems:3},stone:0,paveQ:[1,2,3,4,5,6,7,8]});assert.deepEqual(c,{grain:1,gems:2,stone:2,core:3},'a short town with streets waiting');
+    c=set(5,{gems:50,wants:null,stone:3,paveQ:[1]});assert.deepEqual(c,{grain:1,gems:0,stone:1,core:3},'a quarryman while the street waits on stone');
+    c=set(5,{gems:50,wants:null,stone:3,paveQ:[]});assert.deepEqual(c,{grain:1,gems:0,stone:0,core:4},'no street, no quarrying');
+    c=set(6,{gems:50,wants:null,stone:24,paveQ:[]});assert.deepEqual(c,{grain:1,gems:0,stone:1,core:4},'a spare hand maintains the stone reserve even without a street order');
+    c=set(6,{gems:2,wants:null,stone:100,paveQ:[]});assert.deepEqual(c,{grain:1,gems:1,stone:0,core:4},'a spare hand on gems while the stock is low');
     // Handed back once the need has passed, and kept until then.
     set(6,{gems:50,wants:null,stone:3,paveQ:[1]});const q=ws().find(w=>w.kind==='stone');assert.ok(q);
     S.stone=20;g.assignMiners(S,ws());assert.equal(q.kind,'stone','kept until there is plenty');
     S.stone=MINING.stonePlenty;g.assignMiners(S,ws());assert.ok(['gold','wood'].includes(q.kind),'back to gold or wood');
     S.paveQ=[];
+  },
+  'stored food rots only above its protected reserve; farm harvest is grown, carried and delivered, never duplicated'(){
+    const g=new Sim({seed:7}),S=g.sides[0],D=FOOD_STORE;
+    S.grain=D.reserve-2;g.spoilFood(S,99);assert.equal(S.grain,D.reserve-2);assert.equal(S.econ.spoiled,0);
+    S.grain=D.reserve+100;g.time=20;g.spoilFood(S,20);
+    assert.ok(Math.abs(S.grain-(D.reserve+100*Math.exp(-20*D.decay)))<1e-9);
+    assert.ok(Math.abs(S.grain+S.econ.spoiled-D.reserve-100)<1e-9);
+    assert.equal(g.events.filter(e=>e.type==='foodSpoiled').length,1);
+    g.spoilFood(S,1e4);assert.equal(S.grain,D.reserve);
+    const farm=g.buildings.find(b=>b.s===0&&b.type==='farm'),u=g.units.find(u=>u.s===0&&u.type==='worker');
+    const check=()=>{const stock=g.buildings.filter(b=>b.s===0&&b.type==='farm').reduce((n,b)=>n+(b.harvest||0),0),carry=g.units.filter(u=>u.s===0&&u.carryKind==='grain').reduce((n,u)=>n+u.carry,0);
+      assert.ok(Math.abs(S.econ.grown-S.econ.subsistence-S.econ.harvestDelivered-S.econ.harvestLost-stock-carry)<1e-6,'farm growth conservation');};
+    g.farmProduce(S,50);check();assert.ok(farm.harvest>=D.ready&&farm.harvest<=D.stock);
+    u.kind='grain';u.state='gather';S.keep.hp=S.keep.max;
+    const l0=S.grain;let load=-1;
+    for(let i=0;i<1600&&!u.carry;i++){g.time+=.05;g.stepWorker(u,.05);check();}
+    assert.ok(u.carry>0);assert.equal(u.carryKind,'grain');assert.equal(S.grain,l0,'no food until delivery');
+    load=u.carry;
+    for(let i=0;i<1600&&u.carry;i++){g.time+=.05;g.stepWorker(u,.05);check();}
+    assert.equal(u.carry,0);assert.ok(Math.abs(S.grain-l0-load)<1e-9);assert.equal(S.econ.harvestDelivered,load);
+    assert.ok(g.events.some(e=>e.type==='gatherDelivery'&&e.kind==='grain'&&e.amount===load&&g.dist({...e,r:u.r},S.keep)<=.35),'physical delivery at keep');
+    farm.hp=0;g.reap();check();assert.equal(g.buildings.includes(farm),false);
+    const before=S.grain;g.farmProduce(S,30);assert.equal(S.grain,before,'destroyed farm cannot supply food');
   },
   'mining in a full battle: stone rises only on a real stone delivery at the keep and falls only by a laid tile; never negative; the workforce cap holds'(){
     const g=new Sim({seed:6});let hauls=[0,0],gemHauls=0;
@@ -1758,7 +1782,7 @@ const tests = {
     };
     for(let i=0;i<Math.ceil(200*W/64)*20&&!(L[0].cooked>=12&&L[1].cooked>=8&&phases[0].size===3);i++){
       useFood(g);
-      const before={prey:w.prey.map(a=>a),grain:g.sides.map(S=>S.grain),wood:g.sides.map(S=>S.wood),cooked:L.map(l=>l.cooked),fish:g.sides.map(S=>S.econ.fishFood),killed:L.map(l=>l.killed),spits:w.spits.length,farms:g.sides.map(S=>g.buildings.filter(b=>b.s===S.s&&b.type==='farm'&&b.done&&b.hp>0).length*(g.active(S.s,'t1')?FARM_YIELD.mill:FARM_YIELD.base)*.05)};
+      const before={prey:w.prey.map(a=>a),grain:g.sides.map(S=>S.grain),wood:g.sides.map(S=>S.wood),cooked:L.map(l=>l.cooked),fish:g.sides.map(S=>S.econ.fishFood),harvest:g.sides.map(S=>S.econ.harvestDelivered),killed:L.map(l=>l.killed),spits:w.spits.length,farms:g.sides.map(S=>g.buildings.filter(b=>b.s===S.s&&b.type==='farm'&&b.done&&b.hp>0).length*(g.active(S.s,'t1')?FARM_YIELD.mill:FARM_YIELD.base)*.05)};
       g.step();g.events.length=0;
       for(const S of g.sides){const s=S.s,l=L[s];
         // No lodge, no hunt: until a researched, paid-for lodge stands finished nobody stalks, shoots, butchers or cooks.
@@ -1768,7 +1792,7 @@ const tests = {
         assert.ok(Math.abs(l.killed-(meat(s)+l.cooked+l.lost))<1e-6,`side ${s} meat does not add up: ${JSON.stringify(l)} vs ${meat(s)}`);
         assert.ok(l.cooked<=l.delivered+1e-9&&l.delivered<=l.butchered+1e-9&&l.butchered<=l.killed+1e-9);
         // Food only ever rises by what the farms grew, cooked meat and actual fish landed this tick.
-        assert.ok(S.grain-before.grain[s]<=before.farms[s]+(l.cooked-before.cooked[s])+(S.econ.fishFood-before.fish[s])+1e-9,'food from nowhere');
+        assert.ok(S.grain-before.grain[s]<=before.farms[s]+(l.cooked-before.cooked[s])+(S.econ.fishFood-before.fish[s])+(S.econ.harvestDelivered-before.harvest[s])+1e-9,'food from nowhere');
         assert.ok(l.cooked-before.cooked[s]<=SPIT.rate*.05*SPIT.max+1e-9,'meat cooked faster than a fire cooks');
         if(l.killed>before.killed[s]){const dead=before.prey.filter(a=>!w.prey.includes(a));assert.equal(dead.length,1);assert.equal(l.killed-before.killed[s],WILD[dead[0].kind].meat);assert.equal(dead[0].bank,s,'poached across the river');assert.ok(dead[0].age>=WILD[dead[0].kind].grow,'shot a fawn');
           const k=w.carcasses.find(k=>k.x===dead[0].x&&k.y===dead[0].y);assert.ok(k&&k.meat===WILD[dead[0].kind].meat,'the carcass is not where the animal fell');}
@@ -1896,7 +1920,7 @@ const tests = {
     const quiet=(g,why)=>{const l=g.wild.ledger[0];assert.equal(hunters(g).length,0,why);assert.equal(l.killed,0,why);assert.equal(g.wild.spits.filter(p=>p.s===0).length,0,why);assert.equal(g.wild.arrows.filter(a=>a.s===0).length,0,why);};
     // 1. No lodge at all, then only a building site: nobody goes, nothing dies, no fire is lit, no food appears.
     let g=town(),S=g.sides[0],w=g.wild,L=w.ledger[0];const n0=w.prey.filter(a=>a.bank===0).length;
-    for(let i=0;i<40*20;i++){S.grain=0;g.step();g.events.length=0;quiet(g,'hunting with no lodge');assert.ok(S.grain<=FARM_YIELD.mill*.05*g.buildings.filter(b=>b.s===0&&b.type==='farm'&&b.done).length+1e-9,'food from nowhere');}
+    for(let i=0;i<40*20;i++){const harvested=S.econ.harvestDelivered;S.grain=0;g.step();g.events.length=0;quiet(g,'hunting with no lodge');assert.ok(S.grain<=FARM_YIELD.mill*.05*g.buildings.filter(b=>b.s===0&&b.type==='farm'&&b.done).length+(S.econ.harvestDelivered-harvested)+1e-9,'food from nowhere');}
     assert.equal(w.prey.filter(a=>a.bank===0&&a.age>=0).length>=n0,true,'game died with no lodge');
     // The lodge is real: researched for its price, then paid for and built over time by workers.
     S.gold=500;S.wood=300;S.gems=5;S.grain=TECH.l1.cost.grain;const g0=S.gold;assert.ok(g.buyTech(0,'l1'));assert.equal(S.grain,0,'research costs food too');assert.equal(g0-S.gold,TECH.l1.cost.gold);assert.equal(g.hasLodge(0),false);
@@ -1919,9 +1943,9 @@ const tests = {
     const carrier=hunters(g).find(u=>u.meat>0),load=carrier.meat,left=w.carcasses.find(k=>k.s===0).meat,killed=L.killed,but=L.butchered,del=L.delivered,alive=w.prey.length;
     lodge.hp=0;g.reap();assert.equal(g.hasLodge(0),false);
     // Hold rebuilding funds until the carrier returns, so even a long rural route finishes during the outage.
-    let fundRebuild=false,again=null,repaid=null;const ruin=(secs,until,each)=>{for(let i=0;i<secs*20;i++){const gold=S.gold,wood=S.wood,had=g.standing(0,'lodge'),f=S.grain,c=L.cooked;S.grain=Math.min(S.grain,5);S.gold=fundRebuild?Math.max(S.gold,200):0;S.wood=Math.max(S.wood,150);const paidFrom=[S.gold,S.wood];g.step();g.events.length=0;adds(g);
+    let fundRebuild=false,again=null,repaid=null;const ruin=(secs,until,each)=>{for(let i=0;i<secs*20;i++){const gold=S.gold,wood=S.wood,had=g.standing(0,'lodge'),f=S.grain,c=L.cooked,harvested=S.econ.harvestDelivered;S.grain=Math.min(S.grain,5);S.gold=fundRebuild?Math.max(S.gold,200):0;S.wood=Math.max(S.wood,150);const paidFrom=[S.gold,S.wood];g.step();g.events.length=0;adds(g);
       if(!had&&g.standing(0,'lodge')){assert.equal(again,null,'two lodges');again=g.standing(0,'lodge');repaid=[paidFrom[0]-S.gold,paidFrom[1]-S.wood];assert.ok(!again.done&&again.progress===0);}
-      assert.ok(S.grain-Math.min(f,5)<=FARM_YIELD.mill*.05*5+(L.cooked-c)+1e-9,'food from nowhere');
+      assert.ok(S.grain-Math.min(f,5)<=FARM_YIELD.mill*.05*5+(L.cooked-c)+(S.econ.harvestDelivered-harvested)+1e-9,'food from nowhere');
       if(!g.hasLodge(0)){assert.ok(hunters(g).every(u=>u.hunt.phase==='haul'&&u.meat>0),'a hunt went on without a lodge');assert.equal(L.killed,killed,'killed without a lodge');assert.equal(L.butchered,but,'butchered without a lodge');assert.equal(w.arrows.filter(a=>a.s===0).length,0);}
       if(each)each();if(until&&until())return true;}return false;};
     let far=0,px=carrier.x,py=carrier.y;assert.ok(ruin(60,()=>carrier.meat===0,()=>{far=Math.max(far,Math.hypot(carrier.x-px,carrier.y-py));px=carrier.x;py=carrier.y;}),'the load never reached a spit');
