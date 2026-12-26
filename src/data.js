@@ -95,7 +95,8 @@ export const JOBS = {
   // enemy soldier deals `bolt` times its damage. Heroes and towers never use them.
   range: { tech: 'h4', wood: 2, make: 10, stock: 2, save: 5, bolt: 1.6 },
   // fishery: the fisher walks from the house to a dry shore cell on the town's own bank (never a bridge, never across
-  // the water), casts at a real fish (wildlife.js) swimming within `cast` cells on the near half of the river, and reels
+  // the water), casts a float (within `cast` of the shore, on the near half of the river) and hooks a real fish (wildlife.js)
+  // swimming within `cast` cells of that float on the near half, and reels
   // it in over `reel` seconds; that fish is gone from the river. No second bite for `bite` seconds. With `haul` fish in
   // the creel (one more per level of the house's upgrade), or after `patience` seconds without a bite holding at least
   // one, they carry them home: `food` each, credited once at the house. Anyone hostile within `fear` sends them running

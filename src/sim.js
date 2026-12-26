@@ -1298,10 +1298,12 @@ export class Sim {
       } else if (F.t > J.reel + 4) { F.fish = null; F.phase = 'wait'; F.next = this.time + J.bite; } // it threw the hook
       return;
     }
-    // wait: the line is in; a fish swimming near enough on this side bites once the last catch is far enough behind.
+    // wait: the line is in; a fish swimming near enough to the float on this side bites once the last catch is far enough
+    // behind. Reach is measured from the float (always on the near half, within `cast` of the shore spot), not from the
+    // fisher: a spot a little back from the bank would otherwise lie out of reach of every fish lane and catch nothing.
     if (u.cargo && (u.cargo.n >= this.fishHaul(u.s) || this.time - F.idle > J.patience)) { F.phase = 'back'; return; }
     if (this.time < F.next) return;
-    const f = wild.bite(u.x, u.y, u.s, J.cast);
+    const f = wild.bite(sp.hx, sp.hy, u.s, J.cast);
     if (f) { Object.assign(F, { fish: f, phase: 'reel', t: 0 }); wild.hook(f, u, sp.hx, sp.hy); u.swing = 0.35; this.emit('bite', { s: u.s, x: f.x, y: f.y }); }
   }
 

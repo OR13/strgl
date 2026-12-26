@@ -2175,7 +2175,7 @@ const tests = {
         const b = g.place(s, 'fishery', 0, true), sp = g.fishingSpot(b); assert.ok(b && sp, `a shore to fish from, seed ${seed} side ${s}`);
         const i = idx(sp.x | 0, sp.y | 0); assert.equal(bankOf(sp.x, sp.y), s, 'own bank'); assert.ok(g.open(sp.x | 0, sp.y | 0) && !g.map.bridge[i] && g.region()[i] === g.mainRegion, 'dry, walkable, joined to the roads');
         assert.ok(g.fieldTo(b, true)[i] < 1e9, 'walkable from the house'); assert.equal(g.map.cells[idx(sp.hx | 0, sp.hy | 0)], WATER, 'the float is in open water');
-        assert.ok((sp.hx - riverX(sp.hy)) * side < 0 && Math.hypot(sp.hx - sp.x, sp.hy - sp.y) < JOBS.fishery.cast, 'the line stays on the near half');
+        assert.ok((sp.hx - riverX(sp.hy)) * side > 0 && Math.hypot(sp.hx - sp.x, sp.hy - sp.y) < JOBS.fishery.cast, 'the line stays on the near half');
       }
     }
     assert.ok(sigs.size > 12, 'the plots vary with the seed and the town');
@@ -2190,7 +2190,7 @@ const tests = {
       for (let i = 0; i < 20 * 300 && S.econ.landed < 2 * J.haul; i++) {
         g.step(dt); g.events.length = 0;
         const c = idx(u.x | 0, u.y | 0); assert.notEqual(g.map.cells[c], WATER, 'never in the water'); assert.equal(bankOf(u.x, u.y), s, 'never across the river');
-        const F = u.fishing; if (F && F.phase === 'reel' && F.fish) { if (F.fish !== wasHook) reels++; wasHook = F.fish; assert.ok((F.fish.x - riverX(F.fish.y)) * (s ? 1 : -1) <= 0.05, 'hooked on the near half'); assert.ok(Math.hypot(F.spot.x - u.x, F.spot.y - u.y) < 0.3, 'reeling from the shore spot'); seen.add(F.fish); } else wasHook = null;
+        const F = u.fishing; if (F && F.phase === 'reel' && F.fish) { if (F.fish !== wasHook) reels++; wasHook = F.fish; assert.ok((F.fish.x - riverX(F.fish.y)) * (s ? 1 : -1) >= -0.05, 'hooked on the near half'); assert.ok(Math.hypot(F.spot.x - u.x, F.spot.y - u.y) < 0.3, 'reeling from the shore spot'); seen.add(F.fish); } else wasHook = null;
         maxLoad = Math.max(maxLoad, u.cargo ? u.cargo.n : 0);
         assert.equal(w.fish.length + w.fishDue.length, WILD.fish, 'every fish in the river or owed back'); assert.ok(w.fish.length <= WILD.fish);
         assert.equal(S.econ.caught, S.econ.landed + (u.cargo ? u.cargo.n : 0) + S.econ.fishLost, 'every fish accounted for');
@@ -2207,19 +2207,32 @@ const tests = {
     const b = g.place(s, 'fishery', 0, true), all = () => g.units.filter(a => a.s === s && a.type === 'worker' && a.hp > 0);
     for (let i = 0; i < 4; i++) g.spawn(s, 'worker', S.keep);
     g.assignJobs(S, all()); const u = g.staff(b); assert.ok(u);
-    for (let i = 0; i < 20 * 300 && !(u.fishing && u.fishing.phase === 'reel' && u.cargo); i++) { g.step(dt); g.events.length = 0; }
-    assert.equal(u.fishing.phase, 'reel', 'a second fish on the line'); const f = u.fishing.fish, n = u.cargo.n;
+    // Fixture: once the bite cooldown is over, the nearest free fish of the real river (one of WILD.fish, never a new one)
+    // is moved to the float, so the next bite comes on cue. It is still hooked, reeled and landed by the sim itself.
+    const lure = a => {
+      const F = a.fishing; if (!F || F.phase !== 'wait' || g.time < F.next) return; const sp = F.spot, d = f => Math.hypot(f.x - sp.hx, f.y - sp.hy);
+      const f = w.fish.filter(f => !f.hook && !f.jump).sort((p, q) => d(p) - d(q) || p.id - q.id)[0]; if (!f || d(f) < 0.5) return;
+      f.y = f.py = sp.hy; f.off = sp.hx - riverX(sp.hy); f.x = f.px = sp.hx;
+    };
+    const tick = (a = null) => { if (a) lure(a); g.step(dt); g.events.length = 0; assert.equal(w.fish.length + w.fishDue.length, WILD.fish, 'no fish made or lost'); };
+    for (let i = 0; i < 20 * 300 && !(u.cargo && u.fishing.phase === 'wait'); i++) tick(); // the first catch, from the river as it is
+    assert.ok(u.cargo && u.cargo.n === 1 && S.econ.caught === 1 && S.econ.landed === 0, 'a first fish caught unaided');
+    for (let i = 0; i < 20 * 60 && !(u.fishing.phase === 'reel' && u.cargo); i++) tick(u);
+    assert.equal(u.fishing.phase, 'reel', 'a second fish on the line'); const f = u.fishing.fish, n = u.cargo.n; assert.equal(n, 1); assert.ok(w.fish.includes(f) && f.hook && f.hook.u === u);
     const bar = g.place(1, 'barracks', 0, true), foe = g.spawn(1, 'melee', bar); Object.assign(foe, { x: u.x + 2, y: u.y, px: u.x + 2, py: u.y, state: 'guard' }); foe.cd = 1e9;
     for (let i = 0; i < 6; i++) { g.step(dt); g.events.length = 0; }
     assert.equal(u.fishing.phase, 'flee'); assert.equal(f.hook, null, 'the hooked fish swims free'); assert.ok(w.fish.includes(f));
     g.units = g.units.filter(a => a !== foe);
     for (let i = 0; i < 20 * 120 && S.econ.landed < n; i++) { g.step(dt); g.events.length = 0; }
     assert.equal(S.econ.landed, n, 'what was in the creel is delivered at the house, once'); assert.equal(S.econ.fishFood, n * JOBS.fishery.food);
-    for (let i = 0; i < 20 * 300 && !(u.cargo && u.fishing.phase === 'wait'); i++) { g.step(dt); g.events.length = 0; }
+    assert.equal(S.econ.caught, n, 'the fish that swam free was never counted'); assert.equal(u.cargo, null);
+    for (let i = 0; i < 20 * 120 && !(u.cargo && u.fishing.phase === 'wait'); i++) tick(u);
+    assert.ok(u.cargo && u.fishing.phase === 'wait', 'back on the shore with a fresh catch'); assert.equal(S.econ.caught, S.econ.landed + u.cargo.n);
     const lost = u.cargo.n, food = S.econ.fishFood; u.hp = 0; g.reap();
     assert.equal(S.econ.fishLost, lost, 'the creel is lost with its fisher'); assert.equal(S.econ.fishFood, food, 'and no food credited for it');
+    assert.equal(S.econ.caught, S.econ.landed + S.econ.fishLost, 'every fish accounted for');
     assert.equal(g.staff(b), null); g.assignJobs(S, all()); const v = g.staff(b); assert.ok(v && v !== u, 'a new fisher takes the post');
-    for (let i = 0; i < 20 * 300 && !(v.fishing && v.fishing.phase === 'reel'); i++) { g.step(dt); g.events.length = 0; }
+    for (let i = 0; i < 20 * 120 && !(v.fishing && v.fishing.phase === 'reel'); i++) tick(v);
     assert.equal(v.fishing.phase, 'reel'); const h = v.fishing.fish; g.release(v); g.step(dt);
     assert.equal(h.hook, null, 'called away: the line goes slack'); assert.equal(v.fishing, null); assert.equal(v.job, null);
     b.hp = 0; g.reap(); assert.equal(g.jobOpen(b), false, 'a fallen house closes the post');
