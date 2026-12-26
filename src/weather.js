@@ -165,7 +165,7 @@ void main() {
   vec4 rv = texelFetch(uRiver, ivec2(int(clamp(floor((c.y - uRiverZ.x) / uRiverZ.y * 64.0), 0.0, 63.0)), 0), 0);
   float d = abs(c.x - (uRiverX.x + (rv.r * 65280.0 + rv.g * 255.0) / 65535.0 * uRiverX.y));
   float water = step(d, uHalf - 0.2), show = step(hash(n + 2.11), uRain * 0.9) * max(water, step(uHalf + 0.55, d));
-  vec3 center = vec3(c.x, mix(0.07, -0.28 + uSwell * 0.03, water), c.y), h = 4.5 * uTexel;
+  vec3 center = vec3(c.x, mix(0.07, -0.28 + uSwell * 0.03, water), c.y); float h = 4.5 * uTexel;
   vec3 pos = center + vec3(position.x * h, 0.0, position.y * h / uPitch);
   gl_Position = projectionMatrix * viewMatrix * vec4(mix(center, pos, show), 1.0);
   vPx = position.xy * 4.5; vK = age; vWater = water;
