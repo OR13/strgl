@@ -2,6 +2,7 @@
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
 import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
+import { drawCoastalWildlife } from './coastal-view.js';
 import { drawWildlife, wildEvent } from './wildview.js';
 import { drawMountainGoats } from './mountain-goats.js';
 import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, ALPINE_LEVELS, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
@@ -1452,6 +1453,7 @@ export class View {
     if (sim.wild) {
       drawWildlife(this, sim.wild, p, alpha, dt, t, lamps);
       drawMountainGoats(p, sim.wild.mountainGoats, alpha, (x,z) => groundY(sim.map.terrain,x,z));
+      drawCoastalWildlife(p,sim.wild.coastal,alpha,dt,t,(x,z)=>groundY(sim.map.terrain,x,z),-.3+(this.water?.position.y||0));
     }
     // Naval hulls sail independently of land units and can be inspected in the extended coastal view.
     if(sim.naval){

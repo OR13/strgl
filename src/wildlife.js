@@ -1,6 +1,7 @@
 // Wildlife: deer (Good's bank), giant beetles (Evil's bank) and rabbits (both) that live in the woods, birds in the trees and fish in the river. Headless, like the
 // rest of the simulation. Everything here rolls its own dice (this.rand), reads the map through cell queries and
 // never touches a soldier, so the woods can be switched off (new Sim({ wildlife: false })) without changing a battle.
+import { CoastalWildlife } from './coastal-wildlife.js';
 import { MountainGoats } from './mountain-goats.js';
 import { W, H, WATER, TREE, ROCK, idx, inside, rng, riverX, bankHalf, isleHalf, ISLE, standEdge } from './map.js';
 
@@ -38,7 +39,7 @@ export class Wildlife {
     this.ledger = [0, 1].map(() => ({ killed: 0, butchered: 0, delivered: 0, cooked: 0, lost: 0, wood: 0 })); // where every scrap of meat went, per town
     this.cover = new Uint8Array(W * H); this.depth = new Uint8Array(W * H); this.meadow = new Uint8Array(W * H); this.trees = [[], []]; this.sites = [[], []];
     this.survey(); this.populate();
-    this.mountainGoats = new MountainGoats(sim.map, seed);
+    this.mountainGoats = new MountainGoats(sim.map, seed); this.coastal = new CoastalWildlife(sim,seed);
     this.islandRand = rng(seed * 197 + 9731); this.feasts = [null, null]; this.feastRetry = [0,0]; this.islandBirth = [0, 0];
     this.islandLedger = [0, 1].map(() => ({ killed: 0, butchered: 0, delivered: 0, cooked: 0, eaten: 0, lost: 0, wood: 0 }));
     this.populateIsland();
@@ -140,7 +141,7 @@ export class Wildlife {
   // ---------- one tick ----------
   step(dt) {
     this.tick++;
-    this.mountainGoats.step(dt);
+    this.mountainGoats.step(dt); this.coastal.step(dt);
     if (this.sim.version !== this.version) this.survey();
     for (const a of this.prey) this.stepPrey(a, dt);
     for (const b of this.birds) this.stepBird(b, dt);
