@@ -999,21 +999,31 @@ export function drawMine(p, m, s, t) {
   const g = Math.sin(t * 3 + s) > 0.6; p.box(-0.7, 0.75, 0.75, 0.26, 0.22, 0.2, '#e8a92c').box(0.75, 0.6, 0.72, 0.3, 0.24, 0.24, '#fcc84a').box(0.2, 1.3, 0.4, 0.24, 0.2, 0.24, '#e8a92c'); if (g) p.glow(0.75, 0.74, 0.8, 0.1, 0.1, 0.1, '#fff0a0');
 }
 
-// Height of the top of the tree drawTree makes from the same arguments: where a bird perches.
-// Perch follows the offset crown or a real branch rather than hovering over the old centre.
+// The rim and apex are shared by the cap model and its landing point.
+function fungalCrown(k, twist, side, blight) {
+  const form = (k * 97 | 0) % 3;
+  return {
+    form, x: side * (.14 + twist * .06),
+    rim: 1.13 + k * .36 + twist * .09,
+    rise: [.28, .59, .18][form] + k * .08,
+    width: [1.36, 1.01, 1.48][form] + twist * .09,
+    skin: blight < .68 ? '#707044' : ['#a45433', '#704458', '#707044'][form],
+  };
+}
+
 export function treePerch(k, blight, ry) {
   const s = .85 + k * .4, side = k % .22 < .11 ? -1 : 1, twist = Math.sin(ry * 2.17);
   let x, y, z;
   if (blight < .5) {
     if (k > .45) [x,y,z] = [side*.13+twist*.04, 2.1, -side*.04];
     else [x,y,z] = [side*.22, 1.72, side*.12];
-  } else if (k > .4) {
-    if (k > .72) [x,y,z] = [side*.18, 1.76, .02];
-    else [x,y,z] = [side*.18+side*.34*Math.sin(.65), 1.12+.34*Math.cos(.65), .34*Math.sin(twist*.2)*Math.cos(.65)];
-  } else [x,y,z] = [side*.12, 1.86, 0];
+  } else {
+    const cap = fungalCrown(k, twist, side, blight);
+    [x,y,z] = [cap.x, cap.rim + cap.rise, 0];
+  }
   return [s*(x*Math.cos(ry)+z*Math.sin(ry)), s*y, s*(-x*Math.sin(ry)+z*Math.cos(ry))];
 }
-// Trees blend from summer green to blasted snags as x crosses the river.
+// Trees blend from summer green to fungal woodland as x crosses the river.
 export function drawTree(p, x, z, ry, k, blight, y) {
   p.at(x, y, z, ry, 0.85 + k * 0.4);
   const side = k % 0.22 < 0.11 ? -1 : 1, twist = Math.sin(ry * 2.17);
@@ -1031,18 +1041,36 @@ export function drawTree(p, x, z, ry, k, blight, y) {
       p.put('blob', -side * 0.06, 0.95, 0, 1.02, 1.0, 1.08, c[0], twist * 0.06, side * 0.18, -side * 0.08)
         .put('blob', side * 0.22, 1.37, side * 0.12, 0.76, 0.7, 0.72, c[1], -twist * 0.12, -side * 0.22, side * 0.1);
     }
-  } else if (k > 0.4) {
-    // Crooked charcoal snags: each branch leaves the trunk at a different angle and depth.
-    p.box(0, 0.55, 0, 0.18, 1.1, 0.18, '#292329', twist * 0.08, 0, side * 0.1)
-      .box(side * 0.18, 1.12, 0, 0.11, 0.68, 0.11, '#30262b', twist * 0.2, 0, -side * 0.65)
-      .box(-side * 0.18, 0.98, 0.05, 0.09, 0.55, 0.09, '#3a2b30', -0.3, 0, side * 0.75)
-      .box(side * 0.05, 1.35, -0.08, 0.08, 0.56, 0.08, '#30262b', -0.4, 0, twist * 0.25);
-    if (k > 0.72) p.put('blob', side * 0.18, 1.62, 0.02, 0.6, 0.28, 0.48, ['#682632', '#762c39', '#57252e'][(k * 97 | 0) % 3], twist * 0.06, side * 0.2);
   } else {
-    // Burnt, irregular crimson conifers retain the old two-piece cost and overall mass.
-    p.box(0, 0.28, 0, 0.16, 0.56, 0.16, '#272126', 0, 0, side * 0.07)
-      .put('cone', -side * 0.06, 0.79, 0, 0.88, 0.82, 0.94, ['#38262d', '#412831', '#35262c'][(k * 97 | 0) % 3], 0, side * 0.16)
-      .put('cone', side * 0.12, 1.41, 0, 0.58, 0.9, 0.62, ['#773044', '#68283a', '#823442'][(k * 97 | 0) % 3], 0, -side * 0.2);
+    const cap = fungalCrown(k, twist, side, blight);
+    const depth = cap.width * (.82 + .08 * twist), flesh = '#ad8968';
+    // Two overlapping lengths of fibre turn at the knee below the fluted skirt.
+    const knee = -side * .09, joint = cap.rim * .48;
+    p.put('drum', knee / 2, joint / 2, 0, .24, joint + .05, .21, '#63504a', 0, 0, -Math.atan2(knee, joint))
+      .put('drum', (knee + cap.x) / 2, (joint + cap.rim) / 2, 0, .18,
+        Math.hypot(cap.x - knee, cap.rim - joint) + .05, .16, '#957761', 0, 0, -Math.atan2(cap.x - knee, cap.rim - joint));
+
+    // Exposed ochre folds run downhill from the thin lip to the cap attachment.
+    p.put('cone', cap.x, cap.rim - .105, 0, cap.width, .21, depth, flesh, Math.PI, Math.PI)
+      .put('cone', cap.x, cap.rim + cap.rise / 2, 0, cap.width, cap.rise, depth, cap.skin);
+    for (let i = 0; i < 4; i++) {
+      const angle = (i * 2) * Math.PI * 2 / 7;
+      const dx = Math.sin(angle) * cap.width * .48, dz = Math.cos(angle) * depth * .48;
+      p.box(cap.x + dx * .52, cap.rim - .108, dz * .52, .035, .034,
+        Math.hypot(dx, dz, .21) * .91, '#79594d', -Math.atan2(.21, Math.hypot(dx, dz)), Math.atan2(dx, dz));
+    }
+    // Concentric weathering on the rust parasol and the steep plum bell.
+    if (cap.form !== 2) {
+      p.put('drum', cap.x, cap.rim + cap.rise * .43, 0, cap.width * .62, cap.rise * .10, depth * .62,
+        cap.form === 1 ? '#805267' : '#b77042');
+    } else {
+      // Brackets grow directly from the concave side of the stalk.
+      for (let i = 0; i < 2; i++) {
+        const bx = knee - side * (.1 + i * .048), by = joint - .21 + i * .31;
+        p.put('blob', bx, by, .05, .39 + i * .09, .11, .32, flesh)
+          .put('blob', bx, by + .044, .05, .41 + i * .10, .14, .34, '#79563f');
+      }
+    }
   }
 }
 export { TEAM, GOOD };
