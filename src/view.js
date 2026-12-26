@@ -101,7 +101,8 @@ export function groundY(T, x, z) {
   const d = shoreDist(x, z), carve = -0.9 * (1 - smooth(-0.7, 0.35, d)), sea = -T.seaDepth(x, z);
   const arena = 0.14 * smooth(0, 0.5, ISLE.len + 0.25 - Math.hypot(x - ISLE.x, z - ISLE.y));
   const tarnLift = alpineWaterLevel(z)*(1-smooth(2.5,12,d));
-  return Math.min(carve, sea) + T.mountain(x, z) + arena + tarnLift;
+  const mountain=T.mountain(x,z);
+  return Math.min(carve, sea) + mountain + (T.erosionRelief?.(x,z,mountain)||0) + arena + tarnLift;
 }
 // Where the river reaches the open sea, down its middle.
 function mouthZ(T) { let z = H - 12; for (let k = 0; k < 40 && z < H + 20; k++) { if (z > T.shoreY(riverX(z)) - 0.5) break; z += 0.5; } return z; }
@@ -1824,7 +1825,7 @@ export class View {
         if(k%4===0){const h=.42+dice()*.3;p.box(0,h*.5,0,.09,h,.10,'#514039',.16);if(k%8===0)p.glow(0,h+.08,0,.09,.15,.09,'#e98743');}
       }
     }
-    dress(p, map, { plotMask: () => reserved });
+    dress(p, map, { plotMask: () => reserved }, (x,z)=>groundY(map.terrain,x,z));
     // Large, seed-specific moraine boulders and rooted alpine groves frame the moving water.
     const gorge=gorgeDressing(map);
     for(const b of gorge.rocks)drawGorgeBoulder(p,b);

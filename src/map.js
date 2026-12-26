@@ -301,6 +301,23 @@ export function makeTerrain(seed) {
     for (const [fx, fz, fr] of T.flats) h *= smooth(fr, fr + 1.6, Math.hypot(x - fx, z - fz));
     return h;
   };
+  // Render-only bedrock erosion. The underlying logical mountain remains unchanged: mine openings,
+  // roads, harbours and settlement footprints are untouched. Ribs descend the northern face and
+  // turn toward the coast along the outer flank; their unequal spacing avoids a uniform corrugation.
+  T.erosionRelief = (x,z,h=T.mountain(x,z)) => {
+    if(h<=1.45)return 0;
+    const edge=Math.min(x,W-x),northDepth=ridge(x)-z,flank=T.flank(x,z);
+    const side=smooth(.25,2.5,flank-Math.max(0,northDepth)*1.15);
+    const across=x*(1-side)+z*side,down=z*(1-side)+edge*side;
+    const warped=across+.72*Math.sin(down*.28+p[3])+.28*Math.sin(down*.65+p[7]);
+    const fold=Math.sin(warped*1.25+.42*Math.sin(warped*.37+p[4])+p[8]);
+    const gullies=Math.pow(.5+.5*Math.sin(warped*2.1+Math.sin(down*.35+p[6])*.66),3);
+    const strata=Math.sin(down*1.65+warped*.28+.55*Math.sin(warped*.74+p[2]));
+    const lithology=.67+.33*Math.sin(across*.20+down*.12+p[9])**2;
+    const inland=smooth(2.0,5.0,shoreY(x)-z)*smooth(2.1,5.1,riverDist(x,z));
+    const envelope=smooth(1.45,3.1,h)*(1-.36*smooth(10,17,h))*inland*lithology;
+    return envelope*(.40*fold-.38*gullies+.12*strata);
+  };
   T.rockSea=(x,z)=>z>shoreY(x)&&(T.coastalRelief(x,z)>T.seaDepth(x,z)-.05||
     // A navigation cell is also blocked if it contains the emerged stack's summit, even if its centre
     // lies just below the water. Ships must not clip the edge of a narrow rock.

@@ -13,7 +13,7 @@ const ROCK = ['#8f897b', '#77716a', '#9c968a', '#6d6759'];
 const ROCK_E = ['#6e655b', '#5c544c', '#7d7266', '#665e52'];
 const STUB = '#3b2f2c', SCRUB = '#4a3c38';
 
-export function dress(p, map, sim) {
+export function dress(p, map, sim, ground = () => 0) {
   const { cells, seed } = map, r = rng(seed + 913), T = map.terrain;
   // ---- exclusion masks ----
   // block: all dress (plots +1, mine, camps and their trails). Tuft/moss reach is ~0.34
@@ -39,8 +39,11 @@ export function dress(p, map, sim) {
       if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) mark(nx, ny);
       clearRock(nx, ny);
     }
-  for (const MINE of map.layout.mine) for (let y = MINE[1] - 2; y <= MINE[1] + 3; y++) for (let x = MINE[0] - 2; x <= MINE[0] + 3; x++) clearRock(x, y);
-  for (const MINE of map.layout.mine) for (let y = MINE[1] - 1; y <= MINE[1] + 2; y++) for (let x = MINE[0] - 1; x <= MINE[0] + 2; x++) mark(x, y);
+  for (const MINE of [...map.layout.mine,...map.layout.gemMine,...map.layout.stoneMine]) for (let y = MINE[1] - 2; y <= MINE[1] + 3; y++) for (let x = MINE[0] - 2; x <= MINE[0] + 3; x++) clearRock(x, y);
+  for (const MINE of [...map.layout.mine,...map.layout.gemMine,...map.layout.stoneMine]) for (let y = MINE[1] - 1; y <= MINE[1] + 2; y++) for (let x = MINE[0] - 1; x <= MINE[0] + 2; x++) mark(x, y);
+  // Larger dress follows the natural meadow margins, not the actual ore and rural hauling lanes.
+  const rural=new Set([...(map.layout.mineTracks||[]).flat(),...(map.layout.forestryTracks||[]).flat(),...(map.layout.millTracks||[]).flat(),...(map.layout.harbor||[]).flatMap(h=>[...h.track,...(h.boardwalk||[])])]);
+  for(const i of rural)for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)clearRock(i%W+dx,(i/W|0)+dy);
   // Open fields retain fine grass/scrub detail but no decorative rock piles or remains where animals walk.
   const grazing=new Set((map.layout.farmPastures||[]).flat(2));
   for(const i of grazing)for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++)clearRock(i%W+dx,(i/W|0)+dy);
@@ -56,16 +59,20 @@ export function dress(p, map, sim) {
       for (const x of [(c.x | 0) - 1, c.x | 0, (c.x | 0) + 1]) { mark(x, y); mark(W - 1 - x, y); clearRock(x, y); clearRock(W - 1 - x, y); }
   }
   // ---- placement ----
-  // Rocks: 3-5 angular boxes half-sunk in a ~1.2 spread, kept >=2 cells from any plot
-  // and >=1.5 beyond the water edge so nothing overhangs a reservation or the river.
-  const rocks = (cx, cy) => {
-    const evil = blightAt(cx, cy) > 0.5, cs = evil ? ROCK_E : ROCK;
-    const ox = cx + (r() - 0.5) * 0.36, oz = cy + (r() - 0.5) * 0.36, n = 3 + ((r() * 3) | 0);
-    for (let i = 0; i < n; i++) {
-      const w = 0.2 + r() * 0.26, h = 0.1 + r() * 0.16, d = 0.18 + r() * 0.24;
-      p.at(ox + (r() - 0.5) * 0.56, 0, oz + (r() - 0.5) * 0.56, r() * 6.28);
-      p.box(0, h / 2 - 0.05, 0, w, h, d, cs[(r() * cs.length) | 0], (r() - 0.5) * 0.22, 0, (r() - 0.5) * 0.22);
-      if (r() < 0.22) p.box(0, h * 0.8, 0, w * 0.55, h * 0.6, d * 0.55, cs[(r() * cs.length) | 0], 0, r() * 6.28, 0);
+  // Weathered stones are faceted, unevenly scaled bedrock fragments. Fine gravel rolls downslope
+  // from a larger half-buried clast; it never resembles a stack of tilted rectangular bricks.
+  const rocks = (cx, cy, talus=false) => {
+    const evil=blightAt(cx,cy)>.5,cs=evil?ROCK_E:ROCK;
+    const ox=cx+(r()-.5)*.36,oz=cy+(r()-.5)*.36,n=3+(r()*3|0);
+    const gx=ground(ox+.28,oz)-ground(ox-.28,oz),gz=ground(ox,oz+.28)-ground(ox,oz-.28);
+    const down=Math.atan2(-gz,-gx),angle=Math.hypot(gx,gz)>.035?down:r()*6.28;
+    for(let i=0;i<n;i++){
+      const reach=i===0?0:.12+r()*.34,a=angle+(r()-.5)*2.1;
+      const x=ox+Math.cos(a)*reach,z=oz+Math.sin(a)*reach;
+      const scale=i===0?1.15:.55+r()*.42,w=(.23+r()*.25)*scale,h=(.12+r()*.19)*scale,d=w*(.55+r()*.76);
+      p.at(x,ground(x,z),z,angle+(r()-.5)*1.4);
+      p.put('blob',0,h*.17-.025,0,w,h,d,cs[(r()*cs.length)|0],(r()-.5)*.28,0,(r()-.5)*.32);
+      if(i===0&&talus&&!evil&&r()<.65)p.put('blob',w*.10,h*.41,-d*.04,w*.55,h*.19,d*.52,MOSS[r()*MOSS.length|0],0,.7,.09);
     }
   };
   // ---- Evil remains ----
@@ -80,7 +87,7 @@ export function dress(p, map, sim) {
     p.box(x, y - 0.05 * s, z + 0.1 * s, 0.11 * s, 0.06 * s, 0.09 * s, c);
   };
   const fallen = (p, cx, cy, ry, s, q) => {
-    p.at(cx, 0.015, cy, ry, s);
+    p.at(cx, ground(cx,cy)+.015, cy, ry, s);
     const c1 = bcol(q), c2 = bcol(q);
     skull(p, 0, 0.11, 0.46, 1, c1); // head at the far end
     p.box(0, 0.05, 0.32, 0.16, 0.05, 0.05, c2); // collar
@@ -97,7 +104,7 @@ export function dress(p, map, sim) {
     p.box(0.1, 0.05, -0.56, 0.05, 0.04, 0.28, c2, 0, -0.22, 0);
   };
   const bonepile = (p, cx, cy, ry, s, q) => {
-    p.at(cx, 0.01, cy, ry, s);
+    p.at(cx, ground(cx,cy)+.01, cy, ry, s);
     for (let i = 0; i < 4; i++) { // scattered long bones
       const a = q() * 6.28;
       p.box((q() - 0.5) * 0.3, 0.03 + q() * 0.03, (q() - 0.5) * 0.3, 0.16 + q() * 0.24, 0.035, 0.04, bcol(q), 0, a, (q() - 0.5) * 0.3);
@@ -107,7 +114,7 @@ export function dress(p, map, sim) {
       p.box(-0.08 + i * 0.08, 0.09, -0.05, 0.04, 0.13, 0.04, bcol(q), 0, 0, 0.35 - i * 0.35);
   };
   const skullsite = (p, cx, cy, ry, s, q) => {
-    p.at(cx, 0.01, cy, ry, s);
+    p.at(cx, ground(cx,cy)+.01, cy, ry, s);
     skull(p, 0, 0.1, 0, 0.9, bcol(q));
     for (let i = 0; i < 2; i++) {
       const a = q() * 6.28;
@@ -117,7 +124,7 @@ export function dress(p, map, sim) {
   const rr = rng(seed + 2711), spots = [];
   for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
     const v = cells[idx(x, y)];
-    if (grazing.has(idx(x,y)) || block[idx(x, y)] || v === TREE || v === WATER || v === ROCK_CELL) continue;
+    if (grazing.has(idx(x,y)) || rural.has(idx(x,y)) || block[idx(x, y)] || v === TREE || v === WATER || v === ROCK_CELL) continue;
     const cx = x + 0.5, cy = y + 0.5;
     if (blightAt(cx, cy) <= 0.55) continue; // Evil ground only
     if (map.island?.[idx(x, y)] || (T && T.beach(cx, cy))) continue; // never on the island or the beach
@@ -150,7 +157,7 @@ export function dress(p, map, sim) {
     if (T && T.beach(cx, cy)) { // the beach: a rare shell, pebble or bleached drift branch, nothing green
       const q = r();
       if (q < 0.05 && !T.sea(cx, cy + 0.6)) {
-        p.at(cx + (r() - 0.5) * 0.5, 0, cy + (r() - 0.5) * 0.4, r() * 6.28);
+        const bx=cx+(r()-.5)*.5,bz=cy+(r()-.5)*.4;p.at(bx,ground(bx,bz),bz,r()*6.28);
         if (q < 0.02) p.box(0, 0.03, 0, 0.62 + r() * 0.5, 0.06, 0.07, '#b9ab90', 0, 0, 0.05).box(0.2, 0.04, 0.05, 0.22, 0.05, 0.05, '#a3957b', 0, 0.6, 0);
         else p.box(0, 0.03, 0, 0.12, 0.05, 0.1, q < 0.035 ? '#e8dccb' : '#8f897b');
       }
@@ -165,19 +172,21 @@ export function dress(p, map, sim) {
     if (map.layout.court.some(c => (cx - c.face) * c.dir >= 0 && (cx - c.face) * c.dir <= COURT.depth && Math.abs(cy - c.axis) <= COURT.half)) continue;
     const yard = Math.min(...map.layout.court.map(c => Math.hypot(cx - c.face, cy - c.axis)));
     if (yard < 4.4) continue; // muster yards
-    let adj = 0;
+    let adj = 0, rockAdj=0;
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
       const nx = x + dx, ny = y + dy;
-      if (nx >= 0 && ny >= 0 && nx < W && ny < H && cells[idx(nx, ny)] === TREE) adj++;
+      if(nx>=0&&ny>=0&&nx<W&&ny<H){if(cells[idx(nx,ny)]===TREE)adj++;if(cells[idx(nx,ny)]===ROCK_CELL)rockAdj++;}
     }
     const evil = blightAt(cx, cy) > 0.5, q = r();
-    if (q < 0.075 + (adj ? 0.045 : 0) + (evil ? 0.03 : 0)) { if (rockBlock[idx(x, y)] && sd >= 2 && lane >= 3 && yard >= 5.5) rocks(cx, cy); continue; }
+    const talus=rockAdj>0&&(!T||T.rockCapeStrength(cx,cy)<.15);
+    const scatter=.075+(adj?.045:0)+(evil?.03:0)+(talus?.13:0);
+    if(q<scatter){if(rockBlock[idx(x,y)]&&sd>=2&&lane>=3&&yard>=5.5)rocks(cx,cy,talus);continue;}
     const want = adj ? 1 : sd < 2.4 ? 0.9 : 0.35;
     if (q >= want) continue;
     const tx = cx + (r() - 0.5) * 0.3, tz = cy + (r() - 0.5) * 0.3;
-    p.at(tx, 0, tz, r() * 6.28);
+    p.at(tx, ground(tx,tz), tz, r() * 6.28);
     if (!evil && adj && r() < 0.22) { // moss or a low bush at the forest margin
-      if (r() < 0.5) p.box(0, 0.03, 0, 0.4 + r() * 0.28, 0.08, 0.34 + r() * 0.24, MOSS[(r() * 3) | 0]);
+      if (r() < 0.5) p.put('blob',0,.025,0,.4+r()*.28,.08,.34+r()*.24,MOSS[r()*3|0],0,r()*6.28);
       else { p.put('blob', 0, 0.09, 0, 0.34, 0.24, 0.34, MOSS[(r() * 3) | 0]); if (r() < 0.4) p.put('blob', 0.14, 0.05, 0.06, 0.2, 0.14, 0.2, MOSS[(r() * 3) | 0]); }
       continue;
     }
@@ -190,7 +199,7 @@ export function dress(p, map, sim) {
     if (evil && r() < 0.35) p.box(0, 0.09, 0, 0.05, 0.26, 0.05, STUB, 0.12, 0.8, -0.1); // burnt stubble
     if (adj && r() < 0.45) { // a smaller second tuft so forest margins read lush, not dotted
       const sx = cx + (r() - 0.5) * 0.34, sz = cy + (r() - 0.5) * 0.34;
-      p.at(sx, 0, sz, r() * 6.28);
+      p.at(sx, ground(sx,sz), sz, r() * 6.28);
       const m = 2 + ((r() * 2) | 0);
       for (let i = 0; i < m; i++) {
         const h = 0.1 + r() * 0.14, w = 0.04 + r() * 0.03;
