@@ -2350,7 +2350,7 @@ export class View {
     for (const u of sim.units) {
       const x = lerp(u.px, u.x, alpha), z = lerp(u.py, u.y, alpha), i = idx(Math.max(0, Math.min(W - 1, x | 0)), Math.max(0, Math.min(H - 1, z | 0)));
       let turn = u.dir - (u.face ??= u.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); u.face += turn * Math.min(1, dt * 12);
-      const y = sim.map.bridge[i] || sim.map.isle[i] ? 0.14 : 0; drawUnit(p, u, x, y, z, u.face, t, alpha);
+      const y = sim.map.bridge[i] || sim.map.isle[i] ? 0.14 : 0; drawUnit(p, u, x, y, z, u.face, t, alpha, Math.max(0,(u.duelMealUntil||0)-sim.time));
       if (u.hp < u.max * 0.995 || ['champion','ranger','archmage'].includes(u.type)) this.bar(x, y + (['champion','ranger','archmage'].includes(u.type) ? u.type === 'archmage' ? 1.98 : 1.7 : u.type === 'heavy' ? 2.2 : 1.65), z, u.type === 'champion' ? 1.4 : 0.8, u.hp / u.max, u.s);
       if (u.ward > sim.time) { const k = Math.min(1, (u.ward - sim.time) / 0.5); p.at(x, y + 0.07, z); for (let i = 0; i < 6; i++) { const a = t * 1.4 + i * 1.0472; p.put('glow', Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42, 0.16 * k, 0.04, 0.05, i & 1 ? FX[0].main : FX[0].alt, 0, -a - 1.5708, 0); } } // a Good ward: a slow gold and blue circle at the feet
       if (u.curse > sim.time) { const h = y + (u.type === 'heavy' ? 1.85 : u.type === 'archmage' ? 1.5 : 1.3), k = Math.min(1, (u.curse - sim.time) / 0.5); p.at(x, h, z); for (let i = 0; i < 3; i++) { const a = -t * 2.2 + i * 2.0944; p.put('glow', Math.cos(a) * 0.24, Math.sin(t * 3 + i) * 0.04, Math.sin(a) * 0.24, 0.07 * k, 0.07 * k, 0.07 * k, i ? FX[1].main : FX[1].core); } } // an Evil curse: motes circling the head
@@ -2358,7 +2358,7 @@ export class View {
       if (u.chill > sim.time && Math.random() < dt * 6) this.bit({ x: x + (Math.random() - 0.5) * 0.5, y: 0.3 + Math.random() * 0.8, z, vy: 0.3, life: 0.6, c: '#dff6ff', k: 'glow', size: 0.05 }); // chilled by blizzard shards
       if (u.level) for (let k = 0; k < u.level; k++) p.at(x, y + (u.type === 'archmage' ? 2.25 : 1.97), z, 0, 1, -PITCH).put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0, 0.14, 0.14, 0.02, '#0b0a12').put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0.03, 0.09, 0.09, 0.02, '#fcc84a'); // one pip per hero level
       if (u.taunt || u.social || u.friend || u.grief || u.blood) this.social(u, x, y, z, dt);
-      if(u.duelMealUntil>sim.time){const rise=.10*Math.sin((u.duelMealUntil-sim.time)*4);p.at(x,y+1.05+rise,z,0,1,-PITCH).put('flat',.05,0,.04,.36,.20,.03,'#71482d').put('flat',.04,.045,.06,.25,.11,.02,u.duelMealSource==='hunt'?'#b75b35':'#d9a357');}
+
       if (['champion','ranger','archmage'].includes(u.type)) lamps.push({ x, y: 2.6, z: z + 1, c: u.s ? '#ff5a24' : '#fff0b0', power: 3 + night * 6 });
     }
     // Projectiles

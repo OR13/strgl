@@ -1,7 +1,24 @@
 import assert from 'node:assert/strict';
-import { Sim } from '../src/sim.js';
+import { Sim, WATCH } from '../src/sim.js';
 import { bankOf } from '../src/wildlife.js';
-import { W, idx } from '../src/map.js';
+import { W, idx, DUEL_STANDS } from '../src/map.js';
+// The fire lies at the actual center of each faction's gathering terrace, with a
+// complete inner ring and bounded, spaced outer seats on walkable island ground.
+for(let seed=1;seed<=8;seed++){
+ const g=new Sim({seed});
+ for(const s of [0,1]){
+   const center=g.feastCenter(s),st=DUEL_STANDS[s],slots=g.standSlots(s),inner=slots.filter(p=>p.rank===0);
+   assert.ok(Math.hypot(center.x-st.x,center.y-st.y)<.3);assert.ok(g.wild.feastOpen(center.x|0,center.y|0,s));
+   assert.equal(inner.length,9);assert.ok(slots.length>=25);
+   const angles=inner.map(p=>Math.atan2(p.y-center.y,p.x-center.x)).sort((a,b)=>a-b);
+   assert.ok(Math.max(...angles.map((v,i)=>((angles[(i+1)%angles.length]-v+2*Math.PI)%(2*Math.PI))))<.8,'full circle');
+   for(const [i,p] of slots.entries()){
+     assert.ok(g.wild.feastOpen(p.x|0,p.y|0,s));assert.ok(Math.hypot(center.x-p.x,center.y-p.y)>1.6);
+     for(const q of slots.slice(i+1))assert.ok(Math.hypot(p.x-q.x,p.y-q.y)>=WATCH.gap-1e-9);
+   }
+   for(const p of inner){const path=g.wild.feastPath({...p,s},(x,y)=>Math.hypot(x-center.x,y-center.y)<.01);assert.ok(path?.path.length,'real unobstructed walk to center fire');}
+ }
+}
 const snapshot = g => g.wild.prey.filter(a=>a.bank===2).map(a=>[a.id,a.kind,a.x,a.y,a.homeSide]);
 for(const seed of [3,7,19]){
  const g=new Sim({seed}), w=g.wild;
@@ -29,6 +46,7 @@ for(let n=0;n<2500;n++){
  for(let s=0;s<2;s++){
   const f=w.feasts[s], L=w.islandLedger[s], p=w.spits.find(p=>p.island&&p.s===s);
   if(f) {assert.ok(w.feastOpen(f.u.x|0,f.u.y|0,s));moved[s]||=Math.hypot(f.u.x-f.u.watch.x,f.u.y-f.u.watch.y)>1;}
+  if(p){const center=g.feastCenter(s);assert.deepEqual([p.x,p.y],[center.x,center.y],'actual paid spit at center');}
   const meat=w.carcasses.filter(c=>c.island&&c.s===s&&!c.gone).reduce((sum,c)=>sum+c.meat,0)+(f?.meat||0)+(p?.raw||0);
   assert.ok(Math.abs(L.killed-meat-L.cooked-L.lost)<1e-6);
   assert.ok(L.eaten<=L.cooked+1e-8);

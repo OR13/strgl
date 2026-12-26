@@ -424,7 +424,7 @@ export class Wildlife {
   }
   feastWalk(u,f,dt) {
     const p=f.route?.[0]; if(!p)return true;
-    if(Math.hypot(p.x-u.x,p.y-u.y)<.06){f.route.shift();return !f.route.length;}
+    if(Math.hypot(p.x-u.x,p.y-u.y)<.015){f.route.shift();return !f.route.length;}
     const oldX=u.x,oldY=u.y;
     this.sim.steer(u,p.x,p.y,dt);
     if(!this.feastOpen(u.x|0,u.y|0,u.s)){u.x=oldX;u.y=oldY;f.route=null;}
@@ -454,7 +454,7 @@ export class Wildlife {
       for(const a of target) {
         const path=this.feastPath(u,(x,y)=>Math.hypot(x-a.x,y-a.y)<4.1&&this.feastSight(x,y,a.x,a.y));
         if(!path)continue;
-        const p=sp||this.feastPath(u,(x,y)=>Math.hypot(x-u.watch.x,y-u.watch.y)>1.8&&Math.hypot(x-u.watch.x,y-u.watch.y)<3.8&&standEdge(x,y)>.5);
+        const center=this.sim.feastCenter(s),p=sp||this.feastPath(u,(x,y)=>Math.hypot(x-center.x,y-center.y)<.01);
         if(!p)continue;
         f=this.feasts[s]={u,prey:a,phase:'stalk',route:path.path,until:this.sim.time+32,clock:0,meat:0,site:p};
         break;
@@ -465,7 +465,7 @@ export class Wildlife {
       const C=this.sim.duel.challenge,h=this.sim.duel.seat[s],heroWaiting=h!==u&&h?.watch&&!C?.consumers?.[s]?.has(h.id)&&Math.hypot(h.x-h.watch.x,h.y-h.watch.y)<.23;
       const reserveHero=C&&h&&h!==u&&!C.consumers?.[s]?.has(h.id);
       if(sp?.ready>=(reserveHero?2:1)&&d<.23&&!heroWaiting&&(!waitingWorker||u===h)&&this.sim.time>=(u.feastEat||0)) {
-        sp.ready--; L.eaten++; u.feastEat=this.sim.time+9;u.swing=.32;
+        sp.ready--; L.eaten++; u.feastEat=this.sim.time+9;
         this.sim.duelMeal(u,'hunt');
         this.sim.emit('ration',{s,x:u.x,y:u.y});
       }
@@ -487,7 +487,18 @@ export class Wildlife {
       }else{
         f.clock=0;
         if(!f.route?.length||this.sim.time>(f.replan||0)){
-          f.route=this.feastPath(u,(x,y)=>Math.hypot(x-a.x,y-a.y)<4.1&&this.feastSight(x,y,a.x,a.y))?.path;
+          let path=this.feastPath(u,(x,y)=>Math.hypot(x-a.x,y-a.y)<4.1&&this.feastSight(x,y,a.x,a.y));
+          if(!path){
+            // Prey can flee into cover where this hunter has no legal firing position.
+            // Pick another real reachable animal rather than stare at the same blocked
+            // tree until the entire early hunting window has elapsed.
+            (f.failedPrey||=new Set()).add(a.id);
+            const others=this.prey.filter(p=>p.bank===2&&p.homeSide===s&&!p.gone&&p.age>=WILD[p.kind].grow&&!f.failedPrey.has(p.id))
+              .sort((p,q)=>Math.hypot(p.x-u.x,p.y-u.y)-Math.hypot(q.x-u.x,q.y-u.y)||p.id-q.id);
+            for(const p of others){path=this.feastPath(u,(x,y)=>Math.hypot(x-p.x,y-p.y)<4.1&&this.feastSight(x,y,p.x,p.y));if(path){f.prey=p;break;}f.failedPrey.add(p.id);}
+            if(!path){f.phase='return';f.route=null;return true;}
+          }
+          f.route=path.path.length?path.path:[{x:path.x,y:path.y}];
           f.replan=this.sim.time+1;
         }
         this.feastWalk(u,f,dt);
@@ -784,7 +795,7 @@ export class Wildlife {
       a.dead = true; const p = a.prey;
       if(a.island){
         const s=a.s,f=a.hunter,L=this.islandLedger[s];
-        if(!((this.sim.duel.phase==='prepare'&&(!this.sim.duel.challenge?.ritual||this.sim.duel.challenge.ritual.stage==='feast'))||(!this.sim.duel.challenge&&this.sim.duel.phase==='fight'))||this.feasts[s]!==f||f.phase!=='stalk'||p.gone||!this.prey.includes(p))continue;
+        if(!((this.sim.duel.phase==='prepare'&&(!this.sim.duel.challenge?.ritual||this.sim.duel.challenge.ritual.stage==='feast'))||(!this.sim.duel.challenge&&this.sim.duel.phase==='fight'))||this.feasts[s]!==f||f.phase!=='stalk'||f.prey!==p||p.gone||!this.prey.includes(p))continue;
         if(Math.hypot(p.x-a.tx,p.y-a.ty)>HUNT.hit){p.fright={x:a.x0,y:a.y0};this.sim.emit('thud',{x:a.tx,y:a.ty});continue;}
         p.hp--;p.fright={x:a.x0,y:a.y0};this.sim.emit('struck',{x:p.x,y:p.y,kill:p.hp<=0});
         if(p.hp<=0){

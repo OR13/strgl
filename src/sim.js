@@ -1470,7 +1470,7 @@ export class Sim {
   duelMeal(u,source){
     const C=this.duelMeals();if(C&&this.duel.phase==='prepare'){C.consumers[u.s].add(u.id);C.lastMeal[u.s]=this.time;}
     if(u.feastWorker){u.feastFed=true;this.emit('duelWorkerFeast',{s:u.s,unit:u.id,x:u.x,y:u.y,source});}
-    u.duelMealUntil=this.time+1.2;u.duelMealSource=source;
+    u.duelMealUntil=this.time+2.4;u.duelMealSource=source;
     this.emit('duelMeal',{s:u.s,unit:u.id,x:u.x,y:u.y,source});
   }
 
@@ -1517,7 +1517,11 @@ export class Sim {
       const ready=[GOOD,EVIL].every(s=>{
         const hero=D.seat[s],{crowd,seated}=parties[s],age=this.duelFeastAge(s);
         if(R.sideAt[s]==null||age<DUEL_RITUAL.feastMin||!atStand(hero)||!this.duelFeastEnough(s)||seated.filter(u=>u!==hero&&C.consumers[s].has(u.id)).length<DUEL_RITUAL.diners)return false;
-        if((age<DUEL_RITUAL.crowdHold&&seated.length<Math.ceil(crowd.length*DUEL_RITUAL.crowd))||this.time-C.lastMeal[s]<1.2)return false;
+        if((age<DUEL_RITUAL.crowdHold&&seated.length<Math.ceil(crowd.length*DUEL_RITUAL.crowd))||this.time-C.lastMeal[s]<2.4)return false;
+        // A worker who made the trip carrying paid food should get a place at the feast,
+        // not be sent home just as the first few soldiers finish. Bounded by the crowd grace.
+        const workers=crowd.filter(u=>u.feastWorker);
+        if(age<DUEL_RITUAL.crowdHold&&workers.some(u=>u.duelRation)&&!workers.some(u=>C.consumers[s].has(u.id)))return false;
         const sp=this.wild?.spits.find(p=>p.island&&p.s===s&&!p.gone);
         return !this.wild?.feasts[s]&&!(sp?.raw>.01);
       });
@@ -1604,14 +1608,23 @@ export class Sim {
   // finishes that fight first, and a watcher still answers an enemy who comes near; heroes keep their own business, and
   // musicians and the workers with the wave follow their soldiers as ever. A watcher lays no hand on a building. When the
   // isle empties the waves march on along their lanes.
+  feastCenter(s) {const st=DUEL_STANDS[s];return {x:Math.floor(st.x)+.5,y:Math.floor(st.y)+.5};}
   standSlots(s) {
     const C = this.standCache ||= [];
     if (C[s] && C[s].v === this.version) return C[s].list;
-    const st = DUEL_STANDS[s], dir = Math.sign(ISLE.x - st.x), list = [];
-    for (let r = 0; r < WATCH.ranks; r++) for (let f = 0; f <= 2 * WATCH.files; f++) { // front rank first, each rank from its middle file outward
-      const o = f & 1 ? (f + 1) / 2 : -f / 2, x = st.x + dir * (WATCH.front - r * WATCH.gap), y = st.y + o * WATCH.gap;
-      if (Math.hypot(x - st.x, y - st.y) > st.radius + WATCH.spill || !this.map.island[idx(x|0,y|0)] || this.map.lane[idx(x|0,y|0)]<1.6 || this.map.isle[idx(x|0,y|0)] || !this.open(x | 0, y | 0) || this.regionAt(x, y) !== this.mainRegion) continue;
-      list.push({ x, y, r: 0, rank: r, key: x.toFixed(2) + ',' + y.toFixed(2) });
+    const st = DUEL_STANDS[s], center=this.feastCenter(s), list = [];
+    // Open concentric rings around the actual fire. Fill each ring across opposite quadrants
+    // before most adjacent slots, so even a small party surrounds the spit instead of queuing.
+    const rings=[[1.75,9,4],[2.9,15,7],[4.05,22,9],[5.05,27,13]];
+    for(let r=0;r<rings.length;r++){
+      const [radius,count,stride]=rings[r];
+      for(let j=0;j<count;j++){
+        const f=r===0?[0,1,5,3,7,2,6,4,8][j]:(j*stride)%count, a=(s?Math.PI:0)+2*Math.PI*f/count+(r%2?.19:0), rr=radius+.04*Math.sin(f*2.3+s);
+        const x=center.x+Math.cos(a)*rr,y=center.y+Math.sin(a)*rr,i=idx(x|0,y|0);
+        if(Math.hypot(x-st.x,y-st.y)>st.radius+WATCH.spill||!this.map.island[i]||this.map.lane[i]<1.6||this.map.isle[i]||this.map.bridge[i]||!this.open(x|0,y|0)||this.regionAt(x,y)!==this.mainRegion||Math.sign((x|0)+.5-riverX((y|0)+.5))!==(s?1:-1)||Math.hypot((x|0)+.5-ISLE.x,(y|0)+.5-ISLE.y)<=ISLE.len+.8)continue;
+        if(list.some(q=>Math.hypot(q.x-x,q.y-y)<WATCH.gap))continue;
+        list.push({x,y,r:0,rank:r,key:x.toFixed(2)+','+y.toFixed(2)});
+      }
     }
     C[s] = { v: this.version, list };
     return list;
@@ -1672,11 +1685,12 @@ export class Sim {
         noHunt=!this.wild?.hunting||(free&&(this.sides[u.s].wood<SPIT.wood||!this.wild?.prey.some(a=>a.bank===2&&a.homeSide===u.s&&!a.gone)));
       if((age>=24||noHunt)&&(age>=65||free)){
         const donor=u.duelRation?u:HEROES[u.type]?this.units.find(a=>a.s===u.s&&a.duelRation&&a.watch&&Math.hypot(a.x-a.watch.x,a.y-a.watch.y)<.38):null;
-        if(donor){donor.duelRation=0;u.swing=.32;this.duelMeal(u,'ration');this.emit('ration',{s:u.s,x:u.x,y:u.y});}
+        if(donor){donor.duelRation=0;this.duelMeal(u,'ration');this.emit('ration',{s:u.s,x:u.x,y:u.y});}
       }
     }
     if (d > 0.02) this.steer(u, p.x, p.y, dt * 0.5); // settling in: a last shuffle onto the spot
-    u.still = 0; u.anchor = true; u.dir = Math.atan2(ISLE.x - u.x, ISLE.y - u.y); // in place, facing the isle
+    const focus=C?.ritual?.stage==='feast'||this.duel.phase==='prepare'?this.feastCenter(u.s):ISLE;
+    u.still = 0; u.anchor = true; u.dir = Math.atan2(focus.x - u.x, focus.y - u.y); // face the fire until the fight begins
   }
   // The duel is over: back on the lane, from the waypoint ahead rather than one already passed.
   endWatch(u) {

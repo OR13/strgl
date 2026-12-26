@@ -152,7 +152,7 @@ export function drawShip(p, u, t, night = 0) {
 }
 
 // ---------- units ----------
-export function drawUnit(p, u, x, y, z, dir, t, alpha = 1) {
+export function drawUnit(p, u, x, y, z, dir, t, alpha = 1, meal = 0) {
   p.flash = u.flash > 0 ? 0.45 : 0;
   if(u.s===2){
     const troll=u.type==='troll', k=troll?1.5:1, w=u.moving?Math.sin(t*10+u.id)*.4:0, skin=troll?'#73854c':'#bd9874';
@@ -169,10 +169,10 @@ export function drawUnit(p, u, x, y, z, dir, t, alpha = 1) {
   const hero=u.type==='champion'||u.type==='ranger'||u.type==='archmage';
   const s = u.s, T = TEAM[s], skin = SKIN[s], step = u.drill === 'march' ? 0 : u.id, walk = u.moving ? Math.sin(t * 11 + step) : 0;
   const talk = !!u.social && u.social.phase === 'talk', sad = u.grief > 0; // social.js: a talker gestures, a mourner bows
-  const sw = u.swing > 0 ? Math.sin((1 - u.swing / 0.35) * Math.PI) * (talk ? 0.45 : 1) : 0, bob = u.moving ? Math.abs(walk) * 0.05 : Math.sin(t * 2.5 + u.id) * 0.012;
+  const sw = !meal && u.swing > 0 ? Math.sin((1 - u.swing / 0.35) * Math.PI) * (talk ? 0.45 : 1) : 0, bob = u.moving ? Math.abs(walk) * 0.05 : Math.sin(t * 2.5 + u.id) * 0.012;
   // A hero is a soldier in distinctive gear, not an enlarged copy of the rank and file.
   const big = { worker: 0.95, melee: 1.15, ranged: 1.08, caster: 1.1, wizard: 1.16, pike: 1.15, heavy: 1.15, bard: 1.06 }[type] * (s && u.type === 'melee' ? 1.08 : 1);
-  p.at(x, y + bob + (talk ? Math.abs(Math.sin(t * 5 + u.id)) * 0.03 : 0), z, dir, big, sad ? 0.3 + Math.sin(t * 3 + u.id) * 0.05 : 0);
+  p.at(x, y + bob + (talk ? Math.abs(Math.sin(t * 5 + u.id)) * 0.03 : 0), z, dir, big, sad ? 0.3 + Math.sin(t * 3 + u.id) * 0.05 : meal ? .09*Math.sin(meal*5)**2 : 0);
   const legs = (c, boot = '#332b2a') => { p.bend(-0.12, 0.3, 0, walk * 0.7).box(0, -0.15, 0, 0.15, 0.3, 0.18, c).box(0,-.25,.055,.17,.1,.28,boot); p.bend(0.12, 0.3, 0, -walk * 0.7).box(0, -0.15, 0, 0.15, 0.3, 0.18, c).box(0,-.25,.055,.17,.1,.28,boot); p.flat(); };
   const head = (y, c = skin) => p.box(0, y, 0.02, 0.3, 0.28, 0.3, c);
   const arm = (side, a, c, hand = skin) => p.bend(side * 0.27, 0.66, 0, a).box(0, -0.12, 0.03, 0.13, 0.3, 0.15, c).box(0,-.29,.04,.14,.13,.15,hand);
@@ -419,6 +419,14 @@ export function drawUnit(p, u, x, y, z, dir, t, alpha = 1) {
     p.flat().box(0,.73,-.14,width+.05,.13,.28,cape);
     p.bend(0,.77,-.19,flutter).box(0,-.24,-.05,width,.52,.09,cape).box(-width*.25,-.51,-.05,width*.46,.16,.09,cape,0,0,.06).box(width*.25,-.51,-.05,width*.46,.16,.09,cape,0,0,-.06).box(-width*.25,-.56,-.1,width*.42,.045,.035,hem).box(width*.25,-.56,-.1,width*.42,.045,.035,hem);
     if(u.meal){p.flat();const lift=Math.max(0,Math.sin(t*2.6+u.id))*.22;p.box(-.3,.62+lift,.26,.15,.18,.15,'#9a6a3a').box(-.3,.73+lift,.26,.12,.05,.12,'#f6f1e2').box(-.4,.62+lift,.26,.05,.1,.05,'#9a6a3a');}
+  }
+  if(meal>0){
+    // A real bowl carried in front of the diner, lifting to the mouth in short bites.
+    const bite=.5+.5*Math.sin(meal*7.5), h=type==='heavy'?1.18:.73;
+    p.at(x,y+bob,z,dir,big).box(0,h+.16*bite,.33,.36,.055,.26,'#503225')
+      .put('blob',0,h+.06+.16*bite,.33,.29,.10,.22,'#a16b35')
+      .put('blob',-.06,h+.115+.16*bite,.35,.17,.11,.14,u.duelMealSource==='hunt'?'#b75b35':'#e8b65b')
+      .box(.13,h+.09+.16*bite,.37,.105,.10,.10,'#d8bb8c');
   }
   p.flash = 0; p.flat();
 }
