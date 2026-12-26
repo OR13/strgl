@@ -12,6 +12,11 @@ const MOSS = ['#3e6f30', '#477d36', '#37652c'];
 const ROCK = ['#8f897b', '#77716a', '#9c968a', '#6d6759'];
 const ROCK_E = ['#6e655b', '#5c544c', '#7d7266', '#665e52'];
 const STUB = '#3b2f2c', SCRUB = '#4a3c38';
+// Cached exact cell-center lane distance; analytic fallback when missing, nonfinite or within 1e-5 of a gate threshold.
+const dressLane = (map, i, x, z) => {
+  const v = map.lane?.[i];
+  return Number.isFinite(v) && Math.abs(v - 1.95) > 1e-5 && Math.abs(v - 3) > 1e-5 && Math.abs(v - 3.2) > 1e-5 ? v : distToLane(x, z);
+};
 
 export function dress(p, map, sim, ground = () => 0) {
   const { cells, seed } = map, r = rng(seed + 913), T = map.terrain;
@@ -129,7 +134,7 @@ export function dress(p, map, sim, ground = () => 0) {
     if (blightAt(cx, cy) <= 0.55) continue; // Evil ground only
     if (map.island?.[idx(x, y)] || (T && T.beach(cx, cy))) continue; // never on the island or the beach
     if (shoreDist(cx, cy) < 1.5) continue; // off the sand band
-    if (distToLane(cx, cy) < 3.2) continue; // off roads
+    if (dressLane(map, idx(x, y), cx, cy) < 3.2) continue; // off roads
     if (map.layout.court.some(c => (cx - c.face) * c.dir >= 0 && (cx - c.face) * c.dir <= COURT.depth && Math.abs(cy - c.axis) <= COURT.half)) continue;
     if (Math.min(...map.layout.court.map(c => Math.hypot(cx - c.face, cy - c.axis))) < 4.4) continue; // muster yards
     spots.push([cx, cy]);
@@ -167,7 +172,7 @@ export function dress(p, map, sim, ground = () => 0) {
     // position itself stays clear of water, roads, yards and reservations.
     const sd = shoreDist(cx, cy) - (map.island?.[idx(x, y)] ? 0.4 : 0);
     if (sd < 0.85) continue; // water, bridge deck and sand band
-    const lane = distToLane(cx, cy);
+    const lane = dressLane(map, idx(x, y), cx, cy);
     if (lane < 1.95) continue; // roads
     if (map.layout.court.some(c => (cx - c.face) * c.dir >= 0 && (cx - c.face) * c.dir <= COURT.depth && Math.abs(cy - c.axis) <= COURT.half)) continue;
     const yard = Math.min(...map.layout.court.map(c => Math.hypot(cx - c.face, cy - c.axis)));
