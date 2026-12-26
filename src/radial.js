@@ -88,7 +88,7 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
     setText(hubPct, `${pct}%`); setText(hubSub, b.done ? 'health' : 'built');
     const unit = b.type === 'keep' ? 'worker' : unitOf(b.type), lines = [];
     if (!b.done) lines.push(`Under construction: ${Math.floor(b.progress * 100)}%`);
-    else if (b.train) lines.push(`Training ${F.units[b.train]} · ${Math.ceil(b.timer)}s`);
+    else if (b.train) lines.push(`Training ${F.units[b.train]} · ${Math.ceil(b.timer)}s${b.next ? ` · then ${F.units[b.next]} (paid)` : ''}`);
     if (unit && b.done) {
       const lost = g.forfeitedUnit(b.s, unit);
       lines.push(lost ? `${F.units[unit]}s forfeited: ${TECH[lost].name[b.s]} was chosen` : `Trains ${F.units[unit]}s · ${price(g.unitCost(b.s, unit))}`);
@@ -173,7 +173,7 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
       const g = sim();
       if (b.hp <= 0 || !g.buildings.includes(b)) return api.close();
       const S = g.sides[b.s], ids = g.offers(b.type);
-      const k = [sel, me(), over(), b.done, Math.floor(b.progress * 100), Math.round(100 * b.hp / b.max), b.train, b.train && Math.ceil(b.timer), S.food, S.cap,
+      const k = [sel, me(), over(), b.done, Math.floor(b.progress * 100), Math.round(100 * b.hp / b.max), b.train, b.next, b.train && Math.ceil(b.timer), S.food, S.cap,
         ...RESOURCES.map(r => Math.floor(S[r] * 10)), ...ids.map(id => TECH[id] ? g.techState(b.s, id) : (({ st, why, cancel }) => st + why + cancel)(g.offer(b.s, b, id))), jobLine(g, b, FACTIONS[b.s])].join();
       if (k !== key) { key = k; render(); }
       place();

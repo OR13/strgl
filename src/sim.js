@@ -1,5 +1,5 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS } from './data.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS } from './data.js';
 import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
@@ -59,7 +59,7 @@ export class Sim {
   finished(s,type){return this.buildings.find(b=>b.s===s&&b.type===type&&b.done&&b.hp>0)||null;} // the side's finished, standing building of a type
   // The doorstep: the middle of the open cell in front of a building's entrance, for the types that declare one.
   door(b){const d=b&&BUILDINGS[b.type].door;return d?{x:b.x+d[0],y:b.y+d[1],r:0}:null;}
-  heroBusy(s,type){return this.units.some(u=>u.s===s&&u.type===type&&u.hp>0)||this.buildings.some(b=>b.s===s&&b.train===type);} // living or in training: never two at once
+  heroBusy(s,type){return this.units.some(u=>u.s===s&&u.type===type&&u.hp>0)||this.buildings.some(b=>b.s===s&&b.hp>0&&(b.train===type||b.next===type));} // living, in training or queued: never two at once
   // A hero is recruited only through an operational tavern, after enough of their class have fallen, one at a time.
   heroAvailable(s,type){const S=this.sides[s],h=HEROES[type];return !!h&&!!this.tavern(s)&&(S.losses[h.class]||0)>=h.losses*((S.heroRecruitments[type]||0)+1)&&!this.heroBusy(s,type);}
   heroK(u,k){return 1+HERO_LEVELS[k]*((u.level||1)-1);}
@@ -113,11 +113,12 @@ export class Sim {
   // The player's purchase path: only at that side's own finished, standing building that hosts the upgrade.
   hostOk(s,b,id) { return !!b && !!TECH[id] && b.s===s && b.done && b.hp>0 && TECH[id].at===b.type && this.buildings.includes(b); }
   buyAt(s,b,id) {
+    if (typeof id === 'string' && id.startsWith('hero:')) return !!HEROES[id.slice(5)] && this.recruit(s, b, id.slice(5), true); // the same route, rules and price as the AI's
     if (typeof id === 'string' && id.startsWith('trade:')) return this.tradeState(s, id.slice(6)) === 'pending' ? !!b && b.s === s && b.type === 'market' && this.cancelTrade(s) : this.orderTrade(s, b, id.slice(6));
     return this.hostOk(s,b,id) && this.buyTech(s,id);
   }
   // Something worth an exclamation mark: an upgrade at this finished building the side can buy right now.
-  canUpgrade(s,b) { return !!b && b.s===s && b.done && b.hp>0 && this.localTech(b.type).some(id=>this.techState(s,id)==='ready'); }
+  canUpgrade(s,b) { return !!b && b.s===s && b.done && b.hp>0 && (this.localTech(b.type).some(id=>this.techState(s,id)==='ready') || this.offers(b.type).some(id=>id.startsWith('hero:')&&this.offer(s,b,id).st==='ready')); }
   makePlan() {
     // The lodge is worth most while a young town is short of food, so it is every plan's first step (no dice rolled for it).
     // Six dice, as many as there were root upgrades before the field-arm choice, so a seed still plays out its battlefield.
@@ -371,7 +372,7 @@ export class Sim {
     let food = 0, cap = 0, army = 0, town = 0, workers = 0; const roles = {}; for (const t of SOLDIERS) roles[t] = 0;
     const count = type => { if (type === 'worker') workers++; else if (!HEROES[type]) { army++; roles[type]++; } };
     for (const u of this.units) if (u.s === s && u.hp > 0) { food += UNITS[u.type].food; count(u.type); if (u.type === 'worker' && u.state !== 'march') town++; }
-    for (const b of this.buildings) if (b.s === s && b.hp > 0) { if (b.done) cap += BUILDINGS[b.type].food; if (b.train) { food += UNITS[b.train].food; count(b.train); } }
+    for (const b of this.buildings) if (b.s === s && b.hp > 0) { if (b.done) cap += BUILDINGS[b.type].food; if (b.train) { food += UNITS[b.train].food; count(b.train); } if (b.next) { food += UNITS[b.next].food; count(b.next); } } // b.next: a paid, queued hero
     return { food, cap, army, town, workers, roles };
   }
   // The town's worker cap: the usual workforce and one more for each staffed building open for work.
@@ -392,26 +393,39 @@ export class Sim {
     if (n.army + 1 + held > R.armyCap) return 'held for missing classes';
     return null;
   }
-  // The one way anyone enters training: a finished, idle building of the right kind, room to house them, the army and
-  // class caps (workers: the workforce cap), and the full current price, debited here. Returns false, charging nothing,
-  // when any of that fails.
-  recruit(s, b, type) {
-    const S = this.sides[s], u = UNITS[type];
-    if (this.winner >= 0 || !u || !u.building || !b || b.s !== s || b.hp <= 0 || !b.done || b.train || b.type !== u.building) return false;
-    if (HEROES[type] && !this.heroAvailable(s, type)) return false;
-    if (this.forfeitedUnit(s, type)) return false; // given up with an exclusive choice
-    const c = this.unitCost(s, type), n = this.census(s), troop = type !== 'worker', bow = type === 'ranged' && this.bowReady(s);
-    const short = troop ? Math.max(0, WORKFORCE.min - n.town) : 0; // a town short of hands keeps a bed and a wage back for one
-    if (n.food + u.food + short > n.cap) return false;
-    if (!troop && n.workers >= this.workerCap(s)) return false; // the workforce, plus one hand per open staffed post
-    if (troop && !HEROES[type] && this.armyBlock(s, type, n)) return false;
-    if (short && (S.gold - c.gold < UNITS.worker.gold || S.grain - c.grain < UNITS.worker.grain)) return false;
+  // The one way anyone enters training: a finished building of the right kind (idle, or busy with a free queue slot for
+  // a hero), room to house them, the army and class caps (workers: the workforce cap), and the full current price,
+  // debited here. Returns false, charging nothing, when any of that fails.
+  // queue: a hero ordered at a building that is busy training is paid now and starts the moment it is free (one slot).
+  recruit(s, b, type, queue = false) {
+    if (this.recruitBlock(s, b, type, queue)) return false;
+    const S = this.sides[s], u = UNITS[type], c = this.unitCost(s, type), n = this.census(s), troop = type !== 'worker', bow = type === 'ranged' && this.bowReady(s);
     if (!pay(S, c)) return false;
     if (bow) { b.rack--; S.econ.used++; } // the bow that lowered the price leaves the rack with this archer
-    S.food = n.food + u.food; S.cap = n.cap; b.train = type; b.timer = u.time * (troop && this.active(s, 'h3') ? 0.65 : 1);
+    const time = u.time * (troop && this.active(s, 'h3') ? 0.65 : 1);
+    if (b.train) { b.next = type; b.nextCost = c; b.nextTime = time; } else { b.train = type; b.timer = time; }
+    S.food = n.food + u.food; S.cap = n.cap;
     if (troop) S.recruited++;
     if (HEROES[type]) S.heroRecruitments[type] = (S.heroRecruitments[type] || 0) + 1;
     return true;
+  }
+
+  // Why this side cannot start (or queue) one of these at b right now; '' when it can. recruit() and the radial share it.
+  recruitBlock(s, b, type, queue = false) {
+    const S = this.sides[s], u = UNITS[type];
+    if (this.winner >= 0) return 'The battle is over';
+    if (!u || !u.building || !b || b.s !== s || b.hp <= 0 || !b.done || b.type !== u.building) return 'Not trained here';
+    if (b.train && !(queue && HEROES[type] && !b.next)) return 'Busy training';
+    if (HEROES[type] && !this.heroAvailable(s, type)) return 'Not available';
+    if (this.forfeitedUnit(s, type)) return 'Forfeited'; // given up with an exclusive choice
+    const c = this.unitCost(s, type), n = this.census(s), troop = type !== 'worker';
+    const short = troop ? Math.max(0, WORKFORCE.min - n.town) : 0; // a town short of hands keeps a bed and a wage back for one
+    if (n.food + u.food + short > n.cap) return 'No room: the town needs more farms';
+    if (!troop && n.workers >= this.workerCap(s)) return 'The workforce is full'; // the workforce, plus one hand per open staffed post
+    if (troop && !HEROES[type]) { const why = this.armyBlock(s, type, n); if (why) return { 'not allowed': 'Forfeited', 'army full': 'The army is at its limit', 'class full': 'This class is at its limit', 'held for missing classes': 'A place is held for a missing class' }[why]; }
+    if (short && (S.gold - c.gold < UNITS.worker.gold || S.grain - c.grain < UNITS.worker.grain)) return "Holding back a worker's wage";
+    if (!canPay(S, c)) return 'Not enough resources yet';
+    return '';
   }
 
   // ---------- construction rules ----------
@@ -562,7 +576,7 @@ export class Sim {
     if (!b.done) return;
     const max=this.buildingHp(b.s,b.type); if(max!==b.max){b.hp*=max/b.max;b.max=max;}
     if (b.type === 'market') { const T = this.sides[b.s].trade; b.stall = T && T.stage === 'wait' ? T.id : null; } // what is on show at the stall, for the renderer
-    if (b.train && (b.timer -= dt) <= 0) { this.spawn(b.s, b.train, b); this.emit('spawn', { s: b.s, unit: b.train }); b.train = null; }
+    if (b.train && (b.timer -= dt) <= 0) { this.spawn(b.s, b.train, b); this.emit('spawn', { s: b.s, unit: b.train }); b.train = null; if (b.next) { b.train = b.next; b.timer = b.nextTime; b.next = null; b.nextCost = null; } } // a queued hero starts at once
     const d = b.type === 'tower' ? BUILDINGS.tower : b.type === 'keep' ? { dmg: 9, cd: 1.2, range: 6 } : null;
     if (d && (b.cd -= dt) <= 0) {
       b.cd = 0.25;
@@ -1116,7 +1130,7 @@ export class Sim {
     if (id) this.orderTrade(s, b, id);
   }
   // Options in a building's radial menu besides its research: the market's barter orders.
-  offers(type) { return [...this.localTech(type), ...(type === 'market' ? Object.keys(TRADES).map(k => 'trade:' + k) : [])]; }
+  offers(type) { return [...this.localTech(type), ...Object.keys(HEROES).filter(t => UNITS[t].building === type).map(t => 'hero:' + t), ...(type === 'market' ? Object.keys(TRADES).map(k => 'trade:' + k) : [])]; }
   // A non-research option, described for the radial menu: what it costs, its state and why.
   offer(s, b, id) {
     const S = this.sides[s];
@@ -1124,6 +1138,18 @@ export class Sim {
       const k = id.slice(6), T = TRADES[k], st = this.tradeState(s, k), list = c => Object.entries(c).map(([r, v]) => `${v} ${LABELS[r].toLowerCase()}`).join(' and ');
       const why = { pending: S.trade && S.trade.stage === 'carry' ? 'On its way to the keep' : this.staff(b) ? 'Loading at the stall' : 'Waiting for a free trader', busy: 'Another order is open', locked: 'Needs a finished market', cooldown: `Next order in ${Math.ceil(S.tradeAt - this.time)}s`, saving: 'Not enough resources yet', ready: '' }[st];
       return { name: `${list(T.give)} for ${list(T.get)}`, text: `Barter ${list(T.give)} for ${list(T.get)}, delivered to the keep by the trader.`, cost: T.give, st, why, cancel: st === 'pending' && S.trade.stage === 'wait' };
+    }
+    if (id.startsWith('hero:')) {
+      const type = id.slice(5), h = HEROES[type], name = h.names[s], cls = FACTIONS[s].units[h.class].toLowerCase(), have = S.losses[h.class] || 0, need = h.losses * ((S.heroRecruitments[type] || 0) + 1);
+      const alive = this.units.find(u => u.s === s && u.type === type && u.hp > 0), cost = this.unitCost(s, type), block = this.recruitBlock(s, b, type, true);
+      let st = 'ready', why = b.train ? 'Joins the queue: starts when the current training ends' : '';
+      if (alive) { st = 'owned'; why = `${name} is in the field · level ${alive.level}`; }
+      else if (b.train === type) { st = 'pending'; why = `In training · ${Math.ceil(b.timer)}s`; }
+      else if (b.next === type) { st = 'pending'; why = 'Paid and queued: starts when the current training ends'; }
+      else if (!this.tavern(s)) { st = 'locked'; why = 'Needs a finished tavern'; }
+      else if (have < need) { st = 'locked'; why = `Needs ${need - have} more fallen ${cls}s (${have}/${need})`; }
+      else if (block) { st = block === 'Busy training' ? 'busy' : block === 'Not enough resources yet' ? 'saving' : 'locked'; why = block === 'Busy training' ? 'Another order is already queued here' : block; }
+      return { name, text: `${h.ability}. Paid now, trained here, one at a time.`, cost, st, why, req: `Requires a finished tavern and ${need} fallen ${cls}s` };
     }
     return null;
   }
@@ -1287,6 +1313,7 @@ export class Sim {
     for(const c of this.camps) if(!c.cleared&&!this.units.some(u=>u.s===2&&u.camp===c&&u.hp>0)){c.cleared=true;this.emit('campClear',{x:c.x,y:c.y});for(const h of this.units)if(HEROES[h.type]&&h.hp>0&&Math.hypot(h.x-c.x,h.y-c.y)<9)h.hungry=true;}
     for (const b of this.buildings) if (b.hp <= 0) {
       b.gone = true;
+      if (b.next) { const S = this.sides[b.s]; for (const k in b.nextCost) S[k] += b.nextCost[k]; S.recruited--; S.heroRecruitments[b.next]--; b.next = null; } // a queued hero never started: the order is refunded
       if (b.type === 'market' && this.sides[b.s].trade && this.sides[b.s].trade.stage === 'wait') this.refundTrade(this.sides[b.s]); // the stall fell with the goods unsold
       for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) this.block[idx(b.x + i, b.y + j)] = 0;
       const K = this.sides[1 - b.s]; K.razed++;

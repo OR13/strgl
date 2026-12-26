@@ -1453,6 +1453,28 @@ const tests = {
       b.hp=0;g.reap();g.stepUnit(u,dt);assert.notEqual(u.state,'job');
     }
   },
+  'heroes are recruited from their building\'s radial: casualty gate, tavern, paid one-slot queue, never two of one hero'() {
+    for(const s of [0,1])for(const [type,h] of Object.entries(HEROES)){
+      const g=new Sim({seed:5,human:s}),S=g.sides[s],u=UNITS[type],id='hero:'+type;S.think=1e9;g.sides[1-s].think=1e9;g.waveAt=1e9;
+      for(let i=0;i<6;i++)g.place(s,'farm',i+1,true);const b=g.place(s,u.building,0,true),res=()=>RESOURCES.map(k=>S[k]);for(const k of RESOURCES)S[k]=1e4;
+      assert.ok(g.offers(u.building).includes(id));assert.ok(g.offers(u.building).length<=6);
+      const o=()=>g.offer(s,b,id);assert.equal(o().st,'locked');assert.match(o().why,/tavern/);
+      g.place(s,'tavern',0,true);S.losses[h.class]=h.losses-1;assert.equal(o().st,'locked');assert.match(o().why,/1 more fallen/);
+      let r0=res();assert.equal(g.buyAt(s,b,id),false);assert.deepEqual(res(),r0,'the casualty gate refuses for free');
+      S.losses[h.class]=h.losses;assert.equal(o().st,'ready');assert.equal(g.buyAt(1-s,b,id),false,'ordered at the enemy building');
+      // Busy with an ordinary recruit: the hero is paid now and queued; a second order, the AI and a stray spawn add nothing.
+      const troop=Object.keys(UNITS).find(t=>UNITS[t].building===u.building&&!HEROES[t]);assert.ok(g.recruit(s,b,troop));
+      r0=res();const c=g.unitCost(s,type);assert.ok(g.buyAt(s,b,id));RESOURCES.forEach((k,i)=>assert.equal(r0[i]-S[k],c[k],'paid '+k));assert.equal(b.next,type);assert.equal(o().st,'pending');
+      const r1=res();assert.equal(g.buyAt(s,b,id),false);assert.equal(g.recruit(s,b,type),false);assert.deepEqual(res(),r1,'no second payment');
+      g.runTown(S);assert.equal(g.buildings.filter(x=>x.s===s&&(x.train===type||x.next===type)).length,1,'the AI shares the queue');assert.equal(g.heroAvailable(s,type),false);
+      g.stepBuilding(b,b.timer+.01);assert.equal(b.train,type,'the queued hero starts when the troop leaves');assert.equal(b.next,null);
+      g.stepBuilding(b,b.timer+.01);assert.equal(g.units.filter(x=>x.s===s&&x.type===type).length,1);assert.equal(o().st,'owned');
+      S.losses[h.class]=99;assert.equal(g.buyAt(s,b,id),false,'never two of one hero');
+      // A building razed with a hero queued refunds that order, whole.
+      const g2=new Sim({seed:5,human:s}),S2=g2.sides[s];for(let i=0;i<6;i++)g2.place(s,'farm',i+1,true);const b2=g2.place(s,u.building,0,true);g2.place(s,'tavern',0,true);for(const k of RESOURCES)S2[k]=1e4;S2.losses[h.class]=h.losses;
+      assert.ok(g2.recruit(s,b2,troop));const q0=RESOURCES.map(k=>S2[k]),n0=S2.recruited;assert.ok(g2.buyAt(s,b2,id));b2.hp=0;g2.reap();assert.deepEqual(RESOURCES.map(k=>S2[k]),q0);assert.equal(S2.recruited,n0);assert.equal(S2.heroRecruitments[type]||0,0);
+    }
+  },
   'matches end'() { for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), 1800).winner >= 0); },
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {
     const record = (g) => { const calls = []; const pen = { at(x, y, z) { calls.push(['at', x, y, z]); }, box(...a) { calls.push(['box', ...a]); }, put(...a) { calls.push(['put', ...a]); } }; shore(pen, g.map); return calls; };
