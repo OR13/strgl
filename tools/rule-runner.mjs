@@ -34,8 +34,23 @@ export function dispatchOrder(names){
   const available=new Set(names),ranked=priorityRules.filter(n=>available.has(n)),priority=new Set(ranked);
   return [...ranked,...names.filter(n=>!priority.has(n))];
 }
-export async function runRules({entry=ruleEntry,workers=workerCount(),filters=[],write=s=>process.stdout.write(s),signal}={}){
-  const names=listRules(entry).filter(n=>!filters.length||filters.some(f=>n.includes(f)));
+// Hosted matrix only: distribute long priority tests across four independent regular runners.
+// Retain canonical declaration order inside each manifest, and verify complete disjoint coverage.
+export const HOSTED_RULE_SHARDS=4;
+export function partitionRules(names){
+  if(!Array.isArray(names)||names.length<HOSTED_RULE_SHARDS||names.some(n=>typeof n!=='string'||!n||/[\r\n]/.test(n))||new Set(names).size!==names.length)throw new Error('Invalid hosted rule manifest');
+  const dispatch=dispatchOrder(names),shards=Array.from({length:HOSTED_RULE_SHARDS},(_,i)=>{
+    const assigned=new Set(dispatch.filter((_,j)=>j%HOSTED_RULE_SHARDS===i));
+    return names.filter(n=>assigned.has(n));
+  });
+  const all=shards.flat();
+  if(shards.some(s=>!s.length)||all.length!==names.length||new Set(all).size!==names.length||!names.every(n=>all.includes(n)))throw new Error('Incomplete hosted rule partition');
+  return shards;
+}
+export async function runRules({entry=ruleEntry,workers=workerCount(),filters=[],shard,write=s=>process.stdout.write(s),signal}={}){
+  const all=listRules(entry);
+  if(shard!==undefined&&(!Number.isInteger(shard)||shard<0||shard>=HOSTED_RULE_SHARDS||filters.length))throw new Error('Invalid hosted rule shard');
+  const names=shard===undefined?all.filter(n=>!filters.length||filters.some(f=>n.includes(f))):partitionRules(all)[shard];
   if(!names.length)throw new Error('No matching rule tests');
   if(!Number.isInteger(workers)||workers<1||workers>4)throw new Error('Invalid worker count');
   write('rule-manifest '+JSON.stringify(names)+'\n');
@@ -68,7 +83,13 @@ export async function runRules({entry=ruleEntry,workers=workerCount(),filters=[]
 }
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   const controller=new AbortController();const stop=()=>controller.abort();process.once('SIGTERM',stop);process.once('SIGINT',stop);
-  try{if(!await runRules({filters:process.argv.slice(2),signal:controller.signal}))process.exitCode=1;}
+  try {
+    const args=process.argv.slice(2),arg=args.find(a=>a.startsWith('--shard'));
+    if(arg!==undefined){
+      if(args.length!==1||!/^--shard=[0-3]$/.test(arg))throw new Error('Expected only --shard=0, 1, 2 or 3');
+      if(!await runRules({shard:Number(arg.slice(8)),signal:controller.signal}))process.exitCode=1;
+    }else if(!await runRules({filters:args,signal:controller.signal}))process.exitCode=1;
+  }
   catch(e){console.error(e.message);process.exitCode=1;}
   finally{process.off('SIGTERM',stop);process.off('SIGINT',stop);}
 }

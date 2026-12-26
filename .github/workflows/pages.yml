@@ -5,7 +5,38 @@ on:
 permissions: { contents: read }
 concurrency: { group: pages, cancel-in-progress: true }
 jobs:
+  rules:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      max-parallel: 4
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Run exact rule shard
+        shell: bash
+        env:
+          SHARD: "${{ matrix.shard }}"
+        run: |
+          set -o pipefail
+          {
+            printf 'hosted-rule-shard %s %s %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$SHARD"
+            node tools/rule-runner.mjs "--shard=$SHARD"
+          } | tee "$RUNNER_TEMP/strgl-rules-$SHARD.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: strgl-rules-${{ matrix.shard }}
+          path: ${{ runner.temp }}/strgl-rules-${{ matrix.shard }}.log
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
   build:
+    needs: rules
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
@@ -15,7 +46,12 @@ jobs:
         with: { node-version: 22 }
       - run: node tools/check-release-hygiene.mjs
       - run: node --test tools/release/*.test.mjs
-      - run: npm test
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: strgl-rules-*
+          path: ${{ runner.temp }}/strgl-rules
+          merge-multiple: true
+      - run: node tools/release/hosted-rules.mjs "$RUNNER_TEMP/strgl-rules"
       - run: mkdir _site && git archive --format=tar HEAD index.html style.css favicon.svg src vendor fonts | tar -xf - -C _site
       - run: node -e 'require("fs").writeFileSync("_site/release.json",JSON.stringify({sha:process.env.GITHUB_SHA,version:require("./package.json").version})+"\n")'
       - run: node tools/release/check.mjs stage "$GITHUB_SHA" _site
