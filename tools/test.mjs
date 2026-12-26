@@ -108,8 +108,33 @@ const tests = {
       }
       assert.ok(island>=750&&arena>=30&&mountain>100&&sea>100);
       for(const s of [0,1]){
-        for(const t in PLOTS) PLOTS[t].forEach((_,slot)=>{const [x,y]=g.plot(s,t,slot),d=BUILDINGS[t];for(let dy=0;dy<d.h;dy++)for(let dx=0;dx<d.w;dx++){const k=idx(x+dx,y+dy);assert.ok(!occupied.has(k)&&m.cells[k]===OPEN,'no overlap or blocked footprint');occupied.add(k);}});
-        assert.ok(g.layout.gemMine[s][1]<TY+19&&g.layout.stoneMine[s][1]<TY,'rear mountain mines');
+        for(const t in PLOTS) PLOTS[t].forEach((_,slot)=>{
+          const [x,y]=g.plot(s,t,slot),d=BUILDINGS[t],port=t==='dock'||t==='shipyard';
+          for(let dy=0;dy<d.h;dy++)for(let dx=0;dx<d.w;dx++){
+            const k=idx(x+dx,y+dy);assert.ok(!occupied.has(k),'no footprint overlap');
+            assert.equal(m.cells[k],port?WATER:OPEN,`${t} has correct land/water footprint`);
+            if(port)assert.ok(m.terrain.sea(x+dx+.5,y+dy+.5)&&!g.naval.nav[k],'port occupies reserved sea, not navigable channel');
+            occupied.add(k);
+          }
+          if(port){
+            const h=g.layout.harbor[s],path=h.piers[t],channel=h.channels[t];
+            assert.deepEqual([x,y],h[t]);assert.ok(path.length>=2&&channel.length>=2);
+            assert.equal(m.cells[path[0]],OPEN);assert.equal(region[path[0]],g.mainRegion,'dry pier landfall reachable from town');
+            for(let j=1;j<path.length;j++)assert.equal(path[j]-path[j-1],W,'continuous ordered pier reservation');
+            for(const c of path)if(m.cells[c]===WATER){assert.ok(!g.open(c%W,c/W|0)&&!g.pierBuilt[c],'unpaid sea pier cannot be walked');}
+            for(const c of channel)assert.ok(m.cells[c]===WATER&&!g.dredged[c],'reserved sea channel remains undredged until paid');
+          }else{
+            const door=g.door({type:t,x,y,w:d.w,h:d.h}),i=idx(door.x|0,door.y|0);
+            assert.ok(g.open(door.x|0,door.y|0)&&region[i]===g.mainRegion,`${t} land door reachable`);
+          }
+        });
+        const S=g.sides[s],mines=[S.mine,S.gemMine,S.stoneMine];
+        assert.equal(new Set(mines.map(m=>m.x+','+m.y)).size,3,'three distinct mineral sites');
+        for(const m of mines){
+          const rear=s?W-m.x-m.w:m.x,keepRear=s?W-S.keep.x-S.keep.w:S.keep.x;
+          assert.ok(rear<keepRear&&rear<=REAR,'mineral site lies behind its castle in rear mountain flank');
+          const mouth=idx(m.x,m.y+m.h);assert.ok(g.open(m.x,m.y+m.h)&&region[mouth]===g.mainRegion,'rear mine mouth reachable');
+        }
       }
     }
   },
