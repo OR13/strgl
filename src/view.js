@@ -16,25 +16,23 @@ import { WEAR } from './sim.js';
 // Good's gate garden: forecourt cells beside the central walk, nearest the gate. Drawn as lawn and beds, never stone.
 export function gardenCells(court) {
   const out = new Set();
-  if (court.dir < 0) return out;
   for (const i of courtCells(court)) {
     const u = (i % W + 0.5 - court.face) * court.dir, v = Math.abs(Math.floor(i / W) + 0.5 - court.axis);
-    if (u >= 0 && u < GARDEN.depth && v > GARDEN.walk) out.add(i);
+    if (u >= 0 && u < GARDEN.depth) out.add(i);
   }
   return out;
 }
 // Decorative land immediately outside each keep, respecting actual reserved future lots and street/door access.
 export function keepYardCells(sim,s) {
-  const out=new Set(),k=sim.sides[s].keep,pm=sim.plotMask(),M=sim.map,door=sim.door(k);
-  for(let y=Math.max(0,k.y-3);y<Math.min(H,k.y+k.h+3);y++)for(let x=Math.max(0,k.x-3);x<Math.min(W,k.x+k.w+3);x++){
-    const i=idx(x,y),cx=x+.5,cy=y+.5,dx=Math.max(k.x-cx,0,cx-k.x-k.w),dy=Math.max(k.y-cy,0,cy-k.y-k.h);
-    if(M.cells[i]!==0||pm[i]||M.lane[i]<1.25||Math.hypot(dx,dy)>2.8||Math.hypot(cx-door.x,cy-door.y)<1.35||sim.streetParent?.[i]>=0||sim.street?.[i])continue;
-    out.add(i);
+  const out=new Set(),k=sim.sides[s].keep,pm=sim.plotMask(),M=sim.map,cx=k.x+k.w/2,cz=k.y+k.h/2;
+  for(let y=Math.max(0,k.y-4);y<Math.min(H,k.y+k.h+4);y++)for(let x=Math.max(0,k.x-4);x<Math.min(W,k.x+k.w+4);x++){
+    const i=idx(x,y),dx=Math.abs(x+.5-cx),dz=Math.abs(y+.5-cz),rad=Math.hypot(dx,dz);
+    if(M.cells[i]===0&&!pm[i]&&rad>1.85&&rad<GARDEN.radius+.35&&Math.min(dx,dz)>.68)out.add(i);
   }
   return out;
 }
 function townPavement(sim) {
-  const mask = new Uint8Array(W * H), garden = gardenCells(sim.layout.court[0]);
+  const mask = new Uint8Array(W * H), garden = new Set(sim.layout.court.flatMap(c=>[...gardenCells(c)]));
   for (let i = 0; i < mask.length; i++) mask[i] = sim.street[i] && !garden.has(i) ? 255 : 0;
   let seen = sim.streetLog.length, rev = sim.streetRev;
   function sync() {
@@ -399,16 +397,23 @@ export class View {
           const mud=pick(wetPatch>.60?slime:swamp,k);
           c=mix(c,pick(sand,k),blend*(1-bog));c=mix(c,mud,blend*bog);turf=180;
         }
-        const xi=Math.floor(x),yi=Math.floor(y);
-        if(xi>=0&&xi<W&&yi>=0&&yi<H){
-          const ci=idx(xi,yi);
-          if(yards[0].has(ci)){c=mix(c,pick(habitat>.1?meadow:moss,k),.94);turf=255;}
-          if(yards[1].has(ci)){c=mix(c,pick(habitat>.25?swamp:ash,k),.9);turf=128;}
+        for(const side of [0,1]){
+          const keep=this.sim.sides[side].keep,cx=keep.x+keep.w*.5,cz=keep.y+keep.h*.5,dx=Math.abs(x-cx),dz=Math.abs(y-cz),rad=Math.hypot(dx,dz);
+          if(rad<1.82||rad>GARDEN.radius+.45)continue;
+          const radial=Math.min(dx,dz)<GARDEN.walk*.72, edge=Math.abs(rad-GARDEN.radius)<.13||Math.abs(rad-2.24)<.11;
+          const arc=!radial&&rad>2.16&&rad<GARDEN.radius+.10&&!edge;
+          const c0=side?pick(swamp,k):pick(meadow,k),path=side?pick(mire,k):pick(gravel,k);
+          if(radial||edge){c=mix(c,path,.95);turf=200;}
+          else if(arc){c=mix(c,c0,.95);turf=side?128:255;}
+          if(edge&&!radial)c=mix(c,side?[78,67,63]:[156,150,125],.65);
         }
-        const u=(x-courts[0].face)*courts[0].dir,v=Math.abs(y-courts[0].axis);
-        if(u>=0&&u<GARDEN.depth&&v>GARDEN.walk&&v<COURT.half)c=pick(meadow,k);
-        const eu=(x-courts[1].face)*courts[1].dir,ev=Math.abs(y-courts[1].axis);
-        if(eu>=0&&eu<3.2&&ev>1.2&&ev<COURT.half){c=mix(pick(peat,k),pick(ash,k),.5);turf=128;}
+        // The central walk stretches from the ring to the civic square, but the square itself starts beyond it.
+        for(const side of [0,1]){
+          const C=courts[side],u=(x-C.face)*C.dir,v=Math.abs(y-C.axis);
+          if(u>=0&&u<GARDEN.depth&&v>GARDEN.walk&&v<COURT.half&&Math.hypot(x-(this.sim.sides[side].keep.x+1.5),y-(this.sim.sides[side].keep.y+1.5))>GARDEN.radius+.45){
+            c=mix(c,side?pick(ash,k):pick(grass,k),.95);turf=255;
+          }
+        }
         const offset = (j * gw + i) * 4;
         pixels[offset] = c[0]; pixels[offset + 1] = c[1]; pixels[offset + 2] = c[2]; pixels[offset + 3] = turf;
       }
@@ -625,19 +630,33 @@ export class View {
       if (standEdge(i % W + 0.5, Math.floor(i / W) + 0.5) < 0.8 || map.isle[i]) reserved[i] = 1;
     }
     for(const s of [0,1]){
-      const yard=keepYardCells(this.sim,s),dice=rng(map.seed+1117+s*347);
-      for(const i of yard){
-        reserved[i]=1;if(dice()<.20)continue;
-        const x=i%W+.5,z=(i/W|0)+.5;
-        p.at(x,0,z,dice()*6.28);
+      const yard=keepYardCells(this.sim,s),keep=this.sim.sides[s].keep,cx=keep.x+1.5,cz=keep.y+1.5,dice=rng(map.seed+1117+s*347);
+      for(const i of yard)reserved[i]=1;
+      for(let k=0;k<40;k++){
+        const a=(k+.5)/40*Math.PI*2;
+        if(Math.min(Math.abs(Math.sin(a)),Math.abs(Math.cos(a)))<.19)continue; // four deliberate entrances
+        for(const rad of [2.28,4.12]){
+          const x=cx+Math.cos(a)*rad,z=cz+Math.sin(a)*rad;const cell=idx(x|0,z|0);
+          if(!yard.has(cell))continue;
+          p.at(x,0,z,-a);
+          if(!s){
+            p.box(0,.06,0,.15,.12,.52,'#817d67');
+            if(rad>3)p.put('blob',-.045,.17,0,.38,.29,.52,'#3d6736');
+          }else{
+            p.box(0,.09,0,.21,.18,.54,'#4d4240');
+            if(k%4===0&&rad>3)p.put('blob',0,.22,0,.25,.19,.24,'#baad8f');
+          }
+        }
+        const rad=3.17,x=cx+Math.cos(a)*rad,z=cz+Math.sin(a)*rad;
+        if(!yard.has(idx(x|0,z|0)))continue;
+        p.at(x,0,z,-a);
         if(s===0){
-          p.box(0,.035,0,.72,.07,.65,'#65573c').put('blob',0,.19,0,.53,.32,.48,'#36663b');
-          for(const [dx,dz]of [[-.13,.12],[.19,-.08],[-.17,-.15]])p.put('blob',dx,.30,dz,.11,.12,.11,dice()<.5?'#d9a94f':'#c87aa0');
-        }else{
-          p.put('blob',0,.038,0,.81,.09,.72,'#3e3632');
-          p.put('blob',.03,.17,.06,.27,.19,.23,'#bdb18f').box(.03,.12,.19,.16,.07,.09,'#b7a482');
-          p.box(-.04,.16,.18,.035,.04,.026,'#3d3430').box(.09,.16,.18,.035,.04,.026,'#3d3430');
-          for(let k=0;k<3;k++)p.box((dice()-.5)*.5,.10,(dice()-.5)*.5,.34,.065,.09,k%2?'#b6a88c':'#d0c3a0',0,dice()*6.28);
+          p.put('blob',0,.18,0,.55,.30,.45,'#396638');
+          for(const off of [-.12,.12])p.put('blob',.03,.34,off,.11,.10,.11,k%2?'#d6bb64':'#c77a9c');
+        }else if(k%2===0){
+          p.put('blob',0,.05,0,.54,.11,.48,'#59443b');
+          p.put('blob',.03,.17,.06,.23,.18,.21,'#baad8b').box(.02,.11,.16,.13,.065,.08,'#aa9d82');
+          for(let n=0;n<2;n++)p.box((dice()-.5)*.24,.09,(dice()-.5)*.22,.26,.055,.065,'#c6b99b',0,dice()*6.28);
         }
       }
     }
@@ -665,12 +684,6 @@ export class View {
     for (const [s, C] of this.sim.layout.court.entries()) {
       if (s === 1) {
         const dice = rng(this.sim.map.seed + 701);
-        for(const side of [-1,1])for(let u=.7;u<3.1;u+=.75){
-          p.at(C.face-C.dir*-u,0,C.axis+side*(1.8+.2*dice()),dice()*6.28);
-          p.box(0,.025,0,.63,.05,.46,'#33292c').put('blob',.04,.13,.02,.23,.17,.22,'#cbb999')
-            .box(-.16,.075,.13,.26,.07,.07,'#d2c5a3',0,.5).box(.13,.075,-.14,.24,.065,.07,'#aa9a82',0,-.4);
-          p.box(.08,.15,.12,.12,.05,.03,'#403437');
-        }
         for (let k = 0; k < 34; k++) {
           const a = (k + .25*dice()) * Math.PI * 2 / 34;
           if (Math.abs(Math.sin(a)) < .37) continue;
@@ -688,14 +701,10 @@ export class View {
       }
       const at = (u, v) => p.at(C.face + C.dir * u, 0, C.axis + v), stone = '#8f93a0';
       // Boxwood hedges, flowering beds, a few knee-high stepping stones on either side of the gate walk.
-      for(const side of [-1,1])for(let u=.65;u<2.9;u+=.56){
-        at(u,side*2.1).box(0,.06,0,.54,.12,1.02,'#604a2b').put('blob',0,.21,0,.42,.31,.89,'#35683b');
-        for(const t of [-.26,.20])p.put('blob',.11,.32,t,.14,.13,.14,(Math.floor(u*10)%2)?'#dfba55':'#df718d');
-      }
       for (const v of [-1, 1]) {
-        for (const u of [3.6, 6.6, 9.6]) at(u, v * (COURT.half - 0.1)).box(0, 0.16, 0, 0.3, 0.32, 0.3, stone).box(0, 0.36, 0, 0.2, 0.1, 0.2, s ? '#5a4f55' : '#7d818f');
-        for (const u of [0.9, COURT.depth - 1.7]) { at(u, v * (u < 2 ? 1.9 : COURT.half - 0.1)).box(0, 0.12, 0, 0.36, 0.24, 0.36, stone).box(0, 1.15, 0, 0.09, 2.1, 0.09, '#3a2c28').box(C.dir * 0.03, 1.72, 0.07, 0.07, 0.8, 0.46, TEAM[s].main).box(C.dir * 0.03, 1.28, 0.07, 0.07, 0.14, 0.3, TEAM[s].trim); }
-        for (let u = 2.6; u < COURT.depth - 2.2; u += 1) if (Math.abs(u - 3.6) > 0.5 && Math.abs(u - 6.6) > 0.5 && Math.abs(u - 9.6) > 0.5) at(u, v * (COURT.half - 0.18)).box(0, 0.05, 0, 0.7, 0.1, 0.16, stone); // a low kerb between the stones
+        for (const u of [5.4, 7.6, 10.2]) at(u, v * (COURT.half - 0.1)).box(0, 0.16, 0, 0.3, 0.32, 0.3, stone).box(0, 0.36, 0, 0.2, 0.1, 0.2, s ? '#5a4f55' : '#7d818f');
+        for (const u of [5.7, COURT.depth - 1.7]) { at(u, v * (u < 2 ? 1.9 : COURT.half - 0.1)).box(0, 0.12, 0, 0.36, 0.24, 0.36, stone).box(0, 1.15, 0, 0.09, 2.1, 0.09, '#3a2c28').box(C.dir * 0.03, 1.72, 0.07, 0.07, 0.8, 0.46, TEAM[s].main).box(C.dir * 0.03, 1.28, 0.07, 0.07, 0.14, 0.3, TEAM[s].trim); }
+        for (let u = 4.8; u < COURT.depth - 2.2; u += 1) if (Math.abs(u - 3.6) > 0.5 && Math.abs(u - 6.6) > 0.5 && Math.abs(u - 9.6) > 0.5) at(u, v * (COURT.half - 0.18)).box(0, 0.05, 0, 0.7, 0.1, 0.16, stone); // a low kerb between the stones
       }
     }
     for (const b of Object.values(this.fixed)) { if (b.n >= b.max) console.warn('strgl: fixed batch full, scenery dropped'); b.flush(); }

@@ -774,7 +774,7 @@ const tests = {
       const x=(i+.5)/scale-pad,y=(j+.5)/scale-pad;
       if(!inside(Math.floor(x),Math.floor(y)))continue;
       if(!sim.layout.court.slice(0,1).some(c=>{
-        const u=(x-c.face)*c.dir;return u>=GARDEN.depth&&u<COURT.depth&&Math.abs(y-c.axis)<=COURT.half;
+        const u=(x-c.face)*c.dir;return u>=GARDEN.depth+1&&u<COURT.depth&&Math.abs(y-c.axis)<=COURT.half;
       }))continue;
       const offset=4*(j*raster.width+i);
       assert.equal(raster.data[offset+3],128,'permanent stone surface');

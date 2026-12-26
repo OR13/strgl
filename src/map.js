@@ -38,7 +38,7 @@ function* reserveCells({ face, axis, dir }) {
 export const PIT = { offset: 9.2, radius: 3.5 };
 // Good's gate garden: the first cells of its forecourt beside the central walk are lawn and flower beds, so the
 // stone plaza itself begins out toward the road. Purely drawn: the cells stay forecourt for the sim.
-export const GARDEN = { depth: 3.2, walk: 1.2 };
+export const GARDEN = { depth: 4.55, walk: .9, radius: 4.25 };
 export function* courtCells(court) {
   if (court.approach) yield* court.approach;
   else yield* reserveCells(court);
@@ -319,6 +319,10 @@ function tryLayout(r, ground, LD, south, otherColumn) {
   if (!fits(kx, ky, 3, 3, 1, 0)) return null;
   const keep = put('keep', kx, ky), face = kx + 3, axis = ky + 1.5, kcx = kx + 1.5;
   for (const cell of reserveCells({ face, axis, dir: 1 })) occ[cell] = 2;
+  // A symmetric formal garden ring is reserved around all four keep gates, leaving the radial paths open for movement.
+  for(let y=ky-3;y<ky+6;y++)for(let x=kx-3;x<kx+6;x++){
+    if(inside(x,y)&&Math.hypot(x+.5-kcx,y+.5-axis)<GARDEN.radius+.4&&!occ[idx(x,y)])occ[idx(x,y)]=2;
+  }
   // One avenue crosses the square. Each cross street grows from that avenue
   // only as far as contiguous clear ground allows.
   const avenue = face + 9, paving = new Set();
@@ -494,6 +498,7 @@ export function makeMap(seed) {
   const clear = (x0, y0, w, h) => { for (let y = y0 - 1; y <= y0 + h; y++) for (let x = x0 - 1; x <= x0 + w; x++) if (inside(x, y) && cells[idx(x, y)] === TREE) cells[idx(x, y)] = OPEN; };
   // Buildings stand inside the town clearing, so no plot cuts its own hole in the forest. Only the mine, always there, clears its edge.
   for (const [mx, my] of layout.mine) clear(mx, my, 2, 2);
+  for(const plots of layout.plots){const [kx,ky]=plots.keep[0];clear(kx-3,ky-3,9,9);}
   for (const C of layout.court) { const lo = Math.floor(C.axis - COURT.half) + 1, hi = Math.floor(C.axis + COURT.half) - 1, d = Math.ceil(COURT.depth); clear(C.dir > 0 ? C.face : C.face - d, lo, d, hi - lo + 1); } // the forecourt, where it runs past the clearing
   for (const c of CAMPS) clear(Math.floor(c.x) - 1, Math.floor(c.y) - 1, 3, 3);
   // A trail from each camp to the middle road, so no camp is sealed in by forest.
