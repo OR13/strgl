@@ -179,6 +179,55 @@ const tests = {
       assert.ok(total>2000,'match too short to judge: '+total);assert.ok(stalled/total<.01,`seed ${seed}: ${(100*stalled/total).toFixed(1)}% of soldier time stalled`);assert.ok(worst<=3,`seed ${seed}: a soldier stood stalled for ${worst*2}s`);
     }
   },
+  'waiting soldiers drill in class ranks: spaced, harmless, on open ground, marching as a block'(){
+    for(const s of [0,1]){
+      const g=new Sim({seed:5}),S=g.sides[s],F=g.sides[1-s];g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;}
+      const want={pike:4,melee:7,ranged:5,caster:2,wizard:2,heavy:3},army=[];
+      for(const [type,n] of Object.entries(want)){const b=g.place(s,UNITS[type].building,0,true);for(let i=0;i<n;i++)army.push(g.spawn(s,type,b));}
+      const fwd=s?-1:1,order=['pike','melee','ranged','caster','wizard','heavy'];
+      const seen={swing:new Set(),phase:new Set(),thud:0,spark:0,arrows:0};let moved=0,stood=0,stepping=0,offsets=null;
+      g.time=20-s*10;const span=[1e9,-1e9]; // start of this side's drill cycle
+      for(let i=0;i<34*20;i++){
+        g.step();for(const e of g.events){if(e.type==='thud')seen.thud++;if(e.type==='drill')seen.spark++;assert.ok(!['hit','death','alarm','shoot','boom'].includes(e.type),'a drill raised a combat event: '+e.type);}g.events.length=0;
+        const D=S.drill;seen.phase.add(D.phase);for(const p of g.shots)if(p.drill){assert.equal(p.dmg,0);assert.equal(p.t,null);seen.arrows++;}
+        for(const u of army){assert.equal(u.state,'guard');assert.ok(g.open(u.x|0,u.y|0),'a drilling soldier left open ground');if(u.swing>0)seen.swing.add(u.id);if(u.post)assert.ok(g.open(u.post.x|0,u.post.y|0));}
+        if(i<12*20)continue; // everyone has fallen in by now
+        const tt=D.tt;
+        for(const u of army){assert.ok(u.post&&Math.hypot(u.post.x-u.x,u.post.y-u.y)<.12,`${u.type} out of rank by ${Math.hypot(u.post.x-u.x,u.post.y-u.y).toFixed(2)} at tt ${tt.toFixed(1)}`);assert.ok(['arms','march','dress','fall-in'].includes(u.drill),String(u.drill));span[0]=Math.min(span[0],u.x*fwd);span[1]=Math.max(span[1],u.x*fwd);}
+        for(let a=0;a<army.length;a++)for(let b=a+1;b<army.length;b++)assert.ok(Math.hypot(army[a].x-army[b].x,army[a].y-army[b].y)>.7,'drill ranks too tight');
+        // One class per rank, in order from the front (towards the enemy) to the rear.
+        const ranks=new Map();for(const u of army){const r=ranks.get(u.post.rank)||[];r.push(u);ranks.set(u.post.rank,r);}
+        let last=-1,front=1e9;for(const r of [...ranks.keys()].sort((a,b)=>a-b)){const row=ranks.get(r),k=order.indexOf(row[0].type);assert.ok(row.every(u=>u.type===row[0].type),'mixed classes in one rank');assert.ok(k>=last);last=k;
+          const x=row[0].post.x*fwd;assert.ok(row.every(u=>Math.abs(u.post.x*fwd-x)<1e-6),'a rank must be a straight line');assert.ok(x<front-.7,'ranks must sit behind one another');front=x;assert.ok(row.length<=5);}
+        if(D.phase==='march'){moved++;assert.ok(army.every(u=>u.drill==='march'),'the whole block marches together');if(army.every(u=>u.moving>0))stepping++;
+          const off=army.map(u=>[u.x-army[0].x,u.y-army[0].y]);if(offsets)off.forEach((o,k)=>assert.ok(Math.hypot(o[0]-offsets[k][0],o[1]-offsets[k][1])<.06,'ranks broke while marching'));offsets=off;}
+        else{offsets=null;assert.ok(army.every(u=>u.drill===D.phase?u.dir===u.post.face:u.drill==='fall-in'),'standing ranks face the front');if(army.every(u=>u.drill===D.phase))stood++;}
+      }
+      assert.deepEqual([...seen.phase].sort(),['arms','dress','march']);assert.ok(moved>40,'too little marching: '+moved);assert.ok(stepping>moved*.9,'the block must step together: '+stepping+'/'+moved);assert.ok(stood>200,'ranks rarely stood dressed: '+stood);assert.ok(span[1]-span[0]>7.5,'parade should cover ground: '+(span[1]-span[0]));
+      assert.equal(seen.swing.size,army.length,'every soldier practises their attack');assert.ok(seen.arrows>0&&seen.thud>=10,'archers volley at the butts: '+seen.thud);assert.ok(seen.spark>=4,'clerics and wizards practise casting');
+      assert.ok([...g.units,...g.buildings].every(e=>e.by==null&&!(e.flash>0)),'drills must be harmless: nothing was ever struck');assert.equal(g.fires.length,0);
+      for(const b of g.butts(s))assert.ok(g.open(b.x|0,b.y|0));
+    }
+  },
+  'drilling soldiers answer a raid, re-form, then leave for the wave straight from their ranks and fight'(){
+    const g=new Sim({seed:5}),S=g.sides[0],F=g.sides[1];g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;}
+    const army=[];for(const [type,n] of [['pike',4],['melee',6],['ranged',5]]){const b=g.buildings.find(b=>b.s===0&&b.type===UNITS[type].building)||g.place(0,UNITS[type].building,0,true);for(let i=0;i<n;i++)army.push(g.spawn(0,type,b));}
+    const run=(secs,f)=>{for(let i=0;i<secs*20;i++){g.step();g.events.length=0;if(f&&f())return true;}return false;};
+    run(12);assert.ok(army.every(u=>u.drill&&Math.hypot(u.post.x-u.x,u.post.y-u.y)<.12));
+    // A raider walks into town: the ranks break and kill it.
+    const eb=g.place(1,'barracks',0,true),raider=g.spawn(1,'melee',eb);Object.assign(raider,{x:24,y:18.5,state:'march',lane:1,step:9});
+    assert.ok(run(4,()=>army.filter(u=>u.target===raider&&!u.drill).length>=8),'the ranks did not answer a raid');
+    assert.ok(run(30,()=>raider.hp<=0),'the raider survived');
+    assert.ok(run(20,()=>army.every(u=>u.hp>0&&u.drill&&u.post&&Math.hypot(u.post.x-u.x,u.post.y-u.y)<.12)),'the ranks did not re-form');
+    // Muster: in the last seconds before the wave the block stands at the front of the parade ground.
+    g.waveAt=g.time+9;run(8.9);assert.equal(S.drill.phase,'muster');assert.ok(army.every(u=>u.drill==='muster'));
+    const x0=new Map(army.map(u=>[u.id,u.x]));g.rand=()=>.5;run(.2);g.waveAt=1e9;
+    assert.ok(army.every(u=>u.state==='march'&&u.lane===1&&!u.drill&&u.step>=1),'the wave should leave from the ranks');
+    let back=0;const hp=F.keep.hp+g.buildings.filter(b=>b.s===1).reduce((a,b)=>a+b.hp,0);
+    assert.ok(run(60,()=>{for(const u of army)back=Math.max(back,x0.get(u.id)-u.x);return army.some(u=>u.hp>0&&u.target&&u.target.s===1&&g.dist(u,u.target)<=g.range(u));}),'the wave never engaged');
+    assert.ok(back<.6,'soldiers walked back '+back.toFixed(2)+' before leaving');assert.ok(army.filter(u=>u.hp>0).every(u=>u.x>30),'the column should have crossed the river');
+    run(6);assert.ok(F.keep.hp+g.buildings.filter(b=>b.s===1).reduce((a,b)=>a+b.hp,0)<hp||g.units.some(u=>u.s===1&&u.hp<u.max),'the wave dealt no damage');
+  },
   'heroes spend resources, require class losses and completed buildings'(){
     for(const [type,h] of Object.entries(HEROES)){
       const g=new Sim({seed:5,human:0}),S=g.sides[0],u=UNITS[type],b=g.place(0,u.building,0,true);

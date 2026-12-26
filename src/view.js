@@ -156,6 +156,8 @@ export class View {
       case 'razed': hot(8); this.shake = 0.35; this.burst(40, e.x, 0.8, e.y, 4.5, { c: '#7c7a8a', life: 1.2, size: 0.3 }); this.burst(20, e.x, 0.8, e.y, 3, { c: '#ff8a2a', k: 'glow', life: 0.8, size: 0.24 }); this.burst(16, e.x, 0.6, e.y, 1.5, { c: '#3a3646', g: -1.2, life: 2.2, size: 0.45 }); this.light(e.x, 2, e.y, '#ff8a40', 90, 0.8); break;
       case 'repair': this.burst(5,e.x,.6,e.y,1.5,{c:'#ffd184',life:.35,size:.075}); this.burst(3,e.x,.4,e.y,.9,{c:'#b89b71',life:.45,size:.09}); break;
       case 'built': this.burst(16, e.x, 0.3, e.y, 2.5, { c: '#e6cb95', life: 0.7, size: 0.16 }); break;
+      case 'thud': this.burst(3, e.x, 0.7, e.y, 1.2, { c: '#e3c877', life: 0.35, size: 0.08 }); break;
+      case 'drill': for (let i = 0; i < 4; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.4, y: 1.3 + i * 0.12, z: e.y + 0.2, vy: 1.1, life: 0.6, c: e.unit === 'wizard' ? '#ff9a3a' : '#fff0a0', k: 'glow', size: 0.08 }); break;
       case 'chop': this.burst(2, e.x, 0.8, e.y, 1.5, { c: e.gold ? '#fcc84a' : '#cba56b', life: 0.4, size: 0.08 }); break;
       case 'timber': this.burst(12, e.x, 1, e.y, 1.8, { c: '#6fa548', life: 0.8 }); this.plant(); break;
     }
@@ -197,6 +199,8 @@ export class View {
       if (b.type === 'keep' && this.cue && b.s === this.me) p.at(bx, 5.5 + Math.sin(t * 3) * 0.12, bz, t * 1.5).glow(0, 0, 0, 0.34, 0.34, 0.34, '#fcc84a'); // research is affordable
       if (b.type === 'keep') lamps.push({ x: bx, y: 2.2, z: bz + 2.4, c: b.s ? '#ff5a24' : '#ffc060', power: 5 + night * 22 });
     }
+    // Straw archery butts at the end of each parade ground, facing the town.
+    for (const S of sim.sides) for (const b of sim.butts(S.s)) p.at(b.x, 0, b.y, S.s ? 0.9 : -0.9).box(0, 0.4, -0.12, 0.09, 0.8, 0.09, '#6b432a', 0.25).put('drum', 0, 0.72, 0, 0.72, 0.14, 0.72, '#d8c08a', Math.PI / 2).put('drum', 0, 0.72, 0.05, 0.46, 0.08, 0.46, S.s ? '#a33326' : '#2f5fa8', Math.PI / 2).put('drum', 0, 0.72, 0.08, 0.18, 0.06, 0.18, '#f6f1e2', Math.PI / 2);
     // Neutral camp remnants persist after the defenders are defeated.
     for(const c of sim.camps){p.at(c.x,0,c.y).box(0,.10,0,.72,.18,.72,'#514138').box(.65,.33,-.5,.76,.64,.65,'#69503a').put('pyr',.65,.86,-.5,.94,.48,.82,'#815740');if(!c.cleared)p.glow(0,.28,0,.23,.36,.23,'#ffad46');}
     // Units

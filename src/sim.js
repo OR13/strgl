@@ -5,6 +5,7 @@ import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const SOLDIERS = ['melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy'];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const DRILL_ORDER = ['pike', 'melee', 'ranged', 'caster', 'wizard', 'heavy'];
 const SPACING = 0.72; // room one soldier needs in a fighting line
 
 export class Sim {
@@ -298,6 +299,7 @@ export class Sim {
       if (this.active(S.s,'c2') && this.time >= S.spellAt) { S.spellAt = this.time + 20; this.capstoneSpell(S.s); }
     }
     if (this.time >= this.waveAt) this.launchWave();
+    for (const S of this.sides) this.planDrill(S, dt);
     // Alternate update order so neither side always strikes first.
     const n = this.units.length, flip = (this.time / R.tick | 0) & 1;
     for (let k = 0; k < n; k++) { const u = this.units[flip ? n - 1 - k : k]; u.px = u.x; u.py = u.y; if (u.hp > 0) this.stepUnit(u, dt); }
@@ -313,7 +315,11 @@ export class Sim {
       const army = this.units.filter(u => u.s === S.s && u.state === 'guard');
       if (!army.length) continue;
       const lane = (this.rand() * 3) | 0;
-      for (const u of army) { u.state = 'march'; u.lane = lane; u.step = 0; u.still = 0; u.lx = null; }
+      const L = LANES[lane], wp = k => L[S.s ? L.length - 1 - k : k], gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+      for (const u of army) { // leave straight from the drill ranks: a waypoint already behind the soldier is not walked back to
+        u.state = 'march'; u.lane = lane; u.step = 0; u.still = 0; u.lx = null; u.drill = null; u.post = null;
+        while (u.step < L.length - 1 && gap([u.x, u.y], wp(u.step + 1)) < gap(wp(u.step), wp(u.step + 1))) u.step++;
+      }
       this.emit('wave', { s: S.s, lane, n: army.length });
     }
   }
@@ -408,7 +414,7 @@ export class Sim {
     const S = this.sides[u.s], foe = this.sides[1 - u.s];
     if(u.type==='champion') for(const a of this.units) if(a.s===u.s&&a!==u&&a.hp>0&&Math.hypot(a.x-u.x,a.y-u.y)<3.4) a.hp=Math.min(a.max,a.hp+2*dt);
     if(u.type==='archmage'&&this.time>=(u.specialAt||u.born+12)){const target=this.units.find(a=>a.s!==u.s&&a.hp>0&&Math.hypot(a.x-u.x,a.y-u.y)<7);if(target){u.specialAt=this.time+18;this.shots.push({id:this.nextId++,s:u.s,kind:'meteor',x0:target.x+3,y0:target.y-2,h0:9,t:null,tx:target.x,ty:target.y,dmg:32,siege:.6,age:0,life:1,hero:true});}}
-    u.anchor = false;
+    u.anchor = false; u.drill = null;
     const look = (u.look -= dt) <= 0;
     if (look) {
       u.look = 0.3;
@@ -452,15 +458,14 @@ export class Sim {
       return;
     }
     if (u.state === 'guard') {
+      u.still = 0; // standing in the ranks is not being stuck: a raid must be answered at once
       if (u.hp < u.max) u.hp = Math.min(u.max, u.hp + dt * 1.5);
       if (HEROES[u.type]) { // between waves a healthy hero hunts the nearest neutral camp on their own bank
         if (u.hp < u.max * 0.4) u.rest = true; else if (u.hp >= u.max * 0.9) u.rest = false;
         const c = !u.rest && this.huntCamp(u);
         if (c) { if (Math.hypot(c.x - u.x, c.y - u.y) > 1.5) this.approach(u, { x: c.x, y: c.y, r: 0 }, dt); return; }
       }
-      const g = this.guardSpot(u);
-      if (Math.hypot(g.x - u.x, g.y - u.y) > 0.8) this.approach(u, g, dt);
-      return;
+      return this.drillStep(u, dt);
     }
     // March: lane waypoints, then the enemy keep.
     const L = LANES[u.lane], k = u.step;
@@ -468,6 +473,53 @@ export class Sim {
     const p = L[u.s ? L.length - 1 - k : k];
     if (Math.hypot(p[0] - u.x, p[1] - u.y) < 2 || u.still > 2.4) { u.step++; u.still = 0; return; } // a blocked waypoint is skipped, not waited on
     this.walk(u, this.fieldTo({ x: p[0], y: p[1] }), dt, true);
+  }
+  // ---------- formation drill ----------
+  // Soldiers waiting for the next wave parade on the road in front of their keep: one rank per class, pikes in front,
+  // then swords, archers, clerics, wizards and cavalry. The block practises arms, marches out and back, and musters at
+  // the front just before the wave leaves. Everything here is ordinary movement and harmless: no damage is ever dealt.
+  butts(s) { return [[22.3, 16.9], [22.3, 20.1]].map(([x, y]) => s ? { x: W - x, y: H - y } : { x, y }); }
+  planDrill(S, dt) {
+    const s = S.s, D = S.drill ||= { adv: 0, phase: 'dress', tt: 0, n: 0 };
+    const all = this.units.filter(u => u.s === s && u.state === 'guard' && u.hp > 0 && u.type !== 'worker');
+    const troops = all.filter(u => !HEROES[u.type]).sort((a, b) => DRILL_ORDER.indexOf(a.type) - DRILL_ORDER.indexOf(b.type) || a.id - b.id);
+    const n = troops.length, wide = n <= 6 ? 3 : n <= 12 ? 4 : n <= 24 ? 5 : 6, posts = []; let back = 0, rank = 0;
+    for (let i = 0; i < troops.length;) {
+      const type = troops[i].type, sp = type === 'heavy' ? 1.1 : 0.85; let j = i; while (j < troops.length && troops[j].type === type) j++;
+      for (const files = type === 'heavy' ? 4 : wide; i < j; rank++, back += sp + 0.1) {
+        const m = Math.min(files, j - i); for (let f = 0; f < m; f++) posts.push([troops[i + f], -back, (f - (m - 1) / 2) * sp, rank]);
+        i += m;
+      }
+      back += 0.15;
+    }
+    // The front rank parades between frontMin and frontMax; a deep block has less room to march.
+    const frontMax = 19.3, frontMin = Math.min(frontMax, Math.max(14.5, 10 + back)), travel = frontMax - frontMin;
+    const tt = D.tt = (this.time + s * 10) % 20, muster = this.waveAt - this.time < 6, goal = muster || (tt >= 5 && tt < 14) ? travel : 0;
+    D.adv = clamp(D.adv + clamp(goal - D.adv, -dt, dt), 0, travel);
+    D.phase = Math.abs(goal - D.adv) > 1e-6 ? 'march' : muster ? 'muster' : tt < 5 || (tt >= 10 && tt < 14) ? 'arms' : 'dress';
+    D.n = n; D.front = frontMin + D.adv;
+    const put = (u, x, y, rank) => { if (s) { x = W - x; y = H - y; } u.post = this.open(x | 0, y | 0) ? { x, y, rank, face: s ? -1.5708 : 1.5708 } : null; };
+    for (const u of all) u.post = null;
+    for (const [u, lx, ly, r] of posts) put(u, D.front + lx, 18.5 + ly, r);
+    all.filter(u => HEROES[u.type]).forEach((u, i) => put(u, D.front + 1.4, 18.5 + [0, -1.5, 1.5][i % 3], -1)); // heroes command from the front
+  }
+  drillStep(u, dt) {
+    const p = u.post, D = this.sides[u.s].drill;
+    if (!p) { const g = this.guardSpot(u); if (Math.hypot(g.x - u.x, g.y - u.y) > 0.8) this.approach(u, g, dt); return; }
+    const d = Math.hypot(p.x - u.x, p.y - u.y);
+    if (d > 1.2) { u.drill = 'fall-in'; if (this.clearLine(u, p.x, p.y)) this.steer(u, p.x, p.y, dt); else this.walk(u, this.fieldTo(p), dt); return; }
+    if (d >= 0.03) { u.drill = D.phase === 'march' ? 'march' : 'fall-in'; this.steer(u, p.x, p.y, dt); return; }
+    u.dir = p.face; u.drill = D.phase;
+    if (D.phase !== 'arms' || p.rank < 0) return;
+    // Arms practice on a shared beat that ripples back through the ranks.
+    const far = this.range(u) >= 2, period = far ? 3.2 : 1.6, at = D.tt - p.rank * 0.25, k = Math.floor(at / period);
+    if (k === u.beat) return;
+    u.beat = k; if (k < 0 || at - k * period > 0.2) return;
+    u.swing = 0.35;
+    if (u.type === 'ranged') { // a volley at the straw butts down the road
+      const b = this.butts(u.s)[(p.y < H / 2) === !u.s ? 0 : 1], len = Math.hypot(b.x - u.x, b.y - u.y);
+      this.shots.push({ id: this.nextId++, s: u.s, kind: 'arrow', x0: u.x, y0: u.y, h0: 0.9, t: null, tx: b.x, ty: b.y, dmg: 0, siege: 0, age: 0, life: Math.max(0.3, len / 11), drill: true });
+    } else if (far) this.emit('drill', { s: u.s, unit: u.type, x: u.x, y: u.y });
   }
   huntCamp(u) {
     let best = null, bd = 1e9;
@@ -552,6 +604,7 @@ export class Sim {
       if (p.t && p.t.hp > 0) { p.tx = this.cx(p.t); p.ty = this.cy(p.t); }
       if (p.age < p.life) continue;
       p.dead = true;
+      if (p.drill) { this.emit('thud', { x: p.tx, y: p.ty }); continue; }
       if (p.kind === 'fireball') {
         const up = this.active(p.s,'m3'), r = p.dmg>=18 ? 2 : up ? 1.8 : 1.25;
         this.blast(p.tx, p.ty, r, p.dmg, p.s, null, p.siege, p.hero);
@@ -695,6 +748,7 @@ export class Sim {
       const a = U[i], b = U[j]; let dx = b.x - a.x, dy = b.y - a.y; const m = a.r + b.r;
       if (dx > m || dx < -m || dy > m || dy < -m) continue;
       if (a.s === b.s && (a.type === 'worker') !== (b.type === 'worker')) continue; // workers slip through
+      if (a.s === b.s && a.drill && b.drill && (a.drill === 'fall-in' || b.drill === 'fall-in')) continue; // so does a soldier finding their place in the ranks
       let d = Math.hypot(dx, dy); if (d >= m) continue;
       if (d < 0.01) { dx = 0.01 * ((a.id % 3) - 1 || 1); dy = 0.01; d = 0.014; }
       const p = (m - d) * (a.type === 'worker' && b.type === 'worker' ? 0.08 : 0.4);

@@ -1,6 +1,6 @@
 {
   "name": "strgl",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,8 @@
     "test": "node tools/test.mjs",
     "test:browser": "node tools/browser-test.mjs",
     "test:fixture": "node tools/fixture-test.mjs",
+    "test:townlife": "node tools/browser-townlife.mjs",
+    "test:drill": "node tools/drill-fixture.mjs",
     "balance": "node tools/balance.mjs"
   }
 }
