@@ -104,15 +104,16 @@ function waterSurface(T) {
       if (row) indices.push(i - 2, i, i - 1, i - 1, i, i + 1);
     }
   }
-  // The backwaters: a fan of triangles over each capsule, a little past its rim so the carved bank hides the edge.
-  for (const [ax, ay, bx, by, r] of POOLS) {
-    const c = positions.length / 3, mx = (ax + bx) / 2, my = (ay + by) / 2, n = 28, R = r + Math.hypot(bx - ax, by - ay) / 2 + 0.4;
-    positions.push(mx, -0.31, my); edges.push(r, 200+r);coast.push(-1000,0); // a hair under the river's ribbons where an inlet meets them
-    for (let k = 0; k <= n; k++) {
-      const a = k / n * Math.PI * 2, px = mx + Math.cos(a) * R, pz = my + Math.sin(a) * R * (0.6 + 0.4 * (r / R));
-      positions.push(px, -0.31, pz); const e = Math.max(0, -poolDist(px, pz)); edges.push(e, 200+e);coast.push(-1000,0);
-      if (k) indices.push(c, c + k, c + k + 1);
-    }
+  // Draw the exact rounded capsule shore of the connected cove. An old unrotated ellipse left
+  // a false dry gap across the diagonal inlet; this fan follows both endpoint semicircles and the straight banks.
+  for(const [ax,ay,bx,by,r] of POOLS){
+    const c=positions.length/3,mx=(ax+bx)/2,my=(ay+by)/2,theta=Math.atan2(by-ay,bx-ax),radius=r+.18;
+    positions.push(mx,-.31,my);edges.push(r,200+r);coast.push(-1000,0);
+    const boundary=[],n=18;
+    for(const [x,z,base] of [[bx,by,theta-Math.PI/2],[ax,ay,theta+Math.PI/2]])
+      for(let k=0;k<=n;k++){const a=base+k*Math.PI/n;boundary.push([x+Math.cos(a)*radius,z+Math.sin(a)*radius]);}
+    boundary.push(boundary[0]);
+    for(let k=0;k<boundary.length;k++){const [x,z]=boundary[k],e=Math.max(0,-poolDist(x,z));positions.push(x,-.31,z);edges.push(e,200+e);coast.push(-1000,0);if(k)indices.push(c,c+k,c+k+1);}
   }
   // The sea: fine near the map, coarse out to the horizon of a portrait view.
   const xs = [], zs = [], zTop = Math.min(...Array.from({ length: 49 }, (_, k) => T.shoreY(-PAD + k * (W + PAD * 2) / 48))) - 2.5;

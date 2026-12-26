@@ -2,7 +2,7 @@
 // Every clump follows the seeded river edge and the carved bank beneath it, with
 // clean gaps at lanes and bridges: along both outer banks, round the island's rim and
 // round its backwaters. Purely visual and deterministic on its own stream.
-import { W, H, rng, distToLane, riverX, bankHalf, isleHalf, standEdge, CAMPS, ISLE, ROCK, WATER, idx, POOLS, shoreDist, TY } from './map.js';
+import { W, H, rng, distToLane, riverX, bankHalf, isleHalf, standEdge, CAMPS, ISLE, ROCK, WATER, idx, POOLS, poolDist, shoreDist, TY } from './map.js';
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const groundY = d => -0.9 * (1 - smooth(-0.7, 0.35, d)); // same dip makeGround() carves
@@ -143,7 +143,7 @@ export function shore(p,map,elevation=bankY) {
     const h=isleHalf(z),eco=shoreProfile(z,side*3,map.seed);
     if(h<2.7||eco.rock<.55||r()>.58)continue;
     const x=riverX(z)+side*(h+.38+r()*.75);
-    if(!clear(x,z,1.0)||map.cells[idx(x|0,z|0)]!==WATER||shoreDist(x,z)>-.2)continue;
+    if(!clear(x,z,1.0)||map.cells[idx(x|0,z|0)]!==WATER||shoreDist(x,z)>-.2||poolDist(x,z)<1.0)continue;
     const base=elevation(x,z),C=ROCKS[side>0?1:0];p.at(x,base,z,r()*6.28);
     const size=.45+r()*.53;
     p.put('blob',0,.39,0,size,.78,size*.82,pick(r,C.wet));

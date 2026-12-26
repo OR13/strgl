@@ -91,11 +91,11 @@ const alpineWidth = y => {
 };
 // The central island: ISLAND.half wide either side of the stream's middle at its broadest, ISLAND.len rows north and
 // south of the valley's middle, with an open channel of at least ISLAND.channel cells on each side.
-export const ISLAND = { half: 15.6, len: 18.8, channel: 5.5, wob: 0.055 };
+export const ISLAND = { half: 15.6, len: 16.0, channel: 5.5, wob: 0.055 };
 export const isleHalf = y => {
   const u = (y - H / 2) / ISLAND.len;
-  const nose=1-smooth(H/2-ISLAND.len+4,H/2-ISLAND.len+11,y);
-  // Round the upper point into the widened fork, with gentler contour changes near the first few rows.
+  const nose=smooth(ISLAND.len-9,ISLAND.len-3,Math.abs(y-H/2));
+  // Rounded northern and southern ends give the river back room while the mid-island arena keeps its width.
   const power=.60-.10*nose,wob=(1-.55*nose);
   return Math.abs(u) >= 1 ? 0 : ISLAND.half * Math.pow(1 - Math.abs(u) ** 3.0, power) * (1 + wob*(ISLAND.wob * Math.cos(0.73 * (y - H / 2)) + .025 * Math.sin((y - H / 2)*1.15)));
 };
@@ -106,15 +106,16 @@ export const bankHalf = y => {
   const distance=Math.abs(y-H/2),v=distance/(ISLAND.len+7),wide=1-smooth(.51,1,v), flare=2.5*(1-smooth(17,27,distance));
   // Widen the upstream fork before the island nose and feather it back into the original channels well
   // north of the middle bridges. Both branches get the same extra navigable water; neither has a pinch point.
-  const upperFork=4.25*smooth(YT+2.1,H/2-ISLAND.len+.2,y)*(1-smooth(H/2-ISLAND.len+5.6,H/2-4.8,y));
-  return riverHalf + isleHalf(y) + (ISLAND.channel-riverHalf)*wide + flare + .37*wide*Math.sin(y*.39) + upperFork + (y > ESTUARY ? 0.42 * (y - ESTUARY) ** 1.25 : 0);
+  const upperFork=4.60*smooth(YT+2.1,H/2-ISLAND.len+.2,y)*(1-smooth(H/2-ISLAND.len+5.6,H/2-4.8,y));
+  const lowerFork=4.60*smooth(H/2+4.8,H/2+ISLAND.len-5.6,y)*(1-smooth(H/2+ISLAND.len-.2,H-YT-2.1,y));
+  return riverHalf + isleHalf(y) + (ISLAND.channel-riverHalf)*wide + flare + .37*wide*Math.sin(y*.39) + upperFork + lowerFork + (y > ESTUARY ? 0.42 * (y - ESTUARY) ** 1.25 : 0);
 };
 // One open, natural backwater feeds in from the northwestern river branch. The arena and spectator
 // greens remain dry; no isolated puddles interrupt the central fighting ground or its approaches.
 const capsule = (ax, ay, bx, by, r) => [ax, ay, bx, by, r];
 export const POOLS = [
-  capsule(riverX(30.65) - 14.0, 30.65, riverX(32.35) - 8.6, 32.35, 1.35),
-  capsule(riverX(31.8) - 10.2, 31.8, riverX(32.7) - 7.3, 32.7, 1.5),
+  capsule(riverX(30.65) - 16.0, 30.65, riverX(32.35) - 8.6, 32.35, 2.05),
+  capsule(riverX(31.8) - 11.0, 31.8, riverX(32.7) - 7.8, 32.7, 1.70),
 ];
 const segDist = (x, y, [ax, ay, bx, by]) => {
   const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l)) : 0;

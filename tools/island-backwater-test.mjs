@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {Sim} from '../src/sim.js';
-import {W,H,idx,ISLE,POOLS,WATER,OPEN,riverDist,onIsland,poolDist} from '../src/map.js';
+import {W,H,idx,ISLE,ISLAND,DUEL_STANDS,POOLS,WATER,OPEN,riverDist,onIsland,poolDist} from '../src/map.js';
 assert.equal(POOLS.length,2,'only overlapping capsules of one natural inlet');
 for(let seed=1;seed<=60;seed++){
  const g=new Sim({seed}),M=g.map,R=g.region(),waterSeen=new Set(),q=[];
@@ -15,5 +15,17 @@ for(let seed=1;seed<=60;seed++){
    if(M.cells[i]===OPEN)assert.equal(R[i],g.mainRegion,'all dry island cells reachable');
  }
  assert.ok(inlet>=8,'real connected inlet remains');
+ const area=M.island.reduce((n,b)=>n+b,0);assert.ok(area>=750&&ISLAND.len===16,'reduced, rounded island still ample central land');
+ for(const stand of DUEL_STANDS){
+   let n=0;for(let i=0;i<M.cells.length;i++)if(Math.hypot(i%W+.5-stand.x,(i/W|0)+.5-stand.y)<=stand.radius){
+     assert.ok(M.island[i]&&!M.isle[i]&&M.cells[i]===OPEN&&R[i]===g.mainRegion,'stand fully reachable');n++;
+   }assert.ok(n>=25);
+ }
+ const prey=g.wild.prey.filter(a=>a.bank===2);
+ assert.ok(prey.length>=8&&prey.every(a=>{
+   if(!g.wild.pass(a.x,a.y,2))return false;
+   for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++)if(Math.hypot(dx,dy)<=4.4&&R[idx((a.x|0)+dx,(a.y|0)+dy)]===g.mainRegion)return true;
+   return false;
+ }),'island wildlife hides in woodland near reachable glades');
 }
 console.log('60 islands: all remaining water forms connected inlet, no central puddles, dry arena and accessible approaches.');
