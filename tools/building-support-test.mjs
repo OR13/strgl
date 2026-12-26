@@ -49,7 +49,7 @@ function oldBuilding(b,p,t,dt,night,fx,lamps){
       if (b.done && b.type === 'home' && Math.random() < dt * 0.55) { const [x,y,z]=homeVent(b); this.bit({ x: bx+x, y, z: bz+z, vy: 0.6, vx: 0.2 * (1 - fx.wind), life: 1.5, c: b.s ? '#6e6672' : '#b3aeb8', size: 0.095, wind: 1 }); } // chimney or smoke hole
       if (b.done && b.type === 'tavern' && night > 0.3) lamps.push({ x: bx - 0.3, y: 1, z: bz + 1.2, c: '#ffb860', power: 2 + night * 7 });
       if(!b.done&&b.accessWaiting&&b.progress>=.9){p.at(bx,roofOf(b)+.32,bz,0,1,-PITCH).put('flat',0,0,0,.50,.36,.02,'#27242a').put('flat',-.12,.045,.03,.18,.13,.02,'#a6a099').put('flat',.08,-.055,.035,.22,.13,.02,'#c7b88a');}
-      if (b.done && f < 0.999) this.bar(bx, b.type === 'keep' ? 4.6 : b.type === 'tower' ? 3.5 : ['home','mill'].includes(b.type) ? roofOf(b)+.18 : 2.6, bz, b.w * 0.8, f, b.s);
+      if (b.done && f < 0.999) this.bar(bx, b.type === 'keep' ? 4.6 : b.type === 'tower' ? 3.5 : ['home','mill','academy'].includes(b.type) ? roofOf(b)+.18 : 2.6, bz, b.w * 0.8, f, b.s);
       if (this.cues.has(b.id) && b.s === this.me) { // an upgrade here can be bought now: a small outlined exclamation mark above the roof
         const y=roofOf(b)+1.1+(this.weatherOpts.reducedMotion?0:Math.sin(t*2)*.05),good=b.s===GOOD,P=FX[b.s];
         // Keep the familiar exclamation silhouette, but put it in a faction-shaped enamel seal.
@@ -144,6 +144,24 @@ try{
       }
     }
     assert.deepEqual(g.map.cells,terrain);assert.deepEqual(g.block,block);assert.deepEqual(g.door(b),d);assert.ok(g.open(d.x|0,d.y|0));
+    // The approved mage tower redesign corrects its relative picking height
+    // to the actual glowing tower tip. The legacy support pipeline must use
+    // this corrected independent art contract, not its obsolete 2.6 HP bar.
+    const academy=g.finished(s,'academy'),ax=g.cx(academy),az=g.cy(academy);
+    assert.equal(roofOf(academy),3.34,'academy roof contract matches the model');
+    const plane=(_T,x,z)=>.78+.12*(x-ax)-.08*(z-az),dy=buildingSupportY(g,academy,plane);
+    assert.ok(Math.abs(dy-.78)<1e-12);
+    for(const sampler of [undefined,plane]){
+      const b={...academy,hp:academy.max*.42},a=sink(g,b,sampler),bars=[];
+      a.v.bar=(...args)=>bars.push(args);
+      View.prototype.renderBuilding.call(a.v,b,a.p,13.4,.05,.5,{wind:.4},a.lamps);
+      const support=sampler?dy:0;
+      assert.equal(bars.length,1);assert.ok(Math.abs(bars[0][1]-(3.52+support))<1e-12,'academy HP marker above relative roof once');
+      assert.ok(Math.abs(a.v.roofY(b)-(3.34+support))<1e-12,'academy roof raised exactly once');
+      const v=pickView(g,sampler);
+      v.aim(ax,az,true);v.frame(ax,az);
+      assert.equal(v.pickBuilding(...v.screen(ax-.48,3.27+support,az-.32)),academy,'actual academy tip remains pickable');
+    }
     // An actual port platform and body ignore the injected terrestrial plane.
     const dock=g.finished(s,'dock');assert.ok(dock&&g.layout.harbor[s].piers.dock.some(c=>g.pierBuilt[c]));
     assert.equal(buildingSupportY(g,dock,()=>99),0);
