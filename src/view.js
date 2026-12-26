@@ -363,6 +363,54 @@ function drawGorgeBoulder(p,b) {
   }
   if(moss>.44&&w>1.1)p.put('blob',-w*.16,h*.53,l*.30,w*.38,h*.095,l*.29,side>0?'#65684e':'#687b4e',0,.14,-.12);
 }
+// Rockfall at the *landward* cliff-to-beach seam, separate from the offshore
+// rubble and mountain forest scree. The largest pieces sit on existing mineral
+// blockers; progressively smaller, deeply buried debris fades into open sand.
+// None of the sandy pieces are large enough to become a visual obstacle.
+export function beachScree(map,reserved){
+  const T=map.terrain,r=rng(map.seed*21119+813),out=[];
+  const excluded=new Set([...(map.layout.mineTracks||[]).flat(),...(map.layout.forestryTracks||[]).flat(),...(map.layout.harbor||[]).flatMap(h=>h.track),...(map.layout.farmPastures||[]).flat(2)]);
+  const old=[...(map.layout.boulders||[]),...(map.layout.ecotoneScree||[])];
+  const legal=(x,z,rock)=>{
+    if(x<0||x>=W||z<0||z>=H)return false;
+    const i=idx(x|0,z|0);
+    return map.cells[i]===(rock?3:0)&&!reserved?.[i]&&!excluded.has(i)&&map.lane[i]>2.0&&
+      !T.sea(x,z)&&T.shoreY(x)-z>.28&&T.shoreY(x)-z<T.beachW(x)+1.3&&groundY(T,x,z)>-.16;
+  };
+  const put=(x,z,w,l,h,rock,side)=>{
+    if(!legal(x,z,rock))return;
+    const radius=Math.max(w,l)*.5;
+    if(rock&&(!legal(x-radius,z,true)||!legal(x+radius,z,true)||!legal(x,z-radius,true)||!legal(x,z+radius,true)))return;
+    if(old.some(b=>Math.hypot(b.x-x,b.z-z)<Math.max(b.w,b.l)*.50+radius*.38)||out.some(b=>Math.hypot(b.x-x,b.z-z)<Math.max(.12,(b.w+w)*.23)))return;
+    out.push({x,z,y:groundY(T,x,z)-h*(rock?.24:.49),w,l,h,ry:r()*6.28,kind:(r()*3)|0,side:side?1:-1,moss:0,rock});
+  };
+  for(const side of [0,1]){
+    const sign=side?-1:1,candidates=[];
+    for(let z=H-20;z<H;z++)for(let e=5;e<17;e++){
+      const x=side?W-1-e:e,cx=x+.5,cz=z+.5;
+      if(T.rockCapeStrength(cx,cz)<.24||!legal(cx,cz,true)||!legal(cx+sign,cz,false))continue;
+      candidates.push({x:cx,z:cz,score:r()});
+    }
+    candidates.sort((a,b)=>b.score-a.score);const centres=[];
+    for(const c of candidates){
+      if(centres.length>=3||centres.some(p=>Math.abs(p.z-c.z)<1.52))continue;
+      centres.push(c);
+      // Embedded slab at the cliff shoulder and a close family of fallen rock chips.
+      for(let k=0;k<4;k++){
+        const d=k?(.21+r()*.34):.12,x=c.x-sign*d,z=c.z+(k?(r()-.5)*.83:0),w=(k?.38:.77)+r()*(k?.24:.34);
+        put(x,z,w,w*(.70+r()*.25),w*(.5+r()*.45),true,side);
+      }
+      // A tapered, skewed fan of tiny rubble, leaving ample clean beach between colonies.
+      const skew=(r()-.5)*.8;
+      for(let k=0;k<14;k++){
+        const d=.64+Math.pow(r(),1.7)*2.30,z=c.z+skew*d+(r()-.5)*(1.05+d*.46);
+        const x=c.x+sign*d,fall=1-d/3.1,w=.10+fall*(.16+r()*.22);
+        put(x,z,w,w*(.58+r()*.48),.055+fall*.12,false,side);
+      }
+    }
+  }
+  return out;
+}
 // A rooted, bent coastal palm with distinct bark segments, tapered drooping fronds and a real crown perch.
 function drawPalm(p,t,y){
   const r=rng(t.seed),h=t.h,lean=t.lean,step=t.grove?4:6;
@@ -840,7 +888,8 @@ export class View {
           const shoreGap=Math.abs(y-T.shoreY(x)),wet=1-smooth(.15,2.3,shoreGap);
           const bedrock=mountainRGB(Math.max(3.6,high),x,y,map.seed,detail+(q-.5)*.65);
           const exposed=bedrock.map(v=>Math.round(v*(1-.18*wet)));
-          c=mix(c,exposed,smooth(.015,.67,cape));if(cape>.35)turf=128;
+          const toe=smooth(.025,.70,cape+.13*detail+.11*broadNoise);
+          c=mix(c,exposed,toe);if(cape>.35)turf=128;
         }
         // A true round garden with four radial walks, surrounded by living meadow.
         // Each path tapers beyond its gate; the front walk gradually flares into the
@@ -1531,6 +1580,8 @@ export class View {
         }
       }
     }
+    // Dry cliff-to-sand rockfall, distinct from the wave-worn rubble offshore.
+    for(const b of beachScree(map,reserved))drawGorgeBoulder(p,b);
     // Scrubby drowned roots on actual solid ground at the Evil mountain-bog transition;
     // bare sea cliffs themselves remain vegetation-free.
     for(const t of map.layout.marshToeScrub||[]){
