@@ -1764,28 +1764,24 @@ export function drawMine(p,m,s,t){
   const rock=s?['#554c4a','#81746d','#3f3a3e']:['#696e63','#999486','#505750'];
   const wood=s?'#674b40':'#886443',beam=s?'#483638':'#59432f';
   p.at(m.x+1,0,m.y+1);
-  // Asymmetrical mineral shoulders and broken overburden: no isolated box hut
-  // against a flat floor. The dark aperture faces the actual south apron.
-  p.put('blob',-.44,.53,-.13,1.12,1.52,1.71,rock[0],.10,.17,-.16)
-    .put('blob',.50,.40,-.06,1.0,1.25,1.65,rock[0],-.09,.21,.15)
-    .put('blob',-.12,1.22,-.47,1.82,.94,1.12,rock[1],.12,.16,-.14)
-    .put('pyr',-.36,1.55,-.60,.94,.81,.89,rock[0],.14,-.18)
-    .put('blob',.43,1.03,.26,1.05,.59,.94,rock[1],.12,.19,.14);
-  for(const [x,z,w,h,d] of [[-.72,.63,.50,.48,.56],[.74,.66,.42,.56,.51],[-.91,.30,.26,.33,.38],[.82,.22,.37,.41,.53]]){
-    p.put('blob',x,h*.36,z,w,h,d,rock[2],.12,x*.4,.09)
-      .put('pyr',x-w*.11,h*.66,z-.05,w*.75,h*.48,d*.75,rock[0],0,.23);
+  // The native mountain relief behind this portal forms the actual roof.
+  // Only broken low ledges, dark recess and old timber remain as model detail;
+  // the mouth is a fissure in the hillside, not a freestanding mine building.
+  p.put('blob',-.02,.44,.92,1.07,.99,.18,rock[2],.03,0,-.09)
+    .put('blob',.03,.40,.999,.77,.85,.055,'#171619',0,0,.09)
+    .box(.02,.21,.995,.58,.41,.04,'#151318');
+  for(const [x,z,w,h,d] of [[-.77,.80,.49,.40,.38],[.75,.76,.43,.42,.39],[-.90,.55,.31,.26,.39],[.87,.40,.34,.32,.42]]){
+    p.put('blob',x,h*.38,z,w,h,d,rock[2],.07,x*.4,.09)
+      .put('pyr',x-w*.11,h*.64,z-.06,w*.70,h*.38,d*.67,rock[0],0,.23);
   }
-  // Thick recessed polygon shadow, with heavier rough lintel and broken timber sides.
-  p.put('blob',0,.48,.78,.91,1.13,.14,rock[2],0,0,-.04)
-    .box(0,.38,.86,.64,.76,.084,'#151218');
   for(const a of [-1,1]){
-    p.box(a*.365,.46,.88,.12,.91,.15,wood,0,0,a*.045)
-      .put('blob',a*.54,.79,.72,.38,.36,.34,rock[1],0,.26,a*.15);
+    p.box(a*.305,.36,.98,.078,.72,.08,wood,0,0,a*.105)
+      .put('blob',a*.49,.64,.91,.32,.36,.24,rock[0],0,.23,a*.24);
   }
-  p.box(0,.97,.86,.94,.15,.19,wood,0,0,-.035)
-    .put('blob',-.1,1.17,.75,1.27,.35,.49,rock[0],.08,.18,-.14);
-  for(const a of [-1,1])p.box(a*.25,.025,.70,.06,.045,.52,beam);
-  p.box(0,.047,.85,.58,.04,.075,wood);
+  p.box(-.01,.748,.976,.69,.09,.10,wood,0,0,-.08)
+    .put('blob',-.15,.87,.84,.78,.23,.34,rock[0],.08,.17,-.23);
+  for(const a of [-1,1])p.box(a*.20,.022,.86,.045,.035,.22,beam);
+  p.box(0,.039,.95,.48,.034,.055,wood);
   if(gem){
     for(const [x,y,z,w,h,lean,body,tip]of [
       [-.76,.11,.68,.20,.48,.25,'#7659ae','#c89be6'],[-.64,.21,.52,.14,.31,-.19,'#399e9e','#91ded3'],
@@ -1799,7 +1795,7 @@ export function drawMine(p,m,s,t){
     for(const a of [-1,1])p.box(a*.64,.11,.98,.19,.07,.07,beam,0,a*.35);
   }else{
     // Ochre and gold veins are set into the exposed split face.
-    for(const [x,y,z,w] of [[-.73,.50,.78,.15],[-.58,.78,.58,.20],[.72,.47,.78,.19],[.53,1.04,.57,.15]]){
+    for(const [x,y,z,w] of [[-.73,.29,.89,.15],[-.60,.47,.88,.17],[.72,.34,.91,.19],[.56,.59,.88,.14]]){
       p.put('blob',x,y,z,w,w*.78,w*.56,'#c38b2f',0,x*.4,.22)
         .put('pyr',x,y+w*.27,z+.04,w*.48,w*.42,w*.48,'#e3b44b',0,.44);
     }

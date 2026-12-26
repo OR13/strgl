@@ -371,6 +371,44 @@ export function gorgeDressing(map){
   }
   return {rocks,trees};
 }
+// Excavate the mine mouth directly into the native range. Terrain flats
+// reserve the shaft and its apron for the sim; this visual relief restores the
+// shoulder of rock behind the aperture, without raising any traversable cell.
+export function mineFaces(map){
+  return [0,1].flatMap(s=>['mine','gemMine','stoneMine'].map(key=>{
+    const [x,z]=map.layout[key][s];return{x:x+1,z:z+1,s,key,sign:s?1:-1};
+  }));
+}
+export function mineRelief(map,x,z,faces=mineFaces(map)){
+  const site=faces.find(m=>Math.abs(x-m.x)<4.6&&z>m.z-4.8&&z<m.z+1.04);
+  if(!site)return 0;
+  const dx=x-site.x,dz=z-site.z,up=dx*site.sign,T=map.terrain;
+  const bed=groundY(T,x,z);
+  // Only the blocked 2x2 footprint, and the actual contiguous rock shoulder
+  // to the north/outward, can gain relief. Forecourt and haul paths stay level.
+  const inFoot=Math.abs(dx)<=1.001&&Math.abs(dz)<=1.001;
+  if(!inFoot&&(x<0||x>=W||z<0||z>=H||map.cells[idx(x|0,z|0)]!==3))return 0;
+  const front=1-smooth(.48,.99,dz);
+  const shoulder=(1-smooth(.66,3.20,Math.abs(dx-.69*site.sign)))*(1-smooth(2.3,4.35,-dz));
+  const height=1.16+Math.max(0,-dz)*.81+Math.max(0,up)*.92;
+  // Broad fan follows the outward/uphill flank and blends into existing
+  // terrain rather than a roof on top of another polygon pile.
+  const crown=front*shoulder*height;
+  return Math.max(0,crown-bed);
+}
+export function mineMineralTint(x,z,faces,grain=0){
+  let weight=0;
+  for(const m of faces){
+    if(Math.abs(x-m.x)>5.4||z<m.z-5.4||z>m.z+3.0)continue;
+    const dx=x-m.x,dz=z-m.z,up=dx*m.sign;
+    const edge=Math.hypot((dx-m.sign*.55)*.81,Math.max(0,dz)*1.14+Math.max(0,-dz)*.58);
+    const main=(1-smooth(1.22,3.25,edge+grain*.19))*(1-smooth(.75,2.1,dz));
+    const flank=smooth(.25,1.45,up)*(1-smooth(2.,4.4,Math.abs(dx)))*(1-smooth(1.6,4.7,Math.abs(dz+.60)));
+    weight=Math.max(weight,main,flank*.72);
+  }
+  return weight;
+}
+
 // Only genuine existing mountain rock may carry the surrounding mine buttress.
  // Adjacent dry haul aprons and cave mouths remain physically and visually clear.
 export function mineButtresses(map){
@@ -385,8 +423,8 @@ export function mineButtresses(map){
       // Larger contiguous flanking slabs behind the two-cell mouth, smaller
       // outlying angular fragments climb its actual mountain slope.
       const inner=dz===-1&&dx>=0&&dx<=1,w=inner?.98:.57+r()*.30,l=inner?.99:.56+r()*.27;
-      const h=inner?1.00+r()*.63:.45+r()*.66;
-      const y=groundY(T,x,z)-h*.23;
+      const h=inner?.20+r()*.32:.32+r()*.46;
+      const y=groundY(T,x,z)+mineRelief(map,x,z)-h*.40;
       out.push({x,z,y,w,l,h,side:s?1:-1,ry:r()*6.28,kind:r()*3|0,moss:.4+r()*.5,mine:key,s});
     }
   }
@@ -785,7 +823,7 @@ export class View {
     const flag = [['#aaa193', '#948a7c', '#71695f'], ['#77716c', '#655e59', '#4b4542']].map(l => l.map(hex)), courts = this.sim.layout.court;
     const yards=[keepYardCells(this.sim,0),keepYardCells(this.sim,1)]; const portTrack=new Set((map.layout.harbor||[]).flatMap(h=>h.track));
     const mineApron=new Set((map.layout.mineAprons||[]).flat()),forestryTrack=new Set((map.layout.forestryTracks||[]).flat());
-    const mineHeads=[map.layout.mine,map.layout.gemMine,map.layout.stoneMine].flat().map(([x,y])=>[x+1,y+2.8]);
+    const mineHeads=[map.layout.mine,map.layout.gemMine,map.layout.stoneMine].flat().map(([x,y])=>[x+1,y+2.8]),faces=mineFaces(map);
     const pixels = im.data, GW = W + PAD * 2, GH = H + PAD * 2;
     const coastByColumn=Float32Array.from({length:gw},(_,i)=>T.shoreY(i/K-PAD+.5/K));
     const beachByColumn=Float32Array.from({length:gw},(_,i)=>T.beachW(i/K-PAD+.5/K));
@@ -1128,6 +1166,17 @@ export class View {
             if(treadMargin>.61)turf=200;
           }
         }
+        // The rock face extends through the artificial flattened grass seam
+        // into the actual mountain flank. Dust fades around the working apron;
+        // the real dirt approach remains visibly distinct and traversable.
+        if(x<15||x>W-15){
+          const mineral=mineMineralTint(x,y,faces,.55*broadNoise+.32*detail);
+          if(mineral>.01){
+            const h=Math.max(2.0,high+mineRelief(map,x,y,faces));
+            c=mix(c,mountainRGB(h,x,y,map.seed,detail+(q-.5)*.46),mineral*.94);
+            if(mineral>.56)turf=128;
+          }
+        }
         const offset = (j * gw + i) * 4;
         pixels[offset] = c[0]; pixels[offset + 1] = c[1]; pixels[offset + 2] = c[2]; pixels[offset + 3] = turf;
       }
@@ -1138,7 +1187,7 @@ export class View {
     const P = geo.attributes.position, shore = new Float32Array(P.count);
     for (let i = 0; i < P.count; i++) {
       const x=P.getX(i), z=P.getZ(i), d=shoreDist(x,z); shore[i]=d;
-      P.setY(i,groundY(T,x,z)+(d>1.5&&!T.beach(x,z)&&distToLane(x,z)>3 ? n(x,z)*.035:0));
+      P.setY(i,groundY(T,x,z)+((x<15||x>W-15)?mineRelief(map,x,z,faces):0)+(d>1.5&&!T.beach(x,z)&&distToLane(x,z)>3 ? n(x,z)*.035:0));
     }
     geo.computeVertexNormals(); geo.setAttribute('aShore', new THREE.BufferAttribute(shore, 1));
     // Worn ground: the sim's wear grid as a small texture, blended into the terrain in the shader. Grass is trodden
