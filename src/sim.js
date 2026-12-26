@@ -21,8 +21,8 @@ export const DEFEND = { every: 0.5, reach: 20, strike: 1.5, per: 2, extra: 1, mo
 // Watching a duel from the stands (planWatch). front: the front rank's distance from the stand's middle toward the
 // isle; gap: the space between files and between ranks; files: files each side of the middle one; ranks: the most a
 // stand lays out; spill: how far past the stand's own edge the rear ranks may stand when it is full.
-export const DUEL_RITUAL = { min: 50, max: 105, tauntEvery: 6, feastMin: 24, countdown: 8, crowd: .75, crowdHold: 75, workerMax: 2, workerInvite: 2.5 };
-const DUEL_TAUNTS = 8; // purely abstract speech marks; no readable insults
+export const DUEL_RITUAL = { min: 40, max: 105, tauntEvery: 2, feastMin: 24, countdown: 8, diners: 1, crowd: .75, crowdHold: 75, workerMax: 2, workerInvite: 2.5 };
+const DUEL_TAUNTS = 4; // purely abstract speech marks; no readable insults
 const DUEL_PACE = [[1.15,-1.75],[2.25,0],[1.4,1.75],[.9,.20]]; // mirrored pacing around the duellists’ own half
 export const WATCH = { front: 2.2, gap: 0.92, files: 3, ranks: 9, spill: 2.6 };
 // Ground wears under real footsteps and grows back when left alone. res: wear cells per map cell. gain: wear per cell
@@ -1117,7 +1117,7 @@ export class Sim {
       const C=this.duel.challenge,R=C.ritual,o=this.duel.seat[1-u.s],sign=u.s?1:-1;
       if(!R||R.stage==='feast'){if(u.watch)return this.watchStep(u,dt);return;}
       let p={x:ISLE.x+sign*.45,y:ISLE.y,r:0};
-      if(R.stage==='taunt'){const [dx,dy]=DUEL_PACE[(Math.floor((this.time-R.tauntAt)/7.5)+(u.s?1:0))%DUEL_PACE.length];p={x:ISLE.x+sign*dx,y:ISLE.y+sign*dy,r:0};}
+      if(R.stage==='taunt'){const [dx,dy]=DUEL_PACE[(Math.floor((this.time-R.tauntAt)/DUEL_RITUAL.tauntEvery)+(u.s?1:0))%DUEL_PACE.length];p={x:ISLE.x+sign*dx,y:ISLE.y+sign*dy,r:0};}
       if(Math.hypot(u.x-p.x,u.y-p.y)>.17)this.approach(u,p,dt*(R.stage==='taunt'?.58:1));
       else if(o){u.dir=Math.atan2(o.x-u.x,o.y-u.y);u.anchor=true;}
       else u.dir=u.s?-Math.PI/2:Math.PI/2;
@@ -1482,6 +1482,7 @@ export class Sim {
       C.heroSeats[h.s]=p;h.watch=p;this.packDuelMeal(h);
     }
   }
+  duelFeastEnough(s){const C=this.duelMeals(),h=this.duel.seat[s];return !!(C&&h&&C.consumers[s].has(h.id)&&C.consumers[s].size>=1+DUEL_RITUAL.diners);}
   duelCountdown(){const R=this.duel.challenge?.ritual;return R?.stage==='countdown'?Math.max(0,Math.ceil((R.countAt+DUEL_RITUAL.countdown-this.time)/2)):0;}
   // A feast must finish before the heroes leave their stands. Failed attendance/food or a blocked
   // procession has a finite cancellation deadline; no countdown or combat cheats its way around it.
@@ -1499,7 +1500,7 @@ export class Sim {
     if(R.stage==='feast'){
       const ready=age>=DUEL_RITUAL.feastMin&&[GOOD,EVIL].every(s=>{
         const hero=D.seat[s],crowd=this.units.filter(u=>u.s===s&&u.hp>0&&u.watch),seated=crowd.filter(atStand);
-        if(!atStand(hero)||!C.consumers[s].has(hero.id)||seated.filter(u=>C.consumers[s].has(u.id)).length<2)return false;
+        if(!atStand(hero)||!this.duelFeastEnough(s)||seated.filter(u=>u!==hero&&C.consumers[s].has(u.id)).length<DUEL_RITUAL.diners)return false;
         if((age<DUEL_RITUAL.crowdHold&&seated.length<Math.ceil(crowd.length*DUEL_RITUAL.crowd))||this.time-C.lastMeal[s]<1.2)return false;
         const sp=this.wild?.spits.find(p=>p.island&&p.s===s&&!p.gone);
         return !this.wild?.feasts[s]&&!(sp?.raw>.01);

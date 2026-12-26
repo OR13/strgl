@@ -10,7 +10,7 @@ for(const seed of [3,7,19]){
    if(g.duel.phase==='prepare'){assert.deepEqual(heroes.map(u=>u.hp),hp);assert.equal(g.hurt(heroes[0],20,1,1,heroes[1]),0);assert.equal(g.hurt(g.sides[0].keep,20,1),0);}
    for(const u of crowds.flat())assert(g.hurt(u,10,1-u.s)===0,'spectators protected');
  }
- assert.equal(g.duel.phase,'fight');assert(time>=DUEL_RITUAL.min&&time<=DUEL_RITUAL.max+100);assert.deepEqual(taunts.map(e=>e.s),[caller,1-caller,caller,1-caller,caller,1-caller,caller,1-caller]);
+ assert.equal(g.duel.phase,'fight');assert(time>=DUEL_RITUAL.min&&time<=DUEL_RITUAL.max+100);assert.deepEqual(taunts.map(e=>e.s),[caller,1-caller,caller,1-caller]);
  const ledger=g.wild.islandLedger;console.log(seed,time.toFixed(1),ledger.map(L=>({killed:L.killed,cooked:L.cooked,eaten:L.eaten})));
  assert(ledger.every(L=>L.killed>=L.cooked&&L.cooked>=L.eaten));
  assert(g.duel.challenge.consumers.every((c,s)=>c.size>=2&&c.has(heroes[s].id)),'hero and another distinct character actually ate before combat');
@@ -23,4 +23,17 @@ for(const seed of [3,7,19]){
  while(g.duel.challenge&&t<DUEL_RITUAL.max+100){g.step();t+=.05;}
  assert.equal(g.duel.phase,'idle');assert(t>=DUEL_RITUAL.max&&t<DUEL_RITUAL.max+1);assert(g.wild.islandLedger.every(L=>!L.cooked));
 }
-console.log('Challengers trade eight alternating abstract taunts; heroes hold for real spectators and paid hunted feasts; no resource shortcuts; bounded no-crowd cancellation.');
+// A single diner on one side must never unlock the other side's countdown, even after
+// two people on the opposite side have eaten. Feed the missing guest from real paid provisions.
+{
+ const {g,heroes}=make(5);g.wild.hunting=false;g.units=g.units.filter(u=>u.type!=='worker');
+ for(const S of g.sides)S.grain=100;
+ assert(g.callDuel(0));for(const h of heroes){h.x=h.watch.x;h.y=h.watch.y;}g.stepDuel();
+ const guests=heroes.map(h=>{const b=g.place(h.s,'barracks',0,true),u=g.spawn(h.s,'melee',b),p=g.standSlots(h.s).find(q=>q.key!==h.watch.key);Object.assign(u,{x:p.x,y:p.y,state:'march',watch:p});return u;});
+ g.packDuelMeal(guests[0]);
+ for(let i=0;i<30*20;i++){g.time+=.05;g.stepChallenge();for(const u of [...heroes,...guests])g.watchStep(u,.05);g.stepDuel();}
+ assert.equal(g.duel.challenge.ritual.stage,'feast');assert.deepEqual(g.duel.challenge.consumers.map(c=>c.size),[2,1]);assert.equal(g.duelCountdown(),0);assert.equal(g.hurt(heroes[0],20,1,1,heroes[1]),0);
+ g.packDuelMeal(guests[1]);for(let i=0;i<100&&g.duel.challenge.ritual.stage==='feast';i++){g.time+=.05;for(const u of [...heroes,...guests])g.watchStep(u,.05);g.stepDuel();}
+ assert.equal(g.duel.challenge.ritual.stage,'parade');assert.deepEqual(g.duel.challenge.consumers.map(c=>c.size),[2,2]);assert.equal(g.duelCountdown(),0,'the heroes must also walk to the arena');
+}
+console.log('Challengers trade four alternating abstract taunts; heroes hold for real spectators and paid hunted feasts; no resource shortcuts; bounded no-crowd cancellation.');

@@ -36,9 +36,9 @@ for(const noFeast of [false,true]){
  assert.ok(fought,'real hunted or packed food completes a ritual');
  const ceremony=g.time-start;assert.ok(ceremony>=DUEL_RITUAL.min&&ceremony<=DUEL_RITUAL.max+95);
  assert.equal(heroMeals.size,2);assert.deepEqual(counts,[4,3,2,1]);assert.ok(finishedAt!=null&&g.time-finishedAt>DUEL_RITUAL.countdown);
- assert.equal(spoken.length,8);assert.equal(new Set(spoken.map(x=>x.pattern)).size,8);
- for(let i=1;i<spoken.length;i++){assert.ok(spoken[i].t-spoken[i-1].t>5.8);assert.notEqual(spoken[i].s,spoken[i-1].s);}
- assert.ok(walk.every(n=>n>8),'heroes really paced their halves');
+ assert.equal(spoken.length,4);assert.equal(new Set(spoken.map(x=>x.pattern)).size,4);
+ for(let i=1;i<spoken.length;i++){assert.ok(spoken[i].t-spoken[i-1].t>1.8);assert.notEqual(spoken[i].s,spoken[i-1].s);}
+ assert.ok(walk.every(n=>n>5),'heroes walked to their feast and paced their halves');
  assert.equal(visitors.size,4,'two spare workers per side, no more');assert.ok([...visitors.values()].every(p=>p.walk>15),'workers walked to the actual stand');
  assert.ok(ate.every(n=>n>0),'real workers ate hunted or paid food: '+ate);
  assert.ok(g.duel.challenge.consumers.every((x,s)=>x.size>=2&&x.has(heroes[s].id)),'hero and at least one other distinct diner per faction before combat');

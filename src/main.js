@@ -2,7 +2,7 @@ import { Sim } from './sim.js';
 import { View } from './view.js';
 import { TECH, HOTKEYS, FACTIONS, RULES, HEROES, UPGRADES } from './data.js';
 import { makeRadial } from './radial.js';
-import { W, H, REAR } from './map.js';
+import { W, H, REAR, ISLE } from './map.js';
 import { mountHud, updateHud, mountPowers, powers } from './hud.js';
 import { makeGuide } from './guide.js';
 import { menuPages } from './menu.js';
@@ -191,7 +191,10 @@ function refresh() {
   if (armed && !mayCast(armed)) cancelPower();
   drawPowers(sim, started && speed && !over && !menuUp() ? me : -1, armed);
   updateHud(sim); // health, resource balances and learned upgrades
-  const left = Math.max(0, Math.ceil(sim.waveAt - sim.time)), duelCount=sim.duelCountdown?.(); setText($('#wave'), duelCount?'DUEL '+duelCount:`${left / 60 | 0}:${String(left % 60).padStart(2, '0')}`);
+  const left = Math.max(0, Math.ceil(sim.waveAt - sim.time)), duelCount=sim.duelCountdown?.()||0;
+  setText($('#wave'), `${left / 60 | 0}:${String(left % 60).padStart(2, '0')}`);
+  const duelButton=$('#duel-countdown');duelButton.hidden=!duelCount;
+  if(duelCount){setText($('#duel-count'),duelCount);duelButton.setAttribute('aria-label',`Duel countdown ${duelCount}. Center camera on the duel`);}
   // One exclamation mark per own finished building with an upgrade the town can buy there right now.
   view.cues.clear(); if (me >= 0 && !over) for (const b of sim.buildings) if (sim.canUpgrade(me, b)) view.cues.add(b.id);
   radial.update();
@@ -252,6 +255,7 @@ const PIX = [3, 4, 2, 0];
 const nextPixel = () => { view.setPixel(PIX[(PIX.indexOf(view.pixel) + 1) % 4]); $('#pixel').textContent = view.pixel ? `Pixels ${view.pixel}` : 'Raw 3D'; };
 $$('[data-speed]').forEach(b => b.onclick = () => setSpeed(+b.dataset.speed));
 $('#follow').onclick = () => setFollow(!view.auto);
+$('#duel-countdown').onclick=()=>{if(!sim?.duelCountdown())return;setFollow(false);view.aim(ISLE.x,ISLE.y,true);};
 $('#pixel').onclick = nextPixel;
 // Sound effects and music are separate switches; each says on or off in words and is remembered on this device.
 for (const [id, key, label] of [['#mute', 'on', 'Sound'], ['#music', 'music', 'Music']]) {

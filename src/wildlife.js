@@ -384,7 +384,7 @@ export class Wildlife {
     // A late hunt cannot reliably butcher, carry and cook a whole animal before the ceremony deadline.
     // Late spectators share carried provisions instead; an early active hunt still finishes normally.
     const R=this.sim.duel.challenge?.ritual,early=!R||this.sim.time-R.at<24;
-    if(!f&&early&&!(this.sim.duel.challenge?.consumers?.[s]?.size>=2)&&['melee','pike','ranged'].includes(u.type)&&this.sim.time>=this.feastRetry[s]&&d<.23&&this.feastOpen(u.x|0,u.y|0,s)&&(!sp||(sp.raw<.01&&sp.ready<2))&&S.wood>=SPIT.wood) {
+    if(!f&&early&&!this.sim.duelFeastEnough(s)&&['melee','pike','ranged'].includes(u.type)&&this.sim.time>=this.feastRetry[s]&&d<.23&&this.feastOpen(u.x|0,u.y|0,s)&&(!sp||(sp.raw<.01&&sp.ready<2))&&S.wood>=SPIT.wood) {
       this.feastRetry[s]=this.sim.time+4;
       const target=this.prey.filter(a=>a.bank===2&&a.homeSide===s&&!a.gone&&a.age>=WILD[a.kind].grow)
         .sort((a,b)=>Math.hypot(a.x-u.x,a.y-u.y)-Math.hypot(b.x-u.x,b.y-u.y));

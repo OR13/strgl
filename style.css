@@ -37,7 +37,7 @@ canvas { image-rendering: pixelated; display: block; }
 
 /* Battle HUD (src/hud.js): a low stone parapet hung from the top edge. Each side runs from its statue niche (a kneeling
    angel or crouching demon facing inward, cradling a glass globe of keep health) through a socketed tray of learned upgrades to the carved clock pendant at the
-   centre. The angel's parapet hangs lobed corbels, the demon's hangs thorns. Only the health orbs take pointer input. */
+   centre. The angel's parapet hangs lobed corbels, the demon's hangs thorns. The health orbs and duel button take pointer input. */
 #top { --pad-t: env(safe-area-inset-top, 0px); --edge-l: env(safe-area-inset-left, 0px); --edge-r: env(safe-area-inset-right, 0px); --gap: 8px; --orb-w: 102px; --rail: 14px; --tile: 26px; --tg: 2px; --tp: 5px; --cols: 7; --u: 2px;
   position: absolute; top: 0; left: 0; right: 0; padding: var(--pad-t) var(--edge-r) 0 var(--edge-l);
   display: flex; justify-content: space-between; align-items: flex-start; gap: var(--gap); pointer-events: none; text-shadow: 2px 2px 0 var(--ink); image-rendering: pixelated; }
@@ -90,6 +90,10 @@ canvas { image-rendering: pixelated; display: block; }
   padding: calc(var(--pad-t) + var(--u) * 3) calc(var(--u) * 6) calc(var(--u) * 11); text-align: center; }
 #clock .housing { position: absolute; z-index: -1; left: 0; bottom: 0; width: 100%; height: auto; display: block; }
 #clock b { display: block; font: 400 30px/1 Jersey; color: var(--gold); padding: 2px 0 3px; background: #0c0b0f; box-shadow: inset 2px 2px 0 #000, inset -1px -1px 0 var(--st-4), 0 0 0 1px var(--st-0); }
+#duel-countdown { pointer-events:auto; touch-action:manipulation; width:100%; margin-top:4px; min-height:44px; padding:2px 0 3px; display:grid; grid-template-columns:1fr; place-content:center; background:#493329; color:#ffe2a4; box-shadow:inset 2px 2px #846044,inset -2px -2px #24171a,0 0 0 1px #26191b; font:400 14px/1 Jersey; text-transform:uppercase; }
+#duel-countdown[hidden] { display:none; }
+#clock #duel-count { font:400 23px/1 Jersey; padding:0; background:transparent; box-shadow:none; color:#fff2c7; }
+#duel-countdown:hover,#duel-countdown:focus-visible { outline:2px solid #efc26d; outline-offset:-2px; }
 #log { position: absolute; left: max(10px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); right: 96px; list-style: none; padding: 0; pointer-events: none; text-shadow: 2px 2px 0 var(--ink); font-size: 22px; } #log li { margin-top: 4px; } #log .g { color: #8fc2ff; } #log .e { color: #ff9a7a; } #log .u { color: var(--gold); }
 #tools { position: absolute; right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); }
 
