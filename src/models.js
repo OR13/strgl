@@ -478,12 +478,57 @@ export function homeVent(b) {
 }
 export const homeRoofHeight=b=>homeDimensions(b).ridge+.23;
 
+// Timber access is drawn only by the caller on a completed, paid pier cell.
+// Local +z follows the path; transverse boards, bolted posts and under-deck
+// bracing remain inside the cell so they cannot visually spill into sea channels.
+export function drawPierCell(p,x,z,depth,s,angle,seed=0,tip=false,deckY=0){
+  const beam=s?'#362c2d':'#60432c',wet=s?'#4c3b36':'#795c3d',boards=s?['#716057','#65504a','#806758']:['#b99a66','#a98b5b','#c2a473'];
+  p.at(x,deckY,z,angle);
+  const d=Math.max(.42,depth+deckY);
+  for(const a of [-1,1]){
+    p.box(a*.36,-d*.5,.04,.13,d,.13,beam).box(a*.35,-.085,0,.10,.13,.98,wet);
+    p.box(a*.36,.065,.04,.155,.20,.16,beam).box(a*.36,.169,.04,.17,.024,.17,boards[1]);
+  }
+  p.box(0,-.18,0,.88,.105,.14,wet);
+  p.box(0,-Math.min(.38,d*.44),.04,.72,.095,.09,beam,0,0,.57);
+  for(let j=0;j<5;j++){
+    const h=(seed*17+j*13)%11,k=(seed+j*2)%3,zz=-.4+j*.2;
+    p.box((h-5)*.003,.017+(h%3)*.006,zz,.94-(h%3)*.025,.11,.184,boards[k]);
+    if(j===1||j===4)p.box(-.33,.081,zz,.038,.018,.039,beam).box(.33,.081,zz,.038,.018,.039,beam);
+  }
+  if(tip) p.box(0,.07,.43,.87,.075,.085,wet);
+}
+export function drawPortPlatform(p,b,height){
+  const s=b.s,beam=s?'#382c2d':'#65492f',wet=s?'#514038':'#8b6a44',deck=s?['#6e574b','#806657','#59443d']:['#ab8d61','#bca273','#9e7e50'];
+  const progress=b.done?1:Math.max(0,b.progress||0);
+  if(progress<=0)return;
+  const rows=Math.max(1,Math.ceil(b.h*5*Math.min(1,progress*4.5))),cx=b.x+b.w*.5;
+  for(let i=0;i<rows;i++){
+    const z=b.y+.1+i*.2,side=b.w*.5-.16;
+    p.at(cx,0,z).box(0,-.014,0,b.w*.96,.11,.185,deck[(i+b.id)%3]);
+    if(i%3===0){
+      for(const a of [-1,1]){
+        const x=cx+a*side,d=Math.max(.42,-height(x,z)+.08);
+        p.at(x,0,z).box(0,-d*.5,0,.16,d,.16,beam).box(0,.05,0,.19,.11,.19,wet);
+      }
+      p.at(cx,0,z).box(0,-.14,0,b.w*.94,.13,.12,beam);
+    }
+  }
+  const l=rows*.2;
+  p.at(cx,0,b.y+l*.5).box(-b.w*.46,-.09,0,.10,.14,l,wet).box(b.w*.46,-.09,0,.10,.14,l,wet);
+}
 export function drawBuilding(p, b, t, night) {
   const s = b.s, x = b.x + b.w / 2, z = b.y + b.h / 2, lit = night > 0.35 || s, win = s ? '#ff7a2a' : '#ffd873';
   p.flash = b.flash > 0 ? 0.14 : 0;
   if (!b.done) { // foundations rise inside scaffolding
     const g = Math.max(0.12, b.progress), w = b.w * 0.8, d = b.h * 0.8;
-    p.at(x,0,z).box(0, 0.05, 0, b.w * 0.95, 0.12, b.h * 0.95, '#6a5240').box(0, g * 0.6, 0, w, g * 1.2, d, b.type === 'farm' ? WALL[s] : STONE[s]);
+    p.at(x,0,z);
+    if(b.type==='dock'||b.type==='shipyard'){
+      // Open timber frame is erected over the actual paid deck, not a solid
+      // rectangular stone foundation floating on the ocean.
+      for(const a of [-1,1])p.box(a*w*.42,g*.55,-d*.28,.12,g*1.1,.12,'#896747');
+      p.box(0,g*1.06,-d*.28,w*.9,.10,.11,'#b18d5b');
+    }else p.box(0, 0.05, 0, b.w * 0.95, 0.12, b.h * 0.95, '#6a5240').box(0, g * 0.6, 0, w, g * 1.2, d, b.type === 'farm' ? WALL[s] : STONE[s]);
     for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) p.box(i * b.w * 0.45, 0.8, j * b.h * 0.45, 0.1, 1.6, 0.1, '#a5794a');
     p.box(0, 1.1, b.h * 0.45, b.w * 0.95, 0.08, 0.1, '#a5794a').box(0, 1.1, -b.h * 0.45, b.w * 0.95, 0.08, 0.1, '#a5794a'); p.flash = 0; return;
   }

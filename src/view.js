@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent } from './models.js';
+import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawPierCell, drawPortPlatform, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent } from './models.js';
 import { islandScorch } from './habitat.js';
 export { islandScorch } from './habitat.js';
 import { drawCoastalWildlife } from './coastal-view.js';
@@ -1306,7 +1306,21 @@ export class View {
         c=mix(c,mix(vec3(.53,.68,.68),vec3(.48,.56,.32),toxin),wake*.59);
         float surf=1.-smoothstep(.12,.68,min(edge.x,edge.y));
         surf*=smoothstep(-.2,1.2,a)*(.70+.30*sin(local.y*2.7-flow*1.1));
-        c=mix(c,mix(mix(mix(vec3(.60,.76,.70),vec3(.47,.53,.25),toxin),vec3(.47,.56,.52),oily),vec3(.47,.48,.24),marsh),surf*.76);
+        // Sea swell bends along the true coast/rock waterline. Shoreward
+        // crest movement, broken alongshore fronts, thin foam and soft runup.
+        // The distance field is continuous on the mesh; detail still pixelates.
+        float isSea=step(-999.,vCoast.x)*smoothstep(.30,.90,brackish);
+        float d=max(0.,edge.x),along=q.x*.51+q.y*.13;
+        float ragged=.20*sin(along*2.2)+.15*sin(along*5.3)+.08*sin(q.x*6.3-q.y*2.8);
+        float packet=.58+.42*sin(along+flow*.21+sin(along*.43)*1.6);
+        float breaker=sin(d*4.1+flow*2.1+ragged*3.1+sin(along*.79)*.65);
+        float lace=sin(q.x*13.8+q.y*9.3+sin(q.y*8.1)*.65);
+        float fringe=smoothstep(.68,.96,breaker+lace*.13)*smoothstep(.12,.57,packet);
+        float shallow=(1.-smoothstep(1.8,6.4,d))*(1.-smoothstep(.70,1.,marsh));
+        float contact=(1.-smoothstep(.08,.48,d))*smoothstep(.25,.84,packet+ragged);
+        float coastal=clamp(fringe*shallow*(.50+.23*wm)+contact*.49,0.,.82);
+        vec3 foam=mix(mix(mix(mix(vec3(.60,.76,.70),vec3(.47,.53,.25),toxin),vec3(.47,.56,.52),oily),vec3(.47,.48,.24),marsh),vec3(.65,.80,.77),isSea*(1.-toxin)*(1.-marsh)*.56);
+        c=mix(c,foam,mix(surf*.76,coastal,isSea));
         c+=vec3(.45,.62,.90)*flash*(.16+.35*crest);
         gl_FragColor=vec4(c*sun,1.);
       }`;
@@ -2029,12 +2043,13 @@ export class View {
     }
     // Actual paid timber access. Pier cells remain sea in the map; only completed planks carry workers.
     for(const h of sim.layout.harbor||[])for(const type of ['dock','shipyard']){
-      const path=h.piers?.[type]||[],channel=h.channels?.[type]||[],dark=h.side?'#413137':'#61472f',wood=h.side?'#74605a':'#ab8959';
-      for(const c of path)if(sim.pierBuilt[c]){
-        const x=c%W+.5,z=(c/W|0)+.5,bed=groundY(sim.map.terrain,x,z),depth=Math.max(.48,-bed+.05);
-        p.at(x,0,z).box(-.36,-depth*.5,.35,.12,depth,.12,dark).box(.36,-depth*.5,-.35,.12,depth,.12,dark);
-        for(let j=0;j<5;j++)p.box(0,.015,-.4+j*.2,.96,.12,.185,j%3?wood:dark);
-        p.box(-.42,.04,0,.07,.07,.98,dark).box(.42,.04,0,.07,.07,.98,dark);
+      const path=h.piers?.[type]||[],channel=h.channels?.[type]||[],dark=h.side?'#413137':'#61472f';
+      for(let k=0;k<path.length;k++){
+        const c=path[k];if(!sim.pierBuilt[c])continue;
+        const x=c%W+.5,z=(c/W|0)+.5,bed=groundY(sim.map.terrain,x,z);
+        const next=path[k+1]??path[k-1]??c,dx=next%W-c%W,dz=(next/W|0)-(c/W|0);
+        const angle=Math.abs(dx)>Math.abs(dz)?Math.PI*.5:0;
+        drawPierCell(p,x,z,Math.max(.48,-bed+.05),h.side,angle,c,!path[k+1]||!sim.pierBuilt[path[k+1]],Math.max(0,bed+.07));
       }
       // The winched, dredged shipping lane is marked only as it becomes navigable, with alternating port and
       // starboard floats outside the clear centerline; it never becomes a wood/stone road over the sea.
@@ -2053,12 +2068,7 @@ export class View {
         const h=sim.layout.harbor[b.s],path=h.piers?.[b.type]||[];
         // Never show a floating unfinished structure ahead of the workers' construction access.
         if(path.some(c=>sim.map.cells[c]===WATER&&!sim.pierBuilt[c]))continue;
-        const dark=b.s?'#413137':'#61472f',wood=b.s?'#66514a':'#9d7d4c';
-        for(let dx=.18;dx<b.w;dx+=.82)for(const dz of [.18,b.h-.18]){
-          const x=b.x+dx,z=b.y+dz,depth=Math.max(.5,-groundY(sim.map.terrain,x,z)+.05);
-          p.at(x,0,z).box(0,-depth*.5,0,.16,depth,.16,dark).box(0,.02,0,.2,.12,.2,wood);
-        }
-        p.at(b.x+b.w*.5,-.025,b.y+b.h*.5).box(0,0,0,b.w*.95,.12,b.h*.95,wood);
+        drawPortPlatform(p,b,(x,z)=>groundY(sim.map.terrain,x,z));
       }
       drawBuilding(p, b, t, night);
       if(b.done&&b.type==='farm'){

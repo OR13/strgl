@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { Pen, drawShip, drawBuilding } from '../src/models.js';
+import { Pen, drawShip, drawBuilding, drawPierCell, drawPortPlatform } from '../src/models.js';
 const kinds = ['box','crystal','pyr','cone','drum','blob','glow','flat'];
 function capture(fn){
   const parts=[];
@@ -37,3 +37,22 @@ for(const [type,w,h,max] of [['dock',3,2,65],['shipyard',3,2,65],['navy',2,2,65]
   assert(draw({...b,done:false,progress:.5}).length>=5);
 }
 console.log('Naval art: 6 faction hull variants, 6 harbour models, construction, deterministic pose, bob, wreck and budgets passed.');
+
+for(const side of [0,1]){
+  const pier=(angle,tip)=>capture(p=>drawPierCell(p,4.5,7.5,1.6,side,angle,91,tip));
+  const north=pier(0,false),east=pier(Math.PI*.5,false);
+  assert(north.length>=14&&north.length<=23);
+  assert.deepEqual(north,pier(0,false));assert.notDeepEqual(north,east);
+  assert(north.some(({m})=>m[13]<-.6),'posts descend into bed');
+  assert(north.every(({m})=>Math.abs(m[12]-4.5)<.5&&Math.abs(m[14]-7.5)<.5),'stay in paid cell');
+  assert(pier(0,true).length===north.length+1);
+  const b={id:3,type:'dock',x:6,y:8,w:3,h:2,s:side};
+  const platform=progress=>capture(p=>drawPortPlatform(p,{...b,progress,done:progress===1},()=>-1.3));
+  assert.equal(platform(0).length,0,'unbuilt platform invisible');
+  assert(platform(.065).length<platform(.2).length);
+  const complete=platform(1);
+  assert(complete.length<37&&complete.length>platform(.065).length);
+  assert(complete.every(({m})=>m[12]>=6&&m[12]<=9&&m[14]>=8&&m[14]<=10));
+  assert(complete.some(({m})=>m[13]<-.4));
+}
+console.log('Timber piers: deterministic in-cell rotation, bed-reaching posts and partial paid platform growth passed.');
