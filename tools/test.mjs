@@ -806,14 +806,17 @@ const tests = {
     const g=new Sim({seed:3});g.waveAt=1e9;const S=g.sides[0];
     g.runTown(S);const realNeed=g.gemNeed(S);assert.ok(Number.isFinite(realNeed)&&realNeed>=0);
     g.gemNeed=X=>(X.wants&&X.wants.gems)||0; // the allocation alone: what the town waits on is given here
+    g.human=0; // no implicit AI research or naval demand in this isolated allocation fixture
     const ws=()=>g.units.filter(u=>u.s===0&&u.type==='worker'),kinds=()=>ws().filter(w=>w.state==='gather').map(w=>w.kind);
     assert.ok(kinds().includes('gold')&&kinds().includes('wood')&&kinds().includes('grain'),'a young town keeps core gatherers and harvests food: '+kinds());
-    const set=(n,o)=>{const all=ws();while(all.length<n){g.spawn(0,'worker',S.keep);all.splice(0,all.length,...ws());}all.forEach((w,i)=>{Object.assign(w,{state:i<n?'gather':'build',kind:i%2?'wood':'gold',carry:0});});Object.assign(S,o);g.assignMiners(S,ws());const k=kinds();return {grain:k.filter(x=>x==='grain').length,gems:k.filter(x=>x==='gems').length,stone:k.filter(x=>x==='stone').length,core:k.filter(x=>x==='gold'||x==='wood').length};};
+    const set=(n,o)=>{const all=ws();while(all.length<n){g.spawn(0,'worker',S.keep);all.splice(0,all.length,...ws());}all.forEach((w,i)=>{Object.assign(w,{state:i<n?'gather':'build',kind:i%2?'wood':'gold',carry:0});});Object.assign(S,{accessPending:0,accessStone:0},o);g.assignMiners(S,ws());const k=kinds();return {grain:k.filter(x=>x==='grain').length,gems:k.filter(x=>x==='gems').length,stone:k.filter(x=>x==='stone').length,core:k.filter(x=>x==='gold'||x==='wood').length};};
     let c=set(3,{gems:0,wants:{gems:3},stone:50,paveQ:[]});assert.deepEqual(c,{grain:0,gems:1,stone:0,core:2},'urgent gems, but two stay on gold and wood');
     c=set(2,{gems:0,wants:{gems:3},stone:0,paveQ:[1,2,3,4,5,6,7,8]});assert.deepEqual(c,{grain:0,gems:0,stone:0,core:2},'no specialist from the last two hands');
     c=set(8,{gems:0,wants:{gems:3},stone:0,paveQ:[1,2,3,4,5,6,7,8]});assert.deepEqual(c,{grain:1,gems:2,stone:2,core:3},'a short town with streets waiting');
     c=set(5,{gems:50,wants:null,stone:3,paveQ:[1]});assert.deepEqual(c,{grain:1,gems:0,stone:1,core:3},'a quarryman while the street waits on stone');
-    c=set(5,{gems:50,wants:null,stone:3,paveQ:[]});assert.deepEqual(c,{grain:1,gems:0,stone:0,core:4},'no street, no quarrying');
+    c=set(5,{gems:50,wants:null,stone:3,paveQ:[]});assert.deepEqual(c,{grain:1,gems:0,stone:0,core:4},'no street or other mineral demand, no quarrying');
+    c=set(5,{gems:50,wants:{stone:10},stone:3,paveQ:[]});assert.deepEqual(c,{grain:1,gems:0,stone:1,core:3},'a paid construction demand recruits a quarryman even without a street');
+    c=set(3,{gems:50,wants:null,stone:0,paveQ:[1,2,3],accessPending:1,accessStone:3});assert.deepEqual(c,{grain:0,gems:0,stone:1,core:2},'a required access branch takes the third hand but preserves core gatherers');
     c=set(6,{gems:50,wants:null,stone:24,paveQ:[]});assert.deepEqual(c,{grain:1,gems:0,stone:1,core:4},'a spare hand maintains the stone reserve even without a street order');
     c=set(6,{gems:2,wants:null,stone:100,paveQ:[]});assert.deepEqual(c,{grain:1,gems:1,stone:0,core:4},'a spare hand on gems while the stock is low');
     // Handed back once the need has passed, and kept until then.
@@ -864,7 +867,7 @@ const tests = {
   },
   'street crews in a full battle: both towns lay stone slowly by hand, one crew each, never on mine tracks, and walking never lays stone'(){
     for(const seed of [2,6]){
-      const g=new Sim({seed}),st=new Set(g.layout.streets),court=new Set(g.layout.court.flatMap(c=>[...courtCells(c)]));
+      const g=new Sim({seed}),court=new Set(g.layout.court.flatMap(c=>[...courtCells(c)])),rural=new Set([...g.layout.mineTracks.flat(),...g.layout.forestryTracks.flat(),...g.layout.millTracks.flat(),...g.layout.harbor.flatMap(h=>h.track)]);
       let last=[-1e9,-1e9];
       for(let t=0;t<420*20&&g.winner<0;t++){
         const n=g.sides.map(S=>S.laid);g.step();g.events.length=0;
@@ -874,7 +877,9 @@ const tests = {
         }
       }
       for(const S of g.sides)assert.ok(S.laid>=1,`seed ${seed} side ${S.s} laid no street`);
-      for(let i=0;i<W*H;i++)if(g.street[i])assert.ok(court.has(i)||st.has(i),'stone only on the planned grid');
+      const st=new Set(g.layout.streets); // purchased cottages reserve new connected street branches
+      for(const tile of g.streetLog){assert.ok(st.has(tile),'paid stone only on planned streets');assert.ok(!rural.has(tile),'a rural access track remains dirt');const parent=g.streetParent[tile];assert.ok(parent>=0&&g.street[parent]&&(Math.abs(tile-parent)===W||Math.abs(tile-parent)===1),'each paid tile belongs to a connected street');}
+      for(let i=0;i<W*H;i++)if(g.street[i])assert.ok(court.has(i)||st.has(i),'stone only on the current planned grid');
       for(let i=0;i<W*H;i++)if(g.paved[i]&&!st.has(i)&&!court.has(i))assert.equal(g.street[i],0,'worn-paved ground stays a dirt track');
       assert.equal(g.streetLog.length,g.sides[0].laid+g.sides[1].laid);
     }
