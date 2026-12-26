@@ -4,7 +4,7 @@ import { TECH, TECH_IDS, HOTKEYS, FACTIONS, RULES, BUILDINGS, RESOURCES, LABELS,
 import { W, H } from './map.js';
 import { icon } from './icons.js';
 import { mountHud, updateHud } from './hud.js';
-import { play, wake, sound } from './audio.js';
+import { play, wake, sound, set, tune, watch, stat } from './audio.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const LANE = ['north road', 'middle road', 'south road'];
@@ -178,7 +178,7 @@ function drain() {
 function finish(e) {
   over = true; setFollow(false); view.aim(e.x, e.y); if (panel >= 0) { $('#research-panel').dataset.mode = 'readonly'; tip(tipId); }
   const t = `${sim.time / 60 | 0}m ${sim.time % 60 | 0}s`;
-  play(me < 0 || e.s === me ? 'win' : 'lose');
+  tune(-1); play(me < 0 || e.s === me ? 'win' : 'lose');
   const g = sim; setTimeout(() => { if (sim === g) openMenu(me < 0 ? `${FACTIONS[e.s].name} won in ${t}. Pick a side.` : e.s === me ? `Victory in ${t}. Again?` : `Your keep fell after ${t}. Try again?`); }, 3500);
 }
 
@@ -190,12 +190,15 @@ const nextPixel = () => { view.setPixel(PIX[(PIX.indexOf(view.pixel) + 1) % 4]);
 $$('[data-speed]').forEach(b => b.onclick = () => setSpeed(+b.dataset.speed));
 $('#follow').onclick = () => setFollow(!view.auto);
 $('#pixel').onclick = nextPixel;
-$('#mute').onclick = () => { sound.on = !sound.on; $('#mute').classList.toggle('on', sound.on); };
-$('#mute').classList.add('on');
+// Sound effects and music are separate switches; each says on or off in words and is remembered on this device.
+for (const [id, key, label] of [['#mute', 'on', 'Sound'], ['#music', 'music', 'Music']]) {
+  const b = $(id), show = () => { b.classList.toggle('on', sound[key]); b.setAttribute('aria-pressed', sound[key]); b.textContent = `${label} ${sound[key] ? 'on' : 'off'}`; };
+  b.onclick = () => { set(key, !sound[key]); show(); }; show();
+}
 $('#menu').onclick = () => openMenu('The towns run themselves. Tap your castle to choose what they learn.');
 const pickDiff = b => { rate = +b.dataset.rate; $$('#diff button').forEach(x => x.setAttribute('aria-checked', x === b)); };
 $$('#diff button').forEach(b => b.onclick = () => pickDiff(b)); pickDiff($('#diff [data-rate="1"]'));
-const begin=side=>{wake();$('#title').classList.remove('open');started=true;start(side);};
+const begin=side=>{wake();$('#title').classList.remove('open');started=true;start(side);tune(side<0?0:side,true);}; // your faction's score; a spectator opens on Good's and then follows the camera
 $('#resume').onclick=()=>{$('#title').classList.remove('open');};
 $$('#sides button').forEach(b => b.onclick = () => begin(+b.dataset.side)); $('#watch').onclick = () => begin(-1);
 
@@ -257,7 +260,7 @@ function frame(now) {
   const k = dt * view.zoom * 0.9; if (keys.size) view.pan((keys.has('ArrowRight') - keys.has('ArrowLeft')) * k, (keys.has('ArrowDown') - keys.has('ArrowUp')) * k);
   acc += dt * (started && $('#title').classList.contains('open') ? 0 : speed);
   while (acc >= RULES.tick) { sim.step(); acc -= RULES.tick; }
-  drain();
+  drain(); if (me < 0 && started && !over) watch(view.look.x / W);
   view.render(acc / RULES.tick, dt * (speed ? 1 : 0));
   if ((hud += dt) > 0.12) { hud = 0; refresh(); }
   requestAnimationFrame(frame);
@@ -266,4 +269,4 @@ start(-1); $('#title').classList.add('open');
 for (let i = 0; i < 1500; i++) { sim.step(); sim.events.length = 0; } // the menu opens on a town already at work
 view.plant();
 requestAnimationFrame(frame);
-globalThis.__strgl = { get sim() { return sim; }, get view() { return view; }, get speed() { return speed; }, get panel() { return panel; } }; // read-only handle for the browser regression test
+globalThis.__strgl = { get sim() { return sim; }, get view() { return view; }, get speed() { return speed; }, get panel() { return panel; }, get audio() { return stat(); } }; // read-only handle for the browser regression test

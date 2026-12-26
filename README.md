@@ -35,3 +35,6 @@ On the battlefield an angel and a demon each hold a glass orb: the liquid is tha
 `npm test` checks deterministic rules. `npm run balance -- 32` plays 32 AI matches. `npm run test:hud` (needs Playwright) checks the orb HUD and two-tap research in a real browser at desktop and phone sizes. `npm run test:fixture` (needs Playwright) replays short seeded combat fixtures in a real browser at desktop and phone sizes. `node tools/browser-wildlife.mjs` (needs Playwright) shows the wildlife in a real browser at desktop and phone sizes. Add `?seed=N` to the URL to replay one battlefield.
 
 Bundled: [three.js](https://threejs.org) (MIT), Jacquard 12 and Jersey 10 fonts (OFL).
+
+### Original chiptune scores
+Good uses Hearthlight (D major, 126 BPM); Evil uses Ashen Drum (E Phrygian, 140 BPM), both procedural original WebAudio. Music and sound effects are independent menu switches remembered on the device. Music begins only with a player gesture.

@@ -1,13 +1,60 @@
-// Small synthesized sound effects; nothing to download.
+// Small synthesized sound effects and the background score; nothing to download.
+import { BAR, bar, note, rig, deck, fadeTo, IN } from './music.js';
 let ctx, out, noise; const last = {};
-export const sound = { on: true };
+const pref = k => { try { return localStorage.getItem('strgl.' + k) !== '0'; } catch { return true; } };
+export const sound = { on: pref('sound'), music: pref('music') }; // effects and music are switched separately
+export function set(k, v) { sound[k] = v; try { localStorage.setItem('strgl.' + (k === 'on' ? 'sound' : k), v ? 1 : 0); } catch { /* private mode: the choice lasts for this visit */ } if (ctx) wake(); sync(0.4); }
+// Called from a tap or a click only, so nothing sounds before the player has touched the page.
 export function wake() {
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)(); out = ctx.createGain(); out.gain.value = 0.22; out.connect(ctx.destination);
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
-  if (ctx.state === 'suspended') ctx.resume();
+  if (ctx.state !== 'running' && !document.hidden) ctx.resume().then(() => sync());
 }
+
+// ---------- music ----------
+// One deck plays the score that is wanted; a deck that is no longer wanted fades out and is thrown away. A single timer
+// feeds every deck and stops when none is left, so a new battle, a resume or a toggle can never start a second scheduler.
+let R, want = -1, cur = null, decks = [], timer = 0, held = 0, agreed = 0; const at = [0, 0];
+function sync(fade = 3) {
+  if (!ctx) return;
+  const th = sound.music && !document.hidden ? want : -1, now = ctx.currentTime;
+  if (cur && cur.th !== th) { at[cur.th] = cur.n; cur.dead = now + fade; fadeTo(cur, 0, now, fade); cur = null; }
+  if (!cur && th >= 0) { R ||= rig(ctx, ctx.destination); cur = deck(R, th); cur.n = at[th]; cur.t = now + 0.08; cur.ev = null; fadeTo(cur, 1, now, decks.length ? fade : IN); decks.push(cur); }
+  if (decks.length && !timer) timer = setInterval(pump, 90);
+}
+function pump() {
+  const now = ctx.currentTime;
+  decks = decks.filter(d => d.dead == null || now < d.dead + 0.05 || d.kill());
+  if (cur && ctx.state === 'running') for (const d = cur; ;) {
+    d.ev ||= bar(d.th, d.n); d.i ||= 0;
+    if (d.i >= d.ev.length) { if (d.t + BAR[d.th] > now + 0.4) break; d.t += BAR[d.th]; d.n++; d.ev = null; d.i = 0; continue; }
+    let t = d.t + d.ev[d.i][0]; if (t > now + 0.4) break;
+    if (t < now - 0.25) { d.t += now + 0.05 - t; t = now + 0.05; } // the timer stalled: carry on from where the score was
+    note(d, Math.max(t, now + 0.005), d.ev[d.i++]);
+  }
+  if (!decks.length) { clearInterval(timer); timer = 0; }
+}
+// Which score should play: 0 Good, 1 Evil, -1 none. `again` starts it from the top (a new battle).
+export function tune(th, again) {
+  want = th; held = agreed = performance.now();
+  if (again && th >= 0) { at[th] = 0; if (cur && ctx) { cur.dead = ctx.currentTime + 1.2; fadeTo(cur, 0, ctx.currentTime, 1.2); cur = null; } }
+  sync(th < 0 ? 0.8 : 1.2);
+}
+// A spectator hears the side of the map on show: `x` is the camera, 0 at Good's edge and 1 at Evil's. The score changes
+// only after the camera has stayed over the other town for 6 seconds, and never within 25 seconds of the last change.
+export function watch(x) {
+  const now = performance.now(), th = x < 0.42 ? 0 : x > 0.58 ? 1 : want;
+  if (want < 0 || th === want) agreed = now; else if (now - agreed > 6000 && now - held > 25000) { want = th; held = agreed = now; sync(3); }
+}
+// A hidden tab goes quiet and the audio clock stops; coming back picks the score up at the bar it left.
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
+  if (!ctx) return;
+  if (!document.hidden) return void ctx.resume().then(() => sync(IN));
+  sync(0.25); setTimeout(() => { if (!document.hidden) return; for (const d of decks) d.kill(); decks = []; clearInterval(timer); timer = 0; ctx.suspend(); }, 400);
+});
+export const stat = () => ({ state: ctx ? ctx.state : 'none', theme: cur ? cur.th : -1, want, bar: cur ? cur.n : -1, decks: decks.length, voices: decks.reduce((n, d) => n + d.live.size, 0), timer: !!timer, fade: cur ? cur.lv[1] : 0 }); // for the browser test
 function tone(f, len, { type = 'square', to = f, v = 0.3, at = 0 } = {}) {
   const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
   g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g).connect(out); o.start(t); o.stop(t + len);
