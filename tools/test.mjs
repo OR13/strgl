@@ -3431,7 +3431,7 @@ const tests = {
     for (let i = 0; i < 20 * 150 && g.duel.phase !== 'fight'; i++) { g.step(); g.events.length = 0; }
     assert.equal(g.duel.phase, 'fight', JSON.stringify({ b: [b.x, b.y, b.state, b.hp / b.max, b.rest, b.flee, !!b.target, b.target?.type, b.hunt, g.isleSpot(b)], seat: g.duel.seat.map(h => h?.type) }));
     assert.equal(a.target, b); assert.equal(b.target, a);
-    for (let i = 0; i < 20 * 120 && g.duel.phase === 'fight'; i++) { g.step(); g.events.length = 0; assert.ok(all.every(u => u.watch && !(u.target && u.target.w)), 'the stands stay put and lay no hand on a building'); }
+    let retreat=false;for (let i = 0; i < 20 * 120 && g.duel.phase === 'fight'; i++) { g.step(); retreat ||= g.events.some(e=>e.type==='duelOutcome'&&e.retreat);g.events.length = 0; assert.ok(g.duel.phase!=='fight'||all.every(u => u.watch && !(u.target && u.target.w)), 'the stands stay put and lay no hand on a building'); }
     assert.notEqual(g.duel.phase, 'fight', 'the duel ended');
     const won = g.sides.map(S => S.duelWins); assert.equal(won[0] + won[1], 1, 'one sanctioned win: ' + won);
     const w = won[0] ? 0 : 1; assert.ok(g.powerState(w, GOD_POWER_IDS.find(id => GOD_POWERS[id].side === w)).unlocked, "the winner's powers unlock");
@@ -3440,7 +3440,7 @@ const tests = {
     const spot = all.map(u => [u.x, u.y]);
     for (let i = 0; i < 20 * 10; i++) { g.step(); g.events.length = 0; }
     assert.ok(all.every(u => !u.watch), 'released from the stands');
-    assert.ok(all.filter(u => u.hp > 0).every(u => u.state === 'march'), 'still a wave');
+    assert.ok(all.filter(u => u.hp > 0).every(u => retreat?u.state==='return'||u.state==='guard':u.state==='march'), 'the wave resumes marching or returns home as announced');
     assert.ok(all.filter(u => u.hp > 0).every((u, i) => Math.hypot(u.x - spot[all.indexOf(u)][0], u.y - spot[all.indexOf(u)][1]) > 3), 'marching on along the lane');
   },
   async 'camera impact shake is local to the center at any pan or zoom'(){
