@@ -714,7 +714,8 @@ export class Sim {
       if(type==='shipping'&&!this.finished(S.s,'market'))continue;
       const st=this.naval.status(S.s,type);
       const first=type==='fishing'&&!this.naval.ships.some(u=>u.s===S.s&&u.type==='fishing'&&u.hp>0);
-      const gold=Math.max(first?65:150,S.wants?.gold||0),wood=Math.max(first?45:95,S.wants?.wood||0);
+      const critical=S.wants===BUILDINGS.farm||S.wants===BUILDINGS.barracks;
+      const gold=Math.max(first?35:150,first&&!critical?0:S.wants?.gold||0),wood=Math.max(first?25:95,first&&!critical?0:S.wants?.wood||0);
       if(st.available&&S.gold-(st.cost.gold||0)>=gold&&S.wood-(st.cost.wood||0)>=wood&&S.stone-(st.cost.stone||0)>=4){this.naval.order(S.s,type);break;}
     }
   }
