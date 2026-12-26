@@ -768,33 +768,41 @@ export function drawBuilding(p, b, t, night) {
     }
     case 'mill': {
       if(s){drawEvilVerticalMill(p,b,t,door,window_);break;}
-      // A proper upright stone tower mill: its loft sits above a full-height loading barn,
-      // four large lattice sails stretch from the upper horizontal axle, and the real southern
-      // adult doorway is centred in the shared working facade. Keep every part within 3×2 cells.
-      const light='#c5b699',dark='#8d8679',beam='#64492d',cap='#46637e',trim='#2b486f',cx=-.22,cz=-.14,hub=2.70;
-      p.put('drum',0,.08,0,2.9,.14,1.87,dark);
-      p.put('drum',cx,.88,cz,1.71,1.6,1.54,light).put('drum',cx,.23,cz,1.79,.20,1.63,dark);
-      p.put('drum',cx,2.18,cz,1.48,1.13,1.36,light);
-      for(const wy of [.47,1.53,2.65])p.put('drum',cx,wy,cz,wy>2?1.54:1.76,.10,wy>2?1.39:1.57,dark);
-      for(const wy of [.75,1.34,2.02,2.36])for(const dx of [-.54,.52])p.box(cx+dx,wy,.34,.20,.12,.09,wy%1>.5?'#ded0b0':'#a99b83');
-      window_(cx,2.27,.56,.23,.31);
-      // The roof is a tall conical gable on the mill tower, not a low pot lid.
-      p.put('drum',cx,2.83,cz,1.64,.15,1.49,trim).put('cone',cx,3.30,cz,1.62,.87,1.47,cap);
-      p.put('cone',cx,3.82,cz,.71,.49,.66,trim).box(cx,4.10,cz,.08,.12,.08,beam);
-      // Adult working room and loading door, integrated with the tower base.
-      p.box(.65,.83,.03,1.45,1.48,1.52,light);gable(.65,1.57,.03,1.52,.64,1.65,cap,trim);
-      p.box(.18,.79,.72,2.22,1.42,.23,light).box(.18,.20,.79,2.24,.16,.12,dark);
-      p.box(.18,1.46,.83,2.23,.10,.10,beam);
-      for(const px of [-.82,.69,1.20])p.box(px,.82,.83,.08,1.45,.08,beam);
-      p.box(0,.12,.86,.85,.14,.22,dark);door(0,.88,.65,1.10);window_(.93,.93,.87,.28,.32);
-      // The axle projects forward from the loft, leaving a distinct gap between wall and sails.
-      p.box(cx,hub,.58,.23,.23,.30,beam).put('drum',cx,hub,.76,.3,.13,.3,'#a17f53',Math.PI/2);
+      // A tall, tapered stone tower mill. The ground-level working room is
+      // subordinate, not a wide barn swallowing the tower. The broad sails
+      // sit high on an elevated axle; the canvas is readable at watch zoom.
+      const light='#bdb39c',dark='#888478',beam='#66482d',cap='#496c89',trim='#2b486f',cx=-.06,cz=-.14,hub=3.48;
+      p.put('drum',0,.075,0,2.60,.14,1.74,dark);
+      // Dramatically upright three courses; subtle stepped taper suggests
+      // dressed masonry rather than a squat silo.
+      p.put('drum',cx,1.00,cz,1.39,1.88,1.31,light)
+        .put('drum',cx,.23,cz,1.48,.20,1.40,dark)
+        .put('drum',cx,2.45,cz,1.29,1.15,1.20,light)
+        .put('drum',cx,3.40,cz,1.18,.90,1.10,light);
+      for(const [wy,ww]of [[.52,1.43],[1.83,1.41],[3.0,1.33],[3.91,1.25]])p.put('drum',cx,wy,cz,ww,.08,ww*.94,dark);
+      for(const wy of [.84,1.32,2.12,2.55,3.18,3.62])for(const dx of [-.42,.42])
+        p.box(cx+dx,wy,.37,.19,.11,.075,wy%1>.5?'#d6cbb0':'#a9a18d');
+      window_(cx,2.42,.49,.22,.38);window_(cx,3.40,.46,.18,.26);
+      // Narrow peaked blue slate cap with visible eaves and finial.
+      p.put('drum',cx,3.94,cz,1.42,.15,1.36,trim).put('cone',cx,4.45,cz,1.40,.95,1.34,cap)
+        .put('cone',cx,4.99,cz,.63,.60,.61,trim).box(cx,5.31,cz,.08,.13,.08,beam);
+      // Grounded rustic loading annex attached beside the tower.
+      p.box(.75,.71,.03,1.10,1.32,1.41,light);gable(.75,1.41,.03,1.18,.62,1.54,cap,trim);
+      p.box(.06,.70,.68,1.60,1.30,.21,light).box(.06,.19,.79,1.63,.14,.12,dark);
+      p.box(.06,1.34,.81,1.63,.10,.10,beam);
+      for(const px of [-.72,.67])p.box(px,.73,.81,.085,1.31,.085,beam);
+      p.box(0,.12,.86,.82,.14,.22,dark);door(0,.88,.65,1.10);window_(.92,.93,.81,.22,.32);
+      // Separate axle, circular hub and a visible mechanical gap in front of
+      // the masonry. Wider blades remain strictly inside the same plot.
+      p.box(cx,hub,.58,.22,.23,.30,beam).put('drum',cx,hub,.76,.31,.13,.31,'#a17f53',Math.PI/2);
+      p.put('drum',cx,hub,.865,.21,.065,.21,'#c7b08a',Math.PI/2);
       for(let i=0;i<4;i++){
         const a=t*.55+i*Math.PI/2,at=r=>[cx+Math.sin(a)*r,hub+Math.cos(a)*r];
-        const [sx,sy]=at(.5);p.box(sx,sy,.80,.075,1.27,.075,beam,0,0,-a);
-        // Four canvas courses and their wooden lattice are large enough to read at village scale.
-        for(const pos of [.40,.59,.78,.97,1.12]){
-          const [x,y]=at(pos);p.box(x,y,.81,.32,.18,.065,beam,0,0,-a).box(x+Math.cos(a)*.035,y-Math.sin(a)*.035,.855,.25,.17,.035,'#e9dbb9',0,0,-a);
+        const [sx,sy]=at(.65);p.box(sx,sy,.80,.078,1.40,.075,beam,0,0,-a);
+        for(const pos of [.46,.68,.90,1.12,1.30]){
+          const [x,y]=at(pos),width=.36+.04*pos;
+          p.box(x,y,.81,width,.20,.064,beam,0,0,-a)
+            .box(x+Math.cos(a)*.022,y-Math.sin(a)*.022,.855,width-.064,.185,.035,'#e9dbb9',0,0,-a);
         }
       }
       for(const [px,pz,k]of [[1.12,.51,.37],[.86,.68,.34],[-1.10,.58,.30]])p.put('blob',px,k*.50,pz,k,k,k*.8,'#c3a46c');

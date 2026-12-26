@@ -23,6 +23,7 @@ const gs=canvas(G0.rows),gn=canvas(G1.rows);assert.equal(gs.length,20,'four full
 for(let i=0;i<gs.length;i++){
  const x=new THREE.Vector3().setFromMatrixPosition(gs[i].m),y=new THREE.Vector3().setFromMatrixPosition(gn[i].m);
  assert.ok(Math.abs(x.z-y.z)<1e-6&&Math.hypot(x.x-y.x,x.y-y.y)>.1,'Good sails rotate about the horizontal axis');
+ assert.ok(x.y>2&&y.y>2,'all raised sails clear workers and the loading room');
 }
 for(const side of [0,1])for(const t of [0,.4,1,2.6]){
  const {rows,b}=capture('mill',side,t);let yMax=0;
@@ -31,7 +32,7 @@ for(const side of [0,1])for(const t of [0,.4,1,2.6]){
  for(const r of rows)for(const x of [-.5,.5])for(const y of [-.5,.5])for(const z of [-.5,.5]){
   const q=new THREE.Vector3(x,y,z).applyMatrix4(r.m);assert.ok(q.x>=-.015&&q.x<=b.w+.015&&q.z>=-.015&&q.z<=b.h+.015,`${r.k} footprint ${q.toArray()}`);yMax=Math.max(yMax,q.y);
  }
- assert.ok(yMax>4.03&&yMax<=roofOf(b)+.06,'tall mill fits picking height');assert.ok(rows.length<=120,'bounded model instances '+rows.length);
+ assert.ok(yMax>(side?4.03:5.22)&&yMax<=roofOf(b)+.06,'tall mill fits picking height');assert.ok(rows.length<=120,'bounded model instances '+rows.length);
 }
 // Regression: the old grouped case labels accidentally rendered pike halls and archery ranges as mills.
 for(const type of ['range','pikehall'])for(const side of [0,1]){
