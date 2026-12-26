@@ -198,12 +198,27 @@ export function mountHud() {
   for (const s of [0, 1]) {
     const orb = document.querySelector('#orb' + s), ups = document.querySelector('#ups' + s);
     orb.innerHTML = art(s);
-    sides[s] = { orb, ups, liquid: orb.querySelector('.liquid'), surface: orb.querySelector('.surface'), f: -1, key: null };
+    const tray = document.createElement('div'), resources = document.createElement('ul'), counters = {};
+    tray.className = 'keep-tray';
+    resources.className = 'resources hud-resources';
+    resources.setAttribute('aria-label', FACTIONS[s].name + ' resources');
+    for (const [key, label] of [['grain','Food'], ['gold','Gold'], ['wood','Wood'], ['gems','Gems']]) {
+      const li = document.createElement('li'), ic = document.createElement('i'), n = document.createElement('b');
+      ic.className = key; ic.setAttribute('aria-hidden','true'); n.textContent = '0';
+      li.dataset.resource = key; li.title = label; li.setAttribute('aria-label', label + ': 0');
+      li.append(ic, n); resources.append(li); counters[key] = { li, n, label };
+    }
+    ups.before(tray); tray.append(resources, ups);
+    sides[s] = { orb, ups, counters, liquid: orb.querySelector('.liquid'), surface: orb.querySelector('.surface'), f: -1, key: null };
   }
 }
 export function updateHud(sim) {
   for (const S of sim.sides) {
     const h = sides[S.s], F = FACTIONS[S.s], f = Math.max(0, Math.min(1, S.keep.hp / S.keep.max));
+    for (const [key, { li, n, label }] of Object.entries(h.counters)) {
+      const count = String(Math.floor(S[key]));
+      if (n.textContent !== count) { n.textContent = count; li.setAttribute('aria-label', label + ': ' + count); }
+    }
     if (f !== h.f) {
       const y = TOP + SPAN * (1 - f); h.f = f;
       h.liquid.setAttribute('y', y); h.liquid.setAttribute('height', SPAN * f); h.surface.setAttribute('y', y); h.surface.setAttribute('height', f > 0 ? 1 : 0);

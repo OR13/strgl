@@ -78,14 +78,14 @@ async function suite(name, opts) {
     await press('#sides [data-side="0"]'); await page.waitForFunction(() => __strgl.sim.time > 0.3);
     await pause(); await shot('1-battle');
 
-    await step('battle HUD: orbs and upgrades only, no resource counters', async () => {
+    await step('battle HUD: both resource balances, orbs and upgrades', async () => {
       const L = await page.evaluate(() => {
         const r = s => { const b = document.querySelector(s).getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
         return { vw: innerWidth, vh: innerHeight, orbs: [r('#orb0'), r('#orb1')], clock: r('#clock'), menu: r('#menu'), text: document.querySelector('#clock').innerText.replace(/\s+/g, ' ').trim(), clockText: document.querySelector('#wave').textContent,
-          res: document.querySelectorAll('#top .resources, #field [id^="r0-"], #field [id^="r1-"], #field .hero').length, panel: getComputedStyle(document.querySelector('#guide')).display,
+          res: [0, 1].map(s => [...document.querySelectorAll((s ? '.evil' : '.good') + ' .hud-resources li')].map(li => ({key:li.dataset.resource, shown:Number(li.textContent), expected:Math.floor(__strgl.sim.sides[s][li.dataset.resource]), icons:li.querySelectorAll('i').length, numeric:/^\d+$/.test(li.textContent)}))), oldPanels:document.querySelectorAll('#field [id^="r0-"], #field [id^="r1-"], #field .hero').length, panel: getComputedStyle(document.querySelector('#guide')).display,
           art: [0, 1].map(s => ({ paths: document.querySelectorAll(`#orb${s} svg path`).length, label: document.querySelector('#orb' + s).getAttribute('aria-label') })), buttons: [...document.querySelectorAll('#field button')].filter(b => b.getClientRects().length && !b.matches('[data-power]')).map(b => b.id) };
       });
-      assert.equal(L.res, 0, 'no resource counters or hero panels on the battle page'); assert.equal(L.panel, 'none');
+      assert.equal(L.oldPanels, 0, 'no hero panels on the battle page'); for(const side of L.res) { assert.equal(side.length,4); assert.deepEqual(side.map(v=>v.key), ['grain','gold','wood','gems']); for(const v of side) assert.ok(v.shown===v.expected&&v.icons===1&&v.numeric,'resource icon and actual count'); } assert.equal(L.panel, 'none');
       assert.equal(L.text, L.clockText + ' until the next wave', 'the only HUD text is the wave clock (and its screen-reader label)'); assert.deepEqual(L.buttons, ['orb0', 'orb1', 'menu'], 'battle controls');
       for (const [s, o] of L.orbs.entries()) { assert.ok(o.w >= 60 && o.h >= 60 && o.l >= 0 && o.r <= L.vw && o.t >= 0 && o.b < L.vh * 0.18, 'orb size/placement ' + JSON.stringify(o)); assert.ok(L.art[s].paths > 20, 'statue art missing'); }
       assert.ok(L.orbs[0].r < L.clock.l && L.clock.r < L.orbs[1].l, 'angel left, clock, demon right'); assert.match(L.art[0].label, /Good castle health \d+%/); assert.match(L.art[1].label, /Evil fortress health \d+%/);

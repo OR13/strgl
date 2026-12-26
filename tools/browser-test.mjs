@@ -87,7 +87,7 @@ async function suite(name, opts) {
       assert.ok(L.canvas.l <= 0 && L.canvas.t <= 0 && L.canvas.r >= L.vw && L.canvas.b >= L.vh, 'map must fill the viewport: ' + JSON.stringify(L.canvas));
       assert.ok(L.canvas.w < L.vw + 12 && L.canvas.h < L.vh + 12, 'map canvas overshoots the viewport');
       assert.ok(L.sw <= L.vw && L.sh <= L.vh, 'page scrolls');
-      assert.equal(L.counters, 0, 'resources belong to the research screen, not the battle HUD'); assert.equal(L.orbs, 2, 'both health orbs must render');
+      assert.equal(L.counters, 2, 'both faction resource rows are visible'); assert.equal(L.orbs, 2, 'both health orbs must render');
       assert.ok(L.good.l >= 0 && L.good.r <= L.clock.l + 1 && L.clock.r <= L.evil.l + 1 && L.evil.r <= L.vw, 'HUD overlaps or overflows');
       assert.ok(Math.max(L.good.b, L.evil.b, L.clock.b) < L.vh * 0.18, 'HUD is not compact');
       assert.ok(L.menu.w * L.menu.h < L.vw * L.vh * 0.01 && L.menu.r <= L.vw && L.menu.b <= L.vh, 'Menu must stay small and on screen');
