@@ -1158,10 +1158,24 @@ const tests = {
     for(let seed=1;seed<=10;seed++){const g=new Sim({seed});g.waveAt=1e9;
       for(const s of [0,1])for(const t of ['range','tavern']){const b=g.place(s,t,0,true);assert.equal(b.w,3);assert.equal(b.h,2);const d=g.door(b);assert.ok(g.open(d.x|0,d.y|0)&&g.open(d.x|0,(d.y|0)+1),`${t} door blocked, seed ${seed}`);}
       const f=g.fieldTo(g.sides[0].keep);for(const b of g.buildings){const d=g.door(b);assert.ok(f[idx(d.x|0,d.y|0)]<1e9,`${b.type} door unreachable, seed ${seed}`);}}
-    const g=run(new Sim({seed:3}),360),k=t=>g.buildings.filter(b=>b.type===t&&b.done).length;
+    const g=new Sim({seed:3}),paid=new Set(),build=g.build.bind(g);
+    g.build=(s,type)=>{const before=RESOURCES.map(k=>g.sides[s][k]),b=build(s,type);
+      if(b){assert.ok(RESOURCES.every((k,i)=>Math.abs(before[i]-g.sides[s][k]-(BUILDINGS[type][k]||0))<1e-8),'natural construction must fully pay for '+type);paid.add(b.id);}
+      return b;
+    };
+    run(g,360);
     assert.ok(g.waveNo>=6,'waves should keep leaving: '+g.waveNo);assert.ok(g.events.length===0);
-    for(const s of [0,1]){const B=g.buildings.filter(b=>b.s===s&&b.done);assert.ok(B.length>=6,'side '+s+' barely built: '+B.length);}
-    assert.ok(k('tavern')>=1,'no tavern opened');assert.ok(g.tread.some(v=>v===2),'a busy town should have worn roads');
+    // Evil loses barracks to actual raids on this seed. At 360s its rebuilt town is saving
+    // for another, and Good's range is still waiting for paid road access. Keep the same
+    // six-standing-building expectation after a bounded period of real rebuilding and paving.
+    const ready=()=>[0,1].every(s=>g.buildings.filter(b=>b.s===s&&b.done).length>=6&&g.completed(s,'tavern'))&&[0,1].some(s=>g.completed(s,'range'));
+    for(let i=0;i<120*20&&!ready()&&g.winner<0;i++){g.step();g.events.length=0;}
+    assert.ok(ready(),'both towns complete six buildings and taverns and at least one range after real recovery');
+    for(const b of g.buildings.filter(b=>['range','tavern'].includes(b.type)&&b.done)){
+      assert.ok(paid.has(b.id),'the real '+b.type+' must have been paid for');const d=g.door(b);
+      assert.ok(g.open(d.x|0,d.y|0)&&g.regionAt(d.x,d.y)===g.mainRegion&&g.streetReady(b),'completed '+b.type+' has paid connected access');
+    }
+    assert.ok(g.tread.some(v=>v===2),'a busy town should have worn roads');
   },
   'off duty, soldiers run short errands to real buildings of their own town, stand at the door, and fall in again in good time for the wave'(){
     const g=new Sim({seed:6}),S=g.sides[0],K=S.keep;for(const X of g.sides)X.think=1e9;
@@ -2108,8 +2122,17 @@ const tests = {
     assert.equal(w.prey.filter(a=>a.bank===0&&a.age>=0).length>=n0,true,'game died with no lodge');
     // The lodge is real: researched for its price, then paid for and built over time by workers.
     S.gold=500;S.wood=300;S.gems=5;S.grain=TECH.l1.cost.grain;const g0=S.gold;assert.ok(g.buyTech(0,'l1'));assert.equal(S.grain,0,'research costs food too');assert.equal(g0-S.gold,TECH.l1.cost.gold);assert.equal(g.hasLodge(0),false);
-    let site=null,paid=null;for(let i=0;i<30*20&&!site;i++){const b0=[S.gold,S.wood];S.grain=0;g.step();g.events.length=0;quiet(g,'hunting before the site');if((site=g.standing(0,'lodge')))paid=[b0[0]-S.gold,b0[1]-S.wood];}
-    assert.ok(site&&!site.done,'the town never started its lodge');assert.ok(paid[0]>=BUILDINGS.lodge.gold-5&&paid[1]>=BUILDINGS.lodge.wood-5,'the lodge was not paid for: '+paid);const t0=g.time;
+    // The artificially empty larder prioritizes real farms. The new mining paths changed their
+    // arrival times, so the lodge is ordered after the last of those sites (33.5s on this seed).
+    // Record the actual paid build call, not net resources for a tick that may include a delivery.
+    let site=null,paid=null;const build=g.build.bind(g);g.build=(s,type)=>{
+      const before=RESOURCES.map(k=>g.sides[s][k]),b=build(s,type);
+      if(s===0&&type==='lodge'&&b){assert.equal(paid,null,'the lodge was ordered twice');paid=before.map((v,i)=>v-S[RESOURCES[i]]);}
+      return b;
+    };
+    for(let i=0;i<45*20&&!site;i++){S.grain=0;g.step();g.events.length=0;quiet(g,'hunting before the site');site=g.standing(0,'lodge');}
+    g.build=build;
+    assert.ok(site&&!site.done,'the town never started its lodge');assert.deepEqual(paid,RESOURCES.map(k=>BUILDINGS.lodge[k]||0),'the lodge was not paid for exactly');const t0=g.time;
     for(let i=0;i<60*20&&!site.done;i++){S.grain=0;S.wood=Math.max(S.wood,100);g.step();g.events.length=0;if(!site.done)quiet(g,'hunting from a building site');}
     assert.ok(site.done&&g.hasLodge(0)&&g.time-t0>=BUILDINGS.lodge.time-.1,'the lodge took '+(g.time-t0).toFixed(1)+'s');
     // 2. With the lodge finished a hunter sets out, on foot.
@@ -2123,15 +2146,20 @@ const tests = {
     w.assignHunters(S,workers(g));assert.equal(hunters(g).length,0,'a hunter was sent out with the lodge in ruins');
     // 4. A fallen lodge mid-butchering: the knife stops, the carcass stays where it fell; meat already carried still reaches the fire.
     g=town(2);S=g.sides[0];w=g.wild;L=w.ledger[0];let lodge=g.place(0,'lodge',0,true);S.tech.add('l1');
-    // The expanded valley gives this seed a real rabbit hunt first and a second, distant
-    // deer hunt. Allow enough time for the two bounded stalks (70s each), return and rest.
+    // The expanded mountain changes prey exposure: this seed takes several rabbits before
+    // reaching a real deer at 274s. Allow that bounded natural sequence, without moving game.
     const halfDeer=()=>hunters(g).find(u=>u.hunt.phase==='haul'&&u.meat>0&&u.hunt.carcass?.kind==='deer'&&u.hunt.carcass.meat>0);
-    assert.ok(tick(g,2*HUNT.patience+HUNT.rest+48,halfDeer),'no deer was ever half carried home');
+    assert.ok(tick(g,4*HUNT.patience+HUNT.rest+48,halfDeer),'no deer was ever half carried home');
     const carrier=halfDeer(),load=carrier.meat,carcass=carrier.hunt.carcass,left=carcass.meat,killed=L.killed,but=L.butchered,del=L.delivered,alive=w.prey.length;
     lodge.hp=0;g.reap();assert.equal(g.hasLodge(0),false);
     // Hold rebuilding funds until the carrier returns, so even a long rural route finishes during the outage.
-    let fundRebuild=false,again=null,repaid=null;const ruin=(secs,until,each)=>{for(let i=0;i<secs*20;i++){const gold=S.gold,wood=S.wood,had=g.standing(0,'lodge'),f=S.grain,c=L.cooked,harvested=S.econ.harvestDelivered;S.grain=Math.min(S.grain,5);S.gold=fundRebuild?Math.max(S.gold,200):0;S.wood=Math.max(S.wood,150);const paidFrom=[S.gold,S.wood];g.step();g.events.length=0;adds(g);
-      if(!had&&g.standing(0,'lodge')){assert.equal(again,null,'two lodges');again=g.standing(0,'lodge');repaid=[paidFrom[0]-S.gold,paidFrom[1]-S.wood];assert.ok(!again.done&&again.progress===0);}
+    let fundRebuild=false,again=null,repaid=null;const rebuild=g.build.bind(g);g.build=(s,type)=>{
+      const before=RESOURCES.map(k=>g.sides[s][k]),b=rebuild(s,type);
+      if(s===0&&type==='lodge'&&b){assert.equal(repaid,null,'two paid lodge rebuilds');repaid=before.map((v,i)=>v-S[RESOURCES[i]]);}
+      return b;
+    };
+    const ruin=(secs,until,each)=>{for(let i=0;i<secs*20;i++){const had=g.standing(0,'lodge'),f=S.grain,c=L.cooked,harvested=S.econ.harvestDelivered;S.grain=Math.min(S.grain,5);S.gold=fundRebuild?Math.max(S.gold,200):0;S.wood=Math.max(S.wood,150);g.step();g.events.length=0;adds(g);
+      if(!had&&g.standing(0,'lodge')){assert.equal(again,null,'two lodges');again=g.standing(0,'lodge');assert.ok(!again.done&&again.progress===0);}
       assert.ok(S.grain-Math.min(f,5)<=FARM_YIELD.mill*.05*5+(L.cooked-c)+(S.econ.harvestDelivered-harvested)+1e-9,'food from nowhere');
       if(!g.hasLodge(0)){assert.ok(hunters(g).every(u=>u.hunt.phase==='haul'&&u.meat>0),'a hunt went on without a lodge');assert.equal(L.killed,killed,'killed without a lodge');assert.equal(L.butchered,but,'butchered without a lodge');assert.equal(w.arrows.filter(a=>a.s===0).length,0);}
       if(each)each();if(until&&until())return true;}return false;};
@@ -2140,7 +2168,7 @@ const tests = {
     g.stepWorker(carrier,.05);assert.notEqual(carrier.state,'hunt','the carrier went back for more without a lodge');assert.ok(w.carcasses.includes(carcass)&&carcass.meat===left,'the same carcass was untouched');
     // What is on the fire still cooks into food; the town pays for a new lodge and builds it over time; then the hunt resumes.
     fundRebuild=true;const cooked0=L.cooked;assert.ok(ruin(150,()=>g.hasLodge(0)),'the lodge was not rebuilt');assert.ok(L.cooked>cooked0&&L.cooked<=L.delivered+1e-9,'the fire went out with meat on it');
-    assert.ok(again&&again!==lodge&&g.lodge(0)===again);assert.ok(repaid[0]>=BUILDINGS.lodge.gold-5&&repaid[1]>=BUILDINGS.lodge.wood-5,'the new lodge was not paid for: '+repaid);
+    assert.ok(again&&again!==lodge&&g.lodge(0)===again);assert.ok(repaid&&RESOURCES.every((k,i)=>Math.abs(repaid[i]-(BUILDINGS.lodge[k]||0))<1e-8),'the new lodge was not paid for exactly: '+repaid);g.build=rebuild;
     assert.ok(tick(g,120,()=>L.butchered>but||L.killed>killed),'the hunt did not resume');
     // A hunter cut down with meat on their back: the meat is lost, and the ledger says so.
     const v=lodged({seed:5}),u=v.units.find(u=>u.s===0&&u.type==='worker');u.meat=7;v.wild.ledger[0].killed=v.wild.ledger[0].butchered=7;u.hp=0;v.reap();assert.equal(v.wild.ledger[0].lost,7);assert.equal(meat(v),0);
