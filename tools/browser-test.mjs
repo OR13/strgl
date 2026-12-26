@@ -115,8 +115,31 @@ async function suite(name, opts) {
 
     await step('hit zone follows the tall model, not the ground around it', async () => {
       await bring(0); await settle();
-      for (const [h, dx, dz, why] of [[0, 0, 2.6, 'ground in front of the castle'], [0, 0, -6.4, 'ground far behind the castle'], [0, 3.2, 0, 'ground beside the castle']]) {
-        const p = await keepPt(0, h, dx, dz); if (!visible(p)) continue; await tapAt(...p); await closed(why + ' opened research');
+      // Town lots now vary around the castle. A real barracks may stand at an old fixed ground-test coordinate.
+      // Find each required empty-screen point using an independent projected envelope of the OTHER buildings,
+      // not pickBuilding (the implementation under test). Keep the negative castle offsets as the first choice.
+      for (const [dx, dz, why] of [[0, 2.6, 'ground in front of the castle'], [0, -6.4, 'ground far behind the castle'], [3.2, 0, 'ground beside the castle']]) {
+        const p = await page.evaluate(([dx, dz]) => {
+          const { sim, view } = __strgl, k = sim.sides[0].keep, x = k.x + k.w / 2, z = k.y + k.h / 2;
+          const r = view.canvas.getBoundingClientRect(), pad = Math.max(.45, 5 * view.zoom / r.height);
+          const bounds = sim.buildings.filter(b => b !== k && b.hp > 0).map(b => {
+            const pts = [];
+            const h = b.type === 'keep' ? 4.4 : b.type === 'tower' ? 3.4 : 2.4;
+            for (const a of [b.x - pad, b.x + b.w + pad]) for (const c of [b.y - pad, b.y + b.h + pad]) for (const y of [0, h]) pts.push(view.screen(a,y,c));
+            return [Math.min(...pts.map(p=>p[0])), Math.min(...pts.map(p=>p[1])), Math.max(...pts.map(p=>p[0])), Math.max(...pts.map(p=>p[1]))];
+          });
+          const offsets = [0, .7, -.7, 1.4, -1.4, 2.1, -2.1, 2.8, -2.8, 3.5, -3.5];
+          for (const d of [0, .8, 1.6, 2.4, 3.2]) for (const q of offsets) {
+            const xx = x + dx + (dx ? Math.sign(dx) * d : q), zz = z + dz + (dz ? Math.sign(dz) * d : q);
+            // Exclude the castle's projected roof shadow geometrically by keeping the original directional depth.
+            const t = view.screen(xx, 0, zz);
+            if (t[0] < 16 || t[0] > innerWidth - 16 || t[1] < 180 || t[1] > innerHeight - 60) continue;
+            if (!bounds.some(([l,top,r,bottom])=> t[0] >= l-4 && t[0]<=r+4 && t[1]>=top-4 && t[1]<=bottom+4)) return t;
+          }
+          return null;
+        }, [dx, dz]);
+        assert.ok(p && visible(p), 'no visible empty point for ' + why);
+        await tapAt(...p); await closed(why + ' opened research');
       }
       for (const [h, dx, dz, why] of [[3.9, 0, -0.1, 'central roof'], [3.0, -1.15, -1.05, 'rear tower top'], [0.5, 0, 1.3, 'gate']]) {
         await settle(); const p = await keepPt(0, h, dx, dz); await tapAt(...p);
