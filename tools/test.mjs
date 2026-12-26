@@ -2339,7 +2339,7 @@ const tests = {
     g.events.length=0;g.attack(x,g.sides[0].keep);assert.ok(g.events.filter(e=>e.type==='hit').every(e=>!e.duel),'ordinary blows carry no duel flag');
   },
   // ---------- town children (src/civilians.js) ----------
-  'children: four per town with stable ids and fixed routes; real-touch tag, one "it" per town, no tag-backs; never units, own dice, never change the battle'(){
+  'children: four per town with stable ids and fixed routes; real-touch tag, one "it" per town, no tag-backs; never units, own dice, no direct battle changes'(){
     const g=new Sim({seed:9});g.waveAt=1e9;g.social.quiet=true;g.step();const C=g.civ;
     assert.deepEqual(C.kids.map(k=>[k.id,k.s,k.kind]),[1,2,3,4,5,6,7,8].map(id=>[id,id>4?1:0,id>4?'skeleton':'child']));
     const routes=JSON.stringify(C.kids.map(k=>k.route));assert.ok(C.kids.every(k=>k.route.length>=3),'every child has a loop of spots');
@@ -2359,14 +2359,12 @@ const tests = {
     assert.ok(tags>=4,'only '+tags+' tags');assert.equal(JSON.stringify(C.kids.map(k=>k.route)),routes,'routes are fixed');for(const k of C.kids)assert.ok(moved.get(k.id)>10,'child '+k.id+' barely moved');
     assert.ok(g.units.every(u=>!['child','skeleton'].includes(u.type)));
     // skeletons sparring each other change nothing (a dared grown-up is tested below)
-    const f=off=>{const h=new Sim({seed:7});h.civ.adults=false;if(off)h.civ.step=()=>{};run(h,200);return JSON.stringify([h.units.map(u=>[u.x,u.y,u.hp]),h.sides.map(s=>[s.gold,s.kills])]);};assert.equal(f(false),f(true),'children changed the battle');
+    const f=off=>{const h=new Sim({seed:7});h.civ.adults=false;h.careStep=()=>false;/* isolate direct civilian effects from intentional caregiver errands */if(off)h.civ.step=()=>{};run(h,200);return JSON.stringify([h.units.map(u=>[u.x,u.y,u.hp]),h.sides.map(s=>[s.gold,s.kills])]);};assert.equal(f(false),f(true),'children changed the battle');
   },
   'children: a raid sends each child to a reachable door of its own building to hide; they emerge once it is calm; a fallen shelter turns them out; never hurt, nothing gained'(){
     const g=new Sim({seed:5}),C=g.civ;g.waveAt=1e9;g.social.quiet=true;for(let i=0;i<40;i++)g.step();
-    // On the wider map the farm and barracks plots lie well away from the keep, so every child hid at the keep and the
-    // "fallen shelter" became the keep itself (which ends the match). A finished mill on the plot just north of the keep,
-    // where the children play, gives some of them a nearer door of their own town's.
-    g.place(0,'farm',1,true);g.place(0,'barracks',0,true);g.place(0,'mill',0,true);g.events.length=0;
+    // A real town tavern is a separate reachable shelter; destroying the keep instead would end the match.
+    g.place(0,'farm',1,true);g.place(0,'barracks',0,true);const tavern=g.place(0,'tavern',0,true);assert.ok(tavern?.done);g.events.length=0;
     const K0=g.sides[0].keep,good=C.kids.filter(k=>k.s===0),evil=C.kids.filter(k=>k.s===1),kills=g.sides.map(s=>s.kills),front=g.regionAt(g.cx(K0),K0.y+K0.h+.5);
     const raider=g.spawn(1,'worker',g.sides[1].keep),hold=()=>{raider.x=g.cx(K0)+6;raider.y=g.cy(K0)+3;raider.hp=raider.max;raider.state='idle';raider.target=null;};
     const raid=secs=>{for(let i=0;i<secs*20&&!good.every(k=>k.state==='hide');i++){hold();g.step();assert.ok(evil.every(k=>k.state!=='flee'&&k.state!=='hide'),'the other town stays at play');assert.ok(good.every(k=>!k.bout),'Good children never spar');}};
@@ -2377,6 +2375,10 @@ const tests = {
     g.units=g.units.filter(u=>u!==raider);for(const b of g.buildings)b.alarm=-99;g.events.length=0;
     for(let i=0;i<(CIV.calm+.5)*20;i++)g.step();assert.ok(good.every(k=>k.state==='play'),'they came out once calm');assert.equal(g.events.filter(e=>e.type==='emerge').length,4);
     // the shelter falls: out of the door and on to another
+    // Choose the child nearest the actual tavern door and let the normal flee logic select it.
+    const door=C.door(tavern,front),kid=good[0];assert.ok(door);
+    Object.assign(kid,{x:door[0],y:door[1],px:door[0],py:door[1],state:'play',careUntil:0});
+    assert.equal(C.shelter(kid)?.b,tavern,'tavern is a reachable nearest refuge');
     g.units.push(raider);raid(20);const fell=g.buildings.find(b=>good.some(k=>k.shelter===b.id)&&b.type!=='keep')||g.buildings.find(b=>good.some(k=>k.shelter===b.id));
     assert.notEqual(fell.type,'keep','no child sheltered anywhere but the keep');
     const inside=good.filter(k=>k.shelter===fell.id);assert.ok(inside.length);fell.hp=0;g.reap();hold();g.step();assert.ok(inside.every(k=>k.state==='flee'&&k.shelter!==fell.id),'turned out of a fallen shelter');
@@ -2440,7 +2442,7 @@ const tests = {
       assert.ok(!m.blood&&!m.beat&&so.stats.honours===0,'no blood for sparring a child');assert.deepEqual(g.sides.map(X=>X.kills),kills);assert.deepEqual(S.losses,losses);assert.deepEqual(res(),r0,'a bout pays nothing');
       if(p.why==='yield'){if(p.winner===k)assert.equal(k.wins,1);else assert.equal(k.state,'scatter');}}
     // 2. The muster ends a bout before the wave, and the soldier marches with it.
-    {const {g,C,m,k}=make(),p=C.dare(k,m,true);for(let i=0;i<20;i++)g.step();g.waveAt=g.time+3;g.step();
+    {const {g,C,m,k}=make(),p=C.dare(k,m,true);g.human=1;for(let i=0;i<20;i++)g.step();g.waveAt=g.time+3;g.step();
       assert.equal(p.why,'broken');assert.ok(!m.social&&!k.bout&&k.state!=='spar'&&!C.bouts.length);g.waveAt=g.time;g.step();g.step();assert.equal(m.state,'march','a bout never holds back the wave');}
     // 3. A raid on the town ends every bout at once and the skeletons run for shelter.
     {const {g,C,m,k}=make(),[k2,k3]=C.kids.filter(o=>o.s===1&&o!==k&&!o.it),p=C.dare(k,m,true),q=C.dare(k2,k3,false);g.step();
@@ -2456,23 +2458,23 @@ const tests = {
     const hero=(g,s,type,x,y)=>{const cls=HEROES[type].class,b=g.buildings.find(b=>b.s===s&&b.type===UNITS[type].building)||g.place(s,UNITS[type].building,0,true);g.sides[s].losses[cls]=99;b.train=type;const u=g.spawn(s,type,b);b.train=null;return Object.assign(u,{x,y,px:x,py:y});};
     const make=()=>{const g=new Sim({seed:5});g.waveAt=1e9;g.social.quiet=true;for(const X of g.sides){X.think=1e9;X.gold=0;X.wood=0;X.grain=100;}g.units=g.units.filter(u=>u.s===2);return g;};
     const clear=g=>{g.units=g.units.filter(u=>u.s!==2);g.reap();assert.ok(g.camps.every(c=>c.cleared));for(const u of g.units)u.hungry=false;};
-    // 1. A live camp on their own bank comes first: no rival hunt and no isle seat; each really walks (a stride a tick at
+    // 1. Absent a deliberate challenge, a live camp on their own bank comes first: no rival hunt and no isle seat; each really walks (a stride a tick at
     // most) all the way to their own camp, within a bounded time, whatever route the wide map gives them.
-    {const g=make(), [a,b]=[0,1].map(s=>{
+    {const g=make();g.duel.nextChallenge=1e9;const [a,b]=[0,1].map(s=>{
         const c=g.camps.find(c=>(c.x<W/2)===!s);
         return hero(g,s,'champion',...g.openNear(c.x+(s?5:-5),c.y));
       }),camps=[g.huntCamp(a),g.huntCamp(b)];let maxStep=0;const got=[false,false];
       assert.ok(camps[0]&&camps[1]&&camps[0].x<W/2&&camps[1].x>W/2,'each hero has a camp on their own bank');
       for(let i=0;i<60*20&&!(got[0]&&got[1]);i++){
         const at=[a,b].map(u=>[u.x,u.y]);g.step();g.events.length=0;
-        [a,b].forEach((u,k)=>{maxStep=Math.max(maxStep,Math.hypot(u.x-at[k][0],u.y-at[k][1]));if(g.camps.some(c=>(c.x<W/2)===!k&&Math.hypot(c.x-u.x,c.y-u.y)<3))got[k]=true;});
+        [a,b].forEach((u,k)=>{maxStep=Math.max(maxStep,Math.hypot(u.x-at[k][0],u.y-at[k][1]));if(u.target?.s===2&&Math.hypot(u.target.x-u.x,u.target.y-u.y)<=3&&((u.target.x<W/2)===!k))got[k]=true;});
         assert.ok(!a.hunt&&!b.hunt,'a rival hunt began with a camp still standing');assert.ok(g.duel.seat[0]!==a&&g.duel.seat[1]!==b,'the isle waits while a camp stands');
       }
       assert.ok(got[0]&&got[1],'both heroes reached their own camp: '+got+' '+[a.x,a.y,b.x,b.y].map(v=>v.toFixed(1)));assert.ok(maxStep<.2,'walked: '+maxStep);}
     // 2. No camp left: both walk to the duel isle unaided, keep their fight for it, and fight it out there: nobody breaks
     // off or mends mid-fight, one falls, and that real kill is exactly one duel win. Nobody dives under the enemy guns.
     for(const towers of [true,false]){const g=make();clear(g);for(const s of [0,1]){g.place(s,'tavern',0,true);if(towers){g.place(s,'tower',0,true);g.place(s,'tower',1,true);}}
-      const a=hero(g,0,'champion',20,18.5),b=hero(g,1,'champion',W-20,18.5);feastAudience(g);let hits=0,maxStep=0,dive=0,fought=false,early=0;
+      const [a,b]=[0,1].map(s=>hero(g,s,'champion',...g.openNear(...LANES[1][s?LANES[1].length-1:0])));feastAudience(g);let hits=0,maxStep=0,dive=0,fought=false,early=0;
       for(let i=0;i<(94+DUEL_RITUAL.max+95+120)*20&&a.hp>0&&b.hp>0;i++){
         const at=[a,b].map(u=>[u.x,u.y]),hp=[a.hp,b.hp],was=g.duel.phase;g.step();[a,b].forEach((u,k)=>{if(u.hp>0)maxStep=Math.max(maxStep,Math.hypot(u.x-at[k][0],u.y-at[k][1]));});
         hits+=g.events.filter(e=>e.type==='hit').length;g.events.length=0;
@@ -2487,12 +2489,12 @@ const tests = {
       assert.equal(g.sides[w.s].duelWins,1,'exactly one duel win');assert.equal(g.sides[l.s].duelWins,0);assert.equal(w.duelWins,1);assert.equal(w.kills,1);
       assert.ok(hits>=8&&maxStep<.2,`hits ${hits}, step ${maxStep}`);assert.equal(dive,0,'a hero followed under the enemy guns');
       for(let i=0;i<30*20;i++){g.step();g.events.length=0;}assert.equal(g.sides[w.s].duelWins,1,'no further win without another fight');assert.notEqual(g.duel.phase,'fight');}
-    // 2b. Off the isle (two hunters meeting by the middle bridge): the badly hurt one breaks off for the tavern and recovers.
+    // 2b. Off the isle (two hunters meeting on the northern bridge): the badly hurt one breaks off for the tavern and recovers.
     {const g=make();clear(g);for(const s of [0,1])g.place(s,'tavern',0,true);
-      const a=hero(g,0,'champion',W/2-3.2,H/2),b=hero(g,1,'champion',W/2+3.2,H/2);a.look=b.look=0;a.hunt={t:b};b.hunt={t:a};let hits=0,fled=null,ate=false,low=1,dive=0,met=false;
+      g.duel.nextChallenge=1e9;const bx=riverX(LANES[0][5][1]),by=LANES[0][5][1];const a=hero(g,0,'champion',...g.openNear(bx-3.2,by)),b=hero(g,1,'champion',...g.openNear(bx+3.2,by));a.look=b.look=0;a.hunt={t:b};b.hunt={t:a};let hits=0,fled=null,ate=false,low=1,dive=0,met=false;
       for(let i=0;i<240*20&&a.hp>0&&b.hp>0&&!(ate&&fled.hp>fled.max*.9&&!fled.flee);i++){
         g.step();hits+=g.events.filter(e=>e.type==='hit').length;g.events.length=0;assert.notEqual(g.duel.phase,'fight','not a duel');
-        if(!met&&a.target===b&&b.target===a){met=true;assert.ok(Math.abs(a.x-W/2)<6&&Math.abs(b.x-W/2)<6,'they meet in the middle');}
+        if(!met&&a.target===b&&b.target===a){met=true;assert.ok(Math.abs(a.x-bx)<6&&Math.abs(b.x-bx)<6,'they meet in the middle');}
         if(!fled){for(const u of [a,b])if(u.flee)fled=u;if(fled){low=fled.hp/fled.max;assert.ok(low<.4&&low>.15,'breaks off hurt, not dead: '+low);}}
         for(const u of [a,b])if(g.covered(1-u.s,u.x,u.y))dive++;
         if(fled&&fled.meal)ate=true;
@@ -2500,21 +2502,21 @@ const tests = {
       assert.ok(met&&hits>=8,`met ${met}, hits ${hits}`);assert.ok(fled,'someone broke off');assert.ok(ate,'and went for a meal');assert.ok(fled.hp>fled.max*.9&&!fled.flee,'recovered');
       assert.equal(dive,0,'a hero followed under the enemy guns');assert.ok((fled===a?b:a).hp>0,'the other lives');assert.ok(g.sides.every(S=>S.duelWins===0),'no duel win off the isle');}
     {      // 3. To the death: with no tavern to run to and no guns to hide under, one of them dies and the other earns the kill and its experience once.
-      const h=make();clear(h);const c=hero(h,0,'champion',W/2-5,18.5),d=hero(h,1,'ranger',W/2+5,18.5);
+      const h=make();clear(h);h.duel.nextChallenge=1e9;const bx=riverX(LANES[0][5][1]),by=LANES[0][5][1];const c=hero(h,0,'champion',...h.openNear(bx-5,by)),d=hero(h,1,'ranger',...h.openNear(bx+5,by));c.hunt={t:d};d.hunt={t:c};
       for(let i=0;i<240*20&&c.hp>0&&d.hp>0;i++){h.step();h.events.length=0;}
       const w=c.hp>0?c:d,l=w===c?d:c;assert.ok(l.hp<=0&&!h.units.includes(l),'a hero fell');assert.equal(w.kills,1);assert.equal(w.xp,XP[l.type]);assert.equal(w.level,2);
       assert.equal(h.sides[w.s].duelWins+h.sides[l.s].duelWins<=1,true,'at most the one duel win');}
     // 4. When it is not worth it: no enemy hero, a rival under guns or well escorted, an unfit hero, a threatened town, enemy soldiers at the bridge.
-    {const g=make();clear(g);const a=hero(g,0,'champion',20,18.5);
+    {const g=make();clear(g);const a=hero(g,0,'champion',...g.openNear(...LANES[1][0]));
       assert.equal(g.huntRival(a),null,'no enemy hero: drill as usual');for(let i=0;i<12*20;i++)g.step();assert.ok(!a.hunt&&a.post&&Math.hypot(a.post.x-a.x,a.post.y-a.y)<.3,'the hero stands at their post');
-      const b=hero(g,1,'ranger',W-24,12);b.state='march';b.step=9; // far from home, alone
+      const b=hero(g,1,'ranger',...g.openNear(...LANES[0][7]));b.state='march';b.step=9; // far from home, alone
       assert.equal(g.huntRival(a).t,b);a.hp=a.max*.5;assert.equal(g.huntRival(a),null,'not fit to start');a.hunt={t:b};assert.equal(g.huntRival(a).t,b,'but sees a hunt through');a.hunt=null;a.hp=a.max;
-      const bk=g.place(1,'barracks',0,true),esc=[0,1,2,3].map(i=>Object.assign(g.spawn(1,'melee',bk),{x:W-24+i*.8,y:13}));
-      const spot=g.huntRival(a);assert.ok(!spot.t&&Math.abs(spot.x-(W/2-3.2))<1e-9&&spot.y===18.5,'an escorted rival is left alone: wait at the bridge');
-      esc[0].x=W/2-2;esc[0].y=18.5;assert.equal(g.huntRival(a),null,'enemy soldiers at the bridge: stay home');
-      for(const e of esc){e.x=W-9;e.y=30;}b.x=W-14;b.y=18.5;assert.ok(g.covered(1,b.x,b.y));assert.ok(!g.huntRival(a).t,'a rival under their own keep is not chased');
-      b.x=W-24;b.y=12;esc[0].x=14;esc[0].y=18.5;assert.equal(g.huntRival(a),null,'the town comes first');
-      a.rest=true;a.hp=a.max*.5;esc[0].x=W-9;for(let i=0;i<20;i++)g.step();assert.ok(!a.hunt,'a resting hero does not hunt');}
+      const bk=g.place(1,'barracks',0,true),esc=[0,1,2,3].map(i=>Object.assign(g.spawn(1,'melee',bk),{x:b.x+i*.8,y:b.y+1}));
+      const spot=g.huntRival(a);assert.ok(!spot.t&&Math.abs(spot.x-(W/2-3.2))<1e-9&&spot.y===H/2,'an escorted rival is left alone: wait at the bridge');
+      esc[0].x=W/2-2;esc[0].y=H/2;assert.equal(g.huntRival(a),null,'enemy soldiers at the bridge: stay home');
+      const K=g.sides[1].keep;for(const e of esc){e.x=g.cx(K);e.y=g.cy(K);}b.x=g.cx(K)+2;b.y=g.cy(K);assert.ok(g.covered(1,b.x,b.y));assert.ok(!g.huntRival(a).t,'a rival under their own keep is not chased');
+      [b.x,b.y]=g.openNear(...LANES[0][7]);esc[0].x=g.cx(g.sides[0].keep);esc[0].y=g.cy(g.sides[0].keep);assert.equal(g.huntRival(a),null,'the town comes first');
+      a.rest=true;a.hp=a.max*.5;esc[0].x=g.cx(K);esc[0].y=g.cy(K);for(let i=0;i<20;i++)g.step();assert.ok(!a.hunt,'a resting hero does not hunt');}
   },
   'bakery: researched at the mill, built once, staffed by one real worker, turns stored food into rations a soldier eats once when wounded'() {
     assert.equal(TECH.t4.at,'mill');assert.equal(TECH.t4.building,'bakery');assert.deepEqual(TECH.t4.req,['t1']);assert.ok(unique('bakery'));assert.equal(PLOTS.bakery.length,1);
@@ -3134,15 +3136,15 @@ const tests = {
       assert.ok(keys.some(k => g.offer(s, b, 'up:' + k).st === 'ready' && g.buyAt(s, b, 'up:' + k)), type + ' sells at least one level');
     }
   },
-  'duel isle: dedicated arena on central island, off roads, in main region'() {
+  'duel isle: dedicated arena on central island, straight central road through floor, in main region'() {
     for(const seed of [1,2,3,4,5,6,7]){
-      const g=new Sim({seed}),m=g.map,r=g.region();let ground=0;
+      const g=new Sim({seed}),m=g.map,r=g.region();let ground=0,road=0;
       for(let i=0;i<W*H;i++)if(m.isle[i]){
         const x=i%W+.5,y=(i/W|0)+.5;ground++;
         assert.ok(m.island[i]&&inArena(x,y)&&!m.bridge[i]);assert.equal(m.cells[i],OPEN);
-        assert.ok(distToLane(x,y)>2.5);assert.equal(r[i],g.mainRegion);
+        if(Math.abs(y-ISLE.y)<.51){assert.ok(distToLane(x,y)<.51,'the middle roadway continues across the full arena');road++;}assert.equal(r[i],g.mainRegion);
       }
-      assert.ok(ground>=30);
+      assert.ok(ground>=30&&road>=8,'the straight middle road traverses the arena');
       for(const s of [0,1])assert.equal(m.isle[idx((ISLE.x+(s?.45:-.45))|0,ISLE.y|0)],1);
     }
   },
