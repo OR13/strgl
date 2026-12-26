@@ -3587,8 +3587,10 @@ const tests = {
   'small homes: both prosperous towns raise full neighborhoods, one at a time, through their own workers'() {
     for (const seed of [2, 6]) {
       const g = new Sim({ seed }); g.waveAt = 1e9;
-      const seen = [new Set(), new Set()], last = [-1e9, -1e9], prog = new Map();
-      for (let i = 0; i < 480 * 20 && g.winner < 0; i++) {
+      const seen = [new Set(), new Set()], last = [-1e9, -1e9], prog = new Map(), paid = new Set();
+      const build=g.buildHome.bind(g);g.buildHome=s=>{const S=g.sides[s],before=RESOURCES.map(k=>S[k]),b=build(s);RESOURCES.forEach((k,i)=>assert.ok(Math.abs(before[i]-S[k]-(b?(HOMES[k]||0):0))<1e-8,'each home actually paid'));if(b)paid.add(b.id);return b;};
+      // Civic paths are now constructed and paid before the cottage finishes; allow the same real workers extra time.
+      for (let i = 0; i < 600 * 20 && g.winner < 0; i++) {
         if (i % 20 === 0) for (const S of g.sides) { S.gold = Math.max(S.gold, 700); S.wood = Math.max(S.wood, 600); } // a prosperous town
         g.step(); g.events.length = 0;
         for (const s of [0, 1]) {
@@ -3605,10 +3607,11 @@ const tests = {
             }
             if (b.progress > (prog.get(b.id) ?? 0) + 1e-9) assert.ok(g.units.some(u => u.state === 'build' && u.site === b && u.hp > 0), 'a home rose with nobody at work on it');
             prog.set(b.id, b.progress);
+            assert.ok(paid.has(b.id),'no free homes');if(b.done)assert.ok(g.streetReady(b),'no cottage completes before its paid road');
           }
         }
       }
-      for (const s of [0, 1]) { const n = g.buildings.filter(b => b.s === s && b.type === 'home' && b.done).length; assert.ok(n >= 7, `side ${s} raised ${n} homes, seed ${seed}`); }
+      for (const s of [0, 1]) { const n = g.buildings.filter(b => b.s === s && b.type === 'home' && b.done).length; assert.ok(n >= 7, `side ${s} raised ${n} homes, seed ${seed}`);console.log('    prosperous ordinary seed',seed,'side',s,'completed homes',n); }
     }
   },
   'small homes: normal unboosted towns build visible neighborhoods without depleting resources or changing RNG selection'() {
