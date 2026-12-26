@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "start": "node tools/serve.mjs",
-    "test": "node tools/test.mjs",
+    "test": "node tools/rule-runner.mjs",
     "check:local": "node tools/release/quick.mjs",
     "check:hygiene": "node tools/check-release-hygiene.mjs",
     "test:browser": "node tools/browser-test.mjs",

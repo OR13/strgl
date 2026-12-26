@@ -4,7 +4,7 @@ Local preflight only, no automatic push/deploy. Run from a clean, committed cand
 node tools/release/check.mjs preflight FULL_VERIFIED_BASE_SHA /tmp/strgl-release-evidence
 node tools/release/check.mjs live /tmp/strgl-release-evidence/FULL_CANDIDATE_SHA/receipt.json https://or13.github.io/strgl/ FULL_CANDIDATE_SHA FULL_VERIFIED_BASE_SHA
 node tools/release/smoke.mjs https://or13.github.io/strgl/ /tmp/strgl-live-smoke android EXPECTED_VERSION FULL_CANDIDATE_SHA
-node --test tools/release/gate.test.mjs tools/release/security.test.mjs
+node --test tools/release/*.test.mjs
 ```
 
 Keep evidence in a private directory controlled by the verifier. Live verification requires the original unit and per-suite/device check.json and output.log alongside the receipt. The verifier derives each job key from the candidate, base, runtime configuration and job identity, checks the log digest and reparses completion. A writer with access to the entire evidence directory can replace evidence.
@@ -17,7 +17,7 @@ Run all 25 browser jobs against the final combined candidate after research, men
 
 Preflight also checks every newly reachable outgoing commit tree, not only the tip and deployed artifact. This catches private files added and later deleted. Findings are classified without printing paths or contents.
 
-The CPU-only deterministic unit suite runs concurrently with at most two isolated browser workers. Every required result must pass before publication; independent evidence is retained even on a failed check.
+The CPU-only rules run in four bounded, independent Node workers (set `STRGL_RULE_WORKERS=1` through `4` to limit CPU use) concurrently with at most two isolated browser workers. Each worker receives an exact test name, never a substring; tests use fresh processes and the queue assigns every discovered name exactly once. `npm test` uses the same strict runner. The exact frozen candidate supplies the test-name manifest; the receipt records its hash and live verification independently derives it again. Duplicate, missing, unexpected or failed results block publication, as does an interrupted or timed-out worker. The unchanged 600-second preflight deadline applies to the whole unit job, not each child. Independent evidence is retained even on a failed check.
 
 ## Short developer loop
 

@@ -3480,6 +3480,9 @@ function allTech(k){return TECH_IDS.filter(id=>id!==(k?'a3':'h2'));}
 function hire(g,s,type,b){if(!HEROES[type])return g.spawn(s,type,b);const S=g.sides[s],c=HEROES[type].class,l=S.losses[c],t=b.train;S.losses[c]=99;b.train=type;const u=g.spawn(s,type,b);S.losses[c]=l;b.train=t;return u;}
 function lodged(o){const g=new Sim0(o);for(const s of [0,1])assert.ok(g.place(s,'lodge',0,true)&&g.hasLodge(s));return g;} // a town whose lodge already stands, for the hunting rules
 let bad = 0;
-const only = process.argv.slice(2); // node tools/test.mjs wildlife lodge: run only the tests whose name contains one of these
-for (const [n, f] of Object.entries(tests)) { if (only.length && !only.some(w => n.includes(w))) continue; try { await f(); console.log('ok   ' + n); } catch (e) { bad++; console.log('FAIL ' + n + '\n     ' + e.message + (process.env.TRACE ? '\n' + e.stack.split('\n').filter(l => l.includes('test.mjs')).slice(0, 2).join('\n') : '')); } }
+const only = process.argv.slice(2); // node tools/test.mjs wildlife lodge: substring selection as before
+const names=Object.keys(tests);
+if(only.length===1&&only[0]==='--list'){console.log(JSON.stringify(names));process.exit(0);}
+const exact=only[0]==='--exact';if(exact){only.shift();if(!only.length||new Set(only).size!==only.length||only.some(n=>!Object.hasOwn(tests,n)))throw new Error('Unknown, empty or duplicate exact test name');}
+for (const [n, f] of Object.entries(tests)) { if (only.length && !only.some(w => exact?n===w:n.includes(w))) continue; try { await f(); console.log('ok   ' + n); } catch (e) { bad++; console.log('FAIL ' + n + '\n     ' + e.message + (process.env.TRACE ? '\n' + e.stack.split('\n').filter(l => l.includes('test.mjs')).slice(0, 2).join('\n') : '')); } }
 process.exit(bad ? 1 : 0);

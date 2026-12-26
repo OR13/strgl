@@ -45,10 +45,25 @@ export function reusableCheck(prior,key,log) {
     prior.result.exit===0 && prior.result.timedOut===false && prior.result.completion?.count>0 && log.length>0 && sha256(log)===prior.result.logSha256;
 }
 
-export function checkCompletion(log,job) {
+export function checkCompletion(log,job,unitHash=null) {
   const lines=log.split(/\r?\n/);
   if(lines.some(l=>/^FAIL\b/.test(l)))return {count:0,browserBuild:null};
-  if(job==='unit')return {count:lines.filter(l=>/^ok\s/.test(l)).length,browserBuild:null};
+  if(job==='unit') {
+    const none={count:0,browserBuild:null};
+    const manifests=lines.filter(l=>l.startsWith('rule-manifest ')),results=lines.filter(l=>l.startsWith('rule-result ')),summaries=lines.filter(l=>l.startsWith('rule-summary '));
+    if(manifests.length!==1||summaries.length!==1)return none;
+    try{
+      const names=JSON.parse(manifests[0].slice(14));
+      if(!Array.isArray(names)||!names.length||names.some(n=>typeof n!=='string'||!n||/[\r\n]/.test(n))||new Set(names).size!==names.length)return none;
+      if(unitHash&&sha256(JSON.stringify(names))!==unitHash)return none;
+      const reports=results.map(l=>JSON.parse(l.slice(12))),oks=lines.filter(l=>/^ok\s/.test(l)).map(l=>l.slice(5));
+      const exact=items=>items.length===names.length&&new Set(items).size===names.length&&items.every(n=>names.includes(n));
+      if(!exact(oks)||!exact(reports.map(r=>r.name))||reports.some(r=>r.passed!==true))return none;
+      const summary=JSON.parse(summaries[0].slice(13));
+      if(summary.complete!==true||summary.passed!==names.length||summary.expected!==names.length)return none;
+      return {count:names.length,browserBuild:null};
+    }catch{return none;}
+  }
   const builds = lines.filter(line => /^browser-build \S+$/.test(line));
   const summaries = lines.filter(line => /^ok\s/.test(line) && /\d+ (?:scenarios|fixtures)\b/.test(line));
   const match = summaries.length === 1 && /^ok\s+(?:town life \()?([a-z]+)\b.*?: (\d+) (?:scenarios|fixtures)\b/.exec(summaries[0]);
@@ -64,11 +79,11 @@ export function validateReceipt(r,{candidate,base,required,manifest,version}) {
   return true;
 }
 
-export async function verifyJob(dir,key,device,aggregate) {
+export async function verifyJob(dir,key,device,aggregate,unitHash=null) {
   const prior = JSON.parse(await readFile(path.join(dir,'check.json'),'utf8'));
   const log = await readFile(path.join(dir,'output.log'));
   const data = log.toString();
-  const actual = checkCompletion(data,device);
+  const actual = checkCompletion(data,device,unitHash);
   if (!data.startsWith('release-job '+key+'\n') || !reusableCheck(prior,key,log) ||
       actual.count !== aggregate.completion.count || !actual.count ||
       actual.browserBuild !== aggregate.completion.browserBuild ||
