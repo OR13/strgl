@@ -798,33 +798,32 @@ export class View {
           const exposed=bedrock.map(v=>Math.round(v*(1-.18*wet)));
           c=mix(c,exposed,smooth(.015,.67,cape));if(cape>.35)turf=128;
         }
+        // A true round garden with four radial walks, surrounded by living meadow.
+        // Each path tapers beyond its gate; the front walk gradually flares into the
+        // civic approach, rather than laying a rectangular grass pad beside it.
         for(const side of [0,1]){
-          const keep=this.sim.sides[side].keep,cx=keep.x+keep.w*.5,cz=keep.y+keep.h*.5,dx=Math.abs(x-cx),dz=Math.abs(y-cz),rad=Math.hypot(dx,dz);
-          if(rad<1.72||rad>GARDEN.radius+.77)continue;
-          const irregular=.06*detail+.065*broadNoise,outer=1-smooth(GARDEN.radius+.06,GARDEN.radius+.72,rad+irregular);
-          const radial=(1-smooth(GARDEN.walk*.51,GARDEN.walk*.98,Math.min(dx,dz)+irregular))*outer;
-          const edge=(1-smooth(.045,.28,Math.min(Math.abs(rad-GARDEN.radius),Math.abs(rad-2.24))+irregular))*outer;
-          const arc=smooth(2.08,2.35,rad)*(1-smooth(GARDEN.radius-.05,GARDEN.radius+.40,rad))*(1-radial)*(1-edge);
-          const rear=dz<GARDEN.walk*.82&&(side?x>cx:x<cx);
+          const keep=this.sim.sides[side].keep,C=courts[side],cx=keep.x+keep.w*.5,cz=keep.y+keep.h*.5;
+          const dx=Math.abs(x-cx),dz=Math.abs(y-cz),rad=Math.hypot(dx,dz),u=(x-cx)*C.dir;
+          if(rad>8.7||rad<1.72)continue;
+          const irregular=.045*detail+.055*broadNoise,gateDist=Math.min(dx,dz)+irregular;
+          const inner=smooth(2.09,2.32,rad),outer=1-smooth(GARDEN.radius-.06,GARDEN.radius+.43,rad+irregular);
+          const radial=1-smooth(.52,.91,gateDist);
+          const edge=(1-smooth(.045,.26,Math.min(Math.abs(rad-GARDEN.radius),Math.abs(rad-2.24))+irregular))*outer;
+          const arc=inner*outer*(1-radial)*(1-edge);
+          const rear=dz<dx&&u<0;
           const c0=side?pick(swamp,k):pick(meadow,k),path=rear?pick(side?clay:dirt,k):side?pick(mire,k):pick(gravel,k);
           if(arc>.01)c=mix(c,c0,arc*.95);
-          const shoulder=Math.max(radial,edge);
-          if(shoulder>.01){c=mix(c,path,shoulder*.95);if(shoulder>.48)turf=200;}
+          const extra=rear?.68:.86,tip=GARDEN.radius+extra;
+          const neck=(1-smooth(GARDEN.radius-.34,tip,rad))*(1-smooth(.47,.86,gateDist));
+          const frontWidth=.61+.81*smooth(4.30,6.8,u);
+          const fan=smooth(3.75,4.25,u)*(1-smooth(6.5,8.1,u))*(1-smooth(frontWidth*.68,frontWidth+.35,dz+irregular));
+          // A compacted curved approach bends between the two side gates and
+          // the forward plaza, following the outer perimeter. It is only
+          // soil/gravel until workers really pay for a cobble cell.
+          const sweep=(1-smooth(.18,.82,Math.abs(rad-(GARDEN.radius+.60))+irregular))*smooth(-.22,.55,u)*(1-smooth(4.05,5.0,u));
+          const shoulder=Math.max(radial*outer,edge,neck,fan,sweep*.72);
+          if(shoulder>.01){c=mix(c,path,shoulder*.94);if(shoulder>.48)turf=200;}
           if(edge>.01&&radial<.45)c=mix(c,side?[78,67,63]:[156,150,125],edge*(1-radial)*.65);
-        }
-        // The central walk stretches from the ring to the civic square, but the square itself starts beyond it.
-        for(const side of [0,1]){
-          const C=courts[side],u=(x-C.face)*C.dir,v=Math.abs(y-C.axis);
-          if(u>-.45 && u<GARDEN.depth+.8 && v<COURT.half+.5){
-            const rad=Math.hypot(x-(this.sim.sides[side].keep.x+1.5),y-(this.sim.sides[side].keep.y+1.5));
-            const irreg=.09*detail+.08*broadNoise;
-            const corridor=smooth(-.40,.20,u)*(1-smooth(GARDEN.depth-.18,GARDEN.depth+.72,u+irreg));
-            const lawn=corridor*smooth(GARDEN.walk*.68,GARDEN.walk*1.30,v)*(1-smooth(COURT.half-.20,COURT.half+.5,v+irreg))*smooth(GARDEN.radius+.24,GARDEN.radius+.8,rad);
-            if(lawn>.01)c=mix(c,side?pick(ash,k):pick(grass,k),lawn*.83);
-            const walk=smooth(-.35,.18,u)*(1-smooth(GARDEN.depth+.15,GARDEN.depth+.72,u+irreg))*(1-smooth(GARDEN.walk*.56,GARDEN.walk*1.05,v+irreg));
-            if(walk>.01){c=mix(c,side?pick(mire,k):pick(gravel,k),walk*.94);if(walk>.48)turf=200;}
-          }
-
         }
         // Leave the cleared mining corridors as living meadow and scree. Actual worker tread produces
         // their visible dirt over time. Only the excavated mouths show exposed earth at match start.
@@ -945,6 +944,25 @@ export class View {
             float civicD = e>.5?pitD:distance(vWear.xz,vec2(${(courts[0].face+9.2).toFixed(3)},${courts[0].axis.toFixed(3)}));
             ${(map.layout.evilGraph?.pits||[]).filter(p=>!p.main).map(p=>`if(e>.5)civicD=min(civicD,distance(vWear.xz,vec2(${p.x.toFixed(3)},${p.y.toFixed(3)}))+.8);`).join('\n')}
             float civic = 1.-smoothstep(4.8,16.,civicD+.8*sin(vWear.x*.8+vWear.z*.37));
+            // The planted annulus and rounded plaza corners clip paid square cells visually.
+            // Neither the payment state nor actual walkable routes are altered.
+            vec2 gardenP=vWear.xz-vec2(${(this.sim.sides[0].keep.x+1.5).toFixed(2)},${(this.sim.sides[0].keep.y+1.5).toFixed(2)});
+            float gardenR=length(gardenP),gateDist=min(abs(gardenP.x),abs(gardenP.y));
+            float gardenAnnulus=smoothstep(2.08,2.36,gardenR)*(1.-smoothstep(4.15,4.63,gardenR));
+            float gateThroat=1.-smoothstep(.51,.94,gateDist+(n-.5)*.12);
+            float gardenClip=1.-gardenAnnulus*(1.-gateThroat);
+            float frontThroat=1.-smoothstep(.68,1.35,abs(gardenP.y));
+            float sideApron=smoothstep(4.20,4.7,gardenR)*(1.-smoothstep(6.5,8.0,gardenR));
+            // On the outer ring, laid stone breaks up into old flags and soil,
+            // with tapered corners rather than an isolated rectangular strip.
+            float ringWeather=.46+.54*smoothstep(.16,.78,texture2D(streetSoft,wuv).r+(n-.5)*.09);
+            float gardenWeather=mix(1.,mix(ringWeather,1.,frontThroat),sideApron);
+            vec2 plazaP=abs(vWear.xz-vec2(${(courts[0].face+(GARDEN.depth+COURT.depth)/2).toFixed(3)},${courts[0].axis.toFixed(3)}));
+            vec2 plazaQ=plazaP-vec2(${((COURT.depth-GARDEN.depth)/2-1.45).toFixed(3)},${(COURT.half-1.45).toFixed(3)});
+            float plazaD=length(max(plazaQ,0.))+min(max(plazaQ.x,plazaQ.y),0.)-1.45;
+            float plazaCorner=1.-smoothstep(-.17,.32,plazaD+(n-.5)*.17);
+            float plazaRegion=(1.-smoothstep(.85,1.7,abs(plazaP.x-${((COURT.depth-GARDEN.depth)/2).toFixed(3)})))*smoothstep(1.2,2.6,plazaP.y)*(1.-smoothstep(3.25,4.,plazaP.y));
+            float civicClip=mix(1.,plazaCorner,plazaRegion);
             float paid=texture2D(streetMap,wuv).r;
             float softPaid=texture2D(streetSoft,wuv).r;
             float paidEdge=smoothstep(.16,.78,softPaid+(n-.5)*.09);
@@ -1010,7 +1028,8 @@ export class View {
               float survivors = smoothstep(.02,.22,(.18+.82*civic)-slab+.13);
               vec3 wornDirt = mix(wearB[0],wearC[0],.34+.31*n);
               vec3 aged = mix(wornDirt,laid,max(civic*.62,survivors));
-              diffuseColor.rgb=mix(shoulder,aged,max(fx*fy*.72,paidEdge));
+              vec3 paved=mix(shoulder,aged,max(fx*fy*.72,paidEdge));
+              diffuseColor.rgb=mix(diffuseColor.rgb,paved,gardenClip*civicClip*gardenWeather);
             } else {
               float w = texture2D(wearMap, wuv).r;
               if (diffuseColor.a > .9 && w > .05 + n * .18) diffuseColor.rgb = mix(wearA[0], wearA[1], e);
