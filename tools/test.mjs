@@ -3265,12 +3265,12 @@ const tests = {
     assert.ok(Math.abs(gm.hp - Math.min(gm.max, before + gm.max * GOD.light.heal)) < 1e-9 && gm.ward >= g.time + GOD.light.ward - 1e-9); assert.equal(m.hp, m.max * 0.3); assert.ok(!(m.ward > g.time));
     assert.equal(g.castPower(0, 'healingLight', gm.x, gm.y), false, 'recharging'); g.sides[0].powerAt = {}; gm.hp = gm.max; assert.equal(g.powerBlock(0, 'healingLight', gm.x, gm.y), 'No wounded soldiers of yours there');
   },
-  'god powers: summoned archers are few, distinct, take free army places, never hunt workers, hold their ground and fade with no loss'() {
+  'god powers: summoned archers are few, distinct, take free army places, never hunt workers, hold their ground until killed and free army places without hero experience'() {
     const g = quiet(6), P = field(g), bar = [0, 1].map(s => hall(g, s)); for (const X of g.sides) X.duelWins = 1;
     const far = field(g, W / 2 + 14); const gm = put(g.spawn(0, 'melee', bar[0]), P[0], P[1]);
     assert.ok(Math.hypot(far[0] - P[0], far[1] - P[1]) > GOD.near + 1 && !g.covered(0, far[0], far[1])); assert.equal(g.powerBlock(0, 'elvenArchers', far[0], far[1]).length > 0, true);
     const n0 = g.census(0).army, lost = g.sides[0].lost; assert.ok(g.castPower(0, 'elvenArchers', P[0] + 0.5, P[1]));
-    const elves = g.units.filter(u => u.summon === 'elf'); assert.equal(elves.length, GOD.most); assert.ok(elves.every(u => u.s === 0 && u.type === 'elfArcher' && u.state === 'summon' && u.until === g.time + GOD.life));
+    const elves = g.units.filter(u => u.summon === 'elf'); assert.equal(elves.length, GOD.most); assert.ok(elves.every(u => u.s === 0 && u.type === 'elfArcher' && u.state === 'summon' && u.until === null));
     assert.equal(g.census(0).army, n0 + GOD.most, 'they take army places'); assert.deepEqual(Object.values(g.census(0).roles).reduce((a, b) => a + b, 0), g.census(0).army - GOD.most, 'in no class');
     // Evil: goblins; never into a full army; never at a worker.
     const ebar = bar[1], fillers = []; while (g.census(1).army < RULES.armyCap - 1) fillers.push(put(g.spawn(1, 'melee', ebar), g.cx(ebar), g.cy(ebar) + 2));
@@ -3278,11 +3278,33 @@ const tests = {
     g.units = g.units.filter(u => !fillers.includes(u)); assert.ok(g.castPower(1, 'goblinArchers', near1[0], near1[1])); const gobs = g.units.filter(u => u.summon === 'goblin');
     assert.ok(gobs.length >= GOD.need && gobs.length <= GOD.most && gobs.every(u => u.type === 'goblinArcher' && u.s === 1));
     const gw = put(g.units.find(u => u.s === 0 && u.type === 'worker'), gobs[0].x + 1, gobs[0].y); assert.notEqual(g.findTarget(gobs[0]), gw, 'conjured archers never hunt workers');
-    // They shoot real arrows at a soldier in reach, stay near their spot, and fade at their time with no loss counted.
+    // They shoot real arrows at a soldier in reach, remain near their spot, and only real deaths release army places.
     const tgt = put(g.spawn(1, 'melee', bar[1]), P[0] + 3, P[1]); for (let i = 0; i < 20 * 4; i++) { g.step(); g.events.length = 0; } assert.ok(tgt.hp < tgt.max || !g.units.includes(tgt), 'the elves shoot');
     for (const u of elves) if (u.hp > 0) assert.ok(Math.hypot(u.x - u.hx, u.y - u.hy) < GOD.near + 1, 'held near their spot');
-    for (const u of [...elves, ...gobs]) u.until = g.time; const L = [g.sides[0].lost, g.sides[1].lost], Ls = JSON.stringify(g.sides.map(X => X.losses)); g.step();
-    assert.ok(!g.units.some(u => u.summon), 'faded'); assert.ok(g.events.some(e => e.type === 'fade')); assert.deepEqual([g.sides[0].lost, g.sides[1].lost], L); assert.equal(JSON.stringify(g.sides.map(X => X.losses)), Ls, 'no loss, so no hero unlock');
+    // Isolate the surviving archer cohorts from unrelated soldiers, then step them across the former 50s lifetime.
+    const cohorts=[elves,gobs];assert.ok(cohorts.every(us=>us.every(u=>g.units.includes(u)&&u.hp>0&&u.until===null)));
+    for(const u of g.units)if(!u.summon&&u.type!=='worker')u.target=null;
+    for(let i=0;i<20*60;i++){g.time+=.05;for(const u of [...elves,...gobs])g.stepUnit(u,.05);g.events.length=0;g.shots.length=0;g.reap();}
+    assert.ok(cohorts.every(us=>us.every(u=>g.units.includes(u)&&u.hp>0)),'same summoned units survive beyond former expiry');
+    // Both cohorts still shoot real living targets after the old lifetime.
+    for(const [s,us] of cohorts.entries()){
+      const archer=us[0],op=1-s,point=g.openNear(archer.x+1,archer.y),enemy=put(g.spawn(op,'melee',bar[op]),...point),hp=enemy.hp;
+      g.units.filter(e=>e.s===op&&e!==enemy&&e.type!=='worker').forEach(e=>{if(g.dist(archer,e)<UNITS[archer.type].sight)put(e,g.cx(g.sides[op].keep),g.cy(g.sides[op].keep));});
+      archer.target=null;archer.look=0;
+      for(let i=0;i<20*5&&enemy.hp>=hp;i++){g.time+=.05;g.stepUnit(archer,.05);g.stepShots(.05);g.reap();}
+      assert.ok(enemy.hp<hp,'a permanent archer still damages an enemy');g.units=g.units.filter(u=>u!==enemy);
+    }
+    // Repeated actual cooldowns can never overflow the ordinary army cap. At least two places are needed per cast.
+    const S=g.sides[0],id='elvenArchers',K=g.sides[0].keep,home=g.openNear(g.cx(K)+4,g.cy(K));
+    for(let i=0;i<6&&g.armyRoom(0)>=GOD.need;i++){g.time=Math.max(g.time,S.powerAt[id]);assert.ok(g.castPower(0,id,...home));assert.ok(g.census(0).army<=RULES.armyCap);}
+    assert.ok(g.armyRoom(0)<GOD.need);
+    g.time=Math.max(g.time,S.powerAt[id]);const casts=S.casts,cool=S.powerAt[id],n=g.census(0).army;
+    assert.equal(g.powerBlock(0,id,...home),'The army is at its limit');assert.equal(g.castPower(0,id,...home),false);assert.equal(S.casts,casts);assert.equal(S.powerAt[id],cool);assert.equal(g.census(0).army,n);
+    const hero=hire(g,1,'champion',bar[1]),L=g.sides[0].lost,Ls=JSON.stringify(g.sides[0].losses),victims=g.units.filter(u=>u.summon==='elf').slice(0,2);
+    for(const u of victims)g.hurt(u,1e6,1,1,hero);g.reap();assert.ok(victims.every(u=>!g.units.includes(u)));
+    assert.equal(g.census(0).army,n-2);assert.equal(g.sides[0].lost,L);assert.equal(JSON.stringify(g.sides[0].losses),Ls);assert.equal(hero.kills,0);assert.equal(hero.xp,0);
+    assert.ok(g.castPower(0,id,...home));assert.ok(g.census(0).army<=RULES.armyCap&&g.census(0).army>=n);
+    assert.ok(g.events.some(e=>e.type==='death'&&e.kind==='elf'));assert.ok(!g.events.some(e=>e.type==='fade'));
     assert.ok(g.sides[0].lost >= lost);
   },
   'god powers: Raise Dead curses up to three Good soldiers; each rises once on a real death as an Evil skeleton, loss and experience counted once, never recursive'() {

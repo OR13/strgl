@@ -1952,7 +1952,6 @@ export class View {
         for (const [x, y] of e.hits.slice(0, 6)) this.burst(4, x, 0.6, y, 0.8, { c: '#9fdcff', k: 'glow', g: -1, life: 0.6, size: 0.07 }); break; // an ice shard bursts; the chilled steam a little
       case 'raise': hot(2); this.pillar(e.x, e.y, FX[1].deep, FX[1].alt, 0.7, { w: 0.5, h: 2.6 }); this.burst(14, e.x, 0.1, e.y, 1.6, { c: '#5a4a3a', g: 3, life: 0.8, size: 0.13 }); this.burst(8, e.x, 0.4, e.y, 1, { c: '#c040ff', k: 'glow', g: -2, life: 0.8, size: 0.08 }); this.light(e.x, 1, e.y, '#a040ff', 18, 0.6); break; // the cursed dead claw out of the ground
       case 'unrisen': this.burst(6, e.x, 0.4, e.y, 0.8, { c: '#6a5a7a', g: -1, life: 0.7, size: 0.1 }); break;
-      case 'fade': this.burst(10, e.x, 0.6, e.y, 0.9, { c: e.kind === 'elf' ? '#dff8e6' : e.kind === 'goblin' ? '#6a5a40' : '#c8bfa8', k: e.kind === 'elf' ? 'glow' : 'flat', g: e.kind === 'elf' ? -2 : -0.5, life: 0.9, size: 0.1 }); break; // a conjured body's time is up
       case 'rise': this.burst(14, e.x, 0.3, e.y, 1.5, { c: '#ffe67a', k: 'glow', g: -3, life: 0.9 }); this.light(e.x, 1.4, e.y, '#ffe67a', 24, 0.7); break;
       case 'grace': for (const [x, y] of e.spots) for (let i = 0; i < 8; i++) this.bit({ x: x + (Math.random() - 0.5) * 0.3, y: 5 - i * 0.6, z: y, vy: -1, life: 0.9, c: i % 3 ? '#fff0a0' : FX[0].alt, k: 'glow', size: 0.16 });
         for (const [x, y] of e.spots.slice(0, 8)) this.pillar(x, y, FX[0].main, FX[0].core, 0.8, { w: 0.35, h: 4.5 });

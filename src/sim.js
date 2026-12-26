@@ -1109,7 +1109,6 @@ export class Sim {
     if(u.s===2) return this.stepCreep(u,dt);
     if (u.state === 'return') return this.stepReturn(u,dt);
     if (u.type === 'worker') return this.stepWorker(u, dt);
-    if (u.summon && u.until != null && this.time >= u.until) { u.hp = 0; u.faded = true; return; } // a conjured body's time is up: it fades (reap)
     if (!u.summon) { const max=this.maxHp(u.s,u.type)*this.heroK(u,'hp'); if(max!==u.max){u.hp*=max/u.max;u.max=max;} }
 
     const S = this.sides[u.s], foe = this.sides[1 - u.s], fight = this.duelFight(u);
@@ -1993,7 +1992,7 @@ export class Sim {
           for (let i = 0; i < n; i++) {
             const a = i * 2.094 + (s ? 0.5 : 0), q = i ? 0.75 : 0; let px = x + Math.cos(a) * q, py = y + Math.sin(a) * q;
             if (!this.open(px | 0, py | 0)) { px = x; py = y; }
-            const u = this.conjure(s, type, px, py, GOD.life, kind); spots.push([u.x, u.y]);
+            const u = this.conjure(s, type, px, py, kind); spots.push([u.x, u.y]);
           }
           return { n, spots };
         } };
@@ -2052,11 +2051,11 @@ export class Sim {
     this.emit('boom', { x: p.tx, y: p.ty, r: C.r + 0.6, big: true, s, god: true });
     this.fires.push({ x: p.tx, y: p.ty, r: 1.4, s, left: C.fire, spare: true });
   }
-  // A body a power calls up: no building, no price, no class; archers hold their spot, skeletons pursue, only temporary archers fade at `life`.
-  conjure(s, type, x, y, life, kind) {
+  // A body a power calls up: no building, no price, no class; archers hold their spot, skeletons pursue, all remain until killed.
+  conjure(s, type, x, y, kind) {
     const d = UNITS[type], id = this.nextId++;
     const u = { id, s, type, x, y, px: x, py: y, r: d.r, hp: d.hp, max: d.hp, cd: 0.4, dir: s ? -1.57 : 1.57, jit: ((id * 7) % 5 - 2) * 0.08, jit2: ((id * 3) % 5 - 2) * 0.08,
-      look: 0, target: null, moving: 0, swing: 0, flash: 0, state: 'summon', summon: kind, until: life == null ? null : this.time + life, hx: x, hy: y, lane: 1, step: 0, carry: 0, kind: null, timer: 0, born: this.time };
+      look: 0, target: null, moving: 0, swing: 0, flash: 0, state: 'summon', summon: kind, until: null, hx: x, hy: y, lane: 1, step: 0, carry: 0, kind: null, timer: 0, born: this.time };
     this.units.push(u);
     return u;
   }
@@ -2065,7 +2064,7 @@ export class Sim {
   rise(u) {
     const s = u.doomBy ?? EVIL; u.doom = 0;
     if (this.winner >= 0 || this.nearIsle(u.x, u.y) || this.armyRoom(s) < 1 || this.units.filter(a => a.s === s && a.summon === 'skeleton' && a.hp > 0).length >= GOD.raise.alive) { this.emit('unrisen', { s, x: u.x, y: u.y }); return null; }
-    const k = this.conjure(s, 'skeleton', u.x, u.y, null, 'skeleton'); k.risen = u.type;
+    const k = this.conjure(s, 'skeleton', u.x, u.y, 'skeleton'); k.risen = u.type;
     this.emit('raise', { s, unit: u.type, x: u.x, y: u.y });
     return k;
   }
@@ -3086,7 +3085,7 @@ export class Sim {
       for (const u of dead) {
         u.gone = true; this.social.died(u); this.pets.died(u);
         if(u.duelRation){this.emit('duelRationLost',{s:u.s,unit:u.id,amount:u.duelRation});u.duelRation=0;}
-        if (u.summon) { this.emit(u.faded ? 'fade' : 'death', { s: u.s, unit: u.type, kind: u.summon, x: u.x, y: u.y }); continue; } // conjured: no loss, kill, experience or rising
+        if (u.summon) { this.emit('death', { s: u.s, unit: u.type, kind: u.summon, x: u.x, y: u.y }); continue; } // conjured: no loss, kill, experience or rising
         if ((u.s === GOOD || u.s === EVIL) && this.duel.seat[u.s] === u) this.duelDeath(u); // before the seat is freed: was it the 1v1's kill?
         if(u.carryKind==='grain'&&u.carry){this.sides[u.s].econ.harvestLost+=u.carry;u.carry=0;}
         if (u.cargo) this.dropCargo(u); // a staffed worker cut down on the way: what they carried is lost, and counted
