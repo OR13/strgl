@@ -2,7 +2,7 @@
 // the map fills the viewport, a keep tap opens its radial and health orbs open the Main Menu's read-only Guide, drags/pinches never open it,
 // a local purchase requires two activations (tools/orb-hud-test.mjs covers that and the orb HUD in detail), only the player's own research is buyable, and neutral deaths, repairs and all building types keep the loop alive.
 // Needs Playwright on NODE_PATH. node tools/browser-test.mjs [port | https://live.url/]   STRGL_SHOTS=dir saves screenshots.
-import { openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer } from './browser-support.mjs';
+import { openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer, pressControl } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -22,7 +22,7 @@ async function suite(name, opts) {
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()));
   const shot = async n => { if (shots) await page.screenshot({ path: `${shots}/${name}-${n}.png` }); };
   // ---- real input ----
-  const press = sel => touch ? page.tap(sel) : page.click(sel);
+  const press = sel => pressControl(page,sel,touch);
   const tapAt = (x, y) => touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
   const fingers = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
   async function drag(x0, y0, x1, y1, steps = 8) {

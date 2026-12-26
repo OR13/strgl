@@ -1,7 +1,7 @@
 // Short, targeted real-browser check of town life: deterministic fixtures stepped by hand, rendered by the real view.
 // Needs Playwright on NODE_PATH. node tools/browser-townlife.mjs [port | https://live.url/]   STRGL_SHOTS=dir saves screenshots.
 // One pass per viewport (desktop and Android phone), fixed seed.
-import { openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer } from './browser-support.mjs';
+import { openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer, pressControl } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -17,7 +17,7 @@ let bad = 0, browser;
 
 async function suite(name, opts) {
   const touch = !!opts.hasTouch, ctx = await browser.newContext(opts), page = await ctx.newPage(), errors = [], done = [], { width: VW, height: VH } = opts.viewport;
-  const press = sel => touch ? page.tap(sel) : page.click(sel);
+  const press = sel => pressControl(page,sel,touch);
   try {
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()));
   const shot = async n => { await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); if (shots) await page.screenshot({ path: `${shots}/${name}-${n}.png` }); };

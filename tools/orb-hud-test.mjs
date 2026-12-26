@@ -4,7 +4,7 @@
 // Guide, the orbs follow real keep health, learned upgrades appear beside them, enemy/spectator research is read-only, and the
 // clock and upgrade tiles pass input through.
 // Needs Playwright on NODE_PATH. node tools/orb-hud-test.mjs [port]   STRGL_SHOTS=dir saves screenshots.
-import { openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer } from './browser-support.mjs';
+import { openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer, pressControl } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -23,7 +23,7 @@ async function suite(name, opts) {
   const cdp = touch ? await ctx.newCDPSession(page) : null, { width: VW, height: VH } = opts.viewport;
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()));
   const shot = async n => { if (shots) await page.screenshot({ path: `${shots}/${name}-${n}.png` }); };
-  const press = sel => touch ? page.tap(sel) : page.click(sel);
+  const press = sel => pressControl(page,sel,touch);
   const tapAt = (x, y) => touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
   const fingers = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
   async function drag(x0, y0, x1, y1, steps = 6) {
@@ -73,7 +73,7 @@ async function suite(name, opts) {
       assert.deepEqual(await page.locator('#guide .gd-card.hero h5 span').allTextContents(),['Dreadlord','Nightstalker','Doomcaller']);
       await shot('0-guide-heroes');
       await press('#gd-back'); await page.waitForFunction(() => document.querySelector('#guide').hidden && !document.querySelector('#title').inert);
-      assert.equal(await page.locator('#resume').isVisible(),false); assert.equal(await page.locator('#sides [data-side="0"]').isVisible(),true);
+      assert.equal(await page.locator('#resume').isVisible(),false); assert.equal(await page.locator('#setup-open').isVisible(),true);
     });
     await press('#sides [data-side="0"]'); await page.waitForFunction(() => __strgl.sim.time > 0.3);
     await pause(); await shot('1-battle');

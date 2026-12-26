@@ -1,6 +1,6 @@
 // Short real-browser check of the wildlife: a fixed-seed match stepped by hand and rendered by the real view, once at
 // desktop and once at phone size. Needs Playwright on NODE_PATH. node tools/browser-wildlife.mjs [port]   STRGL_SHOTS=dir saves screenshots.
-import { launchFixtureBrowser, startServer, devices, selectDevices } from './browser-support.mjs';
+import { launchFixtureBrowser, startServer, devices, selectDevices, pressControl } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -23,8 +23,8 @@ async function suite(name, opts) {
     const look = async (x, y, zoom) => { await page.evaluate(([x, y, zoom]) => { const v = __strgl.view; v.auto = false; v.setZoom(zoom); v.aim(x, y, true); }, [x, y, zoom * (touch ? 1.75 : 1)]); await frames(3); };
     const onScreen = async (x, h, y, what) => { const [sx, sy] = await page.evaluate(([x, h, y]) => __strgl.view.screen(x, h, y), [x, h, y]); assert.ok(sx > 8 && sx < VW - 8 && sy > 50 && sy < VH - 30, `${what} is off screen at ${sx | 0},${sy | 0}`); };
     await page.goto(url); await page.waitForFunction(() => globalThis.__strgl?.sim);
-    await (touch ? page.tap('#sides [data-side="0"]') : page.click('#sides [data-side="0"]')); await page.waitForFunction(() => __strgl.sim.time > 0.2);
-    const press = selector => touch ? page.tap(selector) : page.click(selector);
+    await pressControl(page,'#sides [data-side="0"]',touch); await page.waitForFunction(() => __strgl.sim.time > 0.2);
+    const press = selector => pressControl(page,selector,touch);
     await press('#menu'); await press('[data-speed="0"]'); await press('#resume');
     assert.equal(await page.evaluate(() => __strgl.speed), 0);
     await page.evaluate(() => { __strgl.sim.waveAt = __strgl.sim.time + 900; });

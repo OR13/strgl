@@ -3,7 +3,7 @@
 // handful of units and then steps the real simulation in bounded increments while the real loop renders it.
 // Asserts progress, damage and its provenance, and no persistent overlap or stationary pile; never transient contact.
 // Needs Playwright on NODE_PATH. node tools/fixture-test.mjs [port | https://live.url/]   STRGL_SHOTS=dir saves screenshots.
-import { openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer } from './browser-support.mjs';
+import { openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer, pressControl } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -35,7 +35,7 @@ const HELPERS = () => {
 
 async function suite(name, opts) {
   const touch = !!opts.hasTouch, ctx = await browser.newContext(opts), page = await ctx.newPage(), errors = [], done = [], { width: VW, height: VH } = opts.viewport;
-  const press = selector => touch ? page.tap(selector) : page.click(selector);
+  const press = selector => pressControl(page,selector,touch);
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()));
   const shot = async n => { if (shots) await page.screenshot({ path: `${shots}/${name}-${n}.png` }); };
   const step = async (label, f) => { try { await f(); done.push(label); } catch (e) { e.message = `[${label}] ${e.message}`; throw e; } };
@@ -46,7 +46,7 @@ async function suite(name, opts) {
     await shot('menu');
 
     await step('real click starts seed 5, real Space pauses, fixture state is pinned', async () => {
-      await (touch ? page.tap('#sides [data-side="0"]') : page.click('#sides [data-side="0"]'));
+      await pressControl(page,'#sides [data-side="0"]',touch);
       await page.waitForFunction(() => __strgl.sim.human === 0 && __strgl.sim.time > 0);
       await page.keyboard.press(' '); assert.equal(await page.evaluate(() => __strgl.speed), 0, 'Space must pause');
       const t = await page.evaluate(() => __strgl.sim.time); await page.waitForTimeout(300);

@@ -4,7 +4,7 @@
 // permissions follow the controlled side; the AI stops researching for the player and resumes on relinquish; Restart
 // still starts a new match at the selected speed; an ended match's side buttons start a new one.
 // Needs Playwright on NODE_PATH. node tools/control-switch-fixture.mjs [port]   STRGL_ONLY=desktop|android
-import { devices, selectDevices, startServer, launchFixtureBrowser } from './browser-support.mjs';
+import { devices, selectDevices, startServer, launchFixtureBrowser, pressControl, openControlPage } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 
@@ -32,7 +32,7 @@ const labels = page => page.evaluate(() => ({ good: document.querySelector('#sid
 
 async function suite(name, opts) {
   const touch = !!opts.hasTouch, ctx = await browser.newContext(opts), page = await ctx.newPage(), errors = [], done = [], out = {};
-  const press = selector => touch ? page.tap(selector) : page.click(selector);
+  const press = selector => pressControl(page,selector,touch);
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()));
   const step = async (label, f) => { try { await f(); done.push(label); } catch (e) { e.message = `[${label}] ${e.message}`; throw e; } };
   const menu = async () => { await press('#menu'); await page.waitForFunction(() => __strgl.paused); };
@@ -50,7 +50,7 @@ async function suite(name, opts) {
   const guideMode = async s => { if (await page.evaluate(() => __strgl.paused)) { await press('#guide-open'); await page.waitForSelector('#guide.open'); await press(`#gd-sides [data-side="${s}"]`); } else await press('#orb' + s); await page.waitForSelector(`#guide.open[data-side="${s}"]`); const m = await page.evaluate(() => [document.querySelector('#guide').dataset.mode, document.querySelector('#gd-status').textContent]); await press('#gd-back'); await page.waitForFunction(() => document.querySelector('#guide').hidden); return m; };
   // Takes a side (or Watch both) from the open menu with a real press; asserts the same match carried on untouched.
   const switchTo = async (selector, side) => {
-    const before = await page.evaluate(() => (__cs.capture(), __cs.snap()));
+    await openControlPage(page,selector,touch); const before = await page.evaluate(() => (__cs.capture(), __cs.snap()));
     await press(selector);
     const at = await page.evaluate(() => __cs.at);
     assert.ok(at, 'the click was not captured');

@@ -49,3 +49,21 @@ export function launchFixtureBrowser(chromium) {
     angle === 'swiftshader' ? '--enable-unsafe-swiftshader' : '--enable-gpu'];
   return chromium.launch({ channel: process.env.STRGL_CHROME_CHANNEL || 'chrome', args });
 }
+
+// Navigate real, visible menu pages before an older fixture presses its requested control.
+// This is intentionally a test helper, not a shortcut or DOM mutation in the game.
+export async function openControlPage(page,selector,touch=false){
+  const target=page.locator(selector).first();
+  if(!await target.count())return;
+  const dest=await target.evaluate(el=>el.closest('.menu-page')?.dataset.page||null);
+  if(!dest||await target.isVisible())return;
+  if(!await page.locator('#title.open').count())return;
+  const press=s=>touch?page.tap(s):page.click(s);
+  if(!await page.locator('#menu-home').isVisible()) await press('[data-menu-home]:visible');
+  if(dest==='setup')await press('#setup-open');
+  if(dest==='settings')await press('#settings-open');
+}
+export async function pressControl(page,selector,touch=false){
+  await openControlPage(page,selector,touch);
+  return touch?page.tap(selector):page.click(selector);
+}

@@ -1,7 +1,7 @@
 // Run against the current checkout. The integrated path exercises the real cast implementation.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { devices, selectDevices, launchFixtureBrowser, startServer } from './browser-support.mjs';
+import { devices, selectDevices, launchFixtureBrowser, startServer, pressControl } from './browser-support.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const server = await startServer('0');
 let browser;
@@ -13,7 +13,7 @@ try {
     const ctx = await browser.newContext(options), page = await ctx.newPage(), errors = [];
     page.on('pageerror', err => errors.push(err.stack || err.message));
     await page.goto(`http://127.0.0.1:${server.address().port}/?seed=7`);
-    const press = selector => options.hasTouch ? page.tap(selector) : page.click(selector);
+    const press = selector => pressControl(page,selector,options.hasTouch);
     await page.waitForFunction(() => globalThis.__strgl?.sim);
     await press('#sides [data-side="1"]');
     await page.waitForFunction(() => __strgl.sim.human === 1);

@@ -3,7 +3,7 @@
 // then steps the real simulation while the real loop renders it. Screenshots are taken while the thing is on screen.
 // Needs Playwright on NODE_PATH. node tools/social-fixture.mjs [port]   STRGL_SHOTS=dir saves screenshots.
 // STRGL_SIZE=desktop|android and STRGL_PART=social|hero narrow a run.
-import { launchFixtureBrowser, startServer, devices, selectDevices } from './browser-support.mjs';
+import { launchFixtureBrowser, startServer, devices, selectDevices, pressControl } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -59,7 +59,7 @@ async function suite(name, opts) {
     await page.evaluate(HELPERS);
 
     await step('real click starts seed 5, real Space pauses, fixture state is pinned', async () => {
-      await (touch ? page.tap('#sides [data-side="0"]') : page.click('#sides [data-side="0"]'));
+      await pressControl(page,'#sides [data-side="0"]',touch);
       await page.waitForFunction(() => __strgl.sim.human === 0 && __strgl.sim.time > 0);
       await page.keyboard.press(' '); assert.equal(await page.evaluate(() => __strgl.speed), 0, 'Space must pause');
       const S = await page.evaluate(() => {

@@ -2,7 +2,7 @@
 // Fixed seed, a real click starts the match, a real Space pauses the game's own clock; the test then steps the real sim.
 // Shows every unit class of both factions, formation drills in both towns, and a real wave leaving its ranks to fight.
 // Needs Playwright on NODE_PATH. node tools/drill-fixture.mjs [port | https://live.url/]   STRGL_SHOTS=dir saves screenshots.
-import { devices, selectDevices, startServer } from './browser-support.mjs';
+import { devices, selectDevices, startServer, pressControl } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -32,7 +32,7 @@ async function suite(name, opts) {
     await page.goto(url); await page.waitForFunction(() => globalThis.__strgl?.sim);
 
     await step('real click starts seed 5, real Space pauses, town AI off', async () => {
-      await (touch ? page.tap('#sides [data-side="0"]') : page.click('#sides [data-side="0"]'));
+      await pressControl(page,'#sides [data-side="0"]',touch);
       await page.waitForFunction(() => __strgl.sim.human === 0 && __strgl.sim.time > 0);
       await page.keyboard.press(' '); assert.equal(await page.evaluate(() => __strgl.speed), 0, 'Space must pause');
       const S = await page.evaluate(async () => {

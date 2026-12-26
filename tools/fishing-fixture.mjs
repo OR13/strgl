@@ -1,6 +1,6 @@
 // Real browser exercise of the two fisheries, no simulated catches or credited resources.
 // One independent seeded match per faction; actual input, real ticks/rendering and local radial upgrade.
-import { launchFixtureBrowser, startServer, devices, selectDevices } from './browser-support.mjs';
+import { launchFixtureBrowser, startServer, devices, selectDevices, pressControl } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -11,7 +11,7 @@ const shots = process.env.STRGL_SHOTS; if (shots) mkdirSync(shots, {recursive:tr
 let bad = 0, browser;
 async function exercise(name, opts, s) {
  const ctx = await browser.newContext(opts), page = await ctx.newPage(), errors = [];
- const press = q => opts.hasTouch ? page.tap(q) : page.click(q);
+ const press = q => pressControl(page,q,opts.hasTouch);
  const tap = (x,y) => opts.hasTouch ? page.touchscreen.tap(x,y) : page.mouse.click(x,y);
  const shot = async n => { if(shots) await page.screenshot({path:`${shots}/${name}-${s}-${n}.png`}); };
  page.on('pageerror',e=>errors.push(e.message)); page.on('console',m=>{if (m.type()==='error') errors.push(m.text());});

@@ -3,7 +3,7 @@
 // field arm locks its rival; outside taps close without panning; enemy rings are read-only; the ring stays on screen at
 // the viewport's edges; Menu freezes every tick (AI included) and Resume restores the exact speed.
 // Needs Playwright on NODE_PATH. node tools/radial-test.mjs [port]   STRGL_SHOTS=dir saves screenshots. STRGL_GPU=metal adds --use-angle=metal.
-import { launchFixtureBrowser, startServer, devices, selectDevices } from './browser-support.mjs';
+import { launchFixtureBrowser, startServer, devices, selectDevices, pressControl } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -21,7 +21,7 @@ async function suite(name, opts) {
   const cdp = touch ? await ctx.newCDPSession(page) : null, { width: VW, height: VH } = opts.viewport;
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()));
   const shot = async n => { if (shots) await page.screenshot({ path: `${shots}/${name}-${n}.png` }); };
-  const press = sel => touch ? page.tap(sel) : page.click(sel);
+  const press = sel => pressControl(page,sel,touch);
   const tapAt = (x, y) => touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
   const fingers = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
   const settle = () => page.evaluate(() => new Promise(done => { let n = 0; const f = () => { const v = __strgl.view; if (++n > 2 && Math.hypot(v.look.x - v.goal.x, v.look.y - v.goal.y) < 0.02 || n > 240) done(); else requestAnimationFrame(f); }; f(); }));

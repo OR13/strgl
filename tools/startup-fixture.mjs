@@ -21,6 +21,7 @@ try {
     });
     await page.goto(`http://127.0.0.1:${server.address().port}/?seed=7`);
     assert.equal(await page.locator('#restart').isVisible(), false);
+    await page.locator('#setup-open').evaluate(b=>b.click());
     await page.locator('#diff [data-rate="1.3"]').evaluate(b => b.click());
     const result = await page.evaluate(selector => {
       const { sim: title, view } = __strgl;
@@ -67,7 +68,10 @@ try {
         seed: __strgl.sim.map.seed, side: __strgl.sim.human, rates: __strgl.sim.sides.map(s => s.rate)
       }));
       await page.locator('#menu').evaluate(b => b.click());
+      await page.locator('#settings-open').evaluate(b=>b.click());
       await page.locator('[data-speed="2"]').evaluate(b => b.click());
+      await page.locator('[data-menu-home]:visible').evaluate(b=>b.click());
+      await page.locator('#setup-open').evaluate(b=>b.click());
       await page.locator('#restart').evaluate(b => b.click());
       const after = await page.evaluate(() => ({
         seed: __strgl.sim.map.seed, side: __strgl.sim.human, rates: __strgl.sim.sides.map(s => s.rate),

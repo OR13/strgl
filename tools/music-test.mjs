@@ -5,7 +5,7 @@
 // files, and renders every instrument alone to prove each one is really heard.
 // Needs Playwright on NODE_PATH. node tools/music-test.mjs [port]   STRGL_SHOTS=dir saves screenshots, STRGL_PREVIEWS=dir moves the previews,
 // STRGL_ONLY=previews|desktop|android runs one part, STRGL_ANGLE=metal draws on the GPU.
-import { launchFixtureBrowser, startServer, devices, selectDevices } from './browser-support.mjs';
+import { launchFixtureBrowser, startServer, devices, selectDevices, pressControl } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -41,7 +41,7 @@ async function suite(name, opts) {
   await ctx.addInitScript(probe);
   let page;
   const open = async () => { page = await ctx.newPage(); page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text())); await page.goto(url); await page.waitForFunction(() => globalThis.__strgl && __strgl.sim); };
-  const press = sel => touch ? page.tap(sel) : page.click(sel);
+  const press = sel => pressControl(page,sel,touch);
   const audio = () => page.evaluate(() => ({ ...__strgl.audio, intervals: __intervals(), ctxs: __ctxs.length, ...__level() }));
   const btn = id => page.evaluate(id => { const b = document.querySelector(id); return { text: b.textContent, pressed: b.getAttribute('aria-pressed'), on: b.classList.contains('on'), role: b.tagName, w: b.scrollWidth <= b.clientWidth + 1 }; }, id);
   const loud = async (ms = 1500) => { let m = 0; for (const end = Date.now() + ms; Date.now() < end; await sleep(100)) m = Math.max(m, (await audio()).peak); return m; };
@@ -181,11 +181,11 @@ async function previews() {
   let completed = 0;
   const ctx = await browser.newContext(), page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto(url); await page.waitForFunction(() => globalThis.__strgl);
-  const bars = await page.evaluate(async () => { const m = await import('./src/music.js'); return { BAR: m.BAR, BARS: m.BARS }; });
+  const bars = await page.evaluate(async () => { const m = await import('./src/music-library.js'); return { BAR: m.BAR, BARS: m.BARS }; });
   // Two from the top, and two that start a few bars before the score repeats so the seam itself is on the recording.
   const jobs = [['good', 0, 28, 0], ['evil', 1, 28, 0], ['good-loop', 0, 28, bars.BARS[0] - 5], ['evil-loop', 1, 28, bars.BARS[1] - 3]];
   for (const [name, th, secs, from] of jobs) {
-    const raw = await page.evaluate(async ([th, secs, from, rate]) => { const { render } = await import('./src/music.js'), b = await render(th, secs, from, rate), u = new Uint8Array(new Float32Array([...b.getChannelData(0), ...b.getChannelData(1)]).buffer); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); }, [th, secs, from, RATE]); // the rendered samples, bit for bit
+    const raw = await page.evaluate(async ([th, secs, from, rate]) => { const { render } = await import('./src/music-library.js'), b = await render(th, secs, from, rate), u = new Uint8Array(new Float32Array([...b.getChannelData(0), ...b.getChannelData(1)]).buffer); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); }, [th, secs, from, RATE]); // the rendered samples, bit for bit
     const all = new Float32Array(new Uint8Array(Buffer.from(raw, 'base64')).buffer), ch = [all.subarray(0, all.length / 2), all.subarray(all.length / 2)];
     const file = `${out}/strgl-${name}.wav`; writeFileSync(file, wav(ch));
     const wrapAt = from ? 0.08 + (bars.BARS[th] - from) * bars.BAR[th] : 0, m = measure(file, wrapAt), f = v => v.toFixed(4);
@@ -200,7 +200,7 @@ async function previews() {
   }
   // The two scores are different music, not one tune in two colours. They may share the console's voices, so compare what
   // is actually played: tempo, the pitches and pitch classes, and the notes of every bar.
-  const cmp = await page.evaluate(async () => { const { bar, BAR, BARS, DRUMS } = await import('./src/music.js'); const pc = f => ((Math.round(69 + 12 * Math.log2(f / 440)) % 12) + 12) % 12; return [0, 1].map(th => { const voices = new Set(), pcs = new Set(), pitches = new Set(); let n = 0; for (let i = 0; i < BARS[th]; i++) for (const e of bar(th, i)) { voices.add(e[1]); if (!DRUMS.includes(e[1])) { pcs.add(pc(e[2])); pitches.add(e[2].toFixed(2)); } n++; } const sig = i => JSON.stringify(bar(th, i)); let distinct = new Set(Array.from({ length: BARS[th] }, (_, i) => sig(i))).size; return { voices: [...voices].sort(), pcs: [...pcs].sort((a, b) => a - b), pitches: [...pitches].sort(), n, distinct, bars: BARS[th], secs: BARS[th] * BAR[th], bar: BAR[th], same: sig(0) === sig(BARS[th]) }; }); });
+  const cmp = await page.evaluate(async () => { const { bar, BAR, BARS, DRUMS } = await import('./src/music-library.js'); const pc = f => ((Math.round(69 + 12 * Math.log2(f / 440)) % 12) + 12) % 12; return [0, 1].map(th => { const voices = new Set(), pcs = new Set(), pitches = new Set(); let n = 0; for (let i = 0; i < BARS[th]; i++) for (const e of bar(th, i)) { voices.add(e[1]); if (!DRUMS.includes(e[1])) { pcs.add(pc(e[2])); pitches.add(e[2].toFixed(2)); } n++; } const sig = i => JSON.stringify(bar(th, i)); let distinct = new Set(Array.from({ length: BARS[th] }, (_, i) => sig(i))).size; return { voices: [...voices].sort(), pcs: [...pcs].sort((a, b) => a - b), pitches: [...pitches].sort(), n, distinct, bars: BARS[th], secs: BARS[th] * BAR[th], bar: BAR[th], same: sig(0) === sig(BARS[th]) }; }); });
   try {
     assert.notDeepEqual(cmp[0].pcs, cmp[1].pcs, 'the scores use the same pitch classes'); assert.notDeepEqual(cmp[0].pitches, cmp[1].pitches, 'the scores play the same pitches');
     assert.ok(Math.abs(cmp[0].bar - cmp[1].bar) > 0.05, 'the scores run at the same tempo'); assert.ok(cmp[0].same && cmp[1].same, 'scores must repeat exactly after BARS');
@@ -212,7 +212,7 @@ async function previews() {
   // none drowns the rest, and both sides of the stereo field carry signal.
   for (const th of [0, 1]) {
     try {
-      const solo = await page.evaluate(async ([th, voices, rate]) => { const { render } = await import('./src/music.js'), out = {};
+      const solo = await page.evaluate(async ([th, voices, rate]) => { const { render } = await import('./src/music-library.js'), out = {};
         for (const v of [...voices, '']) { const b = await render(th, 28, 0, rate, v || undefined), L = b.getChannelData(0), R = b.getChannelData(1); let s = 0, p = 0, l = 0, r = 0, x = 0; for (let i = 0; i < L.length; i++) { const m = (L[i] + R[i]) / 2; s += m * m; p = Math.max(p, Math.abs(m)); l += L[i] * L[i]; r += R[i] * R[i]; x += (L[i] - R[i]) ** 2; } out[v || 'mix'] = [Math.sqrt(s / L.length), p, Math.sqrt(l / L.length), Math.sqrt(r / L.length), Math.sqrt(x / L.length)]; }
         return out; }, [th, cmp[th].voices, RATE]);
       const mix = solo.mix, f = v => v.toFixed(4);

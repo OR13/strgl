@@ -20,6 +20,7 @@ export const BAR=TRACKS.map(t=>t.seconds), BARS=TRACKS.map(t=>t.bars);
 export const bar=(id,n)=>TRACKS[id].bar(n);
 export const rig=dub.rig; // a superset of the shared pulse/noise/triangle rig, including the historic crushed bass
 export const IN=base.IN;
+export const DRUMS=base.DRUMS;
 export const fadeTo=base.fadeTo;
 export function deck(R,id){
   const t=TRACKS[id],d=t.source.deck(R,t.theme);
@@ -30,7 +31,7 @@ export const note=(d,t,e)=>TRACKS[d.trackId].source.note(d,t,e);
 export async function render(id,secs,from=0,rate=48000,only) {
   const ac=new OfflineAudioContext(2,secs*rate,rate), R=rig(ac,ac.destination), d=deck(R,id);
   fadeTo(d,1,0,IN);
-  for(let n=from,t=.05;t<secs;n++,t+=BAR[id])for(const e of bar(id,n))if(t+e[0]<secs&&(!only||e[1]===only))note(d,t+e[0],e);
+  for(let n=from,t=.08;t<secs;n++,t+=BAR[id])for(const e of bar(id,n))if(t+e[0]<secs&&(!only||e[1]===only))note(d,t+e[0],e);
   fadeTo(d,0,Math.max(.05,secs-base.OUT-.1),base.OUT);
   return ac.startRendering();
 }
