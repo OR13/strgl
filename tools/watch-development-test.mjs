@@ -22,7 +22,7 @@ if(!isMainThread){
   g.events.length=0;peak=Math.max(peak,g.units.length);
   if((g.time*20|0)%120===0){for(const S of g.sides){const a=g.census(S.s).army;maxArmy=Math.max(maxArmy,a);minArmy=Math.min(minArmy,a);assert(a<=RULES.armyCap);for(const k of RESOURCES)assert(S[k]>=-1e-8);}}
   if(!phase&&!g.watchingDevelopment()){
-   phase={at:Math.round(g.time),tech:g.sides.map(S=>S.tech.size),built:g.sides.map(S=>[...S.built]),ups:g.sides.map(S=>Object.keys(S.ups).length),homes:g.sides.map(S=>g.buildings.filter(b=>b.s===S.s&&b.type==='home'&&b.done).length),launched:launched.map(x=>[...x]),ledger:g.naval.ledger.map(L=>({...L}))}; 
+   phase={at:Math.round(g.time),tech:g.sides.map(S=>S.tech.size),built:g.sides.map(S=>[...S.built]),ups:g.sides.map(S=>Object.keys(S.ups).length),homes:g.sides.map(S=>g.buildings.filter(b=>b.s===S.s&&b.type==='home'&&b.done).length),launched:launched.map(x=>[...x]),ledger:g.naval.ledger.map(L=>({...L}))};
   }
  }
  const result={seed,winner:g.winner,time:Math.round(g.time),phase,tech:g.sides.map(S=>S.tech.size),ups:g.sides.map(S=>Object.keys(S.ups).length),fleet:launched.map(x=>[...x]),first,ledger:g.naval.ledger.map(L=>({...L})),events,peak,maxArmy,wall:Math.round((Date.now()-elapsed)/1000)};
