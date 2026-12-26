@@ -97,16 +97,16 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 
 /* Research: opened from a keep on the map, closed back to the untouched battle. */
 #research-panel { position: fixed; inset: 0; z-index: 2; display: none; place-items: center; background: rgba(11, 10, 18, .5); padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); }
-#research-panel.open { display: grid; }
+#research-panel.open { display: grid; grid-template-rows: minmax(0, 1fr); }
 #research-panel.good { --team: #3f82dd; } #research-panel.evil { --team: #e2553a; }
 /* A darker charcoal slab than the menu so the dense research reads; its narrow metal band takes the side's colour. */
-.sheet { --team-rim: color-mix(in srgb, var(--team) 70%, var(--st-0)); width: min(860px, 100%); max-height: 100%; display: flex; flex-direction: column; image-rendering: pixelated;
+.sheet { --team-rim: color-mix(in srgb, var(--team) 70%, var(--st-0)); width: min(860px, 100%); max-height: 100%; min-height: 0; display: flex; flex-direction: column; image-rendering: pixelated;
   background: linear-gradient(#0e0d1159, #0e0d1159), var(--mottle), var(--st-3);
   box-shadow: inset 3px 3px 0 var(--st-4), inset -3px -3px 0 var(--st-1), 0 0 0 2px var(--st-0), 0 0 0 3px var(--team-rim), 0 0 0 5px var(--st-0), 0 18px 40px #000a; }
 .sheet > header { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 12px; flex: none; }
 .sheet h2 { font: 400 28px/1 Jersey; color: #f4d88a; } .sheet header p { font-size: 17px; color: var(--dim); margin-top: 2px; } #rp-mode { color: var(--team); filter: brightness(1.35); }
 #rp-close { min-width: 76px; min-height: 44px; color: var(--gold); }
-.rp-body { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; padding: 0 12px 12px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-color: var(--st-4) var(--st-1); scrollbar-width: thin; }
+.rp-body { min-height: 0; display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 10px; padding: 0 12px 12px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-color: var(--st-4) var(--st-1); scrollbar-width: thin; }
 .rp-side { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 #tree { position: relative; height: 380px; background: radial-gradient(ellipse at 50% 46%, #2c2930 0%, #141317 68%); box-shadow: var(--well); overflow: hidden; }
 .graph-edges { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
