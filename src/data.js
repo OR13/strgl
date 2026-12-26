@@ -1,10 +1,18 @@
 // Shared rules and technology graph. Resource prices are separate from building
 // construction and individual training costs. Both factions use the same rules.
 export const GOOD = 0, EVIL = 1;
-export const RULES = { tick: 1 / 20, waveFirst: 50, waveEvery: 45, startGold: 300, startWood: 180, startFood: 28, startGems: 4, escalateAt: 540, escalateRate: 0.006 };
+export const RULES = { tick: 1 / 20, waveFirst: 50, waveEvery: 45, startGold: 300, startWood: 180, startFood: 28, startGems: 4, escalateAt: 540, escalateRate: 0.006, armyCap: 24 }; // armyCap: population a town's ordinary soldiers may fill (heroes and workers are not counted)
 // Repair consumes materials in proportion to restored hit points. Masonry
 // increases labor efficiency, never repairs buildings on its own.
 export const REPAIR = { hpPerSecond: 13, goldPerHp: .06, woodPerHp: .045, startGold: 5, startWood: 4, maxCrew: 2 };
+// Recruitment gets dearer as a town's own lifetime recruitment grows: every `every` soldiers or heroes it has ever
+// started training add `stepPct` percent to the price of the next, up to `maxPct` percent of the base price. Workers
+// always cost the base price. Whole-number percentages keep every price exact and repeatable.
+export const RECRUIT = { every: 6, stepPct: 10, maxPct: 250 };
+export const recruitPct = recruited => Math.min(RECRUIT.maxPct, 100 + RECRUIT.stepPct * Math.floor(Math.max(0, recruited || 0) / RECRUIT.every));
+// The workforce: the keep trains up to `target`; a town below `min` holds back a worker's price and bed before any
+// soldier. A share of the workers at work walks out with every wave, never taking the town below `min`.
+export const WORKFORCE = { target: 11, min: 6, waveShare: 0.2, waveMax: 2, perSoldiers: 3 };
 export const RESOURCES = ['gold','wood','grain','gems'];
 export const LABELS = { gold: 'Gold', wood: 'Wood', grain: 'Food', gems: 'Gems' };
 export const canPay = (s,c) => RESOURCES.every(k => s[k] >= (c[k] || 0));
@@ -52,7 +60,7 @@ export const BUILDINGS = {
   armory: {w:2,h:2,hp:440,gold:70,wood:55,time:12,food:0},
   guild: {w:2,h:2,hp:450,gold:85,wood:60,gems:1,time:14,food:0},
   tavern: {w:2,h:2,hp:420,gold:80,wood:70,time:14,food:0},
-  tower: {w:1,h:1,hp:420,gold:80,wood:60,time:12,food:0,dmg:13,cd:1.1,range:6.5},
+  tower: {w:1,h:1,hp:420,gold:80,wood:60,time:12,food:0,dmg:18,cd:1.1,range:6.5},
 };
 const unitNames = {worker:'Worker',melee:'Swordsman',pike:'Pikeman',ranged:'Archer',caster:'Cleric',wizard:'Wizard',heavy:'Cavalry'};
 const buildingNames = {farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',tower:'Watchtower'};

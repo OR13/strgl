@@ -1,5 +1,5 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique } from './data.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE } from './data.js';
 import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
 import { Wildlife } from './wildlife.js';
 
@@ -23,7 +23,7 @@ export class Sim {
     this.map.cells.forEach((c, i) => { if (c === TREE) this.wood.set(i, 70); });
     this.sides = [0, 1].map(s => ({
       s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
-      food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, razed: 0, spellAt: 0, think: 0.3 * s, picks: 0,
+      food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, recruited: 0, razed: 0, spellAt: 0, think: 0.3 * s, picks: 0,
       mine: s ? { id: -2, x: W - MINE[0] - 2, y: H - MINE[1] - 2, w: 2, h: 2 } : { id: -1, x: MINE[0], y: MINE[1], w: 2, h: 2 },
       plan: this.makePlan(),
     }));
@@ -295,6 +295,41 @@ export class Sim {
     const p = PLOTS[type][i], d = BUILDINGS[type];
     return s ? [W - p[0] - d.w, H - p[1] - d.h] : p;
   }
+  // ---------- recruitment rules ----------
+  // What this side would pay for one of these right now. The same figures are debited by recruit() and shown on the
+  // research screen. Soldiers and heroes scale with the side's lifetime recruitment; workers never do.
+  recruitPct(s) { return recruitPct(this.sides[s].recruited); }
+  unitCost(s, type) {
+    const u = UNITS[type]; if (!u || !u.building) return null;
+    const troop = type !== 'worker', pct = troop ? this.recruitPct(s) : 100, drill = troop && this.active(s, 'h3') ? 85 : 100;
+    const up = (v, d, per = 1) => v ? Math.ceil(v * pct * d * per / 10000 - 1e-9) / per : 0; // rounded up: whole gold, wood and food, tenths of a gem
+    return { gold: up(u.gold, drill), wood: up(u.wood, drill), grain: up(u.grain, 100), gems: up(u.gems, 100, 10) };
+  }
+  // Head count as it stands this instant: population used and housed, the ordinary soldiers' share, workers at work in town.
+  census(s) {
+    let food = 0, cap = 0, army = 0, town = 0;
+    for (const u of this.units) if (u.s === s && u.hp > 0) { const f = UNITS[u.type].food; food += f; if (u.type === 'worker') { if (u.state !== 'march') town++; } else if (!HEROES[u.type]) army += f; }
+    for (const b of this.buildings) if (b.s === s && b.hp > 0) { if (b.done) cap += BUILDINGS[b.type].food; if (b.train) { const f = UNITS[b.train].food; food += f; if (b.train !== 'worker' && !HEROES[b.train]) army += f; } }
+    return { food, cap, army, town };
+  }
+  // The one way anyone enters training: a finished, idle building of the right kind, room to house them, the army cap,
+  // and the full current price, debited here. Returns false, charging nothing, when any of that fails.
+  recruit(s, b, type) {
+    const S = this.sides[s], u = UNITS[type];
+    if (this.winner >= 0 || !u || !u.building || !b || b.s !== s || b.hp <= 0 || !b.done || b.train || b.type !== u.building) return false;
+    if (HEROES[type] && !this.heroAvailable(s, type)) return false;
+    const c = this.unitCost(s, type), n = this.census(s), troop = type !== 'worker';
+    const short = troop ? Math.max(0, WORKFORCE.min - n.town) : 0; // a town short of hands keeps a bed and a wage back for one
+    if (n.food + u.food + short > n.cap) return false;
+    if (troop && !HEROES[type] && n.army + u.food > R.armyCap) return false;
+    if (short && (S.gold - c.gold < UNITS.worker.gold || S.grain - c.grain < UNITS.worker.grain)) return false;
+    if (!pay(S, c)) return false;
+    S.food = n.food + u.food; S.cap = n.cap; b.train = type; b.timer = u.time * (troop && this.active(s, 'h3') ? 0.65 : 1);
+    if (troop) S.recruited++;
+    if (HEROES[type]) S.heroRecruitments[type] = (S.heroRecruitments[type] || 0) + 1;
+    return true;
+  }
+
   // ---------- construction rules ----------
   // The building of this type a side has standing or under construction, if any.
   standing(s, type) { return this.buildings.find(b => b.s === s && b.type === type && b.hp > 0) || null; }
@@ -347,19 +382,45 @@ export class Sim {
       const lane = (this.rand() * 3) | 0;
       const L = LANES[lane], wp = k => L[S.s ? L.length - 1 - k : k], gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
       for (const u of army) { // leave straight from the drill ranks: a waypoint already behind the soldier is not walked back to
-        u.state = 'march'; u.lane = lane; u.step = 0; u.still = 0; u.lx = null; u.drill = null; u.post = null;
+        u.state = 'march'; u.lane = lane; u.wave = this.waveNo; u.step = 0; u.still = 0; u.lx = null; u.drill = null; u.post = null;
         while (u.step < L.length - 1 && gap([u.x, u.y], wp(u.step + 1)) < gap(wp(u.step), wp(u.step + 1))) u.step++;
       }
-      this.emit('wave', { s: S.s, lane, n: army.length });
+      const hands = this.waveWorkers(S.s, army.length);
+      for (const w of hands) { w.state = 'march'; w.lane = lane; w.wave = this.waveNo; w.carry = 0; w.site = null; w.tree = null; w.timer = 0; }
+      this.emit('wave', { s: S.s, lane, n: army.length, workers: hands.length });
     }
+  }
+
+  // A few workers leave with every wave and share its dangers: a small share of those at work, never so many that the
+  // town drops below its minimum workforce, never builders or repair crews, and fewer for a small wave. Picked by rule,
+  // not by dice: empty-handed first, then the newest.
+  waveWorkers(s, soldiers) {
+    const town = this.units.filter(u => u.s === s && u.type === 'worker' && u.hp > 0 && u.state !== 'march');
+    const free = town.filter(w => w.state === 'gather' || w.state === 'idle').sort((a, b) => (a.carry ? 1 : 0) - (b.carry ? 1 : 0) || b.id - a.id);
+    const n = Math.min(WORKFORCE.waveMax, Math.floor(town.length * WORKFORCE.waveShare), town.length - WORKFORCE.min, Math.floor(soldiers / WORKFORCE.perSoldiers), free.length);
+    return free.slice(0, Math.max(0, n));
+  }
+  // A worker on campaign keeps close to the nearest soldier of their own wave and hacks at whatever building that
+  // soldier is attacking. They can be shot and cut down like anyone. When no soldier of the wave is left they walk home
+  // and take up their old work.
+  stepFollower(u, dt) {
+    let lead = null, bd = 1e9;
+    for (const a of this.units) if (a.s === u.s && a.hp > 0 && a.type !== 'worker' && a.state === 'march' && a.wave === u.wave) { const d = Math.hypot(a.x - u.x, a.y - u.y); if (d < bd) { bd = d; lead = a; } }
+    if (!lead) { u.wave = null; this.resumeGather(u); return; }
+    const t = lead.target && lead.target.w && lead.target.hp > 0 && bd < 6 ? lead.target : null;
+    if (t) {
+      if (this.dist(u, t) > UNITS.worker.range) return this.approach(u, t, dt);
+      if (u.cd <= 0) this.attack(u, t); else u.dir = Math.atan2(this.cx(t) - u.x, this.cy(t) - u.y);
+      return;
+    }
+    if (bd > 1.6) this.approach(u, lead, dt);
   }
 
   // ---------- the town AI ----------
   runTown(S) {
     const s = S.s, mine = this.units.filter(u => u.s === s), blds = this.buildings.filter(b => b.s === s);
-    const workers = mine.filter(u => u.type === 'worker' && u.hp > 0), count = t => blds.filter(b => b.type === t && b.hp > 0).length;
-    S.food = mine.reduce((a, u) => a + UNITS[u.type].food, 0) + blds.reduce((a, b) => a + (b.train ? UNITS[b.train].food : 0), 0);
-    S.cap = blds.reduce((a, b) => a + (b.done ? BUILDINGS[b.type].food : 0), 0);
+    const workers = mine.filter(u => u.type === 'worker' && u.hp > 0 && u.state !== 'march'), count = t => blds.filter(b => b.type === t && b.hp > 0).length;
+    const head = this.census(s); S.food = head.food; S.cap = head.cap;
     const siteOpen = blds.some(b => !b.done);
     S.wants = null;
 
@@ -391,22 +452,15 @@ export class Sim {
     const planned = S.s===this.human ? null : S.plan.find(id=>!S.tech.has(id)&&TECH[id].req.every(r=>S.tech.has(r)));
     const reserve = S.wants || (planned ? TECH[planned].cost : S.tech.size<TECH_IDS.length ? {gold:70,wood:35} : {});
     const spare = (c,type) => canPay(S,c) && (type==='worker' || HEROES[type] || this.time<40 || (S.gold-(reserve.gold||0)>=c.gold && S.wood-(reserve.wood||0)>=c.wood));
-    const start = (b, type) => {
-      const u = UNITS[type], k = type !== 'worker' && this.active(s,'h3') ? .85 : 1, c = { gold:u.gold*k,wood:u.wood*k,grain:u.grain,gems:u.gems||0 };
-      if (!b.done || b.type!==u.building || (HEROES[type]&&!this.heroAvailable(s,type))) return false;
-      if (S.food + u.food > S.cap || !spare(c,type)) return false;
-      pay(S,c); S.food += u.food; b.train = type; b.timer = u.time * (k < 1 ? 0.65 : 1);
-      if(HEROES[type]) S.heroRecruitments[type]=(S.heroRecruitments[type]||0)+1;
-      return true;
-    };
+    const start = (b, type) => spare(this.unitCost(s, type), type) && this.recruit(s, b, type); // the AI only decides when; recruit() holds the rules and takes the money
     const n = t => mine.filter(u => u.type === t).length;
     for (const b of blds) if (b.done && !b.train) {
-      if (b.type === 'keep') { if (workers.length < 11) start(b,'worker'); }
+      if (b.type === 'keep') { if (workers.length < WORKFORCE.target) start(b,'worker'); } // workers lost on campaign are replaced at the usual price
       else {
         const hero=Object.keys(HEROES).find(t=>UNITS[t].building===b.type&&this.heroAvailable(s,t));
         if(hero&&start(b,hero)) continue;
         const type=SOLDIERS.find(t=>UNITS[t].building===b.type);
-        if (type && (type!=='caster' || n(type)<5) && (type!=='wizard'||n(type)<5)) start(b,type);
+        if (type && (type!=='caster' || n(type)<4) && (type!=='wizard'||n(type)<4)) start(b,type);
       }
     }
     S.siteOpen = siteOpen;
@@ -738,6 +792,7 @@ export class Sim {
   // ---------- workers ----------
   stepWorker(u, dt) {
     const S = this.sides[u.s];
+    if (u.state === 'march') return this.stepFollower(u, dt);
     if(u.state==='repair') return this.repairBuilding(u,dt);
     if (u.state === 'build') {
       const b = u.site;
