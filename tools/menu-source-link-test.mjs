@@ -1,8 +1,9 @@
 import { launchFixtureBrowser,startServer,devices,pressControl } from './browser-support.mjs';
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync,readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 const {chromium}=createRequire(import.meta.url)('playwright'),server=await startServer('0'),browser=await launchFixtureBrowser(chromium);
+const version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 const src='https://github.com/OR13/strgl',url='http://127.0.0.1:'+server.address().port+'/?seed=7';
 const out=process.env.STRGL_SHOTS;if(out)mkdirSync(out,{recursive:true});
 try{for(const [name,opts] of [['desktop',devices.desktop],['android',devices.android],['short',{viewport:{width:844,height:390},hasTouch:true,isMobile:true}]]){
@@ -11,6 +12,10 @@ try{for(const [name,opts] of [['desktop',devices.desktop],['android',devices.and
  // Exercise the actual navigational target without fetching a third-party site.
  await ctx.route(src,r=>r.fulfill({contentType:'text/html',body:'<title>Source link fixture</title>'}));
  await page.goto(url);await page.waitForFunction(()=>globalThis.__strgl?.sim);
+ assert.equal(await page.title(),'strgl · '+version);
+ const badge=page.locator('#game-version');assert.equal(await badge.textContent(),version);assert.ok(await badge.isVisible());
+ const titleBounds=await page.evaluate(()=>{const h=document.querySelector('#menu-home h1').getBoundingClientRect(),b=document.querySelector('#game-version').getBoundingClientRect();return b.x>=h.x&&b.x+b.width<=h.x+h.width&&b.y>=0&&b.y+b.height<=innerHeight;});
+ assert.ok(titleBounds,'version fits in main menu heading');
  const link=page.getByRole('link',{name:'GitHub source (opens in a new tab)'});
  assert.ok(await link.isVisible());assert.equal(await link.getAttribute('href'),src);assert.equal(await link.getAttribute('target'),'_blank');assert.equal(await link.getAttribute('rel'),'noopener noreferrer');
  assert.equal(await page.locator('#menu-home > :last-child').getAttribute('id'),'watch');

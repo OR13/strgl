@@ -43,7 +43,7 @@
 <div id="title" class="open" inert>
   <div class="card menu-pages" data-page="home">
     <section class="menu-page" id="menu-home" data-page="home" aria-label="Main menu">
-      <h1>strgl</h1>
+      <h1>strgl <span id="game-version"></span></h1>
       <p id="lead">The towns run themselves. Tap your buildings to choose what they learn.</p>
       <div id="sides" role="group" aria-label="Choose faction">
         <button data-side="0" class="good"><b>Good</b><span>Friendships and harmony</span><span class="act" hidden></span></button>
@@ -97,9 +97,17 @@
 <noscript><style>#loading, #title { display: none; }</style>strgl needs JavaScript and WebGL.</noscript>
 <script type="module" id="game-module" src="src/main.js?v=0.2.17"></script>
 <script>
+  // The release cache tag is already checked against package.json. Read it
+  // once before the deferred game module starts, so the title cannot drift.
+  const gameModule = document.getElementById('game-module');
+  const gameVersion = new URL(gameModule.src).searchParams.get('v');
+  if (gameVersion && /^\d+\.\d+\.\d+$/.test(gameVersion)) {
+    document.getElementById('game-version').textContent = gameVersion;
+    document.title = 'strgl · ' + gameVersion;
+  }
   // A network/module failure can happen before main.js has installed its own error handling.
   document.getElementById('load-retry').onclick = () => location.reload();
-  document.getElementById('game-module').addEventListener('error', () => {
+  gameModule.addEventListener('error', () => {
     const screen = document.getElementById('loading');
     if (screen.dataset.stage === 'error') return;
     screen.dataset.stage = 'error';

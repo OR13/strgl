@@ -1,5 +1,6 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
 import { Sim as GameSim, WEAR, PAVE, SOLDIERS, MINING, FOOD_STORE, TOWN_LOTS, DEFEND, WATCH, DUEL_RITUAL, SPEC } from '../src/sim.js';
 class Sim extends GameSim { constructor(opts={}) { super({startingHeroes:false,startingTowers:false,watchDevelopment:false,...opts}); } }
 const Sim0=Sim;
@@ -3035,6 +3036,17 @@ const tests = {
     const at = f => new URL('../' + f, import.meta.url), html = readFileSync(at('index.html'), 'utf8'), v = JSON.parse(readFileSync(at('package.json'), 'utf8')).version;
     const map = JSON.parse(html.match(/<script type="importmap">([^]*?)<\/script>/)[1]).imports;
     assert.ok(html.includes(`href="style.css?v=${v}"`) && html.includes(`src="src/main.js?v=${v}"`));
+    // The main menu and tab title use the exact tagged entry module before
+    // startup, not a second release string. Execute the real inline code
+    // against package and a hypothetical future bump to guard automatic sync.
+    const inline=html.match(/<script>([^]*?)<\/script>/)[1];
+    assert.match(html,/<h1>strgl <span id="game-version"><\/span><\/h1>/);
+    for(const version of [v,'9.8.7']){
+      const label={textContent:''},module={src:'https://example.invalid/src/main.js?v='+version,addEventListener(){}},retry={};
+      const document={title:'strgl',getElementById:id=>({'game-version':label,'game-module':module,'load-retry':retry}[id])};
+      runInNewContext(inline,{document,URL});
+      assert.equal(label.textContent,version);assert.equal(document.title,'strgl · '+version);
+    }
     for (const f of [...readdirSync(at('src')).map(n => 'src/' + n), ...readdirSync(at('vendor')).map(n => 'vendor/' + n)].filter(n => n.endsWith('.js') && n !== 'src/main.js')) assert.equal(map['./' + f], `./${f}?v=${v}`, f);
   },
   'local upgrades: every building type sells one, one level per purchase, only at the town\'s own finished building, at a rising price'() {
