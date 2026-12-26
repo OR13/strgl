@@ -1,11 +1,11 @@
 // Riverbank dressing: rooted rush beds, broken wet outcrops and low silt bars.
 // Every clump follows the seeded river edge and the carved bank beneath it, with
 // clean gaps at lanes and bridges. Purely visual and deterministic on its own stream.
-import { W, H, rng, distToLane, riverX, riverHalf, CAMPS, ISLE } from './map.js';
+import { W, H, rng, distToLane, riverX, bankHalf, standEdge, CAMPS, ISLE } from './map.js';
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const groundY = d => -0.9 * (1 - smooth(-0.7, 0.35, d)); // same dip makeGround() carves
-const bankY = (x, z) => groundY(Math.abs(x - riverX(z)) - riverHalf);
+const bankY = (x, z) => groundY(Math.abs(x - riverX(z)) - bankHalf(z));
 const pick = (r, a) => a[(r() * a.length) | 0];
 const ROCK = [
   { wet: ['#303c39', '#37443f', '#3d4942'], face: ['#4b5750', '#536058', '#46534d'], edge: ['#626c60', '#59645a'], moss: ['#35532d', '#426135', '#4b6838'] },
@@ -27,8 +27,8 @@ export function shore(p, map) {
   const r = rng(map.seed + 4177);
   // Camps and trails use a footprint margin; established road/deck clearance is unchanged.
   const clear = (x, y, pad) => {
-    if (distToLane(x, y) < 3.6) return false;
-    if (Math.abs(y - ISLE.y) < ISLE.len + 1 + pad && Math.abs(x - ISLE.x) < riverHalf + 1.5 + pad) return false; // the duel isle and its stones keep their own shore
+    if (standEdge(x, y) < pad + 0.5 || distToLane(x, y) < 3.6) return false;
+    if (Math.abs(y - ISLE.y) < 0.75 + pad && Math.abs(x - ISLE.x) < bankHalf(y) + 1.5 + pad) return false; // the duel isle and its stones keep their own shore
     for (const c of CAMPS) {
       if (Math.abs(x - c.x) <= 2 + pad && Math.abs(y - c.y) <= 2 + pad) return false;
       const cy = c.y | 0, y0 = Math.min(cy, H >> 1) - 1, y1 = Math.max(cy, H >> 1) + 1;
@@ -46,7 +46,7 @@ export function shore(p, map) {
     const drift = Math.sin(cy * 0.47 + side * 2.4), kind = r();
     const type = kind < 0.36 + drift * 0.1 ? 0 : kind < 0.76 ? 1 : 2;
     const sd = type === 0 ? 0.09 + r() * 0.34 : type === 1 ? 0.1 + r() * 0.3 : 0.07 + r() * 0.43;
-    const x = riverX(cy) + side * (riverHalf + sd) + (r() - 0.5) * 0.14;
+    const x = riverX(cy) + side * (bankHalf(cy) + sd) + (r() - 0.5) * 0.14;
     const z = cy + (r() - 0.5) * 0.42, pad = type === 1 ? 0.5 : 0.38;
     if (!clear(x, z, pad)) continue;
     const base = bankY(x, z), C = ROCK[evil];
@@ -104,7 +104,7 @@ export function shore(p, map) {
       for (let i = 0; i < n; i++) {
         const dz = (i - (n - 1) / 2) * 0.25 + (r() - 0.5) * 0.08;
         const pz = z + dz, psd = Math.max(0.04, sd + (r() - 0.5) * 0.15);
-        const dx = riverX(pz) + side * (riverHalf + psd) - x;
+        const dx = riverX(pz) + side * (bankHalf(pz) + psd) - x;
         const w = 0.2 + r() * 0.18, h = 0.035 + r() * 0.025, d = 0.31 + r() * 0.1;
         lay(dx, dz, w, h, d, mud, 0.022);
         if (i > 0 && i < n - 1 && r() < 0.62) {

@@ -3,7 +3,7 @@ import { BUILDINGS } from './data.js';
 // Each town keeps its own bank's frame (keep, clearing and forecourt measured from its own map edge); between the two
 // lies a wide belt of wild forest, so a march through the middle is a long one. Nothing here assumes a width: the
 // river, bridges, roads and camps are all placed from W, H and MID.
-export const W = 106, H = 37, MID = W / 2;
+export const W = 122, H = 37, MID = W / 2;
 export const OPEN = 0, WATER = 1, TREE = 2, ROCK = 3;
 
 export const idx = (x, y) => y * W + x;
@@ -68,12 +68,17 @@ const top = [mouth, [27, 5.5], [MID - 7, 7.2], [MID, 5.5], [MID + 7, 4.6], [E(27
 const middle = [mouth, [29, H / 2], [MID - 9, H / 2 - 2.3], [MID - 4.5, H / 2], [MID + 4.5, H / 2], [MID + 9, H / 2 + 2.3], [E(29), H / 2], eastMouth];
 export const LANES = [top, middle, spin(top).reverse()];
 export const riverX = y => MID + 3 * Math.sin((y - H / 2) * 0.27);
-export const riverHalf = 1.7;
+export const riverHalf = 3;
 // The duel isle: a rocky islet mid-stream, south of the middle bridge and well off every road, reached from each bank by
 // stepping stones on the same row. Only heroes go there, to fight one another alone (see Sim.duel).
-export const ISLE = { y: H / 2 + 6, len: 2.6, half: 0.95 };
+export const ISLE = { y: H / 2 + 6, len: 3.35, half: 2.65 };
 ISLE.x = riverX(ISLE.y); ISLE.row = Math.floor(ISLE.y);
-export const isleHalf = y => ISLE.half * (1 + 0.18 * Math.sin(y * 2.3)); // an uneven shore, the same every match
+export const isleHalf = y => ISLE.half * Math.sqrt(Math.max(0, 1 - ((y - ISLE.y) / ISLE.len) ** 2)) * (1 + 0.09 * Math.sin(2.3 * y));
+// Matching broad reaches north and south preserve the river's rotational symmetry.
+export const bankHalf = y => riverHalf + 2.35 * Math.max(0, 1 - ((Math.abs(y - H / 2) - 6) / 3.9) ** 2) ** 2;
+const standOffset = 9;
+export const DUEL_STANDS = [-1, 1].map(side => ({ x: ISLE.x + side * standOffset, y: ISLE.y, radius: 3 }));
+export const standEdge = (x, y) => Math.hypot(Math.abs(x - ISLE.x) - standOffset, y - ISLE.y) - DUEL_STANDS[0].radius;
 // Where each road meets the river: the middle of its bridge, found on the road itself rather than assumed.
 export const BRIDGES = LANES.map(L => {
   const f = ([x, y]) => x - riverX(y);
@@ -90,7 +95,7 @@ export const BRIDGES = LANES.map(L => {
 const SLOTS = { keep: 1, barracks: 1, stable: 1, temple: 1, pikehall: 1, range: 1, academy: 1, mill: 1, forge: 1, armory: 1, guild: 1, tavern: 1, lodge: 1, musichall: 1, bakery: 1, orchard: 1, market: 1, fishery: 1, farm: 8, tower: 6 };
 export const PLOTS = Object.fromEntries(Object.entries(SLOTS).map(([t, n]) => [t, Array.from({ length: n }, (_, i) => i)]));
 // Neutral camps stand inland of the river on each bank; Evil's are Good's turned half a circle.
-export const CAMPS = [{ x: MID - 10.5, y: 11.5, type: 'bandit' }, { x: MID - 10.5, y: 24.5, type: 'troll' }];
+export const CAMPS = [{ x: MID - 19.5, y: 11.5, type: 'bandit' }, { x: MID - 19.5, y: 24.5, type: 'troll' }];
 CAMPS.push(...CAMPS.map(c => ({ x: W - c.x, y: H - c.y, type: c.type })));
 
 export function distToLane(x, y) {
@@ -347,16 +352,17 @@ export function makeMap(seed) {
     const i = idx(x, y), j = idx(W - 1 - x, H - 1 - y), cx = x + 0.5, cy = y + 0.5, d = distToLane(cx, cy);
     const [kx, ky] = j < i ? [W - cx, H - cy] : [cx, cy]; dice[i] = j < i ? dice[j] : r(); // the forest's dice, shared by both banks
     lane[i] = d;
-    if (Math.abs(cx - riverX(cy)) < riverHalf) {
+    if (Math.abs(cx - riverX(cy)) < bankHalf(cy)) {
       if (Math.abs(cy - ISLE.y) < ISLE.len && Math.abs(cx - riverX(cy)) < isleHalf(cy)) { isle[i] = 1; continue; } // the islet's ground
       if (y === ISLE.row && d > 2.5) { isle[i] = 2; continue; } // a stepping stone
       if (d < 1.5) bridge[i] = 1; else cells[i] = WATER;
       continue;
     }
+    if (standEdge(cx, cy) < 0.65 || (y === ISLE.row && Math.abs(cx - ISLE.x) < standOffset)) continue;
     if (groves.has(i)) { cells[i] = TREE; continue; }
     if (d < 2.1 || towns[0](cx, cy) || towns[1](W - cx, H - cy)) continue;
-    if (Math.abs(cx - riverX(cy)) < riverHalf + 0.9) continue;
-    if (cy > H / 2 && cy < ISLE.y + 1.5 && Math.abs(cx - riverX(cy)) < riverHalf + 2) continue; // a wider riverside path from the middle road down to the isle's stones, on both banks
+    if (Math.abs(cx - riverX(cy)) < bankHalf(cy) + 1.8) continue;
+    if (cy > H / 2 && cy < ISLE.y + 1.5 && Math.abs(cx - riverX(cy)) < bankHalf(cy) + 2) continue; // a wider riverside path from the middle road down to the isle's stones, on both banks
     const glade = Math.sin(kx * 0.55 + seed) + Math.cos(ky * 0.6 - seed * 2) > 1.35;
     if (dice[i] < (glade ? 0.12 : 0.9)) cells[i] = TREE;
   }

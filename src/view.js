@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
 import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawMountain, drawTree, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
-import { W, H, MID, TREE, idx, rng, distToLane, riverX, riverHalf, BRIDGES, COURT, PIT, courtCells } from './map.js';
+import { W, H, MID, TREE, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, COURT, PIT, courtCells } from './map.js';
 import { GOOD, EVIL, RULES } from './data.js';
 import { dress } from './dress.js';
 import { shore } from './shore.js';
@@ -49,6 +49,25 @@ export const FIXED_CAP = 18000; // instances per fixed batch (trees, bridges, gr
 export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : 2.4; // drawn height of each building, for picking and markers
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
+// Two ribbons follow the banks and divide at the island. Distances travel with
+// their vertices so the animated foam follows the inside and outside bends.
+function riverSurface() {
+  const positions = [], edges = [], indices = [];
+  for (const side of [-1, 1]) {
+    for (let row = 0; row <= (H + PAD * 2) * 8; row++) {
+      const y = row / 8 - PAD, x = riverX(y), inner = isleHalf(y), outer = bankHalf(y);
+      const i = positions.length / 3;
+      for (const offset of [inner, outer]) positions.push(x + side * offset, -0.3, y);
+      edges.push(inner > 0 ? 0 : outer, outer - inner, outer - inner, 0);
+      if (row) indices.push(i - 2, i, i - 1, i - 1, i, i + 1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('aEdge', new THREE.Float32BufferAttribute(edges, 2));
+  geo.setIndex(indices);
+  return geo;
+}
 const blightAt = (x, y) => smooth(-2.5, 3.5, x - riverX(y));
 const DUSK = new THREE.Color(1, 0.5, 0.25), COOL_SUN = new THREE.Color('#9db4d8'), COOL_HEMI = new THREE.Color('#8da6d1'), FLASH_TINT = new THREE.Color(0.76, 0.86, 1), STORM_WATER = new THREE.Color(0.62, 0.7, 0.8);
 // One static quad for every rain streak or splash, x across and y along; each instance places itself in the shader.
@@ -117,7 +136,7 @@ export class View {
     this.riverTex = new THREE.DataTexture(new Uint8Array(64 * 4), 64, 1); this.riverTex.magFilter = this.riverTex.minFilter = THREE.NearestFilter;
     this.splashU = { uLook: v2(), uBox: v2(), uRiverX: v2(), uRiverZ: f(new THREE.Vector2(-PAD, H + PAD * 2)), uClock: f(0), uSeedPhase: f(0), uRain: f(0), uSwell: f(0),
       uHalf: f(riverHalf), uPitch: f(Math.sin(PITCH)), uTexel: f(0.07), uRiver: f(this.riverTex), uColGround: f(new THREE.Color('#9fb4d4')), uColWater: f(new THREE.Color('#aadcf8')), uAlpha: f(0) };
-    this.splash = weatherMesh(quadPool(-0.5, WX.CAPS.splash[0], [['aSeed', 4]]), this.splashU, WX.SPLASH_VERT, WX.SPLASH_FRAG);
+    this.splash = weatherMesh(quadPool(-0.5, WX.CAPS.splash[0], [['aSeed', 4]]), this.splashU, WX.SPLASH_VERT.replace('step(d, uHalf - 0.2)', 'step(d, rv.b * 8. - .2) * step(rv.a * 8., d)').replace('step(uHalf + 0.55, d)', 'max(step(rv.b * 8. + .55, d), step(d + .2, rv.a * 8.))'), WX.SPLASH_FRAG);
     this.scene.add(this.rain, this.splash);
     const lit = this.fixed.box.m.material; // shared by every fixed batch that is lit: trees and bridges only
     lit.onBeforeCompile = s => {
@@ -131,7 +150,13 @@ export class View {
     this.sim = sim; this.bits = []; this.flashes = []; this.heat = []; this.sway = []; this.fx = [];
     if (this.ground) { this.scene.remove(this.ground, this.water); this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose(); }
     this.weather = new WX.Weather(rng(sim.map.seed + WX.WEATHER_SEED)); this.weather.mix = this.weatherOpts.enabled ? 1 : 0;
-    const T = WX.riverTable(riverX, -PAD, H + PAD * 2); this.riverTex.image.data.set(T.data); this.riverTex.needsUpdate = true; this.splashU.uRiverX.value.set(T.min, T.range);
+    const T = WX.riverTable(riverX, -PAD, H + PAD * 2);
+    for (let i = 0; i < T.n; i++) {
+      const y = -PAD + (i + 0.5) / T.n * (H + PAD * 2);
+      T.data[i * 4 + 2] = Math.round(bankHalf(y) / 8 * 255);
+      T.data[i * 4 + 3] = Math.round(isleHalf(y) / 8 * 255);
+    }
+    this.riverTex.image.data.set(T.data); this.riverTex.needsUpdate = true; this.splashU.uRiverX.value.set(T.min, T.range);
     this.splashU.uSeedPhase.value = this.weather.seedPhase;
     this.makeGround(); this.plant();
   }
@@ -184,10 +209,10 @@ export class View {
     this.streetTex.needsUpdate = true;
     for (const court of courts) for (const cell of courtCells(court)) pavement[cell] = 1;
     for (let j = 0; j < gh; j++) {
-      const y = j / K - PAD + 0.5 / K, rowRiverX = riverX(y), cb = Math.min(GH - 1, (j / K) | 0) * GW;
+      const y = j / K - PAD + 0.5 / K, rowRiverX = riverX(y), outerBank = bankHalf(y), innerBank = isleHalf(y), cb = Math.min(GH - 1, (j / K) | 0) * GW;
       for (let i = 0; i < gw; i++) {
         const x = i / K - PAD + 0.5 / K, q = r(), wob = baseNoise(i, j) * 0.18 + (q - 0.5) * 0.16;
-        const evil = smooth(-2.5, 3.5, x - rowRiverX) + (q - 0.5) * 0.3 > 0.5, lane = (coarse[cb + Math.min(GW - 1, (i / K) | 0)] > 2.6 ? 3 : distToLane(x, y)) + wob, shore = Math.abs(x - rowRiverX) - riverHalf + wob * 0.6;
+        const evil = smooth(-2.5, 3.5, x - rowRiverX) + (q - 0.5) * 0.3 > 0.5, lane = (coarse[cb + Math.min(GW - 1, (i / K) | 0)] > 2.6 ? 3 : distToLane(x, y)) + wob, shore = Math.max(Math.abs(x - rowRiverX) - outerBank, innerBank > 0 ? innerBank - Math.abs(x - rowRiverX) : -Infinity) + wob * 0.6;
         // Broad, interlocking habitats sit under the fine pixel grain: lush moss and dry meadow on
         // Good's side, peat and powdery dead soil on Evil's. One seeded sample per texel keeps this stable.
         const broadNoise = broad(i, j), detail = fine(i, j), habitat = broadNoise + detail * 0.32;
@@ -204,6 +229,9 @@ export class View {
         }
         // Packed earth, broken shoulders and interrupted wheel ruts share the same granular treatment.
         // Evil's verges are charred and dark, never the pale gravel used on Good's bank.
+        if (Math.abs(x - rowRiverX) < innerBank) c = mix(pick(gravel, k), pick(moss, k), 0.44 + 0.24 * broadNoise);
+        const yard = standEdge(x, y) + broadNoise * 0.33;
+        if (yard < 0.55) c = mix(c, pick(evil ? clay : dirt, k), 0.85 * (1 - smooth(-0.35, 0.55, yard)));
         let road = 0;
         if (lane < 1.58) {
           const sh = shoulders(i, j), ragged = lane + sh * 0.075 + detail * 0.025;
@@ -250,8 +278,8 @@ export class View {
     const geo = new THREE.PlaneGeometry(W + PAD * 2, H + PAD * 2, (W + PAD * 2) * 2, (H + PAD * 2) * 2); geo.rotateX(-Math.PI / 2); geo.translate(W / 2, 0, H / 2);
     const P = geo.attributes.position, shore = new Float32Array(P.count);
     for (let i = 0; i < P.count; i++) {
-      const x = P.getX(i), z = P.getZ(i), d = Math.abs(x - riverX(z)) - riverHalf; shore[i] = d;
-      P.setY(i, -0.9 * (1 - smooth(-0.7, 0.35, d)) + (d > 1.5 && distToLane(x, z) > 3 ? n(x, z) * 0.05 : 0));
+      const x = P.getX(i), z = P.getZ(i), offset = Math.abs(x - riverX(z)), inner = isleHalf(z), d = Math.max(offset - bankHalf(z), inner > 0 ? inner - offset : -Infinity); shore[i] = d;
+      P.setY(i, 0.14 * smooth(0, 0.5, inner - offset) - 0.9 * (1 - smooth(-0.7, 0.35, d)) + (d > 1.5 && distToLane(x, z) > 3 ? n(x, z) * 0.05 : 0));
     }
     geo.computeVertexNormals(); geo.setAttribute('aShore', new THREE.BufferAttribute(shore, 1));
     // Worn ground: the sim's wear grid as a small texture, blended into the terrain in the shader. Grass is trodden
@@ -342,9 +370,9 @@ export class View {
     };
     this.ground = new THREE.Mesh(geo, mat); this.ground.receiveShadow = true;
     this.waterU ||= { sun: { value: new THREE.Color() }, flow: { value: 0 }, rain: { value: 0 }, flash: { value: 0 }, wind: { value: new THREE.Vector2() } };
-    this.water ||= new THREE.Mesh(new THREE.PlaneGeometry(14, H + PAD * 2).rotateX(-Math.PI / 2).translate(W / 2, -0.3, H / 2), new THREE.ShaderMaterial({
-      uniforms: this.waterU, vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: WX.WATER_FRAG }));
+    this.water ||= new THREE.Mesh(riverSurface(), new THREE.ShaderMaterial({
+      side: THREE.DoubleSide, uniforms: this.waterU, vertexShader: 'attribute vec2 aEdge; varying vec2 edge; varying vec3 p; void main(){ edge = aEdge; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: 'varying vec2 edge;\n' + WX.WATER_FRAG.replace('gl_FragColor =', 'c = mix(c, vec3(.58,.78,.74), (1. - smoothstep(.12,.54,min(edge.x,edge.y))) * smoothstep(-.5,1.,a)); gl_FragColor =') }));
     this.scene.add(this.ground, this.water);
   }
   // Trees and bridges only change when lumber is felled.
@@ -355,24 +383,24 @@ export class View {
     for (const [x, y] of BRIDGES) {
       p.at(x, 0, y);
       // Separate boards and flush grain strips keep the walking surface exactly at its old 0.14 height.
-      for (let i = -11; i <= 11; i++) {
+      for (let i = -18; i <= 18; i++) {
         const w = 0.241, edge = 0.018 + r() * 0.008, d = 2.9, dz = 0; // contiguous deck, weathered seams without see-through gaps
         p.box(i * 0.24 - edge / 2, 0.08, dz, w - edge, 0.12, d, oak[(r() * oak.length) | 0]);
         p.box(i * 0.24 + (w - edge) / 2, 0.08, dz, edge, 0.12, d, wear[(r() * wear.length) | 0]);
       }
       for (const s of [-1, 1]) {
-        p.box(0, -0.035, s * 1.08, 5.42, 0.17, 0.2, '#483128'); // longitudinal bearer
-        p.box(0, 0.57, s * 1.42, 5.42, 0.16, 0.16, '#70492f');
-        p.box(0, 0.31, s * 1.42, 5.3, 0.12, 0.13, '#7b5334');
+        p.box(0, -0.035, s * 1.08, 8.76, 0.17, 0.2, '#483128'); // longitudinal bearer
+        p.box(0, 0.57, s * 1.42, 8.76, 0.16, 0.16, '#70492f');
+        p.box(0, 0.31, s * 1.42, 8.6, 0.12, 0.13, '#7b5334');
         p.box(-1.25, -0.15, s * 1.2, 0.18, 0.48, 0.18, '#352a25').box(1.25, -0.15, s * 1.2, 0.18, 0.48, 0.18, '#352a25');
         for (let i = -2; i <= 2; i++) {
-          p.box(i * 1.25, 0.21, s * 1.42, 0.22, 1.08, 0.22, '#53382a');
-          p.box(i * 1.25, 0.77, s * 1.42, 0.27, 0.08, 0.26, '#8a5d38');
-          p.box(i * 1.25, 0.57, s * 1.539, 0.065, 0.065, 0.022, '#3a3030');
+          p.box(i * 2.08, 0.21, s * 1.42, 0.22, 1.08, 0.22, '#53382a');
+          p.box(i * 2.08, 0.77, s * 1.42, 0.27, 0.08, 0.26, '#8a5d38');
+          p.box(i * 2.08, 0.57, s * 1.539, 0.065, 0.065, 0.022, '#3a3030');
         }
         for (const e of [-1, 1]) {
-          p.box(e * 2.5, -0.02, s * 1.42, 0.42, 0.18, 0.26, '#625450');
-          p.box(e * 2.5, 0.075, s * 1.42, 0.3, 0.07, 0.22, '#85756c');
+          p.box(e * 4.16, -0.02, s * 1.42, 0.42, 0.18, 0.26, '#625450');
+          p.box(e * 4.16, 0.075, s * 1.42, 0.3, 0.07, 0.22, '#85756c');
         }
       }
     }
@@ -386,18 +414,32 @@ export class View {
         for (const s of [-1, 1]) { const dz = (r() - 0.5) * 0.18, w = 0.36 + r() * 0.08; p.box(s * 0.24, -0.4, dz, w + 0.06, 0.92, w + 0.1, '#4c4843').box(s * 0.24, 0.1, dz, w, 0.08, w + 0.04, rock[(r() * 4) | 0]); }
         continue;
       }
-      p.box(0, -0.39, 0, 1.02, 1.02, 1.02, rock[(r() * 4) | 0]); // the rock body, from the river bed to 0.12
-      p.box((r() - 0.5) * 0.1, 0.13, (r() - 0.5) * 0.1, 0.72 + r() * 0.28, 0.02, 0.72 + r() * 0.28, mossy[(r() * 4) | 0]); // moss, to 0.14
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const j = idx(x + dx, y + dz); if (isle[j] || this.sim.map.cells[j] !== 1) continue; // only where open water lies beside
         for (let k = 0; k < 2; k++) {
-          const t = (k - 0.5) * 0.5 + (r() - 0.5) * 0.2, h = 0.22 + r() * 0.22, w = 0.24 + r() * 0.2, bx = dx * 0.5 + (dz ? t : 0), bz = dz * 0.5 + (dx ? t : 0);
+          const t = (k - 0.5) * 0.5 + (r() - 0.5) * 0.2, h = 0.28 + r() * 0.57, w = 0.24 + r() * 0.2, bx = dx * 0.5 + (dz ? t : 0), bz = dz * 0.5 + (dx ? t : 0);
           p.box(bx, -0.3 + h / 2, bz, w, 0.6 + h, w * (0.8 + r() * 0.4), rock[(r() * 4) | 0]);
-          if (r() < 0.5) p.box(bx, h, bz, w * 0.7, 0.04, w * 0.6, mossy[(r() * 4) | 0]);
+          if (k === 0 && y !== ISLE.row && r() < 0.48) for (const stem of [-1, 0, 1]) p.box(bx + dx * 0.28 + stem * 0.07, 0.03, bz + dz * 0.28, 0.055, 0.65 + r() * 0.28, 0.055, '#748547', 0, 0, stem * 0.15);
+          if (r() < 0.8) p.box(bx, h, bz, w * 0.7, 0.04, w * 0.6, mossy[(r() * 4) | 0]);
         }
       }
     }
-    dress(p, this.sim.map, this.sim);
+    // A low arc of capped stakes marks the back rank, leaving its entries open.
+    for (const [side, yard] of DUEL_STANDS.entries()) {
+      for (const angle of [-0.86, -0.42, 0, 0.42, 0.86]) {
+        const radius = yard.radius + 0.24;
+        p.at(yard.x + (side ? 1 : -1) * radius * Math.cos(angle), 0, yard.y + radius * Math.sin(angle));
+        p.box(0, 0.23, 0, 0.17, 0.46, 0.17, side ? '#514044' : '#796048');
+        p.box(0, 0.46, 0, 0.20, 0.07, 0.20, side ? '#96665c' : '#a6aa80');
+      }
+    }
+    // Reserve the packed yards and their entrances from grass, deadfall and rock scatter.
+    const map = this.sim.map;
+    const reserved = new Uint8Array(this.sim.plotMask());
+    for (let i = 0; i < reserved.length; i++) {
+      if (standEdge(i % W + 0.5, Math.floor(i / W) + 0.5) < 0.8 || map.isle[i]) reserved[i] = 1;
+    }
+    dress(p, map, { plotMask: () => reserved });
     for (const m of this.sim.layout.mountains ?? []) drawMountain(p, m.x - 1, m.y - 1, m.height, m.seed, m.x >= MID ? 1 : 0);
     shore(p, this.sim.map);
     // Each forecourt is marked out: banner poles at its mouth and by the gate, low stones along its edges.

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim, WEAR, PAVE, SOLDIERS, MINING } from '../src/sim.js';
 const Sim0 = Sim;
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, LABELS, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
-import { W, H, MID, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane, ISLE, isleHalf } from '../src/map.js';
+import { W, H, MID, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, isleHalf } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
 import { SOCIAL } from '../src/social.js';
@@ -74,7 +74,7 @@ const tests = {
       const f = g.fieldTo(g.sides[0].keep);
       for (let i = 0; i < c.length; i++) {
         const j = c.length - 1 - i, cx = i % W + 0.5, cy = Math.floor(i / W) + 0.5;
-        const offset = Math.abs(cx - riverX(cy)), inRiver = offset < riverHalf;
+        const offset = Math.abs(cx - riverX(cy)), inRiver = offset < bankHalf(cy);
         const ground = inRiver && Math.abs(cy - ISLE.y) < ISLE.len && offset < isleHalf(cy);
         const stone = inRiver && Math.floor(cy) === ISLE.row && !ground;
         assert.equal(g.map.isle[i], ground ? 1 : stone ? 2 : 0, 'exact island and stone footprint');
@@ -83,7 +83,7 @@ const tests = {
           assert.equal(c[i], OPEN);
           assert.equal(c[j], WATER, 'opposite the island the river is unbroken');
           assert.ok(f[i] < 1e9, 'island reachable from town');
-          if (stone) {
+          if (stone && !g.map.isle[i + Math.sign(cx - riverX(cy))]) {
             const bank = i + Math.sign(cx - riverX(cy));
             assert.ok(!g.map.isle[bank] && c[bank] === OPEN && f[bank] < 1e9, 'stone meets reachable bank');
           }
@@ -366,7 +366,7 @@ const tests = {
     const poly=L=>L.slice(1).reduce((a,p,i)=>a+Math.hypot(p[0]-L[i][0],p[1]-L[i][1]),0),spin=L=>L.map(([x,y])=>[W-x,H-y]).reverse(),same=(A,B)=>A.length===B.length&&A.every((p,i)=>Math.abs(p[0]-B[i][0])<1e-9&&Math.abs(p[1]-B[i][1])<1e-9);
     assert.ok(same(LANES[2],spin(LANES[0]))&&same(LANES[1],spin(LANES[1])),'the roads must turn onto each other');
     const len=LANES.map(poly);assert.ok(len[0]>=74&&len[2]>=74&&len[1]>=64,'roads should be 20 cells longer: '+len.map(v=>v.toFixed(1)));
-    for(const c of CAMPS){assert.ok(CAMPS.some(o=>o.type===c.type&&o.x===W-c.x&&o.y===H-c.y),'camps mirror');assert.ok(Math.abs(c.x-MID)>=8&&Math.abs(c.x-MID)<=12&&distToLane(c.x,c.y)>2,'camp clearing between the river roads');}
+    for(const c of CAMPS){assert.ok(CAMPS.some(o=>o.type===c.type&&o.x===W-c.x&&o.y===H-c.y),'camps mirror');assert.ok(Math.abs(c.x-MID)>=8&&Math.abs(c.x-MID)<W/2-TOWN.edge-5&&distToLane(c.x,c.y)>2,'camp clearing between the river roads');}
     const g=new Sim({seed:1});
     BRIDGES.forEach(([x,y],k)=>{assert.ok(Math.abs(x-riverX(y))<1e-6&&distToLane(x,y)<.05,'bridge '+k+' off its road');assert.equal(g.map.bridge[idx(x|0,y|0)],1,'bridge '+k+' stands on no bridge cell');});
     assert.ok(Math.abs(BRIDGES[1][0]-MID)<1e-9&&BRIDGES[1][1]===H/2,'the middle bridge stands at the centre');
@@ -377,7 +377,9 @@ const tests = {
       const b=g.place(s,'barracks',0,true),u=g.spawn(s,'melee',b),d=g.door(b);g.units=[u];
       Object.assign(u,{x:d.x,y:d.y,px:d.x,py:d.y,state:'march',lane,step:0,hp:1e6,max:1e6});
       const K=g.sides[1-s].keep;let walked=0,t=0,fast=0; // until it reaches the keep or the first enemy building it turns on
-      for(;t<120&&!(u.target&&u.target.s===1-s)&&Math.hypot(u.x-g.cx(K),u.y-g.cy(K))>=3.5;t+=RULES.tick){g.step();g.events.length=0;const st=Math.hypot(u.x-u.px,u.y-u.py);walked+=st;fast=Math.max(fast,st);}
+      for(;t<120&&!(u.target&&u.target.s===1-s)&&Math.hypot(u.x-g.cx(K),u.y-g.cy(K))>=3.5;t+=RULES.tick){g.step();g.events.length=0;const st=Math.hypot(u.x-u.px,u.y-u.py);walked+=st;fast=Math.max(fast,st);
+        assert.equal(g.map.isle[idx(u.x | 0, u.y | 0)], 0, 'ordinary lane march bypasses the arena and stones');
+      }
       assert.ok(t<120,`seed ${seed} lane ${lane} side ${s}: the march never arrived`);assert.ok(fast<UNITS.melee.speed*RULES.tick*1.6,'no teleport: '+fast);
       out.push({seed,lane,s,walked});
     }
@@ -656,6 +658,15 @@ const tests = {
       if(previous===undefined)delete globalThis.document;
       else globalThis.document=previous;
     }
+    const water = view.water.geometry.attributes.position;
+    const innerEdges = [];
+    for (let i = 0; i < water.count; i += 2) {
+      const y = water.getZ(i), x = riverX(y);
+      assert.ok(Math.abs(Math.abs(water.getX(i) - x) - isleHalf(y)) < 1e-4);
+      assert.ok(Math.abs(Math.abs(water.getX(i+1) - x) - bankHalf(y)) < 1e-4);
+      if (y === ISLE.y) innerEdges.push(water.getX(i));
+    }
+    assert.ok(innerEdges[0] < ISLE.x - 2 && innerEdges[1] > ISLE.x + 2, 'water ribbons pass either side of the fighting floor');
     const scale=(raster.width-raster.height)/(W-H),pad=(raster.width/scale-W)/2;
     let shades=new Set();
     for(let j=0;j<raster.height;j++)for(let i=0;i<raster.width;i++){
@@ -1514,7 +1525,7 @@ const tests = {
     for(let i=0;i<240*20;i++){
       const had=new Set(w.ripples),were=w.fish.map(f=>!!f.jump);g.step();g.events.length=0;
       w.fish.forEach((f,k)=>{
-        const cell=idx(f.x|0,f.y|0);assert.ok(Math.abs(f.x-riverX(f.y))<riverHalf&&f.y>0&&f.y<H,'a fish left the river');
+        const cell=idx(f.x|0,f.y|0);assert.ok(Math.abs(f.x-riverX(f.y))<bankHalf(f.y)&&f.y>0&&f.y<H,'a fish left the river');
         assert.ok(c[cell]===WATER||g.map.bridge[cell],'a fish is on land');assert.ok(Math.hypot(f.x-f.px,f.y-f.py)<.14,'a fish jumped position');assert.ok(Math.abs(f.alt-f.palt)<.2||!f.jump===were[k]);
         if(f.jump){assert.equal(c[cell],WATER,'a fish leapt through a bridge');assert.ok(f.alt>=0&&f.alt<1);if(!were[k]){leaps++;assert.ok(w.ripples.some(r=>r.age<.06&&Math.hypot(r.x-f.px,r.y-f.py)<.2),'no ring where it left the water');}}
         else{assert.equal(f.alt,-1);if(g.map.bridge[cell])under++;if(were[k])assert.ok(w.ripples.some(r=>r.age<.06&&Math.hypot(r.x-f.x,r.y-f.y)<.01),'no ring where it landed');}
@@ -2397,7 +2408,7 @@ const tests = {
         assert.ok(x >= 0 && z >= 0 && x < W && z < H, 'shore prop inside the map');
         assert.ok(y >= -0.45 && y <= 0.01, 'shore prop hugs the bank, never floats or sinks');
         assert.ok(distToLane(x, z) >= 3.59, 'shore props stay clear of lanes and bridge decks');
-        assert.ok(Math.abs(x - riverX(z)) - riverHalf >= -0.25, 'shore props never reach deep water');
+        assert.ok(Math.abs(x - riverX(z)) - bankHalf(z) >= -0.25, 'shore props never reach deep water');
       }
     }
   },
@@ -2770,12 +2781,43 @@ const tests = {
       for (let i = 0; i < W * H; i++) if (M.isle[i]) {
         const x = i % W, y = (i / W) | 0, cx = x + 0.5, cy = y + 0.5;
         assert.equal(M.cells[i], OPEN, 'isle cells are walkable'); assert.ok(!M.bridge[i], 'isle cells are no bridge');
-        assert.ok(Math.abs(cx - riverX(cy)) < riverHalf, 'the isle stands in the river'); assert.ok(distToLane(cx, cy) > 2.5, 'no road crosses the isle');
+        assert.ok(Math.abs(cx - riverX(cy)) < bankHalf(cy), 'the isle stands in the river'); assert.ok(distToLane(cx, cy) > 2.5, 'no road crosses the isle');
         assert.equal(R[i], g.mainRegion, 'the isle is reached from the battlefield, seed ' + seed);
         if (M.isle[i] === 1) ground++; else stones[cx < ISLE.x ? 0 : 1]++;
       }
-      assert.ok(ground >= 6, 'an islet big enough for two heroes: ' + ground); assert.equal(stones[0], stones[1], 'as many stones from each bank'); assert.ok(stones[0] >= 1);
+      assert.ok(ground >= 24, 'an islet big enough for two heroes: ' + ground); assert.equal(stones[0], stones[1], 'as many stones from each bank'); assert.ok(stones[0] >= 1);
       for (const s of [0, 1]) assert.equal(M.isle[idx((ISLE.x + (s ? 0.45 : -0.45)) | 0, ISLE.y | 0)], 1, 'both waiting spots are islet ground');
+    }
+  },
+  'duel stands hold several ranks reachable from each town on its own bank'() {
+    for (const seed of [1, 2, 3, 11, 27, 81, 144]) {
+      const g = new Sim({ seed }), m = g.map;
+      for (const [side, stand] of DUEL_STANDS.entries()) {
+        const door = g.door(g.sides[side].keep), start = idx(door.x | 0, door.y | 0);
+        const reachable = new Set([start]);
+        for (const cell of reachable) {
+          const x = cell % W, y = Math.floor(cell / W);
+          for (const [nx, ny] of [[x-1,y], [x+1,y], [x,y-1], [x,y+1]]) {
+            const j = idx(nx, ny);
+            if (inside(nx, ny) && !m.isle[j] && !m.bridge[j] && g.open(nx, ny)) reachable.add(j);
+          }
+        }
+        let capacity = 0;
+        for (let i = 0; i < W * H; i++) {
+          if (Math.hypot(i % W + 0.5 - stand.x, Math.floor(i / W) + 0.5 - stand.y) > stand.radius) continue;
+          capacity++;
+          assert.ok(reachable.has(i) && m.lane[i] > 1.5, 'every rank stands on reachable ground off the road');
+        }
+        assert.equal(capacity, 26);
+        for (const camp of CAMPS) assert.ok(Math.hypot(camp.x - stand.x, camp.y - stand.y) > stand.radius + 3);
+        assert.ok(!reachable.has(idx(DUEL_STANDS[1-side].x | 0, stand.y | 0)), 'no fourth dry crossing');
+        for (let y = ISLE.row - 3; y <= ISLE.row + 3; y++) {
+          if (y === ISLE.row) continue;
+          const cy = y + 0.5, direction = side ? 1 : -1;
+          const midChannel = riverX(cy) + direction * (bankHalf(cy) + isleHalf(cy)) / 2;
+          assert.equal(m.cells[idx(Math.floor(midChannel), y)], WATER, 'open channel beside the arena');
+        }
+      }
     }
   },
   'duel isle: a hero with no camp walks there unaided, waits, and the truce spares buildings until challenged'() {
