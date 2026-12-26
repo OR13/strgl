@@ -65,7 +65,7 @@ async function suite(name, opts) {
     await page.goto(url); await page.waitForFunction(() => globalThis.__strgl?.sim); await page.evaluate(HELPERS);
 
     await step('4x chosen before Just watch stays 4x in real sim ticks', async () => {
-      await press('#settings [data-speed="4"]'); await press('#watch');
+      await press('.watch-speed [data-speed="4"]'); await press('#watch');
       await page.waitForFunction(() => !__strgl.paused && __strgl.sim.time > 0.5);
       assert.equal(await page.evaluate(() => __strgl.speed), 4);
       await page.evaluate(() => __cs.hook());
@@ -85,7 +85,9 @@ async function suite(name, opts) {
       const P = await perms(); assert.deepEqual(P, { radial: ['Your town', 'Enemy town · view only'], powers: true });
       const ai = await aiResearch(); assert.equal(ai[0], 0, 'AI chose research for the player'); assert.ok(ai[1] > 0);
       out.good = { perms: P, aiTech: ai, theme: await page.evaluate(() => __strgl.audio.want), camGoalX: await page.evaluate(() => __strgl.view.goal.x) };
-      assert.equal(out.good.theme, 0); assert.ok(out.good.camGoalX < 40, 'camera frames Good');
+      assert.equal(out.good.theme, 0);
+      const framing=await page.evaluate(()=>{const {sim,view}=__strgl,k=sim.sides[0].keep,p=view.screen(k.x+k.w/2,1.6,k.y+k.h/2);return {p,goal:view.goal.x,own:k.x+k.w/2,reach:view.zoom*view.lw/view.lh/2,viewport:[innerWidth,innerHeight]};});
+      assert.ok(Math.abs(framing.goal-framing.own)<=framing.reach&&framing.p[0]>0&&framing.p[0]<framing.viewport[0]&&framing.p[1]>0&&framing.p[1]<framing.viewport[1],'camera frames Good keep: '+JSON.stringify(framing));
       await menu(); assert.deepEqual(await guideMode(0), ['own', 'Your town · battle paused · read only']); assert.equal((await guideMode(1))[0], 'readonly');
       const L = await labels(page); assert.deepEqual([L.good, L.evil, L.watch], ['You control Good · Resume', 'Switch to Evil', 'Watch both']);
     });
@@ -115,10 +117,10 @@ async function suite(name, opts) {
       await page.waitForFunction(() => __strgl.sim !== __cs.ref && !__strgl.paused);
       assert.deepEqual(await page.evaluate(() => [__strgl.speed, __strgl.me, __strgl.sim.human, __strgl.sim.map.seed !== 7, __strgl.sim.time < 2]), [4, -1, -1, true, true]);
       await page.reload(); await page.waitForFunction(() => globalThis.__strgl?.sim); await page.evaluate(HELPERS);
-      await press('#settings [data-speed="2"]'); await press('#sides [data-side="0"]'); await page.waitForFunction(() => !__strgl.paused);
+      await press('.watch-speed [data-speed="2"]'); await press('#sides [data-side="0"]'); await page.waitForFunction(() => !__strgl.paused);
       assert.deepEqual(await page.evaluate(() => [__strgl.speed, __strgl.me]), [2, 0], 'a side picked before the battle starts it at the selected speed');
       await page.reload(); await page.waitForFunction(() => globalThis.__strgl?.sim);
-      await press('#settings [data-speed="0"]'); await press('#watch'); await page.waitForFunction(() => !__strgl.paused);
+      await press('.watch-speed [data-speed="0"]'); await press('#watch'); await page.waitForFunction(() => !__strgl.paused);
       const t = await page.evaluate(() => __strgl.sim.time); await sleep(500);
       assert.deepEqual(await page.evaluate(() => [__strgl.speed, __strgl.sim.time]), [0, t], 'a deliberate Pause before Just watch starts paused');
     });
