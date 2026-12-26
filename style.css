@@ -203,9 +203,9 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 
 @media (min-width: 1100px) and (min-height: 760px) { #top { --orb-w: 136px; } }
 @media (max-width: 760px) {
-  #top { --pad-t: max(5px, env(safe-area-inset-top)); --gap: 5px; --orb-w: 68px; --tile: 19px; --tg: 1px; --tp: 3px; --cols: 4; --u: 1.5px; padding-left: max(5px, env(safe-area-inset-left)); padding-right: max(5px, env(safe-area-inset-right)); }
+  #top { --pad-t: max(5px, env(safe-area-inset-top)); --gap: 5px; --orb-w: 68px; --tile: 17px; --tg: 1px; --tp: 2px; --cols: 4; --u: 1.5px; padding-left: max(5px, env(safe-area-inset-left)); padding-right: max(5px, env(safe-area-inset-right)); }
   .keep { gap: 3px; }
-  .ups { --sock: var(--sock-sm); } .ups canvas { width: 18px; height: 18px; }
+  .ups { --sock: var(--sock-sm); } .ups canvas { width: 16px; height: 16px; }
   #rp-res { padding: 0 9px 6px; }
   #clock b { font-size: 24px; }
   #log { font-size: 19px; }
