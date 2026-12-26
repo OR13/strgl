@@ -84,7 +84,7 @@ export const GOD_POWERS = {
   meteorStrike: { side: 1, name: 'Meteor Strike', cooldown: 165, target: 'A point with enemy soldiers, heroes or buildings near it, away from the duel isle',
     description: 'A burning meteor lands on the spot a moment later, wounding enemy soldiers and heroes and battering buildings around it, and leaves the ground burning. Workers are spared.' },
   raiseDead: { side: 1, name: 'Raise Dead', cooldown: 180, target: 'A point with enemy Good soldiers near it (not heroes, musicians or workers), away from the duel isle',
-    description: 'Curses up to three Good soldiers near the spot for 40 seconds. A cursed soldier who dies rises once as an aggressive skeleton for Evil for 40 seconds, pursuing nearby enemy soldiers and buildings instead of guarding its corpse, while the Evil army has room. Needs a free place in the army.' },
+    description: 'Curses up to three Good soldiers near the spot for 40 seconds. A cursed soldier who dies rises once as an aggressive skeleton for Evil until killed, pursuing nearby enemy soldiers and buildings instead of guarding its corpse, while the Evil army has room. Needs a free place in the army.' },
 };
 export const GOD_POWER_IDS = Object.keys(GOD_POWERS);
 // The numbers behind GOD_POWERS. r: radius around the point. isleClear: no cast within this distance of the isle's middle.
@@ -94,7 +94,7 @@ export const GOD = {
   shards: { r: 3, n: 7, every: 0.42, hit: 1.25, dmg: 26, chill: 0.6, chillFor: 4 },
   light: { r: 3.5, heal: 0.45, ward: 6 },
   meteor: { r: 2.4, dmg: 70, siege: 0.6, delay: 1.2, fire: 3 },
-  raise: { r: 3.5, most: 3, curse: 40, life: 40, alive: 4, seek: 28 },
+  raise: { r: 3.5, most: 3, curse: 40, alive: 4, seek: 28 },
 };
 // Heroes earn experience for the kills they make or help make. Levels are capped; each one adds a fixed share of base stats.
 // Musicians perform, never fight. A performance needs an eligible ally within `range`, winds up for `windup` seconds

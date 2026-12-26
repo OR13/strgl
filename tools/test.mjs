@@ -3272,6 +3272,21 @@ const tests = {
     g.time = doomed[2].doom + 0.01; g.hurt(doomed[2], 1e6, 1); g.reap(); assert.ok(!g.units.some(u => u.summon === 'skeleton'));
     assert.equal(g.powerBlock(1, 'raiseDead', gh.x, gh.y) !== '', true, 'no soldier left to curse');
   },
+  'god powers: permanent raised skeletons respect the four-body limit and free a place only on death'() {
+    const g=quiet(7,1),P=field(g),bar=hall(g,0);g.sides[1].duelWins=1;
+    const make=()=>[0,1,2].map(i=>put(g.spawn(0,'melee',bar),P[0]+i*.4,P[1]));
+    const count=()=>g.units.filter(u=>u.summon==='skeleton'&&u.hp>0);
+    const kill=us=>{for(const u of us)g.hurt(u,1e6,1);g.reap();};
+    let foes=make();assert.ok(g.castPower(1,'raiseDead',...P));kill(foes);
+    assert.equal(count().length,3);
+    g.time+=GOD_POWERS.raiseDead.cooldown;foes=make();
+    assert.ok(g.castPower(1,'raiseDead',...P));kill(foes);assert.equal(count().length,GOD.raise.alive);
+    g.time+=GOD_POWERS.raiseDead.cooldown;foes=make();
+    assert.equal(g.powerBlock(1,'raiseDead',...P),'The raised skeleton limit has been reached');
+    assert.ok(!g.castPower(1,'raiseDead',...P));
+    g.hurt(count()[0],1e6,0);g.reap();assert.equal(count().length,GOD.raise.alive-1);
+    assert.ok(g.castPower(1,'raiseDead',...P));kill(foes);assert.equal(count().length,GOD.raise.alive);
+  },
   'god powers: a raised skeleton actively pursues and damages Good soldiers beyond the corpse without disturbing the duel'(){
     const g=quiet(8,1),bar=[0,1].map(s=>hall(g,s));g.units=g.units.filter(u=>u.type==='worker');for(const c of g.camps)c.cleared=true;
     // Earn the unlock with a sanctioned challenge, actual ritual and the Evil hero's own weapon.
@@ -3301,7 +3316,17 @@ const tests = {
     g.duel.challenge={by:0};g.duel.truce=true;g.duel.phase='prepare';k.target=null;k.look=0;
     assert.notEqual(g.findTarget(k),spectator);assert.notEqual(g.findTarget(k),neutral);assert.equal(g.findTarget(k),null);
     const nh=neutral.hp,sh=spectator.hp;for(let i=0;i<20;i++){g.time+=.05;g.stepUnit(k,.05);}assert.equal(neutral.hp,nh);assert.equal(spectator.hp,sh);
-    g.duel.challenge=null;g.duel.truce=false;g.duel.phase='idle';g.time=k.until;g.stepUnit(k,.05);g.reap();assert.ok(!g.units.includes(k));assert.equal(g.census(1).army,army);
+    // Keep the same skeleton through its former 40-second life; only real damage can remove it.
+    assert.equal(k.until,null);
+    for(let i=0;i<20*45;i++){g.time+=.05;g.stepUnit(k,.05);g.reap();assert.ok(g.units.includes(k)&&k.hp>0);}
+    assert.equal(g.census(1).army,army+1,'persistent raised body still occupies an army place');
+    assert.ok(!g.events.some(e=>e.type==='fade'&&e.kind==='skeleton'));
+    g.duel.challenge=null;g.duel.truce=false;g.duel.phase='idle';spectator.watch=null;
+    k.target=null;k.look=0;put(foe,k.x+.7,k.y);const after=foe.hp;
+    for(let i=0;i<20*8&&foe.hp>=after;i++){g.time+=.05;g.stepUnit(k,.05);}
+    assert.ok(foe.hp<after,'still attacks after the former expiry');
+    g.hurt(k,1e6,0);g.reap();assert.ok(!g.units.includes(k));assert.equal(g.census(1).army,army);
+    assert.ok(g.events.some(e=>e.type==='death'&&e.kind==='skeleton'),'a real death, not a fade');
   },
   'god powers: the AI casts by the same rules only once unlocked and only on a worthwhile target; the player side never auto-casts; nothing reaches the duellists'() {
     const g = quiet(4, 0), P = field(g), bar = [0, 1].map(s => hall(g, s)), S0 = g.sides[0], S1 = g.sides[1];

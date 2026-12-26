@@ -1108,7 +1108,7 @@ export class Sim {
     if(u.s===2) return this.stepCreep(u,dt);
     if (u.state === 'return') return this.stepReturn(u,dt);
     if (u.type === 'worker') return this.stepWorker(u, dt);
-    if (u.summon && this.time >= u.until) { u.hp = 0; u.faded = true; return; } // a conjured body's time is up: it fades (reap)
+    if (u.summon && u.until != null && this.time >= u.until) { u.hp = 0; u.faded = true; return; } // a conjured body's time is up: it fades (reap)
     if (!u.summon) { const max=this.maxHp(u.s,u.type)*this.heroK(u,'hp'); if(max!==u.max){u.hp*=max/u.max;u.max=max;} }
 
     const S = this.sides[u.s], foe = this.sides[1 - u.s], fight = this.duelFight(u);
@@ -2030,6 +2030,7 @@ export class Sim {
         const list = this.units.filter(a => this.doomable(s, a) && near(a, C.r)).sort((a, b) => d(a) - d(b) || a.id - b.id).slice(0, C.most);
         if (!list.length) return { why: 'No Good soldiers to curse there' };
         if (this.armyRoom(s) < 1) return { why: 'The army is at its limit' };
+        if (this.units.filter(a => a.s === s && a.summon === 'skeleton' && a.hp > 0).length >= C.alive) return { why: 'The raised skeleton limit has been reached' };
         return { go: () => { for (const a of list) { a.doom = this.time + C.curse; a.doomBy = s; } return { r: C.r, spots: list.map(a => [a.x, a.y]) }; } };
       }
     }
@@ -2050,11 +2051,11 @@ export class Sim {
     this.emit('boom', { x: p.tx, y: p.ty, r: C.r + 0.6, big: true, s, god: true });
     this.fires.push({ x: p.tx, y: p.ty, r: 1.4, s, left: C.fire, spare: true });
   }
-  // A body a power calls up: no building, no price, no class; archers hold their spot, skeletons pursue, all fade at `life`.
+  // A body a power calls up: no building, no price, no class; archers hold their spot, skeletons pursue, only temporary archers fade at `life`.
   conjure(s, type, x, y, life, kind) {
     const d = UNITS[type], id = this.nextId++;
     const u = { id, s, type, x, y, px: x, py: y, r: d.r, hp: d.hp, max: d.hp, cd: 0.4, dir: s ? -1.57 : 1.57, jit: ((id * 7) % 5 - 2) * 0.08, jit2: ((id * 3) % 5 - 2) * 0.08,
-      look: 0, target: null, moving: 0, swing: 0, flash: 0, state: 'summon', summon: kind, until: this.time + life, hx: x, hy: y, lane: 1, step: 0, carry: 0, kind: null, timer: 0, born: this.time };
+      look: 0, target: null, moving: 0, swing: 0, flash: 0, state: 'summon', summon: kind, until: life == null ? null : this.time + life, hx: x, hy: y, lane: 1, step: 0, carry: 0, kind: null, timer: 0, born: this.time };
     this.units.push(u);
     return u;
   }
@@ -2063,7 +2064,7 @@ export class Sim {
   rise(u) {
     const s = u.doomBy ?? EVIL; u.doom = 0;
     if (this.winner >= 0 || this.nearIsle(u.x, u.y) || this.armyRoom(s) < 1 || this.units.filter(a => a.s === s && a.summon === 'skeleton' && a.hp > 0).length >= GOD.raise.alive) { this.emit('unrisen', { s, x: u.x, y: u.y }); return null; }
-    const k = this.conjure(s, 'skeleton', u.x, u.y, GOD.raise.life, 'skeleton'); k.risen = u.type;
+    const k = this.conjure(s, 'skeleton', u.x, u.y, null, 'skeleton'); k.risen = u.type;
     this.emit('raise', { s, unit: u.type, x: u.x, y: u.y });
     return k;
   }
