@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Sim, SOLDIERS } from '../src/sim.js';
 const Sim0 = Sim;
-import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
+import { GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
 import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
@@ -30,7 +30,7 @@ const tests = {
     S.gems=0; assert.equal(g.buyTech(0,'h1'),false);
     for(const k of RESOURCES) S[k]=1e4;
     for(let pass=0;pass<3;pass++) for(const id of TECH_IDS) if(g.techState(0,id)==='ready') assert.ok(g.buyTech(0,id));
-    assert.equal(S.tech.size,TECH_IDS.length);
+    assert.equal(S.tech.size,TECH_IDS.length-1,'everything but the forfeited field arm');
   },
   'every combat class requires its own paid production building'() {
     const g=new Sim({seed:1,human:0}), S=g.sides[0];
@@ -60,7 +60,7 @@ const tests = {
     b.hp=0;assert.equal(g.dmg(u),base);
   },
   'graph is acyclic and every node reachable'() {
-    const seen=new Set(); for(let pass=0;pass<TECH_IDS.length;pass++) for(const id of TECH_IDS) if(TECH[id].req.every(k=>seen.has(k)))seen.add(id);
+    const seen=new Set(); for(let pass=0;pass<TECH_IDS.length;pass++) for(const id of TECH_IDS) if(TECH[id].req.every(r=>reqOk(k=>seen.has(k),r)))seen.add(id);
     assert.equal(seen.size,TECH_IDS.length);
   },
   'pikes counter cavalry and clerics heal allies on either team'() {
@@ -75,7 +75,7 @@ const tests = {
   'towns grow, unlock units and stay valid'() {
     const seen = [new Set(), new Set()];
     for (let seed = 1; seed <= 4; seed++) {
-      const g = new Sim({ seed }); for (const S of g.sides) { for(const k of RESOURCES) S[k]=10000; for(const id of TECH_IDS) S.tech.add(id); }
+      const g = new Sim({ seed }); for (const S of g.sides) { for(const k of RESOURCES) S[k]=10000; for(const id of allTech((seed+S.s)%2)) S.tech.add(id); }
       for (let i = 0; i < 400 * 20 && g.winner < 0; i++) {
         g.step(); g.events.length = 0;
         if (i % 40) continue;
@@ -298,7 +298,7 @@ const tests = {
   'the town AI never doubles a building, pays once per site however many workers are free, and rebuilds what falls'(){
     // Rich towns with every research: the strongest pressure to over-build. Checked every tick of the town AI.
     for(const seed of [3,8]){
-      const g=new Sim({seed});for(const S of g.sides){for(const k of RESOURCES)S[k]=1e5;for(const id of TECH_IDS)S.tech.add(id);}
+      const g=new Sim({seed});for(const S of g.sides){for(const k of RESOURCES)S[k]=1e5;for(const id of allTech(S.s))S.tech.add(id);}
       const seen=[new Set(),new Set()],sites=new Map();let spent=[0,0],priced=[0,0];
       for(let i=0;i<260*20&&g.winner<0;i++){
         const before=g.sides.map(S=>S.gold),ids=new Set(g.buildings.map(b=>b.id));
@@ -310,7 +310,7 @@ const tests = {
         for(const [k,v] of Object.entries(n))if(unique(k.slice(1)))assert.equal(v,1,v+' of '+k+' at '+g.time.toFixed(1));
         for(const b of g.buildings)if(!b.done)assert.ok(g.units.filter(u=>u.state==='build'&&u.site===b).length<=1,'two workers booked on one site');
       }
-      for(const s of [0,1]){for(const t of ['barracks','tavern','forge','armory','guild','mill','stable','range','pikehall','temple','academy'])assert.ok(seen[s].has(t),'side '+s+' never built a '+t);
+      for(const s of [0,1]){for(const t of ['barracks','tavern','forge','armory','guild','mill',s?'pikehall':'stable','range','temple','academy'])assert.ok(seen[s].has(t),'side '+s+' never built a '+t);assert.ok(!seen[s].has(s?'stable':'pikehall'),'side '+s+' built the forfeited field arm');
         assert.ok(g.buildings.filter(b=>b.s===s&&b.type==='farm').length>1,'farms repeat');assert.ok(g.buildings.filter(b=>b.s===s&&b.type==='tower').length>1,'towers repeat');}
     }
     // The barracks falls: one replacement, paid for, on the same rule.
@@ -323,8 +323,9 @@ const tests = {
     const g=new Sim({seed:2,human:0}),S=g.sides[0];for(const k of RESOURCES)S[k]=1e5;
     for(let pass=0;pass<3;pass++)for(const id of TECH_IDS)if(g.techState(0,id)==='ready')assert.ok(g.buyTech(0,id));
     for(let i=0;i<200*20;i++){g.step();g.events.length=0;S.gold=S.wood=1e5;}
-    for(const t of new Set(TECH_IDS.map(id=>TECH[id].building).filter(Boolean)))assert.equal(g.buildings.filter(b=>b.s===0&&b.type===t&&b.hp>0).length,1,t);
-    for(const id of TECH_IDS)assert.ok(g.active(0,id),id+' should be operational');
+    assert.ok(S.tech.has('a3')&&!S.tech.has('h2'),'cavalry, bought first, forfeits pikes');
+    for(const t of new Set(TECH_IDS.map(id=>TECH[id].building).filter(Boolean)))assert.equal(g.buildings.filter(b=>b.s===0&&b.type===t&&b.hp>0).length,t==='pikehall'?0:1,t);
+    for(const id of TECH_IDS)assert.equal(g.active(0,id),id!=='h2',id+' should be operational');
   },
   'recruitment prices rise with lifetime recruitment: exact, bounded, and the same for every town'(){
     assert.deepEqual(RECRUIT,{every:6,stepPct:10,maxPct:250});
@@ -332,8 +333,8 @@ const tests = {
     let last=100;for(let n=0;n<=400;n++){const p=recruitPct(n);assert.ok(Number.isInteger(p)&&p>=last&&p<=RECRUIT.maxPct&&p-last<=RECRUIT.stepPct);last=p;}
     const g=new Sim({seed:1,human:0}),S=g.sides[0],troops=Object.keys(UNITS).filter(t=>UNITS[t].building&&t!=='worker');
     assert.equal(g.unitCost(0,'bandit'),null);assert.equal(g.unitCost(0,'nonsense'),null);
-    assert.deepEqual(g.unitCost(0,'melee'),{gold:42,wood:0,grain:5,gems:0});assert.deepEqual(g.unitCost(0,'caster'),{gold:52,wood:12,grain:5,gems:.5});
-    S.recruited=6;assert.deepEqual(g.unitCost(0,'melee'),{gold:47,wood:0,grain:6,gems:0});assert.deepEqual(g.unitCost(0,'ranged'),{gold:42,wood:14,grain:5,gems:0});assert.deepEqual(g.unitCost(0,'caster'),{gold:58,wood:14,grain:6,gems:.6});
+    assert.deepEqual(g.unitCost(0,'melee'),{gold:42,wood:0,grain:5,gems:0});assert.deepEqual(g.unitCost(0,'caster'),{gold:42,wood:6,grain:4,gems:0});
+    S.recruited=6;assert.deepEqual(g.unitCost(0,'melee'),{gold:47,wood:0,grain:6,gems:0});assert.deepEqual(g.unitCost(0,'ranged'),{gold:42,wood:14,grain:5,gems:0});assert.deepEqual(g.unitCost(0,'caster'),{gold:47,wood:7,grain:5,gems:0});
     assert.deepEqual(g.unitCost(1,'melee'),{gold:42,wood:0,grain:5,gems:0},'each town pays by its own recruitment');
     S.recruited=60;assert.deepEqual(g.unitCost(0,'heavy'),{gold:180,wood:30,grain:20,gems:0});assert.deepEqual(g.unitCost(0,'champion'),{gold:230,wood:54,grain:30,gems:6},'heroes rise too');
     // The ceiling: prices stop at two and a half times base and never go anywhere else, however long the war.
@@ -739,7 +740,7 @@ const tests = {
         for(const a of w.prey){
           const K=WILD[a.kind],d=Math.hypot(a.x-a.px,a.y-a.py),i=idx(a.x|0,a.y|0);
           assert.ok(d<=K.run*.05+1e-9,a.kind+' jumped '+d.toFixed(3));
-          assert.ok(c[i]!==WATER&&!g.block[i]&&!g.map.bridge[i],a.kind+' is in water, on a bridge or inside a building');
+          assert.ok(c[i]!==WATER&&!g.map.bridge[i]&&(!g.block[i]||g.block[idx(a.px|0,a.py|0)]),a.kind+' is in water, on a bridge or walked into a building'); // a site raised where it stood: it walks off
           assert.equal(bankOf(a.x,a.y),a.bank,'crossed the river');assert.ok(w.cover[i]<=5,a.kind+' strayed '+w.cover[i]+' cells from any tree');
           assert.equal(a.hidden,c[i]===TREE,'hidden means standing under a real tree');
           walked.set(a.id,(walked.get(a.id)||0)+d);const s=seen.get(a.id)||seen.set(a.id,[0,0]).get(a.id);s[a.hidden?0:1]++;
@@ -965,6 +966,62 @@ const tests = {
     assert.equal(man.meat,0,'the meat never reached a spit');assert.ok(far<=UNITS.worker.speed*.05+1e-9,'the hunter teleported');assert.equal(w.ledger[0].delivered,HUNT.carry);assert.equal(man.state,'gather');
     const p=w.spits[0];assert.ok(Math.hypot(p.x-man.x,p.y-man.y)<=.9);assert.equal(p.raw,HUNT.carry);assert.equal(S.grain,food,'meat counted as food before it was cooked');
   },
+  'field arm is one exclusive choice: the other option, its building and its unit are locked for the battle'() {
+    assert.deepEqual(Object.keys(GROUPS.field.options).sort(),['a3','h2']);
+    for(const [pick,other] of [['h2','a3'],['a3','h2']]) for(const s of [0,1]){
+      const g=new Sim({seed:3,human:s}),S=g.sides[s];for(const k of RESOURCES)S[k]=1e4;
+      const foreUnit=GROUPS.field.options[other],foreB=TECH[other].building,keepUnit=GROUPS.field.options[pick];
+      const early=g.place(s,foreB,0,true); // a hall standing before the choice (only a test can do that) still trains nothing once it is forfeited
+      assert.equal(g.techState(s,pick),'locked','needs the forge research first');assert.ok(g.buyTech(s,'a1'));
+      assert.equal(g.techState(s,other),'ready');assert.ok(g.buyTech(s,pick));
+      assert.equal(g.techState(s,other),'excluded');assert.equal(g.forfeit(s,other),pick);assert.equal(rival(S.tech,other),pick);
+      const before=RESOURCES.map(k=>S[k]);assert.equal(g.buyTech(s,other),false);assert.deepEqual(RESOURCES.map(k=>S[k]),before,'a refused choice costs nothing');
+      assert.equal(g.forfeitedUnit(s,foreUnit),pick);assert.equal(g.forfeitedUnit(s,keepUnit),null);assert.equal(g.forfeitedBuilding(s,foreB),pick);
+      assert.equal(g.spawn(s,foreUnit,early),null,'the forfeited unit spawned');assert.equal(g.recruit(s,early,foreUnit),false,'the forfeited unit was recruited');assert.deepEqual(RESOURCES.map(k=>S[k]),before);
+      early.hp=0;g.reap();assert.equal(g.canBuild(s,foreB),false);assert.equal(g.build(s,foreB),null);assert.equal(g.place(s,foreB,0,true),null);assert.deepEqual(RESOURCES.map(k=>S[k]),before);
+      const mineB=g.place(s,TECH[pick].building,0,true);assert.ok(mineB);assert.ok(g.recruit(s,mineB,keepUnit),'the chosen unit trains');
+      // The enemy's own choice is untouched by this one.
+      const E=g.sides[1-s];for(const k of RESOURCES)E[k]=1e4;assert.ok(g.buyTech(1-s,'a1'));assert.equal(g.techState(1-s,other),'ready');
+      // Military drill accepts either arm; basic troops never lock.
+      assert.equal(g.techState(s,'h3'),'locked');assert.ok(g.buyTech(s,'h1'));assert.equal(g.techState(s,'h3'),'ready');
+      for(const u of ['worker','melee','ranged','caster','wizard'])assert.equal(g.forfeitedUnit(s,u),null,u);
+    }
+  },
+  'research is bought locally: only at the town\'s own finished building that hosts it'() {
+    const g=new Sim({seed:4,human:0}),S=g.sides[0];for(const k of RESOURCES)S[k]=1e4;
+    for(const id of TECH_IDS){assert.ok(BUILDINGS[TECH[id].at],id+' has a host');}
+    for(const type of Object.keys(BUILDINGS))assert.ok(g.localTech(type).length<=6,type+' radial fits six wedges');
+    const keep=S.keep,foe=g.sides[1].keep;
+    assert.equal(g.buyAt(0,foe,'t1'),false,'bought through the enemy keep');assert.equal(g.buyAt(1,keep,'t1'),false,'enemy bought at my keep');
+    assert.equal(g.buyAt(0,keep,'a1'),false,'a forge is researched at the barracks, not the keep');
+    const bar=g.place(0,'barracks',0);assert.equal(g.buyAt(0,bar,'a1'),false,'a building site hosts nothing');bar.done=true;
+    assert.ok(g.canUpgrade(0,bar));assert.ok(g.buyAt(0,bar,'a1'));assert.equal(g.buyAt(0,bar,'a1'),false,'bought twice');assert.equal(g.canUpgrade(0,bar),false);
+    const forge=g.place(0,'forge',0,true);assert.ok(g.canUpgrade(0,forge));assert.ok(g.buyAt(0,forge,'h2'));assert.equal(g.buyAt(0,forge,'a3'),false);
+    S.gold=0;assert.equal(g.canUpgrade(0,forge),false,'nothing affordable: no exclamation');assert.equal(g.canUpgrade(1,forge),false);
+    forge.hp=0;S.gold=1e4;assert.equal(g.buyAt(0,forge,'a2'),false,'a fallen building hosts nothing');
+  },
+  'every host stands whenever its research is unlocked, and early magic is affordable'() {
+    const sure=id=>{const t=TECH[id],out=new Set([id]);for(const r of t.req){if(Array.isArray(r)){const alts=r.map(sure);for(const x of alts[0])if(alts.every(a=>a.has(x)))out.add(x);}else for(const x of sure(r))out.add(x);}return out;};
+    for(const id of TECH_IDS){const at=TECH[id].at;if(at==='keep'||at==='barracks')continue;const got=[...sure(id)].filter(k=>k!==id);assert.ok(got.some(k=>TECH[k].building===at),id+' is bought at a '+at+' its prerequisites never raise');}
+    const c=[TECH.m1.cost,BUILDINGS.temple,UNITS.caster],sum=k=>c.reduce((n,x)=>n+(x[k]||0),0);
+    assert.ok(sum('gold')<=RULES.startGold*.5&&sum('wood')<=RULES.startWood*.5&&sum('gems')===0,'chapel, its research and the first healer cost no more than half the starting purse');
+    assert.ok(TECH.m1.cost.gold<TECH.h2.cost.gold&&TECH.h2.cost.gold<TECH.a3.cost.gold,'magic first, pikes cheap, cavalry dear');
+    assert.ok(TECH.m2.req.includes('m1'),'wizards come after the chapel');
+    assert.deepEqual(FACTIONS.map(f=>f.units.caster),['Cleric','Necromancer']);
+  },
+  'AI towns commit to exactly one field arm, never field the other, and answer enemy cavalry with pikes'() {
+    const picks=new Set();
+    for(const seed of [2,5,9,14]){
+      const g=new Sim({seed});
+      for(let i=0;i<700*20&&g.winner<0;i++){g.step();g.events.length=0;if(i%100)continue;
+        for(const S of g.sides){const own=['h2','a3'].filter(k=>S.tech.has(k));assert.ok(own.length<=1,'both field arms at '+seed);
+          if(own.length){const fore=own[0]==='h2'?'heavy':'pike';assert.ok(!g.units.some(u=>u.s===S.s&&u.type===fore),'fielded the forfeited '+fore);assert.ok(!g.buildings.some(b=>b.s===S.s&&b.hp>0&&b.type===TECH[own[0]==='h2'?'a3':'h2'].building));}}}
+      for(const S of g.sides)for(const k of ['h2','a3'])if(S.tech.has(k))picks.add(k);
+    }
+    assert.ok(picks.size===2,'across battles both arms are chosen: '+[...picks]);
+    const g=new Sim({seed:3});g.sides[0].tech.add('a1');g.sides[0].tech.add('a3');assert.equal(g.aiPick(1,'field'),'h2','no pikes against cavalry');
+    g.sides[1].tech.add('a3');assert.equal(g.aiPick(1,'field'),'a3','an owned choice is final');
+  },
   'matches end'() { for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), 1800).winner >= 0); },
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {
     const record = (g) => { const calls = []; const pen = { at(x, y, z) { calls.push(['at', x, y, z]); }, box(...a) { calls.push(['box', ...a]); }, put(...a) { calls.push(['put', ...a]); } }; shore(pen, g.map); return calls; };
@@ -990,6 +1047,8 @@ const tests = {
   },
   'text is complete'() { for (const id in TECH) assert.ok(TECH[id].name.length === 2 && TECH[id].text.length === 2); },
 };
+// Every research a town may own at once: all but the field arm it forfeits (k=0 keeps cavalry, k=1 keeps pikes).
+function allTech(k){return TECH_IDS.filter(id=>id!==(k?'a3':'h2'));}
 function lodged(o){const g=new Sim0(o);for(const s of [0,1])assert.ok(g.place(s,'lodge',0,true)&&g.hasLodge(s));return g;} // a town whose lodge already stands, for the hunting rules
 let bad = 0;
 const only = process.argv.slice(2); // node tools/test.mjs wildlife lodge: run only the tests whose name contains one of these

@@ -29,7 +29,7 @@ export const UNITS = {
   melee: {hp:74,dmg:9,cd:1,range:.45,speed:1.9,sight:6,gold:42,wood:0,time:6,food:1,grain:5,r:.32,siege:.7,building:'barracks'},
   pike: {hp:78,dmg:8,cd:1.1,range:1.1,speed:1.7,sight:6,gold:36,wood:10,time:7,food:1,grain:5,r:.32,siege:.55,building:'pikehall'},
   ranged: {hp:42,dmg:8,cd:1.3,range:4.6,speed:1.9,sight:7,gold:38,wood:12,time:7,food:1,grain:4,r:.30,siege:.4,building:'range'},
-  caster: {hp:44,dmg:4,cd:1.6,range:4.4,speed:1.8,sight:7,gold:52,wood:12,time:11,food:1,grain:5,gems:.5,r:.30,siege:.3,building:'temple'},
+  caster: {hp:44,dmg:4,cd:1.6,range:4.4,speed:1.8,sight:7,gold:42,wood:6,time:8,food:1,grain:4,r:.30,siege:.3,building:'temple'},
   wizard: {hp:40,dmg:12,cd:2.2,range:4.9,speed:1.65,sight:7,gold:50,wood:13,time:11,food:1,grain:5,gems:.5,r:.30,siege:.6,building:'academy'},
   heavy: {hp:165,dmg:20,cd:1.1,range:.55,speed:2.7,sight:6,gold:90,wood:15,time:11,food:2,grain:10,r:.42,siege:1,building:'stable'},
   champion: {hp:260,dmg:24,cd:1.3,range:.8,speed:1.8,sight:8,gold:115,wood:27,time:18,food:3,grain:15,gems:3,r:.46,siege:1.3,building:'barracks'},
@@ -59,7 +59,7 @@ export const BUILDINGS = {
   barracks: {w:3,h:2,hp:620,gold:90,wood:60,time:14,food:0},
   pikehall: {w:2,h:2,hp:480,gold:75,wood:60,time:12,food:0},
   range: {w:2,h:2,hp:470,gold:75,wood:65,time:12,food:0},
-  temple: {w:2,h:2,hp:480,gold:90,wood:70,time:13,food:0},
+  temple: {w:2,h:2,hp:480,gold:65,wood:45,time:10,food:0},
   academy: {w:2,h:2,hp:490,gold:105,wood:75,gems:1,time:16,food:0},
   stable: {w:3,h:2,hp:560,gold:110,wood:90,time:14,food:0},
   mill: {w:2,h:2,hp:360,gold:55,wood:45,time:10,food:0},
@@ -75,26 +75,34 @@ const unitNames = {worker:'Worker',melee:'Swordsman',pike:'Pikeman',ranged:'Arch
 const buildingNames = {farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',lodge:'Hunting lodge',tower:'Watchtower'};
 export const FACTIONS = [
  {id:'good',name:'Good',color:'#3f7fe0',units:{...unitNames,worker:'Peasant',champion:HEROES.champion.names[0],ranger:HEROES.ranger.names[0],archmage:HEROES.archmage.names[0]},buildings:{...buildingNames,keep:'Castle'}},
- {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',temple:'Dark chapel',tavern:'Mead hall',lodge:'Hunting den'}},
+ {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',caster:'Necromancer',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',temple:'Dark chapel',tavern:'Mead hall',lodge:'Hunting den'}},
 ];
-// Coordinates in a wide, original graph. Edges are derived from req, not decorative.
-const tech = (x,y,cost,req,name,text,building=null) => ({x,y,cost:{...cost,grain:Math.round((cost.gold||0)/9)},req,name:[name,name],text:[text,text],building});
+// Coordinates in a wide, original graph. Edges are derived from req, not decorative. A req entry that is a list is met
+// by any one of its members. `at` is the building where the upgrade is bought (its radial menu); `building` is the one it
+// raises and whose standing it needs to work. `group` marks an exclusive choice: owning one option forfeits the others.
+const tech = (x,y,cost,req,name,text,building=null,at='keep',group=null) => ({x,y,cost:{...cost,grain:Math.round((cost.gold||0)/9)},req,name:[name,name],text:[text,text],building,at,group});
 export const TECH = {
  t1: tech(50,46,{gold:45,wood:20,gems:1},[],'Resource mill','Build a mill; workers gather 35% more and farms yield 25% more.','mill'),
- a1: tech(26,31,{gold:55,wood:25,gems:1},[],'Forge','Build a forge; swords and pikes deal 40% more damage.','forge'),
- a2: tech(8,47,{gold:65,wood:30,gems:2},['a1'],'Armory','Build an armory; troops gain 35% more health and take 10% less damage.','armory'),
- a3: tech(9,17,{gold:70,wood:45,gems:2},['a1'],'Cavalry','Build a stable to train mounted cavalry.','stable'),
+ a1: tech(26,31,{gold:55,wood:25,gems:1},[],'Forge','Build a forge; swords and pikes deal 40% more damage.','forge','barracks'),
+ a2: tech(8,47,{gold:65,wood:30,gems:2},['a1'],'Armory','Build an armory; troops gain 35% more health and take 10% less damage.','armory','forge'),
+ a3: tech(9,17,{gold:75,wood:45,gems:2},['a1'],'Cavalry','Build a stable to train mounted cavalry. Forfeits pikemen for this battle.','stable','forge','field'),
  h1: tech(73,31,{gold:45,wood:25,gems:1},[],'Archers','Build an archery range to train archers.','range'),
- h2: tech(91,47,{gold:50,wood:30,gems:1},[],'Pikemen','Build a pike hall. Pikes deal double damage against cavalry.','pikehall'),
- h3: tech(88,17,{gold:65,wood:25,gems:2},['h1','h2'],'Military drill','Archers gain range and attack damage; soldiers train faster.','forge'),
- t2: tech(50,68,{gold:60,wood:35,gems:2},['t1'],'Watchtowers','Adds defensive towers and strengthens their attacks.'),
- t3: tech(50,87,{gold:90,wood:40,gems:3},['t2','a2'],'Masonry','Buildings gain 50% health; workers repair them 50% faster while the armory stands.','armory'),
- m1: tech(29,69,{gold:55,wood:25,gems:1},[],'Clerics','Build a chapel. Clerics heal wounded allies.','temple'),
- m2: tech(71,69,{gold:60,wood:30,gems:2},[],'Wizards','Build a wizard tower. Wizards launch area-damage spells.','academy'),
- m3: tech(28,87,{gold:75,wood:35,gems:3},['m1','m2'],'Arcane guild','Build an arcane guild; stronger heals and broader explosions.','guild'),
- c1: tech(50,12,{gold:100,wood:50,gems:4},['a3','h3'],'War mastery','All soldiers gain 20% attack speed while the forge stands.','forge'),
- c2: tech(72,87,{gold:95,wood:40,gems:4},['m3','t2'],'Battle magic','Every 20 seconds, a powerful spell heals allies or strikes foes while the guild stands.','guild'),
+ h2: tech(29,11,{gold:50,wood:30,gems:1},['a1'],'Pikemen','Build a pike hall. Pikes deal double damage against cavalry. Forfeits cavalry for this battle.','pikehall','forge','field'),
+ h3: tech(88,17,{gold:65,wood:25,gems:2},['h1',['h2','a3']],'Military drill','Archers gain range and attack damage; soldiers train faster.','forge','forge'),
+ t2: tech(50,68,{gold:60,wood:35,gems:2},['t1'],'Watchtowers','Adds defensive towers and strengthens their attacks.',null,'mill'),
+ t3: tech(50,87,{gold:90,wood:40,gems:3},['t2','a2'],'Masonry','Buildings gain 50% health; workers repair them 50% faster while the armory stands.','armory','armory'),
+ m1: tech(29,69,{gold:35,wood:15},[],'Clerics','Build a chapel. Clerics heal wounded allies.','temple'),
+ m2: tech(71,69,{gold:60,wood:30,gems:2},['m1'],'Wizards','Build a wizard tower. Wizards launch area-damage spells.','academy','temple'),
+ m3: tech(28,87,{gold:75,wood:35,gems:3},['m1','m2'],'Arcane guild','Build an arcane guild; stronger heals and broader explosions.','guild','academy'),
+ c1: tech(50,12,{gold:100,wood:50,gems:4},['h3','a2'],'War mastery','All soldiers gain 20% attack speed while the forge stands.','forge','forge'),
+ c2: tech(72,87,{gold:95,wood:40,gems:4},['m3','t2'],'Battle magic','Every 20 seconds, a powerful spell heals allies or strikes foes while the guild stands.','guild','guild'),
  l1: tech(88,68,{gold:40,wood:30,gems:1},[],'Hunting lodge','Build a hunting lodge. Hunts will set out from here.','lodge'),
 };
+// Exclusive choices, one per group and per town, for the whole battle. `unit` is what each option lets the town train.
+TECH.m1.name[1] = 'Necromancers'; TECH.m1.text[1] = 'Build a dark chapel. Necromancers mend wounded allies with stolen life.';
+export const GROUPS = { field: { name: 'Field arm', options: { h2: 'pike', a3: 'heavy' } } };
+export const reqOk = (has, r) => Array.isArray(r) ? r.some(has) : has(r); // has: id => boolean
+// The option of the same group a town already owns, which forfeits `id`; null when `id` is free to take.
+export const rival = (owned, id) => { const g = TECH[id] && TECH[id].group; return g ? Object.keys(GROUPS[g].options).find(o => o !== id && owned.has(o)) || null : null; };
 export const TECH_IDS = Object.keys(TECH);
 export const HOTKEYS = { a1:'Q',h1:'W',t1:'E',m1:'R',a2:'A',h2:'S',t2:'D',m2:'F',a3:'Z',h3:'X',t3:'C',m3:'V',c1:'1',c2:'2',l1:'T' };

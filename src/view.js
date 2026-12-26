@@ -9,6 +9,7 @@ import { dress } from './dress.js';
 import { shore } from './shore.js';
 
 const PITCH = 0.92, PAD = 9, DAY = 210, KEEP_TOP = 4.4; // keep roofline in world units, for picking
+export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : 2.4; // drawn height of each building, for picking and markers
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
 const blightAt = (x, y) => smooth(-2.5, 3.5, x - riverX(y));
@@ -30,7 +31,7 @@ export class View {
     this.dyn = makeBatches(this.scene, 7000); this.pen = new Pen(this.dyn);
     this.fixed = makeBatches(this.scene, 14000); this.fpen = new Pen(this.fixed);
     this.look = { x: W / 2, y: H / 2 }; this.goal = { x: W / 2, y: H / 2 }; this.zoom = 21; this.auto = true;
-    this.ray = new THREE.Raycaster(); this.box = new THREE.Box3(); this.v3 = new THREE.Vector3(); this.cue = false;
+    this.ray = new THREE.Raycaster(); this.box = new THREE.Box3(); this.v3 = new THREE.Vector3(); this.cue = false; this.cues = new Set(); // cues: ids of the player's buildings with an upgrade to buy now
     this.pixel = 3; this.bits = []; this.flashes = []; this.heat = []; this.shake = 0; this.t = 0; this.nextCut = 0; this.sway = [];
   }
 
@@ -130,6 +131,19 @@ export class View {
     }
     return best;
   }
+  // Which building is under a client-space point, or null: the same ray, against each standing building's footprint
+  // raised to its drawn height. Building sites count too, so they can be inspected.
+  pickBuilding(cx, cy, pad = 0.15) {
+    const r = this.canvas.getBoundingClientRect(); if (!this.sim || !r.width || !r.height) return null;
+    this.cam.updateMatrixWorld(); this.ray.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, 1 - (cy - r.top) / r.height * 2), this.cam);
+    let best = null, bd = Infinity;
+    for (const b of this.sim.buildings) if (b.hp > 0) {
+      this.box.min.set(b.x - pad, 0, b.y - pad); this.box.max.set(b.x + b.w + pad, roofOf(b), b.y + b.h + pad);
+      const hit = this.ray.ray.intersectBox(this.box, this.v3), d = hit && hit.distanceTo(this.ray.ray.origin);
+      if (hit && d < bd) { bd = d; best = b; }
+    }
+    return best;
+  }
   // World point to client-space pixels (the inverse of pick).
   screen(x, y, z) { const r = this.canvas.getBoundingClientRect(), v = this.v3.set(x, y, z); this.cam.updateMatrixWorld(); v.project(this.cam); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; }
   director() { // drift toward the busiest fight
@@ -209,7 +223,11 @@ export class View {
       if (b.done && b.type === 'tavern' && Math.random() < dt * 2.2) this.bit({ x: bx + 0.45, y: 2.2, z: bz - 0.5, vy: 0.75, vx: 0.2, life: 1.9, c: '#b3aeb8', size: 0.17 });
       if (b.done && b.type === 'tavern' && night > 0.3) lamps.push({ x: bx - 0.3, y: 1, z: bz + 1.2, c: '#ffb860', power: 2 + night * 7 });
       if (b.done && f < 0.999) this.bar(bx, b.type === 'keep' ? 4.6 : b.type === 'tower' ? 3.5 : 2.6, bz, b.w * 0.8, f, b.s);
-      if (b.type === 'keep' && this.cue && b.s === this.me) p.at(bx, 5.5 + Math.sin(t * 3) * 0.12, bz, t * 1.5).glow(0, 0, 0, 0.34, 0.34, 0.34, '#fcc84a'); // research is affordable
+      if (this.cues.has(b.id) && b.s === this.me) { // an upgrade here can be bought now: a small outlined exclamation mark above the roof
+        const y = roofOf(b) + 1.1 + Math.sin(t * 3) * 0.08;
+        p.at(bx, y, bz).box(0, 0.32, 0, 0.3, 0.62, 0.14, '#17141f').box(0, -0.12, 0, 0.3, 0.26, 0.14, '#17141f')
+          .box(0, 0.34, 0.02, 0.18, 0.5, 0.14, '#fcc84a').box(0, -0.12, 0.02, 0.18, 0.15, 0.14, '#fcc84a').glow(0, 0.15, 0, 0.3, 0.3, 0.3, '#fcc84a');
+      }
       if (b.type === 'keep') lamps.push({ x: bx, y: 2.2, z: bz + 2.4, c: b.s ? '#ff5a24' : '#ffc060', power: 5 + night * 22 });
     }
     // Straw archery butts at the end of each parade ground, facing the town.

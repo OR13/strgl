@@ -1,6 +1,7 @@
 import { Sim, SOLDIERS } from './sim.js';
 import { View } from './view.js';
-import { TECH, TECH_IDS, HOTKEYS, FACTIONS, RULES, BUILDINGS, RESOURCES, LABELS, UNITS, HEROES, HERO_LEVELS, TAVERN, RECRUIT, WORKFORCE, ARMY_CAPS } from './data.js';
+import { TECH, TECH_IDS, HOTKEYS, FACTIONS, RULES, BUILDINGS, RESOURCES, LABELS, UNITS, HEROES, HERO_LEVELS, TAVERN, RECRUIT, WORKFORCE, ARMY_CAPS, reqOk } from './data.js';
+import { makeRadial } from './radial.js';
 import { W, H } from './map.js';
 import { icon } from './icons.js';
 import { mountHud, updateHud } from './hud.js';
@@ -8,11 +9,16 @@ import { play, wake, sound, set, tune, watch, stat } from './audio.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const LANE = ['north road', 'middle road', 'south road'];
-let sim, me = -1, speed = 1, acc = 0, rate = 1, started = false, menuSpeed = 1, tipId = null, alarmed = -99, over = false;
+let sim, me = -1, speed = 1, acc = 0, rate = 1, started = false, tipId = null, alarmed = -99, over = false;
 
 let view;
 mountHud();
 try { view = new View($('#view')); } catch (e) { $('#lead').textContent = 'strgl needs WebGL, which this browser has turned off.'; throw e; }
+// Tapping a building opens its radial menu: that building's own upgrades, bought there and nowhere else. It never pauses.
+const radial = makeRadial({ root: $('#radial'), view, sim: () => sim, me: () => me, over: () => over,
+  buy: (b, id) => { const ok = sim.buyAt(me, b, id); if (!ok) play('no'); refresh(); return ok; } });
+// The Main Menu, and the overview opened from it, own the one real pause: no simulation tick runs while either is up.
+const menuUp = () => $('#title').classList.contains('open'), paused = () => started && (menuUp() || panel >= 0);
 
 // ---------- match setup ----------
 function start(side) {
@@ -24,36 +30,38 @@ function start(side) {
   // Open on the player's own town; on a narrow (portrait) screen slide toward the keep so it is on screen to tap.
   const k = side >= 0 && sim.sides[side].keep, kx = k && k.x + k.w / 2, reach = Math.max(0, view.zoom * view.lw / view.lh / 2 - 3.2);
   view.aim(k ? Math.max(kx - reach, Math.min(kx + reach, side ? W - 12 : 12)) : W / 2, H / 2, true);
-  closeResearch(); refresh();
-  if (started) log(side < 0 ? 'Tap the castle or the fortress to see its research' : `Tap your ${FACTIONS[side].buildings.keep.toLowerCase()} to research`, 'u');
+  radial.close(); closeResearch(false); refresh();
+  if (started) log(side < 0 ? 'Tap any building to see its upgrades' : 'Tap your buildings to upgrade them · Menu pauses', 'u');
   window.strgl = { sim, view }; // handy in the console
 }
-function openMenu(text) { closeResearch(); menuSpeed=speed; $('#title').classList.add('open'); $('#resume').hidden=!started||over; if(text) $('#lead').textContent=text; }
+// Opening the menu freezes the battle at the tick it has reached (the speed setting itself is left alone, so Resume
+// restores exactly what was running, a pause included); leftover frame time is dropped so nothing catches up later.
+function openMenu(text) { radial.close(); closeResearch(false); acc=0; $('#title').classList.add('open'); $('#resume').hidden=!started||over; $('#overview').hidden=!started; if(text) $('#lead').textContent=text; }
 
-// ---------- research screen ----------
-// Opened by clicking a keep on the battlefield. `panel` is the faction on show (-1 when closed); only the player's own is buyable.
-// Two steps, always: the first activation of a node only selects it and shows its details (tipId); a second activation of
-// that same selected node buys it. Hover and focus never select, so nothing is spent by passing over or tabbing through.
-let panel = -1, opened = 0, armed = 0, press = null;
+// ---------- town overview ----------
+// Opened from the Main Menu, while the battle is paused: the whole research graph, resources, recruitment and heroes.
+// `panel` is the faction on show (-1 when closed). Nothing is bought here: every upgrade is bought at its own building.
+let panel = -1, opened = 0, press = null;
 const shown = () => panel < 0 ? Math.max(0, me) : panel, mine = () => panel >= 0 && panel === me && !over;
+const host = (s, id) => FACTIONS[s].buildings[TECH[id].at];
 function price(c) { return RESOURCES.filter(k=>c[k]).map(k=>`${c[k]} ${LABELS[k].toLowerCase()}`).join(' · '); }
 function openResearch(s) {
-  if ($('#title').classList.contains('open')) return;
+  $('#title').classList.remove('open'); // still paused: the overview is part of the menu
   const el = $('#research-panel'), f = FACTIONS[s];
   panel = s; opened = performance.now(); tipId = null; el.className = 'open ' + f.id; el.dataset.side = s; el.dataset.mode = mine() ? 'own' : 'readonly';
-  setText($('#rp-title'), `${f.name} ${f.buildings.keep.toLowerCase()} research`);
+  setText($('#rp-title'), `${f.name} research overview`); setText($('#rp-swap'), `Show ${FACTIONS[1 - s].name}`);
   buildTree(); refresh(); $('#rp-close').focus({ preventScroll: true });
 }
-function closeResearch() { if (panel < 0) return; panel = -1; tipId = null; $('#research-panel').className = ''; $('#rp-close').blur(); }
+function closeResearch(back = true) { if (panel < 0) return; panel = -1; tipId = null; $('#research-panel').className = ''; $('#rp-close').blur(); if (back) openMenu(); } // back to the menu, still paused
 function buildTree() {
   const s=shown(), box=$('#tree'); box.replaceChildren();
   const ns='http://www.w3.org/2000/svg', svg=document.createElementNS(ns,'svg');
   svg.setAttribute('viewBox','0 0 100 100'); svg.setAttribute('preserveAspectRatio','none'); svg.classList.add('graph-edges'); svg.setAttribute('aria-hidden','true');
   const root={x:50,y:30};
-  for(const id of TECH_IDS) { const t=TECH[id]; for(const req of (t.req.length?t.req:['root'])) {
+  for(const id of TECH_IDS) { const t=TECH[id]; for(const r of (t.req.length?t.req:['root'])) for(const req of [r].flat()) {
     const from=req==='root'?root:TECH[req], edge=document.createElementNS(ns,'line');
     for(const [k,v] of Object.entries({x1:from.x,y1:from.y,x2:t.x,y2:t.y})) edge.setAttribute(k,v);
-    edge.dataset.from=req; edge.dataset.to=id; svg.append(edge);
+    edge.dataset.from=req; edge.dataset.to=id; if(Array.isArray(r)) edge.classList.add('or'); svg.append(edge);
   }}
   box.append(svg); const hub=document.createElement('span');hub.className='graph-root';hub.textContent=FACTIONS[s].buildings.keep;hub.setAttribute('aria-label',FACTIONS[s].buildings.keep+': sword barracks built automatically');box.append(hub);
   for(const id of TECH_IDS) {
@@ -80,7 +88,7 @@ function buildTree() {
   for(const type of ['worker',...SOLDIERS]){const li=document.createElement('li'),name=document.createElement('b'),count=document.createElement('em'),cost=document.createElement('span');li.dataset.type=type;name.textContent=FACTIONS[s].units[type];count.className='count';li.append(name,count,cost);troops.append(li);}
   tip(null);
 }
-// Everything from here to choose() is research-only: selection, details, two-step purchase.
+// Overview details: selecting a node only shows its cost, prerequisites and where it is bought.
 function costRow(c, S, check) {
   const ul=document.createElement('ul'); ul.className='resources cost'; ul.setAttribute('aria-label','Cost');
   for(const k of ['grain','gold','wood','gems']) if(c[k]) { // same order as the resource row above the tree
@@ -94,15 +102,17 @@ function tip(id) {
   if(panel<0) return;
   tipId=id; const box=$('#tip'),s=shown(),S=sim.sides[s]; box.replaceChildren(); box.dataset.st='';
   const note=mine()?'':over?'The battle is over.':me<0?`Spectating: ${FACTIONS[s].name} chooses its own research.`:`Enemy research: view only.`;
-  if(!id){box.textContent=mine()?'Tap a node to see its cost and prerequisites. Tap it again to research it.':note+' Tap a node to inspect its cost and prerequisites.';return;}
+  if(!id){box.textContent=(note?note+' ':'')+'Tap a node to inspect its cost and prerequisites. Upgrades are bought at their own buildings: resume, then tap the building.';return;}
   const t=TECH[id], st=sim.techState(s,id), title=document.createElement('b'), details=document.createElement('p'), reqs=document.createElement('p'), act=document.createElement('p');
   box.dataset.st=st; title.textContent=t.name[s]; details.textContent=t.text[s];
   reqs.className='reqs'; reqs.append(t.req.length?'Requires ':'No prerequisites');
-  t.req.forEach((r,i)=>{const el=document.createElement('span');el.className=sim.has(s,r)?'met':'unmet';el.textContent=TECH[r].name[s];if(i)reqs.append(' + ');reqs.append(el);});
+  t.req.forEach((r,i)=>{if(i)reqs.append(' + ');[r].flat().forEach((k,j)=>{const el=document.createElement('span');el.className=sim.has(s,k)?'met':'unmet';el.textContent=TECH[k].name[s];if(j)reqs.append(' or ');reqs.append(el);});});
   box.append(title,details,costRow(t.cost,S,mine()&&st!=='owned'),reqs);
   if(t.building){const b=BUILDINGS[t.building], el=document.createElement('p'), actual=sim.buildings.find(x=>x.s===s&&x.type===t.building&&x.hp>0);el.className='build-note';const role=SOLDIERS.find(u=>UNITS[u].building===t.building),head=role&&sim.census(s);el.textContent=`${FACTIONS[s].buildings[t.building]}: ${actual?(actual.done?'operational':Math.floor(actual.progress*100)+'% built'):st==='owned'?'awaiting construction':'construction costs '+price(b)+' · '+b.time+'s'}${role?` · trains ${FACTIONS[s].units[role].toLowerCase()}s, at most ${ARMY_CAPS[role]} (${head.roles[role]} now), ${price(sim.unitCost(s,role))} each`:''}`;box.append(el);}
   act.id='rp-act'; act.className=st==='owned'?'owned':mine()?st:'readonly';
-  act.textContent=st==='owned'?'Researched':!mine()?note:st==='ready'?'Tap again to research':st==='saving'?'Not enough resources yet':'Locked: needs '+t.req.filter(r=>!sim.has(s,r)).map(r=>TECH[r].name[s]).join(' + ');
+  const lost=sim.forfeit(s,id), where=`Bought at the ${host(s,id).toLowerCase()}`;
+  act.textContent=st==='owned'?'Researched':st==='excluded'?`Forfeited: ${TECH[lost].name[s]} was chosen`:!mine()?note:st==='ready'?`${where}: resume and tap it`:st==='saving'?`${where} · not enough resources yet`:'Locked: needs '+t.req.filter(r=>!reqOk(k=>sim.has(s,k),r)).map(r=>[r].flat().map(k=>TECH[k].name[s]).join(' or ')).join(' + ');
+  if(t.group&&st!=='owned'&&st!=='excluded'){const w=document.createElement('p');w.className='build-note';w.textContent='Exclusive choice: one field arm per battle.';box.append(w);}
   box.append(act);
 }
 // One activation of a node: a click, a tap, or Enter/Space on the focused node. A pointer click that travelled (a drag or
@@ -113,14 +123,7 @@ function activate(id, e) {
   // A pointer click counts only if it was pressed on this very node and stayed put. The tap that opened the screen from
   // the map also lands a click on whatever node appeared under the finger: it has no press here, so it selects nothing.
   if (byPointer && (!p || p.id !== id || !p.ok || now - opened < 350 || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 12)) return;
-  if (tipId !== id) { armed = now; tip(id); refresh(); if (matchMedia('(max-width:760px)').matches) $('#tip').scrollIntoView({ block: 'nearest' }); return; } // first: select, never buy
-  if (!mine() || ((!p || p.type !== 'mouse') && now - armed < 300)) return;
-  choose(id);
-}
-// Buys for the player only, never for the faction merely on show.
-function choose(id) {
-  if (me < 0 || over || $('#title').classList.contains('open') || (panel >= 0 && panel !== me)) return;
-  if (sim.buyTech(me, id)) { tip(id); refresh(); } else if (sim.techState(me, id) !== 'owned') play('no');
+  tip(id); refresh(); if (matchMedia('(max-width:760px)').matches) $('#tip').scrollIntoView({ block: 'nearest' }); // inspect only: nothing is bought from the overview
 }
 
 // ---------- HUD ----------
@@ -128,7 +131,9 @@ const setText = (el, v) => { if (el.textContent !== String(v)) el.textContent = 
 function refresh() {
   updateHud(sim); // health orbs and learned upgrades; resource counts live on the research screen only
   const left = Math.max(0, Math.ceil(sim.waveAt - sim.time)); setText($('#wave'), `${left / 60 | 0}:${String(left % 60).padStart(2, '0')}`);
-  view.cue = me >= 0 && !over && TECH_IDS.some(id => sim.techState(me, id) === 'ready');
+  // One exclamation mark per own finished building with an upgrade the town can buy there right now.
+  view.cues.clear(); if (me >= 0 && !over) for (const b of sim.buildings) if (sim.canUpgrade(me, b)) view.cues.add(b.id);
+  radial.update();
   if (panel < 0) return;
   const s = shown(), S = sim.sides[s];
   setText($('#rp-mode'), mine() ? 'Your town' : over ? 'Battle over' : me < 0 ? 'Spectating · view only' : 'Enemy town · view only');
@@ -150,8 +155,9 @@ function refresh() {
   // Each class shows how many it has alive or in training against its cap (sim.census() and ARMY_CAPS, as recruit() checks them).
   for(const li of $$('#recruit-list li')){const type=li.dataset.type,c=sim.unitCost(s,type),has=type==='worker'||sim.roleOpen(s,type),cap=type==='worker'?WORKFORCE.target:ARMY_CAPS[type],n=type==='worker'?head.workers:head.roles[type],block=type==='worker'?(n>=cap?'class full':null):sim.armyBlock(s,type,head);
     li.dataset.cost=JSON.stringify(c); li.dataset.n=n; li.dataset.cap=cap; li.classList.toggle('none',!has); li.classList.toggle('full',has&&!!block); li.classList.toggle('short',has&&!block&&mine()&&RESOURCES.some(k=>S[k]<c[k]));
+    const lost=sim.forfeitedUnit(s,type); li.classList.toggle('forfeit',!!lost);
     setText(li.querySelector('.count'),`${n}/${cap}`);
-    setText(li.lastChild,!has?`${price(c)} · no ${FACTIONS[s].buildings[UNITS[type].building].toLowerCase()}`:block&&block!=='class full'?`${price(c)} · ${block}`:price(c));}
+    setText(li.lastChild,lost?`forfeited: ${TECH[lost].name[s]} chosen`:!has?`${price(c)} · no ${FACTIONS[s].buildings[UNITS[type].building].toLowerCase()}`:block&&block!=='class full'?`${price(c)} · ${block}`:price(c));}
   setText($('#recruit-notes'),`Army ${head.army}/${RULES.armyCap} · no class may fill it: each has its own cap, and the last free places wait for any class the town can train but has none of. ${head.workers}/${WORKFORCE.target} ${wk}s, ${head.town} at work. Up to ${WORKFORCE.waveMax} ${wk}s march with each wave and share its dangers, never leaving fewer than ${WORKFORCE.min} at work; the lost are retrained at the price above. One of each building per town, except farms and watchtowers.`);
   const tav=sim.buildings.find(b=>b.s===s&&b.type==='tavern'&&b.hp>0), tn=FACTIONS[s].buildings.tavern;
   setText($('#tavern-stat'),`${tn}: ${tav?(tav.done?`open · ${Math.round(tav.hp)}/${Math.round(tav.max)} hp`:Math.floor(tav.progress*100)+'% built'):`none standing · ${price(BUILDINGS.tavern)} · ${BUILDINGS.tavern.time}s, built automatically`}. Heroes are recruited only while it stands. A meal costs ${TAVERN.food} food, takes ${TAVERN.time}s, restores ${Math.round(TAVERN.heal*TAVERN.time*100)}% health; ${TAVERN.cooldown}s between meals.`);
@@ -191,7 +197,7 @@ function drain() {
   sim.events.length = 0;
 }
 function finish(e) {
-  over = true; setFollow(false); view.aim(e.x, e.y); if (panel >= 0) { $('#research-panel').dataset.mode = 'readonly'; tip(tipId); }
+  over = true; setFollow(false); view.aim(e.x, e.y); radial.update(); if (panel >= 0) { $('#research-panel').dataset.mode = 'readonly'; tip(tipId); }
   const t = `${sim.time / 60 | 0}m ${sim.time % 60 | 0}s`;
   tune(-1); play(me < 0 || e.s === me ? 'win' : 'lose');
   const g = sim; setTimeout(() => { if (sim === g) openMenu(me < 0 ? `${FACTIONS[e.s].name} won in ${t}. Pick a side.` : e.s === me ? `Victory in ${t}. Again?` : `Your keep fell after ${t}. Try again?`); }, 3500);
@@ -210,26 +216,32 @@ for (const [id, key, label] of [['#mute', 'on', 'Sound'], ['#music', 'music', 'M
   const b = $(id), show = () => { b.classList.toggle('on', sound[key]); b.setAttribute('aria-pressed', sound[key]); b.textContent = `${label} ${sound[key] ? 'on' : 'off'}`; };
   b.onclick = () => { set(key, !sound[key]); show(); }; show();
 }
-$('#menu').onclick = () => openMenu('The towns run themselves. Tap your castle to choose what they learn.');
+$('#menu').onclick = () => openMenu('Paused. The towns run themselves; tap a building to choose what it learns.');
 const pickDiff = b => { rate = +b.dataset.rate; $$('#diff button').forEach(x => x.setAttribute('aria-checked', x === b)); };
 $$('#diff button').forEach(b => b.onclick = () => pickDiff(b)); pickDiff($('#diff [data-rate="1"]'));
 const begin=side=>{wake();$('#title').classList.remove('open');started=true;start(side);tune(side<0?0:side,true);}; // your faction's score; a spectator opens on Good's and then follows the camera
 $('#resume').onclick=()=>{$('#title').classList.remove('open');};
+$('#overview').onclick=()=>openResearch(Math.max(0,me));
+$('#rp-swap').onclick=()=>openResearch(1-shown());
 $$('#sides button').forEach(b => b.onclick = () => begin(+b.dataset.side)); $('#watch').onclick = () => begin(-1);
 
 // A press that stays put is a tap, and a tap on a keep opens that faction's research. Anything that travels past the
 // slop, lasts too long or involves a second finger is camera movement and never opens anything.
-const cv = $('#view'), fingers = new Map(); let pinch = 0, tap = null, moving = false;
+// While a radial menu is open, a press on the map only closes it: that whole gesture (every finger of it, until all are
+// lifted) neither pans, pinches nor opens anything, so a dismissal can never turn into a click on the battlefield.
+const cv = $('#view'), fingers = new Map(), swallowed = new Set(); let pinch = 0, tap = null, moving = false;
 const slop = e => e.pointerType === 'mouse' ? 5 : 12;
 cv.onpointerdown = e => {
-  if (e.pointerType !== 'mouse') e.preventDefault(); // no compatibility mouse events: they would steal focus from the research screen a tap opens
+  if (e.pointerType !== 'mouse') e.preventDefault(); // no compatibility mouse events: they would steal focus from the menu a tap opens
+  if (radial.isOpen() || swallowed.size) { radial.close(); swallowed.add(e.pointerId); cv.setPointerCapture(e.pointerId); tap = null; return; }
   cv.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0;
   tap = fingers.size === 1 && (e.pointerType !== 'mouse' || e.button === 0) ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() } : null;
   moving = fingers.size > 1 || !tap; cv.classList.toggle('drag', moving); cv.classList.remove('pick');
 };
 cv.onpointermove = e => {
+  if (swallowed.has(e.pointerId)) return;
   const f = fingers.get(e.pointerId);
-  if (!f) { if (e.pointerType === 'mouse') cv.classList.toggle('pick', view.pick(e.clientX, e.clientY) >= 0); return; }
+  if (!f) { if (e.pointerType === 'mouse') cv.classList.toggle('pick', !!view.pickBuilding(e.clientX, e.clientY)); return; }
   if (!moving) { if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= slop(e)) return; moving = true; tap = null; cv.classList.add('drag'); }
   const dx = e.clientX - f[0], dy = e.clientY - f[1]; f[0] = e.clientX; f[1] = e.clientY;
   if (view.auto && Math.abs(dx) + Math.abs(dy) > 0) setFollow(false);
@@ -237,30 +249,43 @@ cv.onpointermove = e => {
   view.dragBy(dx / fingers.size, dy / fingers.size);
 };
 cv.onpointerup = cv.onpointercancel = e => {
-  const hit = e.type === 'pointerup' && tap && tap.id === e.pointerId && !moving && performance.now() - tap.t < 700 ? view.pick(e.clientX, e.clientY, e.pointerType === 'mouse' ? 0.15 : 0.45) : -1;
+  if (swallowed.delete(e.pointerId)) return;
+  const hit = e.type === 'pointerup' && tap && tap.id === e.pointerId && !moving && performance.now() - tap.t < 700 ? view.pickBuilding(e.clientX, e.clientY, e.pointerType === 'mouse' ? 0.15 : 0.45) : null;
   fingers.delete(e.pointerId); pinch = 0; tap = null; if (!fingers.size) { moving = false; cv.classList.remove('drag'); }
-  if (hit >= 0) openResearch(hit);
-  else if (e.pointerType === 'mouse' && !fingers.size) cv.classList.toggle('pick', view.pick(e.clientX, e.clientY) >= 0);
+  if (hit && !paused()) { setFollow(false); radial.open(hit); }
+  else if (e.pointerType === 'mouse' && !fingers.size) cv.classList.toggle('pick', !!view.pickBuilding(e.clientX, e.clientY));
 };
 cv.addEventListener('wheel', e => { e.preventDefault(); view.setZoom(view.zoom * Math.exp(Math.sign(e.deltaY) * Math.min(0.15, Math.abs(e.deltaY) * 0.004))); }, { passive: false });
 $('#rp-close').onclick = closeResearch;
-$('#research-panel').onclick = e => { if (e.target === e.currentTarget && performance.now() - opened > 350) closeResearch(); }; // tap outside the sheet
+$('#research-panel').onclick = e => { if (e.target === e.currentTarget && performance.now() - opened > 350) closeResearch(); }; // tap outside the sheet: back to the menu
 
-// A research hotkey takes the same two steps as a tap: the first press opens your research on that node, the second buys it.
+// A research hotkey opens the radial menu of the building that sells it, with that upgrade previewed and Confirm focused:
+// buying still takes the separate Enter / Space on Confirm. No host standing, no menu: the log says what is missing.
+const hostOf = (s, type) => sim.buildings.find(b => b.s === s && b.type === type && b.done && b.hp > 0) || null;
 function hotkey(id) {
-  if (me < 0 || over || (panel >= 0 && panel !== me)) return;
-  if (panel < 0) openResearch(me);
-  if (tipId !== id) { tip(id); refresh(); $(`.tech[data-id="${id}"]`).focus({ preventScroll: true }); } else choose(id);
+  if (me < 0 || over) return;
+  const b = hostOf(me, TECH[id].at);
+  if (!b) { log(`${TECH[id].name[me]} is bought at a finished ${host(me, id).toLowerCase()}`, 'u'); play('no'); return; }
+  if (radial.building !== b || radial.selected !== id) { setFollow(false); view.aim(b.x + b.w / 2, b.y + b.h / 2); radial.open(b, id); }
+}
+// B steps through your finished buildings, opening each one's radial menu: the keyboard way to every local upgrade.
+function cycle() {
+  if (me < 0) return;
+  const own = sim.buildings.filter(b => b.s === me && b.done && b.hp > 0 && b.type !== 'farm' && b.type !== 'tower').sort((p, q) => p.x - q.x || p.y - q.y);
+  if (!own.length) return;
+  const b = own[(own.indexOf(radial.building) + 1) % own.length]; setFollow(false); view.aim(b.x + b.w / 2, b.y + b.h / 2); radial.open(b);
 }
 const keys = new Set(), byKey = Object.fromEntries(Object.entries(HOTKEYS).map(([id, k]) => [k, id]));
 let lastSpeed = 1;
 addEventListener('keydown', e => {
-  if (e.metaKey || e.ctrlKey || e.altKey || $('#title').classList.contains('open')) return;
-  if (e.key === 'Escape') { closeResearch(); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey || menuUp()) return;
+  if (e.key === 'Escape') { if (radial.isOpen()) radial.close(); else if (panel >= 0) closeResearch(); else if (started) openMenu(); return; }
+  if (panel >= 0) return; // the overview is part of the paused menu: no battle keys
   if (e.key.startsWith('Arrow')) { keys.add(e.key); setFollow(false); e.preventDefault(); return; }
   if (e.repeat) return;
   const k = e.key.toUpperCase();
   if (byKey[k]) hotkey(byKey[k]);
+  else if (k === 'B') cycle();
   else if (k === 'P') nextPixel();
   else if (k === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); if (speed) { lastSpeed = speed; setSpeed(0); } else setSpeed(lastSpeed); }
 });
@@ -273,10 +298,11 @@ let then = performance.now(), hud = 0;
 function frame(now) {
   const dt = Math.min(0.1, (now - then) / 1000); then = now;
   const k = dt * view.zoom * 0.9; if (keys.size) view.pan((keys.has('ArrowRight') - keys.has('ArrowLeft')) * k, (keys.has('ArrowDown') - keys.has('ArrowUp')) * k);
-  acc += dt * (started && $('#title').classList.contains('open') ? 0 : speed);
+  const frozen = paused(); // the menu's pause: zero ticks, AI and clocks included; wall time spent here is never caught up
+  if (frozen) acc = 0; else acc += dt * speed;
   while (acc >= RULES.tick) { sim.step(); acc -= RULES.tick; }
   drain(); if (me < 0 && started && !over) watch(view.look.x / W);
-  view.render(acc / RULES.tick, dt * (speed ? 1 : 0));
+  view.render(acc / RULES.tick, frozen ? 0 : dt * (speed ? 1 : 0)); radial.follow();
   if ((hud += dt) > 0.12) { hud = 0; refresh(); }
   requestAnimationFrame(frame);
 }
@@ -284,4 +310,4 @@ start(-1); $('#title').classList.add('open');
 for (let i = 0; i < 1500; i++) { sim.step(); sim.events.length = 0; } // the menu opens on a town already at work
 view.plant();
 requestAnimationFrame(frame);
-globalThis.__strgl = { get sim() { return sim; }, get view() { return view; }, get speed() { return speed; }, get panel() { return panel; }, get audio() { return stat(); } }; // read-only handle for the browser regression test
+globalThis.__strgl = { get sim() { return sim; }, get view() { return view; }, get speed() { return speed; }, get panel() { return panel; }, get radial() { return radial; }, get paused() { return paused(); }, get audio() { return stat(); } }; // read-only handle for the browser regression test

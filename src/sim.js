@@ -1,5 +1,5 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS } from './data.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival } from './data.js';
 import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
 import { Wildlife } from './wildlife.js';
 
@@ -14,7 +14,7 @@ const ESCORT_BOOST = 0.3, ESCORT_MAX = 1.5; // a campaign worker who trails thei
 export class Sim {
   // rates: gathering multiplier per side. human: side index the player picks for, or -1.
   constructor({ seed = 1, human = -1, rates = [1, 1], wildlife = true } = {}) {
-    this.rand = rng(seed); this.human = human; this.map = makeMap(seed);
+    this.rand = rng(seed); this.lean = rng(seed * 53 + 11); this.human = human; this.map = makeMap(seed); // lean: each AI town's field-arm preference, on its own dice
     this.time = 0; this.winner = -1; this.nextId = 1; this.version = 0;
     this.units = []; this.buildings = []; this.shots = []; this.fires = []; this.events = [];
     this.block = new Int32Array(W * H);             // building id per cell
@@ -80,11 +80,17 @@ export class Sim {
   range(u) { return UNITS[u.type].range + (u.type==='ranged' && this.active(u.s,'h3') ? 1 : 0); }
   cooldown(u) { return UNITS[u.type].cd / (u.type!=='worker' && this.active(u.s,'c1') ? 1.2 : 1); }
 
+  // 'owned', 'excluded' (its group's other option is owned: never buyable this battle), 'locked', 'ready' or 'saving'.
   techState(s,id) {
     const S=this.sides[s], t=TECH[id];
     if (S.tech.has(id)) return 'owned';
-    return !t.req.every(r=>S.tech.has(r)) ? 'locked' : canPay(S,t.cost) ? 'ready' : 'saving';
+    if (rival(S.tech,id)) return 'excluded';
+    return !t.req.every(r=>reqOk(k=>S.tech.has(k),r)) ? 'locked' : canPay(S,t.cost) ? 'ready' : 'saving';
   }
+  forfeit(s,id) { return rival(this.sides[s].tech,id); } // the owned option that rules `id` out, or null
+  // A unit or building the town gave up with an exclusive choice: the forfeited option's building and the unit it trains.
+  forfeitedUnit(s,type) { for (const g of Object.values(GROUPS)) for (const [id,unit] of Object.entries(g.options)) if (unit===type && this.forfeit(s,id)) return this.forfeit(s,id); return null; }
+  forfeitedBuilding(s,type) { for (const g of Object.values(GROUPS)) for (const id in g.options) if (TECH[id].building===type && this.forfeit(s,id)) return this.forfeit(s,id); return null; }
   buyTech(s,id) {
     if (this.winner>=0 || !TECH[id] || this.techState(s,id)!=='ready') return false;
     const S=this.sides[s];
@@ -94,11 +100,29 @@ export class Sim {
     this.emit('tech',{s,id});
     return true;
   }
+  // Upgrades bought at one building (its radial menu), in graph order.
+  localTech(type) { return TECH_IDS.filter(id=>TECH[id].at===type); }
+  // The player's purchase path: only at that side's own finished, standing building that hosts the upgrade.
+  hostOk(s,b,id) { return !!b && !!TECH[id] && b.s===s && b.done && b.hp>0 && TECH[id].at===b.type && this.buildings.includes(b); }
+  buyAt(s,b,id) { return this.hostOk(s,b,id) && this.buyTech(s,id); }
+  // Something worth an exclamation mark: an upgrade at this finished building the side can buy right now.
+  canUpgrade(s,b) { return !!b && b.s===s && b.done && b.hp>0 && this.localTech(b.type).some(id=>this.techState(s,id)==='ready'); }
   makePlan() {
     // The lodge is worth most while a young town is short of food, so it is every plan's first step (no dice rolled for it).
-    const roots=TECH_IDS.filter(k=>!TECH[k].req.length&&k!=='l1').map(k=>[k,this.rand()+(['h1','m2','t1'].includes(k)?.4:0)]).sort((a,b)=>a[1]-b[1]).map(a=>a[0]);
+    // Six dice, as many as there were root upgrades before the field-arm choice, so a seed still plays out its battlefield.
+    const dice=[0,1,2,3,4,5].map(()=>this.rand());
+    const roots=TECH_IDS.filter(k=>!TECH[k].req.length&&k!=='l1').map((k,i)=>[k,dice[i]+(['h1','m1','t1'].includes(k)?.4:0)]).sort((a,b)=>a[1]-b[1]).map(a=>a[0]);
     roots.unshift('l1');
-    return [...roots,...TECH_IDS.filter(k=>!roots.includes(k))];
+    const plan=[...roots,...TECH_IDS.filter(k=>!roots.includes(k))];
+    if (this.lean()<.5) { const i=plan.indexOf('h2'), j=plan.indexOf('a3'); [plan[i],plan[j]]=[plan[j],plan[i]]; } // which field arm this town leans to
+    return plan;
+  }
+  // An AI town settles an exclusive group by watching the enemy: cavalry on the other side calls for pikes; otherwise
+  // its own plan's earlier option. Until the purchase it may still change its mind; afterwards the choice is final.
+  aiPick(s,g) {
+    const S=this.sides[s], opts=Object.keys(GROUPS[g].options), mine=opts.find(o=>S.tech.has(o)); if (mine) return mine;
+    if (g==='field') { const foe=1-s, cav=this.sides[foe].tech.has('a3')||this.units.some(u=>u.s===foe&&u.type==='heavy'&&u.hp>0); if (cav) return 'h2'; }
+    return opts.slice().sort((a,b)=>S.plan.indexOf(a)-S.plan.indexOf(b))[0];
   }
   aiTech(s) {
     const S=this.sides[s];
@@ -110,6 +134,7 @@ export class Sim {
     const room=SOLDIERS.filter(t=>this.roleAllowed(s,t)&&(UNITS[t].building==='barracks'||TECH_IDS.some(id=>TECH[id].building===UNITS[t].building&&S.tech.has(id)))).reduce((n,t)=>n+ARMY_CAPS[t],0);
     const rest=S.plan.slice(1),plan=room<R.armyCap?[S.plan[0],...rest.filter(trains),...rest.filter(id=>!trains(id))]:S.plan;
     for (const id of plan) {
+      if (TECH[id].group && this.aiPick(s,TECH[id].group)!==id) continue;
       const st=this.techState(s,id); if(st==='ready') { this.buyTech(s,id); return; } if(st==='saving') return;
     }
   }
@@ -291,7 +316,7 @@ export class Sim {
 
   // ---------- creation ----------
   spawn(s, type, from) {
-    if (!from.done || from.type !== UNITS[type].building) return null;
+    if (!from.done || from.type !== UNITS[type].building || this.forfeitedUnit(s, type)) return null;
     if(HEROES[type] && (from.train!==type || (this.sides[s].losses[HEROES[type].class]||0)<HEROES[type].losses || this.units.some(u=>u.s===s&&u.type===type&&u.hp>0))) return null;
     const m = this.maxHp(s, type), a = this.rand() * 6.28;
     let x = this.cx(from), y = this.cy(from);
@@ -330,8 +355,8 @@ export class Sim {
     return { food, cap, army, town, workers, roles };
   }
   // Integration point for research that restricts classes (e.g. tier branches): return false and the class can be neither
-  // trained nor have places held for it. Every class is allowed by default.
-  roleAllowed(s, type) { return true; }
+  // trained nor have places held for it. A class given up with an exclusive choice (GROUPS) is not allowed.
+  roleAllowed(s, type) { return !this.forfeitedUnit(s, type); }
   // A class this side could train right now: allowed, with a finished, standing building of its kind.
   roleOpen(s, type) { return !!ARMY_CAPS[type] && this.roleAllowed(s, type) && this.completed(s, UNITS[type].building); }
   // Why an ordinary soldier of this class may not join the army now, or null if the army has room: the body cap, the
@@ -352,6 +377,7 @@ export class Sim {
     const S = this.sides[s], u = UNITS[type];
     if (this.winner >= 0 || !u || !u.building || !b || b.s !== s || b.hp <= 0 || !b.done || b.train || b.type !== u.building) return false;
     if (HEROES[type] && !this.heroAvailable(s, type)) return false;
+    if (this.forfeitedUnit(s, type)) return false; // given up with an exclusive choice
     const c = this.unitCost(s, type), n = this.census(s), troop = type !== 'worker';
     const short = troop ? Math.max(0, WORKFORCE.min - n.town) : 0; // a town short of hands keeps a bed and a wage back for one
     if (n.food + u.food + short > n.cap) return false;
@@ -370,7 +396,7 @@ export class Sim {
   standing(s, type) { return this.buildings.find(b => b.s === s && b.type === type && b.hp > 0) || null; }
   freeSlot(s, type) { return PLOTS[type] ? PLOTS[type].findIndex((_, i) => !this.buildings.some(b => b.s === s && b.type === type && b.slot === i)) : -1; }
   // One of each building per town, finished or not; only farms and towers repeat. A destroyed one may be built again.
-  canBuild(s, type) { return !!BUILDINGS[type] && (!unique(type) || !this.standing(s, type)) && this.freeSlot(s, type) >= 0; }
+  canBuild(s, type) { return !!BUILDINGS[type] && !this.forfeitedBuilding(s, type) && (!unique(type) || !this.standing(s, type)) && this.freeSlot(s, type) >= 0; }
   // The one paid way to start a building: checks the rule, debits the full cost once, and opens the site. A refused
   // request returns null and costs nothing, however many times it is repeated.
   build(s, type) {
@@ -380,7 +406,7 @@ export class Sim {
   }
   // Puts a building on its plot. Never a second unique building for a town that still has one.
   place(s, type, slot, done = false) {
-    if (unique(type) && this.standing(s, type)) return null;
+    if ((unique(type) && this.standing(s, type)) || this.forfeitedBuilding(s, type)) return null;
     const [x, y] = this.plot(s, type, slot), d = BUILDINGS[type], max = this.buildingHp(s, type);
     const b = { id: this.nextId++, s, type, slot, x, y, w: d.w, h: d.h, hp: done ? max : max * 0.1, max, done, progress: done ? 1 : 0, train: null, timer: 0, cd: 0, flash: 0, alarm: -99 };
     for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) this.block[idx(x + i, y + j)] = b.id;
@@ -488,7 +514,7 @@ export class Sim {
     }
 
     // 3. Train.
-    const planned = S.s===this.human ? null : S.plan.find(id=>!S.tech.has(id)&&TECH[id].req.every(r=>S.tech.has(r)));
+    const planned = S.s===this.human ? null : S.plan.find(id=>['ready','saving'].includes(this.techState(s,id))&&(!TECH[id].group||this.aiPick(s,TECH[id].group)===id));
     const reserve = S.wants || (planned ? TECH[planned].cost : S.tech.size<TECH_IDS.length ? {gold:70,wood:35} : {});
     const spare = (c,type) => canPay(S,c) && (type==='worker' || HEROES[type] || this.time<40 || (S.gold-(reserve.gold||0)>=c.gold && S.wood-(reserve.wood||0)>=c.wood));
     const start = (b, type) => spare(this.unitCost(s, type), type) && this.recruit(s, b, type); // the AI only decides when; recruit() holds the rules and takes the money
@@ -557,7 +583,7 @@ export class Sim {
         // No room on the fighting line: hit something else nearby rather than queue.
         if ((!u.slot || (u.slot.rank > 0 && this.range(u) < 2)) && this.dist(u, t) > this.range(u)) {
           const alt = this.findTarget(u, t);
-          if (alt) { u.avoid = t; u.avoidUntil = this.time + 4; t = u.target = alt; u.slot = null; if (t.w || this.range(u) < 2) this.pickSlot(u, t); }
+          if (alt) { this.giveUp(u, t, 4); t = u.target = alt; u.slot = null; if (t.w || this.range(u) < 2) this.pickSlot(u, t); }
         }
       }
       const s = u.slot, inRange = this.dist(u, t) <= this.range(u);
@@ -570,7 +596,7 @@ export class Sim {
       }
       const queued = s && s.rank > 0 && Math.hypot(this.cx(t) + s.ox - u.x, this.cy(t) + s.oy - u.y) < 0.4;
       if (u.still > 1.5 && !queued) { // going nowhere: give this target up for a while and look again
-        u.avoid = t; u.avoidUntil = this.time + 5; u.slot = null; u.still = 0; u.target = this.findTarget(u);
+        this.giveUp(u, t, 5); u.slot = null; u.still = 0; u.target = this.findTarget(u);
         return;
       }
       if (s) this.toSlot(u, t, dt); else this.approach(u, t, dt);
@@ -678,14 +704,20 @@ export class Sim {
     const a = (u.id * 2.4) % 6.28, r = 0.6 + (u.id % 5) * 0.55, x = 14 + Math.cos(a) * r, y = 18.5 + Math.sin(a) * r * 0.9;
     return u.s ? { x: W - x, y: H - y } : { x, y };
   }
-  // Nearest enemy worth attacking. Skips `not`, a target recently given up on, and anything u cannot get to.
+  // Remember a target given up on for a while. The one before it is remembered too, so a soldier stuck between two
+  // unreachable buildings does not swap from one to the other forever.
+  giveUp(u, t, secs) {
+    if (u.avoid && u.avoid !== t && this.time < (u.avoidUntil || 0)) { u.avoid2 = u.avoid; u.avoid2Until = u.avoidUntil; }
+    u.avoid = t; u.avoidUntil = this.time + secs;
+  }
+  // Nearest enemy worth attacking. Skips `not`, the targets recently given up on, and anything u cannot get to.
   // Neutral creeps are a hero's business: other soldiers pass them by, and a resting hero leaves them alone.
   findTarget(u, not = null) {
     const sight = UNITS[u.type].sight, K = this.sides[u.s].keep, hero = !!HEROES[u.type];
-    const skip = this.time < (u.avoidUntil || 0) ? u.avoid : null;
+    const skip = this.time < (u.avoidUntil || 0) ? u.avoid : null, skip2 = this.time < (u.avoid2Until || 0) ? u.avoid2 : null;
     const off = !hero || u.rest || this.mealDue(u); // wounded, or on the way to supper: camps can wait
     let best = null, bd = 1e9;
-    for (const e of this.units) if (e.s !== u.s && e.hp > 0 && e !== not && e !== skip) {
+    for (const e of this.units) if (e.s !== u.s && e.hp > 0 && e !== not && e !== skip && e !== skip2) {
       const d = this.dist(u, e);
       if (e.s === 2 && (off || (u.state !== 'guard' && d > 2.5))) continue;
       if (d < sight && !this.reachable(u, e)) continue;
@@ -695,7 +727,7 @@ export class Sim {
       if (d < reach && score < bd) { bd = score; best = e; }
     }
     if (best && (bd < 4 || u.state === 'guard')) return best;
-    for (const b of this.buildings) if (b.s !== u.s && b.hp > 0 && b !== not && b !== skip) {
+    for (const b of this.buildings) if (b.s !== u.s && b.hp > 0 && b !== not && b !== skip && b !== skip2) {
       const d = this.dist(u, b) + (b.type === 'tower' ? 0.5 : 1.5);
       if (d < sight && d < bd && this.reachable(u, b)) { bd = d; best = b; }
     }

@@ -13,21 +13,22 @@
 <script type="importmap">{"imports":{
 "./src/sim.js":"./src/sim.js?v=0.2.12","./src/view.js":"./src/view.js?v=0.2.12","./src/data.js":"./src/data.js?v=0.2.12","./src/map.js":"./src/map.js?v=0.2.12",
 "./src/wildlife.js":"./src/wildlife.js?v=0.2.12","./src/wildview.js":"./src/wildview.js?v=0.2.12",
-"./src/icons.js":"./src/icons.js?v=0.2.12","./src/hud.js":"./src/hud.js?v=0.2.12","./src/audio.js":"./src/audio.js?v=0.2.12","./src/music.js":"./src/music.js?v=0.2.12","./src/post.js":"./src/post.js?v=0.2.12","./src/models.js":"./src/models.js?v=0.2.12","./src/dress.js":"./src/dress.js?v=0.2.12","./src/shore.js":"./src/shore.js?v=0.2.12",
+"./src/radial.js":"./src/radial.js?v=0.2.12","./src/icons.js":"./src/icons.js?v=0.2.12","./src/hud.js":"./src/hud.js?v=0.2.12","./src/audio.js":"./src/audio.js?v=0.2.12","./src/music.js":"./src/music.js?v=0.2.12","./src/post.js":"./src/post.js?v=0.2.12","./src/models.js":"./src/models.js?v=0.2.12","./src/dress.js":"./src/dress.js?v=0.2.12","./src/shore.js":"./src/shore.js?v=0.2.12",
 "./vendor/three.module.js":"./vendor/three.module.js?v=0.2.12","./vendor/three.core.js":"./vendor/three.core.js?v=0.2.12"}}</script>
 </head>
 <body>
 <main id="game">
   <section id="field">
-    <canvas id="view" aria-label="Battlefield. Click the castle or the fortress to open its research."></canvas>
+    <canvas id="view" aria-label="Battlefield. Tap a building to open its upgrade menu. Press B to step through your buildings."></canvas>
     <header id="top"><div class="keep good"><div class="orb" id="orb0" role="img" aria-label="Good castle health"></div><ul class="ups" id="ups0" aria-label="Good upgrades"></ul></div><div id="clock" title="Next wave"><b id="wave">0:50</b><span class="sr">until the next wave</span></div><div class="keep evil"><div class="orb" id="orb1" role="img" aria-label="Evil fortress health"></div><ul class="ups" id="ups1" aria-label="Evil upgrades"></ul></div></header>
     <ol id="log" aria-live="polite"></ol>
-    <nav id="tools"><button id="menu">Menu</button></nav>
+    <nav id="tools"><button id="menu" aria-label="Menu: pauses the battle">Menu</button></nav>
+    <div id="radial" hidden></div>
   </section>
 </main>
 <div id="research-panel" role="dialog" aria-modal="true" aria-labelledby="rp-title">
   <div class="sheet">
-    <header><div><h2 id="rp-title">Research</h2><p><span id="rp-mode"></span> · <span id="pop"></span></p></div><button id="rp-close" aria-label="Close research and return to the battle">Back</button></header>
+    <header><div><h2 id="rp-title">Research overview</h2><p><span id="rp-mode"></span> · <span id="pop"></span> · paused</p></div><div class="rp-acts"><button id="rp-swap">Show Evil</button><button id="rp-close" aria-label="Close the overview and return to the menu">Back</button></div></header>
     <ul id="rp-res" class="resources" aria-label="Resources"><li title="Food"><i class="grain" aria-hidden="true"></i><span class="sr">Food</span><b id="rp-grain">0</b></li><li title="Gold"><i class="gold" aria-hidden="true"></i><span class="sr">Gold</span><b id="rp-gold">0</b></li><li title="Wood"><i class="wood" aria-hidden="true"></i><span class="sr">Wood</span><b id="rp-wood">0</b></li><li title="Gems"><i class="gems" aria-hidden="true"></i><span class="sr">Gems</span><b id="rp-gems">0</b></li></ul>
     <div class="rp-body">
       <div id="tree"></div>
@@ -42,8 +43,9 @@
 <div id="title" class="open">
   <div class="card">
     <h1>strgl</h1>
-    <p id="lead">The towns run themselves. Tap your castle to choose what they learn.</p>
+    <p id="lead">The towns run themselves. Tap your buildings to choose what they learn.</p>
     <button id="resume" hidden>Resume battle</button>
+    <button id="overview" hidden>Research, resources &amp; heroes</button>
     <div id="settings" aria-label="Game controls">
       <button data-speed="0">Pause</button><button data-speed="1">1x</button><button data-speed="2">2x</button><button data-speed="4">4x</button>
       <button id="follow">Follow</button><button id="pixel">Pixels</button><button id="mute" aria-pressed="true">Sound on</button><button id="music" aria-pressed="true">Music on</button>
