@@ -6,6 +6,7 @@ import { drawWildlife, wildEvent } from './wildview.js';
 import { W, H, TREE, idx, rng, distToLane, riverX, riverHalf, LANES } from './map.js';
 import { GOOD, RULES } from './data.js';
 import { dress } from './dress.js';
+import { shore } from './shore.js';
 
 const PITCH = 0.92, PAD = 9, DAY = 210, KEEP_TOP = 4.4; // keep roofline in world units, for picking
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -45,14 +46,15 @@ export class View {
     const cv = document.createElement('canvas'); cv.width = gw; cv.height = gh;
     const g = cv.getContext('2d'), im = g.createImageData(gw, gh), hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
     const grass = ['#4b8038', '#558b3c', '#437534', '#639a44'].map(hex), ash = ['#54423f', '#5e4a44', '#4a3a3a', '#6b5349'].map(hex);
-    const dirt = ['#a37c4e', '#96703f', '#b08a5a'].map(hex), clay = ['#7a5146', '#6d473f', '#875c4e'].map(hex), sand = ['#c4a872', '#b4965f'].map(hex);
+    const dirt = ['#a37c4e', '#96703f', '#b08a5a'].map(hex), clay = ['#7a5146', '#6d473f', '#875c4e'].map(hex), sand = ['#c4a872', '#b4965f'].map(hex), gravel = ['#a89468', '#93805a', '#b5a170'].map(hex);
     const n = (x, y) => Math.sin(x * 1.3 + Math.sin(y * 0.9) * 2) + Math.sin(y * 1.7 + Math.cos(x * 0.7) * 2);
     for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
       const x = i / K - PAD + 0.5 / K, y = j / K - PAD + 0.5 / K, q = r(), wob = n(x, y) * 0.16 + (q - 0.5) * 0.3;
       const evil = blightAt(x, y) + (q - 0.5) * 0.5 > 0.5, lane = distToLane(x, y) + wob, shore = Math.abs(x - riverX(y)) - riverHalf + wob * 0.6;
       const yard = Math.min(Math.hypot(x - 7.5, (y - 18.5) * 1.1), Math.hypot(x - W + 7.5, (y - 18.5) * 1.1)) + wob * 2;
       let set = evil ? ash : grass;
-      if (shore < 0.45) set = sand; if (lane < 0.95 || yard < 3.1) set = evil ? clay : dirt;
+      // Broken sand/gravel transition: darker wet gravel creeps in toward the waterline.
+      if (shore < 0.45) set = shore < 0.14 || q < 0.3 ? gravel : sand; if (lane < 0.95 || yard < 3.1) set = evil ? clay : dirt;
       const tuft = n(x * 2.1, y * 2.3); let k = q < 0.12 ? 2 : q > 0.93 ? set.length - 1 : tuft > 0.7 ? 1 : 0;
       const c = set[Math.min(k, set.length - 1)]; im.data.set([c[0], c[1], c[2], 255], (j * gw + i) * 4);
     }
@@ -91,6 +93,7 @@ export class View {
       for (const s of [-1, 1]) { p.box(0, 0.52, s * 1.42, 5.4, 0.1, 0.1, '#6a432b'); for (let i = -2; i <= 2; i++) p.box(i * 1.25, 0.2, s * 1.42, 0.17, 0.85, 0.17, '#5a3825'); }
     }
     dress(p, this.sim.map, this.sim);
+    shore(p, this.sim.map);
     for (const b of Object.values(this.fixed)) b.flush();
   }
 

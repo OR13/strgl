@@ -3,8 +3,9 @@ import assert from 'node:assert/strict';
 import { Sim } from '../src/sim.js';
 const Sim0 = Sim;
 import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
-import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng } from '../src/map.js';
+import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf } from '../src/wildlife.js';
+import { shore } from '../src/shore.js';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const run = (g, secs) => { for (let i = 0; i < secs * 20 && g.winner < 0; i++) { g.step(); g.events.length = 0; } return g; };
@@ -898,6 +899,22 @@ const tests = {
     const p=w.spits[0];assert.ok(Math.hypot(p.x-man.x,p.y-man.y)<=.9);assert.equal(p.raw,HUNT.carry);assert.equal(S.grain,food,'meat counted as food before it was cooked');
   },
   'matches end'() { for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), 1800).winner >= 0); },
+  'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {
+    const record = (g) => { const calls = []; const pen = { at(x, y, z) { calls.push(['at', x, y, z]); }, box(...a) { calls.push(['box', ...a]); }, put(...a) { calls.push(['put', ...a]); } }; shore(pen, g.map); return calls; };
+    for (let seed = 1; seed <= 10; seed++) { // at least eight maps
+      const g = new Sim({ seed }), calls = record(g);
+      assert.deepEqual(record(g), calls, 'shore placement is deterministic per seed');
+      const anchors = calls.filter(c => c[0] === 'at'), boxes = calls.length - anchors.length;
+      assert.ok(anchors.length >= 12 && anchors.length <= 60, `seed ${seed}: ${anchors.length} shore props`);
+      assert.ok(boxes >= 60 && boxes <= 170, `seed ${seed}: ${boxes} shore boxes within budget`);
+      for (const [, x, y, z] of anchors) {
+        assert.ok(x >= 0 && z >= 0 && x < W && z < H, 'shore prop inside the map');
+        assert.ok(y >= -0.45 && y <= 0.01, 'shore prop hugs the bank, never floats or sinks');
+        assert.ok(distToLane(x, z) >= 3.59, 'shore props stay clear of lanes and bridge decks');
+        assert.ok(Math.abs(x - riverX(z)) - riverHalf >= -0.25, 'shore props never reach deep water');
+      }
+    }
+  },
   'every asset url is versioned'() {
     const at = f => new URL('../' + f, import.meta.url), html = readFileSync(at('index.html'), 'utf8'), v = JSON.parse(readFileSync(at('package.json'), 'utf8')).version;
     const map = JSON.parse(html.match(/<script type="importmap">([^]*?)<\/script>/)[1]).imports;
