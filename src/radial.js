@@ -26,11 +26,11 @@ function jobLine(g, b, F) {
 export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
   // root: the #radial element. sim(), me(), over(): live game state. buy(b, id): the purchase, returns true on success.
   let b = null, sel = null, opened = 0, selAt = 0, press = null, key = '', anchor = null;
-  const ring = el('div', 'rd-ring'), hub = el('div', 'rd-hub'), hubPct = el('b'), hubSub = el('span');
+  const link = el('div', 'rd-link'), ring = el('div', 'rd-ring'), hub = el('div', 'rd-hub'), hubPct = el('b'), hubSub = el('span');
   const card = el('div', 'rd-card'), head = el('header'), titles = el('div'), title = el('b', 'rd-title'), sub = el('span', 'rd-sub'), close = el('button', 'rd-x', 'Close');
   const text = el('p', 'rd-text'), cost = el('ul', 'resources cost rd-cost'), req = el('p', 'rd-req'), warn = el('p', 'rd-warn'), state = el('p', 'rd-state'), confirm = el('button', 'rd-confirm');
   hub.append(hubPct, hubSub); ring.append(hub); titles.append(title, sub); head.append(titles, close);
-  card.append(head, text, cost, req, warn, state, confirm); root.replaceChildren(ring, card);
+  card.append(head, text, cost, req, warn, state, confirm); root.replaceChildren(link, ring, card);
   root.setAttribute('role', 'dialog'); root.setAttribute('aria-labelledby', 'rd-title'); title.id = 'rd-title'; card.setAttribute('aria-live', 'polite');
   close.setAttribute('aria-label', 'Close building menu'); confirm.type = 'button';
   // Nothing on the ring reaches the battlefield below it: no pan, no pinch, no page zoom, no scroll.
@@ -150,8 +150,19 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
     let sx = 0, sy = 0; // right and bottom first, so when space is short the left and top edges win
     if (best.R > vw - MARGIN) sx = vw - MARGIN - best.R; if (best.L + sx < MARGIN) sx = MARGIN - best.L;
     if (best.B > vh - MARGIN) sy = vh - MARGIN - best.B; if (best.T + sy < MARGIN) sy = MARGIN - best.T;
-    ring.style.transform = `translate(${Math.round(rx + sx)}px, ${Math.round(ry + sy)}px)`;
-    card.style.transform = `translate(${Math.round(best.cx + sx)}px, ${Math.round(best.cy + sy)}px)`;
+    const lx = rx + sx, ly = ry + sy, kx = best.cx + sx, ky = best.cy + sy;
+    ring.style.transform = `translate(${Math.round(lx)}px, ${Math.round(ly)}px)`;
+    card.style.transform = `translate(${Math.round(kx)}px, ${Math.round(ky)}px)`;
+    // Decoration only: an inlaid band from the hub's rim to the slab edge that faces it, so side colour and detail read as one piece.
+    const hx = lx + rs / 2, hy = ly + rs / 2, cl = kx, ct = ky, cr = kx + cw, cb = ky + ch;
+    let ax = hx, ay = hy;
+    if (best.m === 'below') { ax = Math.min(Math.max(hx, cl + 14), cr - 14); ay = ct; }
+    else if (best.m === 'above') { ax = Math.min(Math.max(hx, cl + 14), cr - 14); ay = cb; }
+    else if (best.m === 'right') { ax = cl; ay = Math.min(Math.max(hy, ct + 14), cb - 14); }
+    else { ax = cr; ay = Math.min(Math.max(hy, ct + 14), cb - 14); }
+    const dx = ax - hx, dy = ay - hy, d = Math.hypot(dx, dy), run = d - 40;
+    if (run > 2) { link.style.width = `${Math.round(run)}px`; link.style.transform = `translate(${Math.round(hx + dx / d * 40)}px, ${Math.round(hy + dy / d * 40)}px) rotate(${Math.atan2(dy, dx)}rad)`; }
+    else link.style.width = '0px';
     root.dataset.mode = best.m; anchor = p;
   }
 

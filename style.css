@@ -141,33 +141,60 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 .hero b { font-weight: 400; font-size: 20px; color: var(--text); } .hero span { color: var(--dim); font-size: 16px; } .hero em { font-style: normal; color: var(--gold); } .hero.live em { color: #9fe08a; }
 
 /* Building radial menu (src/radial.js). Floats over the live battle (never pauses it); positioned in JS so the ring sits
-   on the building's roof and the card stays fully inside the viewport. Tokens are overridable by a later stone skin. */
-#radial { --rd-bg: #231f2b; --rd-edge: #65596c; --rd-ring: rgba(23, 20, 31, .62); --rd-opt: #39313e; --rd-r: 66px; --rd-opt-size: 48px;
+   on the building's roof and the card stays fully inside the viewport. Cut from the stone kit: square raised wedges
+   around a round side-coloured boss, and a squared slab whose facing edge is joined to the hub by a team inlay. */
+#radial { --rd-ring: rgba(17, 16, 20, .55); --rd-r: 66px; --rd-opt-size: 48px;
   position: fixed; left: 0; top: 0; width: 0; height: 0; z-index: 1; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #radial[hidden] { display: none; }
 #radial.good { --team: #3f82dd; } #radial.evil { --team: #e2553a; }
 .rd-ring { position: absolute; left: 0; top: 0; width: calc(2 * var(--rd-r) + var(--rd-opt-size) + 8px); aspect-ratio: 1; border-radius: 50%; background: radial-gradient(circle, var(--rd-ring) 0 58%, rgba(23, 20, 31, 0) 71%); } /* the ring itself absorbs a near miss between wedges */
 .rd-ring.empty { width: 92px; }
-.rd-hub { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 64px; height: 64px; border-radius: 50%; display: grid; place-content: center; text-align: center; background: var(--rd-bg); box-shadow: 0 0 0 2px var(--team), 0 0 0 4px var(--ink); line-height: .9; }
-.rd-hub b { font-weight: 400; font-size: 20px; color: var(--text); } .rd-hub span { font-size: 13px; color: var(--dim); }
-.rd-opt { position: absolute; width: var(--rd-opt-size); height: var(--rd-opt-size); transform: translate(-50%, -50%); padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--rd-opt); box-shadow: 0 0 0 2px var(--rd-edge), 0 0 0 4px var(--ink); pointer-events: auto; touch-action: manipulation; }
+/* Hub: one round stone boss, its rim cast in the side's colour, so the ring reads as this town's. */
+.rd-hub { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 64px; height: 64px; border-radius: 50%; display: grid; place-content: center; text-align: center; line-height: .9;
+  background: radial-gradient(circle at 50% 34%, color-mix(in srgb, var(--team) 28%, transparent), transparent 74%), var(--mottle), var(--st-2);
+  box-shadow: inset 2px 2px 0 var(--st-4), inset -2px -2px 0 var(--st-0), 0 0 0 2px var(--st-0), 0 0 0 4px var(--team), 0 0 0 6px var(--st-0); }
+.rd-hub b { font-weight: 400; font-size: 20px; color: var(--text); text-shadow: 1px 1px 0 var(--st-0); } .rd-hub span { font-size: 13px; color: var(--dim); }
+/* Inlaid band from the hub rim to the slab edge (positioned in place()), so hub and detail read as one piece. */
+.rd-link { position: absolute; left: 0; top: 0; width: 0; height: 3px; transform-origin: 0 50%; pointer-events: none; display: none;
+  background: var(--team); box-shadow: 0 0 0 1px var(--st-0), 0 0 6px color-mix(in srgb, var(--team) 55%, transparent); }
+#radial.open .rd-link { display: block; }
+/* Wedges: square blocks set out from the hub; each state is a different emboss and colour, not just an icon tint. */
+.rd-opt { position: absolute; width: var(--rd-opt-size); height: var(--rd-opt-size); transform: translate(-50%, -50%); padding: 0; border-radius: 0; display: grid; place-items: center;
+  background: var(--mottle), var(--st-3); box-shadow: inset 2px 2px 0 var(--st-4), inset -2px -2px 0 var(--st-2), 0 0 0 2px var(--st-0), 0 0 0 3px var(--st-1); pointer-events: auto; touch-action: manipulation; }
 .rd-opt canvas { width: 28px; height: 28px; image-rendering: pixelated; }
 .rd-opt.locked canvas { filter: grayscale(1) brightness(.5); } .rd-opt.saving canvas { filter: brightness(.75); }
-.rd-opt.ready { box-shadow: 0 0 0 2px #d6a94a, 0 0 0 4px var(--ink), 0 0 10px #ba843a88; }
-.rd-opt.owned { background: #433b32; box-shadow: 0 0 0 2px var(--team), 0 0 0 4px var(--ink); }
-.rd-opt.excl { box-shadow: 0 0 0 2px var(--rd-edge), 0 0 0 4px var(--ink), 0 0 0 6px #b8621a; } .rd-opt.excl.ready { box-shadow: 0 0 0 2px #d6a94a, 0 0 0 4px var(--ink), 0 0 0 6px #b8621a; }
-.rd-opt.excluded { opacity: .6; } .rd-opt.excluded canvas { filter: grayscale(1) brightness(.4); }
-.rd-opt.excluded::after { content: ''; position: absolute; left: 6px; right: 6px; top: 50%; height: 3px; background: #c0473a; transform: rotate(-40deg); box-shadow: 0 0 0 1px var(--ink); }
-.rd-opt.selected { outline: 3px solid #f4d88a; outline-offset: 3px; }
-.rd-opt .bang { display: none; position: absolute; right: -4px; top: -6px; width: 16px; height: 18px; font: 400 17px/18px Jersey; font-style: normal; color: var(--ink); background: var(--gold); box-shadow: 0 0 0 2px var(--ink); text-align: center; }
+/* Ready: pale raised block, amber rim, and a gold stud in the empty upper corner. */
+.rd-opt.ready { background: var(--mottle), var(--st-4); box-shadow: inset 2px 2px 0 var(--st-5), inset -2px -2px 0 var(--st-2), 0 0 0 2px var(--st-0), 0 0 6px #ba843a55, 0 0 0 3px #d6a94a; }
+.rd-opt.ready::before { content: ''; position: absolute; left: 2px; top: 2px; width: 7px; height: 7px; background: var(--gold); box-shadow: 0 0 0 1px var(--st-0); }
+/* Owned: sunk into the wall, side colour along the foot, no raise. */
+.rd-opt.owned { background: var(--mottle), var(--st-2); box-shadow: inset 3px 3px 0 #0a090c, inset -2px -2px 0 var(--st-3), inset 0 -3px 0 var(--team), 0 0 0 2px var(--st-0), 0 0 0 3px var(--st-1); }
+/* Exclusive pair: a rust-orange chiselled band down the left edge, present in every state. */
+.rd-opt.excl { border-left: 4px solid #b8621a; padding-right: 4px; }
+/* Excluded: dead hatched stone crossed out, not a tinted disc. */
+.rd-opt.excluded { background: repeating-linear-gradient(-45deg, #2a2226 0 3px, #1d1a1f 3px 7px); opacity: .75; box-shadow: inset 2px 2px 0 #100e12, inset -2px -2px 0 #4b4550, 0 0 0 2px var(--st-0), 0 0 0 3px var(--st-1); }
+.rd-opt.excluded canvas { filter: grayscale(1) brightness(.4); }
+.rd-opt.excluded::after { content: ''; position: absolute; inset: 3px; background: linear-gradient(45deg, transparent calc(50% - 2px), #c0473a calc(50% - 2px), #c0473a calc(50% + 2px), transparent calc(50% + 2px)); box-shadow: inset 0 0 0 1px #11101440; }
+/* Selected: lifted pale face inside a heavy gold rim; the detail slab below names it. */
+.rd-opt.selected { z-index: 2; background: var(--mottle), var(--st-4); box-shadow: inset 2px 2px 0 var(--st-5), inset -2px -2px 0 var(--st-2), inset 0 0 0 2px #f4d88a55, 0 0 0 2px var(--st-0), 0 0 0 3px #f4d88a, 0 3px 6px #0008; outline: 2px solid #f4d88a; outline-offset: 3px; }
+.rd-opt.selected.owned { background: var(--mottle), var(--st-2); box-shadow: inset 3px 3px 0 #0a090c, inset -2px -2px 0 var(--st-3), inset 0 -3px 0 var(--team), 0 0 0 2px var(--st-0), 0 0 0 3px #f4d88a; }
+/* A small corner stud, clear of the 28px glyph; never a badge over the artwork. */
+.rd-opt .bang { display: none; position: absolute; right: -7px; bottom: -7px; top: auto; width: 15px; height: 15px; z-index: 1; font: 400 14px/15px Jersey; font-style: normal; color: var(--ink); background: var(--gold); box-shadow: 0 0 0 2px var(--st-0); text-align: center; text-shadow: none; }
 .rd-opt.can .bang { display: block; }
-.rd-card { position: absolute; left: 0; top: 0; width: min(272px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; padding: 7px 9px 9px; background: var(--rd-bg); color: var(--dim); font-size: 17px; box-shadow: inset 2px 2px 0 var(--hi), inset -2px -2px 0 var(--lo), 0 0 0 3px var(--ink); border-top: 3px solid var(--team); touch-action: pan-y; }
+.rd-card { position: absolute; left: 0; top: 0; width: min(272px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow-y: auto; overscroll-behavior: contain; padding: 7px 9px 9px; color: var(--dim); font-size: 17px;
+  background: linear-gradient(#12101670, #12101670), var(--mottle), var(--st-3); touch-action: pan-y;
+  box-shadow: inset 2px 2px 0 var(--st-4), inset -2px -2px 0 var(--st-1), 0 0 0 2px var(--st-0), 0 0 0 3px color-mix(in srgb, var(--team) 75%, var(--st-0)), 0 0 0 5px var(--st-0), 0 10px 22px #000a; }
 .rd-card header { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; }
 .rd-title { display: block; font-weight: 400; font-size: 22px; color: #f4d88a; } .rd-sub { display: block; font-size: 15px; color: var(--team); filter: brightness(1.35); }
 .rd-x { min-width: 44px; min-height: 44px; padding: 4px 8px; font-size: 17px; color: var(--gold); flex: none; }
 .rd-card p { margin: 4px 0 0; } .rd-card [hidden] { display: none !important; }
 .rd-text { color: var(--text); } .rd-req { font-size: 15px; } .rd-warn { color: #f0a35a; font-size: 15px; }
-.rd-cost { margin: 5px 0 0; color: var(--gold); } .rd-cost .short b { color: #ff8d7a; }
+/* Costs sit in separate recessed cells, each with icon, name and count, so they never run together into a sentence. */
+.rd-card .rd-cost { display: grid; grid-template-columns: repeat(auto-fit, minmax(102px, 1fr)); gap: 3px; margin: 6px 0 0; }
+.rd-card .rd-cost li { display: flex; align-items: center; gap: 5px; min-height: 24px; padding: 2px 5px; font-size: 16px; line-height: 1.1; color: var(--dim);
+  background: var(--mottle), var(--st-2); box-shadow: inset 1px 1px 0 #0a090c, inset -1px -1px 0 var(--st-4), 0 0 0 1px var(--st-0); }
+.rd-cost .sr { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: nowrap; font-size: 15px; color: var(--dim); }
+.rd-cost b { margin-left: auto; font-weight: 400; color: var(--text); }
+.rd-cost .short b { color: #ff8d7a; }
 .rd-state { font-size: 17px; } .rd-state.owned { color: #9fe08a; } .rd-state.readonly { color: var(--team); filter: brightness(1.35); } .rd-state.excluded, .rd-state.locked { color: #ff9a7a; }
 .rd-confirm { display: block; width: 100%; min-height: 46px; margin-top: 7px; color: var(--gold); font-size: 18px; touch-action: manipulation; }
 .rd-confirm:disabled { color: #7d7588; cursor: not-allowed; background: var(--deep); box-shadow: inset 2px 2px 0 #110e17; }
