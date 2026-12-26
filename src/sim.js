@@ -96,6 +96,8 @@ export const PAVE = { secs: 3, beat: 0.6, keep: 3, giveUp: 25, rest: 12, stone: 
 // stoneWant: stock below which a town with streets waiting sends a quarryman; stonePlenty: stock at which quarrymen go
 // back to gold and wood. gemsLow: a spare hand mines gems while the stock is below this.
 export const MINING = { gold: { work: 2, load: 22 }, gems: { work: 3, load: 1.25, least: 1, most: 2 }, stone: { work: 2.4, load: 11, least: 10, most: 14 }, stoneWant: 8, stonePlenty: 30, gemsLow: 6 };
+// Families contribute a small subsistence share directly; the rest grows into harvestable, finite farm stock.
+export const FOOD_STORE = {reserve:48, decay:.025, reportEvery:20, stock:24, basket:10, ready:5, work:1.2, subsistence:.45, emergency:.65};
 const STREETLESS = new Set(['keep', 'farm', 'lodge', 'mill', 'tower', 'dock','shipyard','navy']); // mills and farms are rural; homes extend the paid civic street tree
 // A building's numbers: a hall's or trade's from BUILDINGS, a small home's from HOMES (not a hall, so not in BUILDINGS).
 export const SPEC = type => BUILDINGS[type] || (type === 'home' ? HOMES : null);
@@ -143,7 +145,7 @@ export class Sim {
       food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, recruited: 0, built: new Set(), razed: 0, spellAt: 0, think: 0.3 * s, picks: 0, duelWins: 0, // duelWins: rival heroes slain alone on the duel isle
       powerAt: {}, casts: 0, // powerAt: when each god power (GOD_POWERS) is ready again, in sim seconds; casts: successful casts
 
-      econ: { baked: 0, served: 0, eaten: 0, picked: 0, fruit: 0, trades: 0, made: 0, used: 0, lost: 0, caught: 0, landed: 0, fishFood: 0, fishLost: 0 }, trade: null, tradeAt: 0, ups: {}, // ups: levels bought of each local upgrade (UPGRADES) // trade: the one open barter order // the staffed buildings' ledger: what was made, delivered and lost on the way
+      econ: { baked: 0, served: 0, eaten: 0, picked: 0, fruit: 0, trades: 0, made: 0, used: 0, lost: 0, caught: 0, landed: 0, fishFood: 0, fishLost: 0, grown:0, subsistence:0, harvestDelivered:0, harvestLost:0, spoiled:0, gathered:{} }, trade: null, tradeAt: 0, ups: {}, // ups: levels bought of each local upgrade (UPGRADES) // trade: the one open barter order // the staffed buildings' ledger: what was made, delivered and lost on the way
       mine: { id: -1 - s, kind: 'gold', x: this.layout.mine[s][0], y: this.layout.mine[s][1], w: 2, h: 2 },
       gemMine: { id: -3 - s, kind: 'gem', x: this.layout.gemMine[s][0], y: this.layout.gemMine[s][1], w: 2, h: 2 },
       stoneMine: { id: -5 - s, kind: 'stone', x: this.layout.stoneMine[s][0], y: this.layout.stoneMine[s][1], w: 2, h: 2 }, court: this.layout.court[s],
@@ -814,7 +816,7 @@ export class Sim {
     if (this.winner >= 0) { this.time += dt; for (const u of this.units) { u.px = u.x; u.py = u.y; u.moving = 0; u.flash = 0; } for (const b of this.buildings) b.flash = 0; this.stepShots(dt); this.stepFires(dt); if (this.wild) this.wild.step(dt); return; }
     this.time += dt;
     for (const S of this.sides) {
-      S.grain += dt * this.buildings.filter(b=>b.s===S.s && b.type==='farm' && b.done && b.hp>0).length * (this.active(S.s,'t1') ? FARM_YIELD.mill : FARM_YIELD.base);
+      this.farmProduce(S,dt); this.spoilFood(S,dt);
       if ((S.think -= dt) <= 0) { S.think = 0.6; this.runTown(S); if (S.s !== this.human) { this.aiTech(S.s); this.aiTrade(S); this.aiPower(S); } this.autoTrade(S); this.raiseHome(S); } // raiseHome: a small home from a surplus, both towns alike // the player's side casts god powers only by the player's hand // the market sells surplus for both towns
       if (this.active(S.s,'c2') && this.time >= S.spellAt) { S.spellAt = this.time + 20; this.capstoneSpell(S.s); }
     }
@@ -830,6 +832,25 @@ export class Sim {
     this.stepShots(dt); this.stepFires(dt); this.naval.step(dt); this.stepForest(dt);
     this.reap(); this.stepAnimals(dt); this.pasture.tick(this,dt); this.pets.step(dt); this.civ.step(dt);
     if (this.wild) this.wild.step(dt);
+  }
+
+  // Farm growth is conserved: subsistence, stored harvest, loaded harvest, delivered harvest or recorded field loss.
+  farmProduce(S,dt) {
+    const D=FOOD_STORE, yieldRate=this.active(S.s,'t1')?FARM_YIELD.mill:FARM_YIELD.base;
+    for(const b of this.buildings) if(b.s===S.s&&b.type==='farm'&&b.done&&b.hp>0){
+      const amount=dt*yieldRate, direct=amount*(S.grain<12?D.emergency:D.subsistence), stored=amount-direct;
+      S.grain+=direct;S.econ.grown+=amount;S.econ.subsistence+=direct;
+      const before=b.harvest||0; b.harvest=Math.min(D.stock,before+stored);S.econ.harvestLost+=Math.max(0,stored-(b.harvest-before));
+    }
+  }
+  // Spoil stored food only, never wages already paid or a ration/harvest in transit. The reserve cannot rot.
+  spoilFood(S,dt) {
+    const D=FOOD_STORE, lost=Math.max(0,S.grain-D.reserve)*(-Math.expm1(-D.decay*dt));
+    S.grain-=lost;S.econ.spoiled+=lost;S.spoilPending=(S.spoilPending||0)+lost;
+    if(S.spoilPending>=3&&this.time>=(S.spoilAt||D.reportEvery)){
+      this.emit('foodSpoiled',{s:S.s,amount:S.spoilPending,x:this.cx(S.keep),y:this.cy(S.keep)});
+      S.spoilPending=0;S.spoilAt=this.time+D.reportEvery;
+    }
   }
 
   // Autonomous naval orders obey the same costs and access as the player's shipyard, and preserve land reserves.
@@ -2524,28 +2545,28 @@ export class Sim {
     for (const t of Object.keys(HEROES)) if (this.heroAvailable(s, t) && this.finished(s, UNITS[t].building)) n = Math.max(n, this.unitCost(s, t).gems || 0);
     return n;
   }
-  // Specialists among the town's gatherers. Gold and wood come first: at least two hands always stay on them. Then, in
-  // order: up to two on gems while a hero or research waits on gems; one quarryman while streets wait and the stone is low
-  // (kept until MINING.stonePlenty; a second when the keep has none and much is queued); one spare hand on gems while the
-  // stock is low. Hands are taken from the larger of gold and wood, empty-handed first, and handed back once the need
-  // has passed. A load already on someone's back is still delivered as what it is (carryKind).
+  // Always keep at least two hands on gold and wood. Once there are spare workers, one harvests real farm stock,
+  // miners answer construction/tech demand and keep a modest mineral reserve even between orders.
   assignMiners(S, workers) {
     const hands = workers.filter(w => w.state === 'gather'), n = k => hands.filter(w => w.kind === k).length, N = hands.length;
     let room = Math.max(0, N - 2);
     const take = k => { const v = Math.min(room, k); room -= v; return v; };
     const need = this.gemNeed(S), haveGems = n('gems'), haveStone = n('stone');
-    let gems = take(S.gems < need ? (N >= 5 ? 2 : 1) : 0);
-    const streets = S.paveQ.length > 0, stone = take(!streets || N < 4 ? 0 : S.stone < PAVE.stone && S.paveQ.length > 6 && N >= 7 ? 2 : S.stone < MINING.stoneWant || (haveStone && S.stone < MINING.stonePlenty) ? 1 : 0);
-    if (!gems && N >= 6 && (S.gems < MINING.gemsLow || (haveGems && S.gems < MINING.gemsLow + 2))) gems = take(1);
-    const want = { gems, stone };
-    for (const k of ['gems', 'stone']) {
-      const crew = hands.filter(w => w.kind === k).sort((a, b) => !!a.carry - !!b.carry || b.id - a.id);
-      for (let i = want[k]; i < crew.length; i++) { const w = crew[i - want[k]], gold = n('gold'), lumber = n('wood'); w.kind = gold <= lumber * 1.8 ? 'gold' : 'wood'; w.timer = 0; w.tree = null; }
-      for (let i = crew.length; i < want[k]; i++) {
-        const gold = n('gold'), lumber = n('wood'), from = gold >= lumber ? 'gold' : 'wood';
-        const w = hands.filter(w => w.kind === from).sort((a, b) => !!a.carry - !!b.carry || a.id - b.id)[0]; if (!w) break;
-        w.kind = k; w.timer = 0; w.tree = null;
-      }
+    const grain=take(N>=4&&this.buildings.some(b=>b.s===S.s&&b.type==='farm'&&b.done&&b.hp>0)?1:0);
+    let gems = take(S.gems < need ? (N >= 6 ? 2 : 1) : 0);
+    const streets = S.paveQ.length > 0, stone = take(N < 4 ? 0 : streets&&S.stone < PAVE.stone && S.paveQ.length > 6 && N >= 7 ? 2 :
+      ((streets&&(S.stone<MINING.stoneWant||haveStone&&S.stone<MINING.stonePlenty))||N>=6&&S.stone<MINING.stonePlenty) ? 1 : 0);
+    if (!gems && N >= 5 && (S.gems < MINING.gemsLow || (haveGems && S.gems < MINING.gemsLow + 2))) gems = take(1);
+    const want = { grain, gems, stone };
+    // Retain assigned gatherers, especially someone already working or carrying, before picking new specialists.
+    for (const k of ['grain','gems','stone']) {
+      const crew=hands.filter(w=>w.kind===k).sort((a,b)=>!!b.carry-!!a.carry||b.timer-a.timer||a.id-b.id);
+      for(const w of crew.slice(want[k])){w.kind=n('gold')<=n('wood')*1.8?'gold':'wood';w.timer=0;w.tree=null;w.farm=null;}
+    }
+    for (const k of ['grain','gems','stone']) for(let i=n(k);i<want[k];i++){
+      const from=n('gold')>=n('wood')?'gold':'wood';
+      const w=hands.filter(w=>w.kind===from).sort((a,b)=>!!a.carry-!!b.carry||a.timer-b.timer||a.id-b.id)[0];if(!w)break;
+      w.kind=k;w.timer=0;w.tree=null;w.farm=null;
     }
   }
   // The crew walks to the laid stone beside the next tile, faces it and hammers for PAVE.secs; only then is the tile
@@ -2627,10 +2648,10 @@ export class Sim {
       if(mine){
         const rear=this.rearGate(S);
         if(Math.hypot(u.x-rear.x,u.y-rear.y)>.35)return this.approach(u,rear,dt);
-        this.emit('mineDelivery',{s:u.s,kind:u.carryKind,x:u.x,y:u.y,amount:u.carry*S.rate});
       }else if(this.dist(u,S.keep)>.35)return this.approach(u,S.keep,dt);
-      S[u.carryKind]+=u.carry*S.rate;u.carry=0;return;
+      this.deliverGather(u,S);return;
     }
+    if(u.kind==='grain')return this.harvestFarm(u,S,dt);
     const haul = (this.active(u.s,'t1') ? 1.35 : 1) * this.upK(u.s, 'mill') * this.social.labour(u);
     const M = this.mineOf(S, u.kind);
     if (M) { // gold, gems or stone: walk to its own face, work a load loose, carry it home (credited only at the keep)
@@ -2649,6 +2670,28 @@ export class Sim {
       else this.wood.set(u.tree, left);
     }
   }
+  deliverGather(u,S) {
+    const kind=u.carryKind, amount=u.carry*(kind==='grain'?1:S.rate), e={s:u.s,kind,x:u.x,y:u.y,unit:u.id,amount};
+    S[kind]+=amount;S.econ.gathered[kind]=(S.econ.gathered[kind]||0)+amount;
+    if(kind==='grain')S.econ.harvestDelivered+=amount;
+    if(this.mineOf(S,kind))this.emit('mineDelivery',e);
+    this.emit('gatherDelivery',e);u.carry=0;
+  }
+  harvestFarm(u,S,dt) {
+    const D=FOOD_STORE, farms=this.buildings.filter(b=>b.s===S.s&&b.type==='farm'&&b.done&&b.hp>0);
+    if(!farms.includes(u.farm)){
+      u.farm=farms.sort((a,b)=>(b.harvest||0)-(a.harvest||0)||this.dist(u,a)-this.dist(u,b)||a.id-b.id)[0];
+      u.timer=0;
+    }
+    const b=u.farm;if(!b)return;
+    if(this.dist(u,b)>.35){u.timer=0;return this.approach(u,b,dt);}
+    if((b.harvest||0)<D.ready){u.timer=0;return;}
+    u.dir=Math.atan2(this.cx(b)-u.x,this.cy(b)-u.y);
+    if(u.cd<=0){u.cd=.6;u.swing=.35;this.emit('harvest',{s:u.s,x:u.x,y:u.y,unit:u.id});}
+    if((u.timer+=dt)<D.work)return;
+    u.carry=Math.min(D.basket,b.harvest);u.carryKind='grain';b.harvest-=u.carry;u.timer=0;u.farm=null;
+    this.emit('harvestLoad',{s:u.s,unit:u.id,farm:b.id,x:u.x,y:u.y,amount:u.carry});
+  }
   // A gatherer with an enemy soldier close by drops the round and walks to whichever of the town's standing buildings is
   // furthest from the raiders (the keep, unless they are at its walls), unloading if that is the keep, and goes back to
   // work a little after the last one is out of sight. Raiders kill hands; they should not be fed them one at a time at
@@ -2661,7 +2704,7 @@ export class Sim {
     const foes = this.foes.s[u.s], gap = (x, y) => foes.reduce((m, e) => e.hp > 0 && !e.gone ? Math.min(m, Math.hypot(e.x - x, e.y - y)) : m, 1e9);
     const clear = () => { u.refuge = null; u.coverSite = null; u.cover = 0; return false; };
     if (!foes.length && !(u.cover > this.time)) return clear();
-    const M = u.state === 'gather' ? this.mineOf(S, u.kind) : null;
+    const M = u.state === 'gather' ? this.mineOf(S,u.kind)||(u.kind==='grain'?u.farm:null) : null;
     const cell = u.state === 'pave' ? u.paveCell : u.state === 'job' ? u.planting?.cell : u.tree;
     const site = u.carry ? null : M ? [this.cx(M), this.cy(M)] : cell != null ? [cell % W + 0.5, ((cell / W) | 0) + 0.5] : null;
     const close = gap(u.x,u.y) < WORKER_COVER;
@@ -2686,13 +2729,13 @@ export class Sim {
       const rear=this.rearGate(S);
       if(gap(rear.x,rear.y)>WORKER_COVER){
         if(Math.hypot(u.x-rear.x,u.y-rear.y)>.35){this.approach(u,rear,dt);return true;}
-        this.emit('mineDelivery',{s:u.s,kind:u.carryKind,x:u.x,y:u.y,amount:u.carry*S.rate});S[u.carryKind]+=u.carry*S.rate;u.carry=0;u.timer=0;return true;
+        this.deliverGather(u,S);u.timer=0;return true;
       }
       // The rear entrance is threatened. Shelter without pretending a carried load was delivered.
       if(this.dist(u,R)>.35)this.approach(u,R,dt);u.timer=0;return true;
     }
     if (this.dist(u, R) > 0.35) { this.approach(u, R, dt); return true; }
-    if (R === S.keep && u.carry) { S[u.carryKind] += u.carry * S.rate; u.carry = 0; }
+    if (R === S.keep && u.carry) this.deliverGather(u,S);
     u.timer = 0; return true;
   }
   rearGate(S){const K=S.keep;return {x:S.s?K.x+K.w+.5:K.x-.5,y:K.y+K.h*.5,r:0};}
@@ -2826,6 +2869,7 @@ export class Sim {
         if(u.duelRation){this.emit('duelRationLost',{s:u.s,unit:u.id,amount:u.duelRation});u.duelRation=0;}
         if (u.summon) { this.emit(u.faded ? 'fade' : 'death', { s: u.s, unit: u.type, kind: u.summon, x: u.x, y: u.y }); continue; } // conjured: no loss, kill, experience or rising
         if ((u.s === GOOD || u.s === EVIL) && this.duel.seat[u.s] === u) this.duelDeath(u); // before the seat is freed: was it the 1v1's kill?
+        if(u.carryKind==='grain'&&u.carry){this.sides[u.s].econ.harvestLost+=u.carry;u.carry=0;}
         if (u.cargo) this.dropCargo(u); // a staffed worker cut down on the way: what they carried is lost, and counted
         if (u.loaf) { u.loaf = 0; this.sides[u.s].econ.lost++; } // a ration that fell with its soldier
         if (u.meat > 0 && this.wild) { this.wild.ledger[u.s].lost += u.meat; u.meat = 0; } // a hunter cut down on the way home: the meat is lost, and counted
@@ -2849,6 +2893,7 @@ export class Sim {
     for(const c of this.camps) if(!c.cleared&&!this.units.some(u=>u.s===2&&u.camp===c&&u.hp>0)){c.cleared=true;this.emit('campClear',{x:c.x,y:c.y});for(const h of this.units)if(HEROES[h.type]&&h.hp>0&&Math.hypot(h.x-c.x,h.y-c.y)<9)h.hungry=true;}
     for (const b of this.buildings) if (b.hp <= 0) {
       b.gone = true;
+      if(b.type==='farm'&&b.harvest){this.sides[b.s].econ.harvestLost+=b.harvest;b.harvest=0;}
       if (b.next) { const S = this.sides[b.s]; for (const k in b.nextCost) S[k] += b.nextCost[k]; S.recruited--; S.heroRecruitments[b.next]--; b.next = null; } // a queued hero never started: the order is refunded
       if (b.type === 'market' && this.sides[b.s].trade && this.sides[b.s].trade.stage === 'wait') this.refundTrade(this.sides[b.s]); // the stall fell with the goods unsold
       for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) this.block[idx(b.x + i, b.y + j)] = 0;

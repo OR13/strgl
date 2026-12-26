@@ -203,6 +203,7 @@ export function drawUnit(p, u, x, y, z, dir, t, alpha = 1) {
       }
       if (u.carry) { p.flat(); if (u.carryKind === 'gold') p.box(0, 0.62, -0.26, 0.34, 0.32, 0.24, '#e8a92c').glow(0, 0.8, -0.26, 0.16, 0.08, 0.14, '#ffd94f');
         else if (u.carryKind === 'gems') p.box(0,.61,-.27,.34,.28,.23,'#49364d').put('crystal',-.07,.78,-.27,.12,.22,.12,'#8fdacf',0,.4,0).put('crystal',.08,.77,-.26,.12,.2,.12,'#b98cdb',0,-.3,0);
+        else if (u.carryKind === 'grain') { p.box(0,.59,-.27,.37,.28,.28,s?'#68503b':'#996438').box(0,.74,-.27,.42,.045,.32,'#b28a53');for(const off of [-.10,0,.10])p.put('blob',off,.77,-.27,.125,.11,.18,s?'#aa7cb1':'#d8b44f'); }
         else if (u.carryKind === 'stone') p.box(0,.59,-.26,.4,.22,.25,'#7f7774',0,.08,0).box(.02,.76,-.27,.29,.13,.21,'#b4aba1',0,-.15,0);
         else p.box(0, 0.62, -0.26, 0.7, 0.18, 0.18, '#8a5a30').box(0, 0.78, -0.26, 0.6, 0.15, 0.15, '#a06d3c'); }
       break;

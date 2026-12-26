@@ -220,6 +220,7 @@ function drain() {
       if (e.type === 'spawn' && f && HEROES[e.unit]) log(f.units[e.unit] + ' joins the battle', cls);
       if (e.type === 'heroChallenge') log(n+' challenges a rival hero',cls);
       if (e.type === 'duelOutcome') log(e.retreat?'Both armies withdraw to their towns':'The armies resume their march','u');
+      if (e.type === 'foodSpoiled' && f) log(`${n} lost ${Math.floor(e.amount)} food to rot`, cls);
       if (e.type === 'campClear') log('Neutral camp defeated', 'u');
       if (e.type === 'level' && f) log(`${f.units[e.unit]} reaches level ${e.level}`, cls);
       if (e.type === 'built' && f && e.building === 'lodge') log(`${n} raises a ${f.buildings.lodge.toLowerCase()}`, cls);
