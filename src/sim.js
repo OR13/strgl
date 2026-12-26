@@ -2944,6 +2944,11 @@ export class Sim {
       if(mine){
         const rear=this.rearGate(S);
         if(Math.hypot(u.x-rear.x,u.y-rear.y)>.35)return this.approach(u,rear,dt);
+      }else if(u.carryKind==='wood'){
+        const b=this.woodDrop(u,S);
+        if(b!==S.keep){const p=this.door(b);if(Math.hypot(u.x-p.x,u.y-p.y)>.35)return this.approach(u,p,dt);}
+        else if(this.dist(u,S.keep)>.35)return this.approach(u,S.keep,dt);
+        this.deliverGather(u,S,b);return;
       }else if(this.dist(u,S.keep)>.35)return this.approach(u,S.keep,dt);
       this.deliverGather(u,S);return;
     }
@@ -2966,11 +2971,19 @@ export class Sim {
       else this.wood.set(u.tree, left);
     }
   }
-  deliverGather(u,S) {
-    const kind=u.carryKind, amount=u.carry*(kind==='grain'?1:S.rate), e={s:u.s,kind,x:u.x,y:u.y,unit:u.id,amount};
+  // A functioning forester/mushroom lab receives timber at its actual door. If the
+  // building is unfinished, destroyed, or its door is cut off, the castle remains the depot.
+  woodDrop(u,S){
+    const b=this.finished(u.s,'forestry');if(!b)return S.keep;
+    const p=this.door(b),region=this.regionAt(u.x,u.y);
+    return region>=0&&this.open(p.x|0,p.y|0)&&this.regionAt(p.x,p.y)===region?b:S.keep;
+  }
+  deliverGather(u,S,depot=S.keep) {
+    const kind=u.carryKind, amount=u.carry*(kind==='grain'?1:S.rate), e={s:u.s,kind,x:u.x,y:u.y,unit:u.id,amount,building:depot.id,depot:depot.type};
     S[kind]+=amount;S.econ.gathered[kind]=(S.econ.gathered[kind]||0)+amount;
     if(kind==='grain')S.econ.harvestDelivered+=amount;
     if(this.mineOf(S,kind))this.emit('mineDelivery',e);
+    if(kind==='wood')this.emit('woodDelivery',e);
     this.emit('gatherDelivery',e);u.carry=0;
   }
   harvestFarm(u,S,dt) {
@@ -3064,8 +3077,16 @@ export class Sim {
       // The rear entrance is threatened. Shelter without pretending a carried load was delivered.
       if(this.dist(u,R)>.35)this.approach(u,R,dt);u.timer=0;return true;
     }
+    if(u.carry&&u.carryKind==='wood'&&R===this.woodDrop(u,S)&&R!==S.keep){
+      const p=this.door(R);
+      if(gap(p.x,p.y)>WORKER_COVER){
+        if(Math.hypot(u.x-p.x,u.y-p.y)>.35){this.approach(u,p,dt);return true;}
+        this.deliverGather(u,S,R);u.timer=0;return true;
+      }
+    }
     if (this.dist(u, R) > 0.35) { this.approach(u, R, dt); return true; }
-    if (R === S.keep && u.carry) this.deliverGather(u,S);
+    // Shelter is not an imaginary timber delivery to a different building.
+    if (R === S.keep && u.carry&&(u.carryKind!=='wood'||this.woodDrop(u,S)===S.keep)) this.deliverGather(u,S);
     u.timer = 0; return true;
   }
   rearGate(S){const K=S.keep;return {x:S.s?K.x+K.w+.5:K.x-.5,y:K.y+K.h*.5,r:0};}
