@@ -5,18 +5,16 @@
 // files, and renders every instrument alone to prove each one is really heard.
 // Needs Playwright on NODE_PATH. node tools/music-test.mjs [port]   STRGL_SHOTS=dir saves screenshots, STRGL_PREVIEWS=dir moves the previews,
 // STRGL_ONLY=previews|desktop|android runs one part, STRGL_ANGLE=metal draws on the GPU.
-import { spawn } from 'node:child_process';
+import { launchFixtureBrowser, startServer, devices, selectDevices } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const port = process.argv[2] || '8197', url = `http://127.0.0.1:${port}/?seed=7`;
-const server = spawn(process.execPath, [new URL('./serve.mjs', import.meta.url).pathname, port], { stdio: ['ignore', 'pipe', 'inherit'] });
-await new Promise(r => server.stdout.once('data', r));
+const server = await startServer(process.argv[2] ?? '0');
+const url = `http://127.0.0.1:${server.address().port}/?seed=7`;
 const shots = process.env.STRGL_SHOTS, out = process.env.STRGL_PREVIEWS || '/tmp/strgl-music-chip-previews';
 if (shots) mkdirSync(shots, { recursive: true }); mkdirSync(out, { recursive: true });
-const SIZES = { desktop: { viewport: { width: 1440, height: 900 } }, android: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let bad = 0, browser;
 
@@ -132,7 +130,7 @@ async function suite(name, opts) {
     // ---- spectator: Good first, then whichever town the camera stays on; quick pans change nothing ----
     await press('#follow'); assert.equal(await page.evaluate(() => __strgl.view.auto), false); await press('#watch');
     await until(() => __strgl.audio.theme === 0 && __strgl.audio.bar === 0); const t0 = Date.now();
-    await page.evaluate(() => document.querySelector('#follow').classList.contains('on') && (strgl.view.auto = false)); // start() turns Follow back on; park the camera by hand for this fixture
+    await menu(); await press('#follow'); assert.equal(await page.evaluate(() => __strgl.view.auto), false); await press('#resume');
     const look = s => page.evaluate(s => { const v = strgl.view, k = strgl.sim.sides[s].keep; v.auto = false; v.aim(k.x + k.w / 2, k.y + k.h / 2, true); }, s);
     for (let i = 0; i < 12; i++) { await look(i % 2 ? 0 : 1); await sleep(1000); assert.equal((await audio()).want, 0, 'a passing glance at the other town changed the score'); }
     await look(1); await sleep(8000); assert.equal((await audio()).want, 0, `score changed ${(Date.now() - t0) / 1000}s into the battle, inside the 25s hold`);
@@ -168,6 +166,7 @@ function measure(file, wrapAt) {
   return r;
 }
 async function previews() {
+  let completed = 0;
   const ctx = await browser.newContext(), page = await ctx.newPage(), errors = []; page.on('pageerror', e => errors.push(e.message));
   await page.goto(url); await page.waitForFunction(() => globalThis.__strgl);
   const bars = await page.evaluate(async () => { const m = await import('./src/music.js'); return { BAR: m.BAR, BARS: m.BARS }; });
@@ -183,6 +182,7 @@ async function previews() {
       assert.equal(m.quiet, 0, 'silent half-seconds: ' + m.quiet); assert.ok(m.head < 0.002, 'starts with a click: ' + m.head); assert.ok(m.tail < 0.0005, 'does not end in silence: ' + m.tail);
       assert.ok(m.fade[2] > m.fade[3] && m.fade[3] < m.fade[0] * 0.25, 'fade out is not smooth: ' + m.fade.map(f)); assert.ok(m.jump < m.peak, 'sample jump ' + m.jump + ' at peak ' + m.peak);
       if (wrapAt) { assert.ok(m.wrapJump <= m.jump, 'click at the loop seam'); assert.ok(m.wrapRms[0] > 0.002 && m.wrapRms[1] > 0.002, 'gap at the loop seam: ' + m.wrapRms.map(f)); }
+      completed++;
       console.log(`ok   preview ${file}: ${m.secs.toFixed(2)}s 48kHz stereo, peak ${f(m.peak)} (${(20 * Math.log10(m.peak)).toFixed(1)} dBFS), rms ${f(m.rms)} (${(20 * Math.log10(m.rms)).toFixed(1)} dBFS), 0 silent half-seconds, first 10ms ${f(m.head)}, last 50ms ${f(m.tail)}, fade-out rms ${m.fade.map(f).join(' > ')}, largest sample step ${f(m.jump)}` + (wrapAt ? `, loop seam at ${wrapAt.toFixed(2)}s: step ${f(m.wrapJump)}, rms before/after ${m.wrapRms.map(f).join('/')}` : ''));
     } catch (e) { bad++; console.log(`FAIL preview ${name}\n     ${e.message}\n     ${JSON.stringify(m)}`); }
   }
@@ -191,7 +191,8 @@ async function previews() {
   try {
     assert.equal(cmp[0].voices.filter(v => cmp[1].voices.includes(v)).length, 0, 'the scores share voices'); assert.notDeepEqual(cmp[0].pcs, cmp[1].pcs); assert.ok(cmp[0].same && cmp[1].same, 'scores must repeat exactly after BARS');
     for (const c of cmp) assert.ok(c.distinct >= c.bars * 0.9, `only ${c.distinct} different bars of ${c.bars}`);
-    console.log(`ok   scores differ: Good ${cmp[0].voices.join('/')} in ${cmp[0].distinct}/${cmp[0].bars} different bars (${cmp[0].secs.toFixed(0)}s before an exact repeat, ${cmp[0].n} notes); Evil ${cmp[1].voices.join('/')} in ${cmp[1].distinct}/${cmp[1].bars} (${cmp[1].secs.toFixed(0)}s, ${cmp[1].n} notes)`);
+    completed++;
+      console.log(`ok   scores differ: Good ${cmp[0].voices.join('/')} in ${cmp[0].distinct}/${cmp[0].bars} different bars (${cmp[0].secs.toFixed(0)}s before an exact repeat, ${cmp[0].n} notes); Evil ${cmp[1].voices.join('/')} in ${cmp[1].distinct}/${cmp[1].bars} (${cmp[1].secs.toFixed(0)}s, ${cmp[1].n} notes)`);
   } catch (e) { bad++; console.log('FAIL scores differ\n     ' + e.message + '\n     ' + JSON.stringify(cmp)); }
   // Every instrument in the score is really in the sound: each voice rendered alone, over the same 28 seconds, is audible,
   // none drowns the rest, and both sides of the stereo field carry signal.
@@ -203,19 +204,22 @@ async function previews() {
       const mix = solo.mix, f = v => v.toFixed(4);
       for (const v of cmp[th].voices) { assert.ok(solo[v][0] > mix[0] * 0.04 && solo[v][0] > 0.0004, `${v} cannot be heard: rms ${solo[v][0]} in a mix of ${mix[0]}`); assert.ok(solo[v][0] < mix[0] * 0.85, `${v} drowns the rest: rms ${solo[v][0]} in a mix of ${mix[0]}`); }
       assert.ok(mix[2] > 0.003 && mix[3] > 0.003, 'a silent side: ' + mix.map(f)); assert.ok(mix[4] > mix[0] * 0.15, 'the two sides are the same signal, not stereo: ' + mix.map(f)); assert.ok(Math.abs(Math.log2(mix[2] / mix[3])) < 0.5, 'lopsided: ' + mix.map(f));
+      completed++;
       console.log(`ok   instruments ${th ? 'Evil' : 'Good'}: ` + cmp[th].voices.map(v => `${v} rms ${f(solo[v][0])} peak ${f(solo[v][1])}`).join(', ') + `; mix rms ${f(mix[0])}, left ${f(mix[2])}, right ${f(mix[3])}, side ${f(mix[4])}`);
     } catch (e) { bad++; console.log(`FAIL instruments ${th ? 'Evil' : 'Good'}\n     ${e.message}`); }
   }
   if (errors.length) { bad++; console.log('FAIL preview page errors: ' + errors.join('; ')); }
   await ctx.close();
+  assert.equal(completed, 7, 'four renders, score comparison and both instrument checks');
+  console.log(`ok   previews: ${completed} fixtures`);
 }
 
 try {
   // Software WebGL by default, like the other browser tests. On a busy machine a phone-sized canvas drawn in software can
   // take seconds a frame and starve the taps; STRGL_ANGLE=metal (or gl, d3d11) draws on the GPU instead. The audio is the same.
-  const gl = process.env.STRGL_ANGLE || 'swiftshader', args = gl === 'swiftshader' ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] : ['--use-angle=' + gl, '--ignore-gpu-blocklist', '--enable-gpu'];
-  browser = await chromium.launch({ channel: process.env.STRGL_CHROME_CHANNEL || 'chrome', args }).catch(() => chromium.launch({ args }));
+  browser = await launchFixtureBrowser(chromium);
+  console.log("browser-build "+browser.version());
   if (!process.env.STRGL_ONLY || process.env.STRGL_ONLY === 'previews') await previews();
-  for (const [name, opts] of Object.entries(SIZES)) if (!process.env.STRGL_ONLY || process.env.STRGL_ONLY === name) await suite(name, opts);
-} finally { await browser?.close(); server.kill(); }
+  if (process.env.STRGL_ONLY !== 'previews') for (const [name, opts] of selectDevices().map(name => [name, devices[name]])) await suite(name, opts);
+} finally { await browser?.close(); server.close(); }
 process.exit(bad ? 1 : 0);

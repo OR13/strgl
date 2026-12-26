@@ -2,18 +2,18 @@
 // Fixed seed, a real click starts the match, a real Space pauses the game's own clock; the test then steps the real sim.
 // Shows every unit class of both factions, formation drills in both towns, and a real wave leaving its ranks to fight.
 // Needs Playwright on NODE_PATH. node tools/drill-fixture.mjs [port | https://live.url/]   STRGL_SHOTS=dir saves screenshots.
-import { spawn } from 'node:child_process';
+import { devices, selectDevices, startServer } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const arg = process.argv[2] || '8193', remote = /^https?:/.test(arg), base = remote ? arg : `http://127.0.0.1:${arg}/`, url = base + '?seed=5';
-const server = remote ? null : spawn(process.execPath, [new URL('./serve.mjs', import.meta.url).pathname, arg], { stdio: ['ignore', 'pipe', 'inherit'] });
-if (server) await new Promise(r => server.stdout.once('data', r));
+const arg = process.argv[2] || '8193', remote = /^https?:/.test(arg);
+const server = remote ? null : await startServer(arg);
+const base = remote ? arg : `http://127.0.0.1:${server.address().port}/`, url = base + '?seed=5';
 const shots = process.env.STRGL_SHOTS; if (shots) mkdirSync(shots, { recursive: true });
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-const SIZES = { desktop: { viewport: { width: 1440, height: 900 } }, android: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' } };
+
 const CLASSES = ['worker', 'pike', 'melee', 'ranged', 'caster', 'wizard', 'heavy', 'champion', 'ranger', 'archmage'];
 let bad = 0, browser;
 
@@ -127,6 +127,7 @@ async function suite(name, opts) {
     const urls = await page.evaluate(() => performance.getEntriesByType('resource').map(r => r.name).filter(n => /\.(js|css)(\?|$)/.test(n)));
     const v = new Set(urls.map(u => u.split('?v=')[1])); assert.deepEqual([...v], [VERSION], 'asset versions ' + [...v]);
     assert.deepEqual(errors, []);
+    assert.ok(done.length, 'no scenarios executed');
     console.log(`ok   ${name} (${touch ? 'touch' : 'mouse'}) ${url}: ${done.length} fixtures, ${urls.length} assets at v${VERSION}`);
     for (const d of done) console.log('       - ' + d); for (const n of notes) console.log('       * ' + n);
   } catch (e) { bad++; await shot('FAIL').catch(() => {}); console.log(`FAIL ${name}\n     ${e.message}\n     passed: ${done.join(', ')}\n     ${errors.join('\n     ')}`); }
@@ -135,6 +136,7 @@ async function suite(name, opts) {
 
 try {
   browser = await chromium.launch({ channel: process.env.STRGL_CHROME_CHANNEL || 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  for (const [name, opts] of Object.entries(SIZES)) await suite(name, opts);
-} finally { await browser?.close(); server?.kill(); }
+  console.log("browser-build "+browser.version());
+  for (const [name, opts] of selectDevices().map(name => [name, devices[name]])) await suite(name, opts);
+} finally { await browser?.close(); server?.close(); }
 process.exit(bad ? 1 : 0);

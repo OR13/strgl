@@ -1,0 +1,66 @@
+import { execFileSync } from 'node:child_process';
+import { lstat, readFile, readdir } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { sha256 } from './gate.mjs';
+
+const assets = `
+favicon.svg
+fonts/jacquard-12-LICENSE
+fonts/jacquard-12.woff2
+fonts/jersey-10-LICENSE
+fonts/jersey-10.woff2
+index.html
+src/audio.js
+src/data.js
+src/dress.js
+src/hud.js
+src/icons.js
+src/main.js
+src/map.js
+src/models.js
+src/music.js
+src/post.js
+src/shore.js
+src/sim.js
+src/view.js
+src/wildlife.js
+src/wildview.js
+style.css
+vendor/THREE-LICENSE
+vendor/three.core.js
+vendor/three.module.js
+`.trim().split('\n');
+
+export function manifest(candidate) {
+  if (!/^[a-f0-9]{40}$/.test(candidate)) throw new Error('expected full commit');
+  const git = args => execFileSync('git', args, {cwd: fileURLToPath(new URL('../../',import.meta.url)), maxBuffer: 16 * 1024 * 1024});
+  const version = JSON.parse(git(['show',candidate+':package.json'])).version;
+  const required = version === '0.2.12' ? [...assets, 'src/radial.js'] : assets;
+  const entries = git(['ls-tree','-rz',candidate,'--','index.html','style.css','favicon.svg','src','fonts','vendor'])
+    .toString().split('\0').filter(Boolean);
+  const files = {};
+  for (const entry of entries) {
+    const match = /^100(?:644|755) blob ([a-f0-9]{40})\t([^\n]+)$/.exec(entry);
+    if (!match || !required.includes(match[2])) throw new Error('unapproved release tree entry');
+    files[match[2]] = sha256(git(['cat-file','blob',match[1]]));
+  }
+  if (Object.keys(files).length !== required.length) throw new Error('missing release asset');
+  files['release.json'] = sha256(JSON.stringify({sha:candidate,version})+'\n');
+  return { files, version };
+}
+
+export async function verifyStage(root, files) {
+  const remaining = new Set(Object.keys(files));
+  async function visit(relative) {
+    const full = path.join(root, relative);
+    const stat = await lstat(full);
+    if (stat.isDirectory() && (!relative || Object.keys(files).some(f => f.startsWith(relative+'/')))) {
+      for (const name of await readdir(full)) await visit(path.join(relative,name));
+    } else if (!stat.isFile() || !remaining.delete(relative) || sha256(await readFile(full)) !== files[relative]) {
+      throw new Error('unexpected staged entry or digest');
+    }
+  }
+  await visit('');
+  if (remaining.size) throw new Error('missing staged files');
+}

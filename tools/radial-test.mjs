@@ -3,20 +3,18 @@
 // field arm locks its rival; outside taps close without panning; enemy rings are read-only; the ring stays on screen at
 // the viewport's edges; Menu freezes every tick (AI included) and Resume restores the exact speed.
 // Needs Playwright on NODE_PATH. node tools/radial-test.mjs [port]   STRGL_SHOTS=dir saves screenshots. STRGL_GPU=metal adds --use-angle=metal.
-import { spawn } from 'node:child_process';
+import { launchFixtureBrowser, startServer, devices, selectDevices } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const port = process.argv[2] || '8197', url = `http://127.0.0.1:${port}/?seed=7`;
-const server = spawn(process.execPath, [new URL('./serve.mjs', import.meta.url).pathname, port], { stdio: ['ignore', 'pipe', 'inherit'] });
-await new Promise(r => server.stdout.once('data', r));
+const server = await startServer(process.argv[2] ?? '0');
+const url = `http://127.0.0.1:${server.address().port}/?seed=7`;
 const shots = process.env.STRGL_SHOTS; if (shots) mkdirSync(shots, { recursive: true });
-const SIZES = { desktop: { viewport: { width: 1280, height: 800 } }, android: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let bad = 0;
-const browser = await chromium.launch({ args: process.env.STRGL_GPU === 'metal' ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : [] });
+const browser = await launchFixtureBrowser(chromium);
 
 async function suite(name, opts) {
   const touch = !!opts.hasTouch, ctx = await browser.newContext(opts), page = await ctx.newPage(), errors = [], done = [];
@@ -57,7 +55,8 @@ async function suite(name, opts) {
     await step('a wedge previews; one Confirm buys exactly once', async () => {
       const t0 = await info(); await press('#radial .rd-opt[data-id="m1"]'); await sleep(320);
       const a = await info(); assert.equal(a.picks, t0.picks, 'a wedge tap bought something'); assert.ok(a.confirm && !a.disabled, 'Confirm offered');
-      await press('#radial .rd-confirm'); await press('#radial .rd-confirm').catch(() => {}); await sleep(200);
+      const confirm = await page.locator('#radial .rd-confirm').boundingBox();
+      await press('#radial .rd-confirm'); await tapAt(confirm.x + confirm.width / 2, confirm.y + confirm.height / 2); await sleep(200);
       const b = await info(); assert.equal(b.picks, t0.picks + 1, 'one confirm, one purchase'); assert.ok(b.tech.includes('m1')); assert.ok(!b.confirm, 'no Confirm on an owned upgrade');
     });
     await step('an outside tap closes the ring without panning or opening anything', async () => {
@@ -86,7 +85,7 @@ async function suite(name, opts) {
     });
     await step('enemy rings are read-only', async () => {
       await open(1, 'keep'); const a = await info(); assert.equal(a.confirm, false); assert.match(a.sub, /Enemy town/);
-      await press('#radial .rd-opt').catch(() => {}); await sleep(250); assert.equal((await info()).confirm, false); await outside();
+      await press('#radial .rd-opt[data-id="t1"]'); await sleep(250); assert.equal((await info()).confirm, false); await outside();
     });
     await step('at the viewport edges the ring and card stay fully on screen', async () => {
       for (const [dx, dy] of [[0.8, 0], [-0.8, 0], [0, 0.75], [0, -0.75], [0.8, 0.75]]) { await open(0, 'keep', dx, dy); const a = await info(); inside(a.ring, `ring ${dx},${dy}`); inside(a.card, `card ${dx},${dy}`); await outside(); }
@@ -98,18 +97,18 @@ async function suite(name, opts) {
       const b = await info(); assert.equal(b.open, false); assert.equal(b.zoom, a.zoom, 'the pinch zoomed'); assert.deepEqual(b.goal, a.goal, 'the pinch panned');
     });
     await step('Main Menu freezes every tick, AI included, and Resume restores the exact speed', async () => {
-      await press('#menu'); await page.evaluate(() => { const v = document.querySelector('[data-speed="2"]'); }); // speed untouched in the menu
+      await press('#menu');
       const a = await page.evaluate(() => ({ t: __strgl.sim.time, foe: [...__strgl.sim.sides[1].tech].join(), g1: __strgl.sim.sides[1].gold, n: __strgl.sim.units.length, paused: __strgl.paused })); await sleep(700);
-      await press('#overview'); await sleep(300); assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#research-panel')).display), 'grid');
+      await press('#overview'); await page.waitForSelector('#research-panel.open[data-side="0"][data-mode="own"]'); assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('#research-panel')).display), 'grid');
       await sleep(400); await shot('4-overview'); await press('#rp-close'); await sleep(200);
       const b = await page.evaluate(() => ({ t: __strgl.sim.time, foe: [...__strgl.sim.sides[1].tech].join(), g1: __strgl.sim.sides[1].gold, n: __strgl.sim.units.length, paused: __strgl.paused, menu: document.querySelector('#title').classList.contains('open') }));
-      assert.ok(a.paused && b.paused && b.menu); assert.equal(b.t, a.t, 'simulation time moved while paused'); assert.equal(b.foe, a.foe); assert.equal(b.g1, a.g1, 'the enemy economy moved while paused');
+      assert.ok(a.paused && b.paused && b.menu); assert.equal(b.t, a.t, 'simulation time moved while paused'); assert.equal(b.n, a.n); assert.equal(b.foe, a.foe); assert.equal(b.g1, a.g1, 'the enemy economy moved while paused');
       await press('#resume'); await sleep(400); const c = await info(); assert.equal(c.speed, 1); assert.ok(!c.paused && c.time > b.t, 'resumed');
     });
     assert.deepEqual(errors, [], 'page errors');
-    console.log(`ok   ${name}: ${done.length} checks`);
+    console.log(`ok   ${name}: ${done.length} scenarios`);
   } catch (e) { bad++; console.log(`FAIL ${name}: ${e.message}\n     passed: ${done.join(' | ')}`); await shot('fail'); }
   await ctx.close();
 }
-try { for (const [n, o] of Object.entries(SIZES)) await suite(n, o); } finally { await browser.close(); server.kill(); }
+try { console.log("browser-build "+browser.version()); for (const [n, o] of selectDevices().map(name => [name, devices[name]])) await suite(n, o); } finally { await browser.close(); server.close(); }
 process.exit(bad ? 1 : 0);

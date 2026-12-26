@@ -3,18 +3,18 @@
 // handful of units and then steps the real simulation in bounded increments while the real loop renders it.
 // Asserts progress, damage and its provenance, and no persistent overlap or stationary pile; never transient contact.
 // Needs Playwright on NODE_PATH. node tools/fixture-test.mjs [port | https://live.url/]   STRGL_SHOTS=dir saves screenshots.
-import { spawn } from 'node:child_process';
+import { openOverview, verifyKeepRadial, devices, selectDevices, startServer } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const arg = process.argv[2] || '8192', remote = /^https?:/.test(arg), base = remote ? arg : `http://127.0.0.1:${arg}/`, url = base + '?seed=5';
-const server = remote ? null : spawn(process.execPath, [new URL('./serve.mjs', import.meta.url).pathname, arg], { stdio: ['ignore', 'pipe', 'inherit'] });
-if (server) await new Promise(r => server.stdout.once('data', r));
+const arg = process.argv[2] || '8192', remote = /^https?:/.test(arg);
+const server = remote ? null : await startServer(arg);
+const base = remote ? arg : `http://127.0.0.1:${server.address().port}/`, url = base + '?seed=5';
 const shots = process.env.STRGL_SHOTS; if (shots) mkdirSync(shots, { recursive: true });
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-const SIZES = { desktop: { viewport: { width: 1440, height: 900 } }, android: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' } };
+
 let bad = 0, browser;
 
 // Runs in the page. Steps the real sim up to `max` ticks, a rendered frame every 4, until `each` says stop.
@@ -35,6 +35,7 @@ const HELPERS = () => {
 
 async function suite(name, opts) {
   const touch = !!opts.hasTouch, ctx = await browser.newContext(opts), page = await ctx.newPage(), errors = [], done = [], { width: VW, height: VH } = opts.viewport;
+  const press = selector => touch ? page.tap(selector) : page.click(selector);
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()));
   const shot = async n => { if (shots) await page.screenshot({ path: `${shots}/${name}-${n}.png` }); };
   const step = async (label, f) => { try { await f(); done.push(label); } catch (e) { e.message = `[${label}] ${e.message}`; throw e; } };
@@ -178,9 +179,9 @@ async function suite(name, opts) {
     await step('real tap on the castle still opens research; Space resumes', async () => {
       const p = await page.evaluate(async () => { const g = __strgl.sim, k = g.sides[0].keep, v = __strgl.view; __fx.look(k.x + k.w / 2, k.y + k.h / 2); await __fx.frame(); return v.screen(k.x + k.w / 2, 1.6, k.y + k.h / 2); });
       assert.ok(p[0] > 20 && p[0] < VW - 20 && p[1] > 100 && p[1] < VH - 60, 'castle not on screen: ' + p);
-      await (touch ? page.touchscreen.tap(...p) : page.mouse.click(...p)); await page.waitForFunction(() => __strgl.panel === 0, null, { timeout: 3000 });
+      await (touch ? page.touchscreen.tap(...p) : page.mouse.click(...p)); await verifyKeepRadial(page, 0); await openOverview(page, press, 0);
       assert.equal(await page.evaluate(() => document.querySelector('#research-panel').dataset.mode), 'own');
-      await shot('research'); await page.keyboard.press('Escape'); await page.waitForFunction(() => __strgl.panel === -1);
+      await shot('research'); await page.keyboard.press('Escape'); await page.waitForFunction(() => __strgl.panel === -1); await press('#resume');
       const t = await page.evaluate(() => __strgl.sim.time); await page.keyboard.press(' ');
       await page.waitForFunction(t => __strgl.speed === 1 && __strgl.sim.time > t + 0.5, t, { timeout: 15000 });
     });
@@ -188,6 +189,7 @@ async function suite(name, opts) {
     const urls = await page.evaluate(() => performance.getEntriesByType('resource').map(r => r.name).filter(n => /\.(js|css)(\?|$)/.test(n)));
     const v = new Set(urls.map(u => u.split('?v=')[1])); assert.deepEqual([...v], [VERSION], 'asset versions ' + [...v]);
     assert.deepEqual(errors, []);
+    assert.ok(done.length, 'no scenarios executed');
     console.log(`ok   ${name} (${touch ? 'touch' : 'mouse'}) ${url}: ${done.length} fixtures, ${urls.length} assets at v${VERSION}`);
     for (const d of done) console.log('       - ' + d); for (const n of notes) console.log('       * ' + n);
   } catch (e) { bad++; await shot('FAIL').catch(() => {}); console.log(`FAIL ${name}\n     ${e.message}\n     passed: ${done.join(', ')}\n     ${errors.join('\n     ')}`); }
@@ -196,6 +198,7 @@ async function suite(name, opts) {
 
 try {
   browser = await chromium.launch({ channel: process.env.STRGL_CHROME_CHANNEL || 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  for (const [name, opts] of Object.entries(SIZES)) await suite(name, opts);
-} finally { await browser?.close(); server?.kill(); }
+  console.log("browser-build "+browser.version());
+  for (const [name, opts] of selectDevices().map(name => [name, devices[name]])) await suite(name, opts);
+} finally { await browser?.close(); server?.close(); }
 process.exit(bad ? 1 : 0);

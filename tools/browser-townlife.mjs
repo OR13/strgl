@@ -1,18 +1,18 @@
 // Short, targeted real-browser check of town life: deterministic fixtures stepped by hand, rendered by the real view.
 // Needs Playwright on NODE_PATH. node tools/browser-townlife.mjs [port | https://live.url/]   STRGL_SHOTS=dir saves screenshots.
 // One pass per viewport (desktop and Android phone), fixed seed.
-import { spawn } from 'node:child_process';
+import { openOverview, verifyKeepRadial, devices, selectDevices, startServer } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const arg = process.argv[2] || '8377', remote = /^https?:/.test(arg), base = remote ? arg : `http://127.0.0.1:${arg}/`, url = base + '?seed=5';
-const server = remote ? null : spawn(process.execPath, [new URL('./serve.mjs', import.meta.url).pathname, arg], { stdio: ['ignore', 'pipe', 'inherit'] });
-if (server) await new Promise(r => server.stdout.once('data', r));
+const arg = process.argv[2] || '8377', remote = /^https?:/.test(arg);
+const server = remote ? null : await startServer(arg);
+const base = remote ? arg : `http://127.0.0.1:${server.address().port}/`, url = base + '?seed=5';
 const shots = process.env.STRGL_SHOTS; if (shots) mkdirSync(shots, { recursive: true });
 const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
-const SIZES = { desktop: { viewport: { width: 1440, height: 900 } }, android: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' } };
+
 let bad = 0, browser;
 
 async function suite(name, opts) {
@@ -28,8 +28,8 @@ async function suite(name, opts) {
   await page.goto(url); await page.waitForFunction(() => globalThis.__strgl?.sim);
   assert.equal(await page.evaluate(() => document.querySelector('script[src^="src/main.js"]').getAttribute('src')), 'src/main.js?v=' + VERSION, 'the page is not serving this version');
   await press('#sides [data-side="0"]'); await page.waitForFunction(() => __strgl.sim.time > 0.2);
-  await press('#menu'); // pause the real loop: from here the match only moves when the fixture steps it
-  await page.evaluate(() => { document.querySelector('#title').style.opacity = 0; document.querySelector('#title').style.pointerEvents = 'none'; });
+  await press('#menu'); await press('[data-speed="0"]'); await press('#resume');
+  assert.equal(await page.evaluate(() => __strgl.speed), 0);
 
   await step('formation drills are visible in the real town', async () => {
     const n = await page.evaluate(async () => {
@@ -155,16 +155,16 @@ async function suite(name, opts) {
   });
 
   await step('research screen shows tavern and hero progress (one real tap on the castle)', async () => {
-    await page.evaluate(() => { const t = document.querySelector('#title'); t.style.opacity = ''; t.style.pointerEvents = ''; }); await press('#resume');
     await page.evaluate(() => { const g = __strgl.sim, k = g.sides[0].keep, v = __strgl.view; v.auto = false; v.setZoom(21); v.aim(k.x + 1.5, k.y + 1.5, true); });
     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     const pt = await page.evaluate(() => { const k = __strgl.sim.sides[0].keep; return __strgl.view.screen(k.x + 1.5, 1.6, k.y + 1.5); });
-    await (touch ? page.touchscreen.tap(...pt) : page.mouse.click(...pt)); await page.waitForFunction(() => __strgl.panel === 0, null, { timeout: 3000 });
+    await (touch ? page.touchscreen.tap(...pt) : page.mouse.click(...pt)); await verifyKeepRadial(page, 0); await openOverview(page, press, 0);
     await page.waitForFunction(() => /level \d/.test(document.querySelector('#hero-champion em').textContent));
     const P = await page.evaluate(() => ({ tavern: document.querySelector('#tavern-stat').textContent, rules: document.querySelector('#hero-rules').textContent, champ: document.querySelector('#hero-champion em').textContent, ranger: document.querySelector('#hero-ranger em').textContent, rangerLive: __strgl.sim.units.some(u => u.s === 0 && u.type === 'ranger' && u.hp > 0),
       fits: (r => r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight)(document.querySelector('.sheet').getBoundingClientRect()) }));
     assert.match(P.tavern, /^Tavern: open · \d+\/\d+ hp\. Heroes are recruited only while it stands\. A meal costs 20 food, takes 6s, restores 48% health; 30s between meals\.$/);
-    assert.match(P.rules, /assists 50%.*12% health and 10% damage, up to level 5 \(\+48% \/ \+40%\)/); assert.match(P.champ, /^Deployed · level [2-5]( \(max\)| · \d+\/\d+ xp) · \d+ kills, \d+ assists · /); assert.match(P.ranger, P.rangerLive ? /^Deployed · level [1-5]( \(max\)| · \d+\/\d+ xp) · \d+ kills, \d+ assists · / : /fallen|Awaiting|Training/); // with a real tavern the town may have recruited its own ranger by now assert.ok(P.fits, 'research sheet leaves the viewport');
+    assert.match(P.rules, /assists 50%.*12% health and 10% damage, up to level 5 \(\+48% \/ \+40%\)/); assert.match(P.champ, /^Deployed · level [2-5]( \(max\)| · \d+\/\d+ xp) · \d+ kills, \d+ assists · /); assert.match(P.ranger, P.rangerLive ? /^Deployed · level [1-5]( \(max\)| · \d+\/\d+ xp) · \d+ kills, \d+ assists · / : /fallen|Awaiting|Training/); // with a real tavern the town may have recruited its own ranger by now
+    assert.ok(P.fits, 'research sheet leaves the viewport');
     await shot('research-heroes');
     // With the tavern gone the same screen says so, and no hero can be recruited.
     await page.evaluate(() => { const g = __strgl.sim; g.sides[0].gold = 0; for (const b of g.buildings) if (b.s === 0 && b.type === 'tavern') b.hp = 0; });
@@ -176,13 +176,15 @@ async function suite(name, opts) {
   });
 
   assert.deepEqual(errors, []);
+  assert.ok(done.length, 'no scenarios executed');
   console.log(`ok   town life (${name} ${VW}x${VH}, real render, v${VERSION}${remote ? ', ' + base : ''}): ${done.length} scenarios`); for (const d of done) console.log('       - ' + d);
   } catch (e) { bad++; console.log(`FAIL town life (${name})\n     ${e.message}\n     passed: ${done.join(', ')}`); }
   finally { await ctx.close(); }
 }
 try {
   browser = await chromium.launch({ channel: process.env.STRGL_CHROME_CHANNEL || 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  for (const [name, opts] of Object.entries(SIZES)) if (!process.env.STRGL_ONLY || process.env.STRGL_ONLY === name) await suite(name, opts);
+  console.log("browser-build "+browser.version());
+  for (const [name, opts] of selectDevices().map(name => [name, devices[name]])) await suite(name, opts);
 } catch (e) { bad++; console.log('FAIL town life\n     ' + e.message); }
-finally { await browser?.close(); server?.kill(); }
+finally { await browser?.close(); server?.close(); }
 process.exit(bad ? 1 : 0);

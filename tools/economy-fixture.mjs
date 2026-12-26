@@ -1,21 +1,19 @@
 // Short deterministic economy fixture in a real browser, through the real entrypoint, at desktop and phone sizes.
 // Fixed seed (?seed=5), a real click starts the match, a real Space pauses the game's own clock; the test then steps
 // the real simulation in bounded increments while the real loop renders it. Covers: the hunting lodge (researched with
-// the real two-step hotkey, paid for, raised by workers, drawn for both factions), one building of each type, the prices
+// a real hotkey preview and Confirm click, paid for, raised by workers, drawn for both factions), one building of each type, the prices
 // on the research screen against what recruiting really debits, workers leaving with a wave, and tower damage with
 // creeps left alone. Needs Playwright on NODE_PATH.
 // node tools/economy-fixture.mjs [port]   STRGL_SHOTS=dir saves screenshots.
-import { spawn } from 'node:child_process';
+import { openOverview, launchFixtureBrowser, startServer, devices, selectDevices } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const port = process.argv[2] || '8193', url = `http://127.0.0.1:${port}/?seed=5`;
-const server = spawn(process.execPath, [new URL('./serve.mjs', import.meta.url).pathname, port], { stdio: ['ignore', 'pipe', 'inherit'] });
-await new Promise(r => server.stdout.once('data', r));
+const server = await startServer(process.argv[2] ?? '0');
+const url = `http://127.0.0.1:${server.address().port}/?seed=5`;
 const shots = process.env.STRGL_SHOTS; if (shots) mkdirSync(shots, { recursive: true });
-const SIZES = { desktop: { viewport: { width: 1440, height: 900 } }, android: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' } };
 let bad = 0, browser;
 
 const HELPERS = () => {
@@ -30,11 +28,12 @@ const HELPERS = () => {
 
 async function suite(name, opts) {
   const touch = !!opts.hasTouch, ctx = await browser.newContext(opts), page = await ctx.newPage(), errors = [], done = [];
+  const press = selector => touch ? page.tap(selector) : page.click(selector);
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()));
   const shot = async n => { if (shots) await page.screenshot({ path: `${shots}/${name}-${n}.png` }); };
   const step = async (label, f) => { try { await f(); done.push(label); } catch (e) { e.message = `[${label}] ${e.message}`; throw e; } };
   try {
-    await page.goto(url); await page.waitForFunction(() => globalThis.__strgl?.sim);
+    await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 60000 }); await page.waitForFunction(() => globalThis.__strgl?.sim);
     await page.evaluate(HELPERS);
 
     await step('real click starts seed 5 as Good, real Space pauses, the town AI is parked', async () => {
@@ -54,25 +53,29 @@ async function suite(name, opts) {
 
     await step('the lodge is researched in two steps, paid for once, raised by a worker over time, and is the only one', async () => {
       await page.evaluate(() => __fx.rich(0));
-      await page.keyboard.press('t'); // first press: opens your research on the node and selects it, buys nothing
-      await page.waitForFunction(() => __strgl.panel === 0 && document.querySelector('#tip b')?.textContent === 'Hunting lodge');
-      assert.equal(await page.evaluate(() => __strgl.sim.sides[0].tech.has('l1')), false, 'the first press must not buy');
-      const tipText = await page.evaluate(() => document.querySelector('#tip').innerText.replace(/\s+/g, ' '));
-      assert.match(tipText, /Hunting lodge: construction costs 65 gold · 80 wood · 13s/); assert.match(tipText, /Tap again to research/);
+      await openOverview(page, press, 0);
+      await page.waitForTimeout(380);
+      await press('#tree .tech[data-id="l1"]');
+      assert.match(await page.innerText('#tip'), /construction costs 65 gold · 80 wood · 13s/);
+      await press('#rp-close'); await press('#resume');
+      await page.keyboard.press('t');
+      await page.waitForFunction(() => __strgl.radial.selected === 'l1');
+      assert.equal(await page.evaluate(() => __strgl.sim.sides[0].tech.has('l1')), false);
       await shot('research-lodge');
-      const gold = await page.evaluate(() => __strgl.sim.sides[0].gold);
-      await page.keyboard.press('t'); // second press on the selected node: buys it
-      const R = await page.evaluate(async gold => {
-        const g = __strgl.sim, S = g.sides[0], fx = __fx, out = { bought: S.tech.has('l1'), techPaid: gold - S.gold, before: g.hasLodge(0) };
+      const funds = await page.evaluate(() => { const S = __strgl.sim.sides[0]; return [S.gold, S.wood, S.gems]; });
+      await page.waitForTimeout(350); await press('.rd-confirm');
+      const R = await page.evaluate(async funds => {
+        const g = __strgl.sim, S = g.sides[0], fx = __fx, out = { bought: S.tech.has('l1'), techPaid: [funds[0] - S.gold, funds[1] - S.wood, funds[2] - S.gems], before: g.hasLodge(0) };
+        S.gold = 65; S.wood = 80; // Isolate the site payment from automatic recruitment in the same town decision.
         const g0 = S.gold, w0 = S.wood; g.runTown(S); // first town decision opens the site; its building snapshot predates the new site
         const site = g.standing(0, 'lodge'); out.site = !!site && !site.done; out.paid = [g0 - S.gold, w0 - S.wood].map(Math.round); g.runTown(S); // next scheduled decision sees the new site and books its builder
         out.builders = g.units.filter(u => u.state === 'build' && u.site === site).length;
         const z = [S.gold, S.wood]; out.twin = [g.build(0, 'lodge'), g.place(0, 'lodge', 0, true), g.canBuild(0, 'lodge')]; out.twinFree = z[0] === S.gold && z[1] === S.wood;
         out.plot = [site.x, site.y]; out.door = g.door(site); out.doorOpen = g.open(out.door.x | 0, out.door.y | 0);
         return out;
-      }, gold);
-      assert.equal(R.bought, true, 'the second press must buy'); assert.equal(R.techPaid, 40); assert.equal(R.before, false);
-      assert.equal(R.site, true); assert.equal(R.builders, 1); assert.ok(R.paid[0] >= 65 && R.paid[1] >= 80, 'site unpaid: ' + R.paid);
+      }, funds);
+      assert.equal(R.bought, true, 'the second press must buy'); assert.deepEqual(R.techPaid, [40, 30, 1]); assert.equal(R.before, false);
+      assert.equal(R.site, true); assert.equal(R.builders, 1); assert.deepEqual(R.paid, [65, 80], 'exact lodge construction charge');
       assert.deepEqual(R.twin, [null, null, false]); assert.equal(R.twinFree, true); assert.deepEqual(R.plot, [8, 7]); assert.equal(R.doorOpen, true);
       await page.keyboard.press('Escape');
       const half = await page.evaluate(async () => { const g = __strgl.sim, site = g.standing(0, 'lodge'); __fx.look(9, 9, 9); await __fx.run(400, () => site.progress > 0.5); await __fx.frame(); return { p: site.progress, has: g.hasLodge(0), t: g.time }; });
@@ -89,7 +92,7 @@ async function suite(name, opts) {
 
     await step('the research screen shows the escalation and the exact prices recruiting debits', async () => {
       await page.evaluate(() => { const g = __strgl.sim; __fx.finished(0, 'barracks'); __fx.finished(0, 'range'); __fx.rich(0); g.sides[0].recruited = 13; });
-      await page.keyboard.press('t'); await page.waitForFunction(() => __strgl.panel === 0 && document.querySelector('#recruit').dataset.recruited === '13');
+      await openOverview(page, press, 0); await page.waitForFunction(() => __strgl.panel === 0 && document.querySelector('#recruit').dataset.recruited === '13');
       const R = await page.evaluate(async () => {
         const g = __strgl.sim, S = g.sides[0], rows = [...document.querySelectorAll('#recruit-list li')].map(li => ({ type: li.dataset.type, cost: JSON.parse(li.dataset.cost), text: li.innerText.replace(/\s+/g, ' '), none: li.classList.contains('none') }));
         const out = { rules: document.querySelector('#recruit-rules').innerText, notes: document.querySelector('#recruit-notes').innerText, rows, actual: rows.map(r => g.unitCost(0, r.type)), hero: document.querySelector('#hero-champion .hero-what').innerText, heroCost: g.unitCost(0, 'champion') };
@@ -108,18 +111,33 @@ async function suite(name, opts) {
       assert.equal(R.ok, true); assert.deepEqual(R.debit, { gold: 51, grain: 6 }, 'the debit is not the price shown'); assert.equal(R.recruited, 14); assert.equal(R.busy, false);
       await page.waitForFunction(() => document.querySelector('#recruit').dataset.recruited === '14' && /Army 1\/14/.test(document.querySelector('#recruit-notes').innerText));
       await shot('research-prices');
-      await page.keyboard.press('Escape'); assert.equal(await page.evaluate(() => __strgl.panel), -1);
+      await page.keyboard.press('Escape'); assert.equal(await page.evaluate(() => __strgl.panel), -1); await press('#resume');
     });
 
-    await step('two workers leave with a wave of twelve, keep to it, and eight stay at work', async () => {
+    await step('two workers leave with a wave of fourteen, keep to it, and eight stay at work', async () => {
       const R = await page.evaluate(async () => {
         const g = __strgl.sim, S = g.sides[0], fx = __fx, b = fx.finished(0, 'barracks'); b.train = null;
         while (g.census(0).workers < 10) g.spawn(0, 'worker', S.keep);
-        g.runTown(S); // idle hands are sent to gather
-        const army = []; for (let i = 0; i < 12; i++) { const u = g.spawn(0, 'melee', b); Object.assign(u, { x: 17 + (i % 4) * 0.9, y: 17.2 + ((i / 4) | 0) * 0.9, px: 17, py: 18, jit: 0, jit2: 0, look: 0 }); army.push(u); }
+        for (let slot = 1; slot < 4; slot++) g.place(0, 'farm', slot, true);
+        const { UNITS } = await import('./src/data.js');
+        const types = ['melee','melee','melee','pike','pike','pike','ranged','ranged','ranged','caster','caster','wizard','wizard','heavy'];
+        const army = [];
+        for (const [i, type] of types.entries()) {
+          const host = fx.finished(0, UNITS[type].building);
+          if (!g.recruit(0, host, type)) throw Error('Recruitment refused for ' + type);
+          g.stepBuilding(host, host.timer + 0.01);
+          const unit = g.units.at(-1);
+          if (unit.type !== type) throw Error('Wrong recruit from ' + host.type);
+          Object.assign(unit, { x: 17 + i % 4 * 0.9, y: 17.2 + Math.floor(i / 4) * 0.9, px: 17, py: 18, jit: 0, jit2: 0, look: 0 });
+          army.push(unit);
+        }
+        const cap = g.census(0).army, reason = g.armyBlock(0, 'melee');
+        const before = [S.gold, S.grain];
+        const extra = g.recruit(0, b, 'melee'), debit = [before[0] - S.gold, before[1] - S.grain];
+        g.runTown(S); // assign the remaining workers to their jobs
         fx.look(17, 15, 22); await fx.run(40); g.rand = () => 0.5; g.launchWave(); const ev = g.events.find(e => e.type === 'wave' && e.s === 0); g.waveAt = 1e9;
         const hands = g.units.filter(u => u.s === 0 && u.type === 'worker' && u.state === 'march'), x0 = hands.map(w => w.x);
-        const out = { ev: ev && [ev.n, ev.workers, ev.lane], hands: hands.length, town: g.census(0).town, total: g.units.filter(u => u.s === 0 && u.type === 'worker').length };
+        const out = { cap, reason, extra, debit, ev: ev && [ev.n, ev.workers, ev.lane], hands: hands.length, town: g.census(0).town, total: g.units.filter(u => u.s === 0 && u.type === 'worker').length };
         // Workers begin at their jobs rather than the muster point; allow their documented initial catch-up period.
         // Sample actual escort proximity once per simulated second, just as the deterministic campaign test does.
         let close = 0, samples = 0;
@@ -130,10 +148,10 @@ async function suite(name, opts) {
           return i>=480 && hands.every(w=>w.hp<=0||w.x>40);
         }); await fx.frame();
         out.alive = hands.filter(w => w.hp > 0).length; out.marching = hands.every(w => w.state === 'march'); out.east = hands.every((w, i) => w.x > 20);
-        out.near = samples>0 && close>=samples*.85; out.proximity = [close,samples]; out.stay = g.units.filter(u => u.s === 0 && u.type === 'worker' && u.state !== 'march').every(w => w.x < 25);
+        out.near = samples>0 && close>samples*.85; out.proximity = [close,samples]; out.stay = g.units.filter(u => u.s === 0 && u.type === 'worker' && u.state !== 'march').every(w => w.x < 25);
         return out;
       });
-      assert.ok(R.near, 'campaign workers strayed from escort: '+JSON.stringify(R)); const {proximity,...observed}=R; assert.deepEqual(observed, { ev: [12, 2, 1], hands: 2, town: 8, total: 10, alive: 2, marching: true, east: true, near: true, stay: true });
+      assert.ok(R.near, 'campaign workers strayed from escort: '+JSON.stringify(R)); const {proximity,...observed}=R; assert.deepEqual(observed, { cap: 14, reason: 'army full', extra: false, debit: [0, 0], ev: [14, 2, 1], hands: 2, town: 8, total: 10, alive: 2, marching: true, east: true, near: true, stay: true });
       await shot('wave-workers');
     });
 
@@ -163,7 +181,8 @@ async function suite(name, opts) {
 }
 
 try {
-  browser = await chromium.launch({ channel: process.env.STRGL_CHROME_CHANNEL || 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  for (const [name, opts] of Object.entries(SIZES)) await suite(name, opts);
-} finally { await browser?.close(); server.kill(); }
+  browser = await launchFixtureBrowser(chromium);
+  console.log("browser-build "+browser.version());
+  for (const [name, opts] of selectDevices().map(name => [name, devices[name]])) await suite(name, opts);
+} finally { await browser?.close(); server.close(); }
 process.exit(bad ? 1 : 0);

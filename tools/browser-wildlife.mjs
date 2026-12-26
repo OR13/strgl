@@ -1,16 +1,14 @@
 // Short real-browser check of the wildlife: a fixed-seed match stepped by hand and rendered by the real view, once at
 // desktop and once at phone size. Needs Playwright on NODE_PATH. node tools/browser-wildlife.mjs [port]   STRGL_SHOTS=dir saves screenshots.
-import { spawn } from 'node:child_process';
+import { launchFixtureBrowser, startServer, devices, selectDevices } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const port = process.argv[2] || '8391', url = `http://127.0.0.1:${port}/?seed=5`;
-const server = spawn(process.execPath, [new URL('./serve.mjs', import.meta.url).pathname, port], { stdio: ['ignore', 'pipe', 'inherit'] });
-await new Promise(r => server.stdout.once('data', r));
+const server = await startServer(process.argv[2] ?? '0');
+const url = `http://127.0.0.1:${server.address().port}/?seed=5`;
 const shots = process.env.STRGL_SHOTS; if (shots) mkdirSync(shots, { recursive: true });
-const SIZES = { desktop: { viewport: { width: 1440, height: 900 } }, android: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true } };
 let bad = 0, browser;
 
 async function suite(name, opts) {
@@ -26,8 +24,10 @@ async function suite(name, opts) {
     const onScreen = async (x, h, y, what) => { const [sx, sy] = await page.evaluate(([x, h, y]) => __strgl.view.screen(x, h, y), [x, h, y]); assert.ok(sx > 8 && sx < VW - 8 && sy > 50 && sy < VH - 30, `${what} is off screen at ${sx | 0},${sy | 0}`); };
     await page.goto(url); await page.waitForFunction(() => globalThis.__strgl?.sim);
     await (touch ? page.tap('#sides [data-side="0"]') : page.click('#sides [data-side="0"]')); await page.waitForFunction(() => __strgl.sim.time > 0.2);
-    await (touch ? page.tap('#menu') : page.click('#menu')); // pause the real loop: from here the match moves only when stepped
-    await page.evaluate(() => { const t = document.querySelector('#title'); t.style.opacity = 0; t.style.pointerEvents = 'none'; __strgl.sim.waveAt = __strgl.sim.time + 900; });
+    const press = selector => touch ? page.tap(selector) : page.click(selector);
+    await press('#menu'); await press('[data-speed="0"]'); await press('#resume');
+    assert.equal(await page.evaluate(() => __strgl.speed), 0);
+    await page.evaluate(() => { __strgl.sim.waveAt = __strgl.sim.time + 900; });
     // This fixture exercises the hunt itself, with a completed lodge; economy-fixture verifies the real paid construction path.
     await page.evaluate(() => { const g = __strgl.sim; g.sides[0].tech.add('l1'); if (!g.hasLodge(0)) g.place(0, 'lodge', 0, true); });
     assert.equal(await page.evaluate(() => __strgl.sim.hasLodge(0)), true);
@@ -82,10 +82,10 @@ async function suite(name, opts) {
     });
     await step('the whole battlefield, as the player sees it', async () => { await look(32, 18.5, 60); await shot('overview'); });
     assert.deepEqual(errors, [], 'the page reported errors');
-    console.log(`ok   ${name}: ${done.join('; ')}`);
+    console.log(`ok   ${name}: ${done.length} scenarios`);
   } catch (e) { bad++; console.log(`FAIL ${name}\n     ${e.message}${errors.length ? '\n     page: ' + errors.join(' | ') : ''}`); }
   await ctx.close();
 }
-try { browser = await chromium.launch(); for (const [n, o] of Object.entries(SIZES)) await suite(n, o); }
-finally { await browser?.close(); server.kill(); }
+try { browser = await launchFixtureBrowser(chromium); console.log("browser-build "+browser.version()); for (const [n, o] of selectDevices().map(name => [name, devices[name]])) await suite(n, o); }
+finally { await browser?.close(); server.close(); }
 process.exit(bad ? 1 : 0);
