@@ -49,10 +49,12 @@ async function exercise(name, opts, s) {
   },{phase,max});
   const reel=await next('reel',3000);assert.ok(reel.hit,JSON.stringify(reel)); await shot('reeling');
   const back=await next('back',4000);assert.ok(back.hit&&back.cargo>0,JSON.stringify(back)); await shot('carrying');
-  const delivered=await next('landed',3200);assert.ok(delivered.hit&&delivered.landed>0,JSON.stringify(delivered)); assert.equal(delivered.food,delivered.landed*5); assert.equal(delivered.grain,delivered.food);
+  const delivered=await next('landed',3200);assert.ok(delivered.hit&&delivered.landed>0,JSON.stringify(delivered)); assert.equal(delivered.food,delivered.landed*5); assert.ok(Math.abs(delivered.grain-delivered.food)<1e-9, "food credited exactly once");
   assert.ok(delivered.maxStep<.3&&delivered.phases.includes('out')&&delivered.phases.includes('reel')&&delivered.phases.includes('back'),JSON.stringify(delivered));
-  const target = await page.evaluate(()=>{const g=__strgl.sim,v=__strgl.view,b=__fishFixture.b;v.setZoom(14);v.aim(g.cx(b),g.cy(b),true);return v.screen(g.cx(b),.8,g.cy(b));});
-  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))); await tap(...target);
+  await page.evaluate(()=>{const g=__strgl.sim,v=__strgl.view,b=__fishFixture.b;v.setZoom(14);v.aim(g.cx(b),g.cy(b),true);});
+  await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+  const target=await page.evaluate(()=>{const g=__strgl.sim,b=__fishFixture.b;return __strgl.view.screen(g.cx(b),.8,g.cy(b));});
+  await tap(...target);
   await page.waitForFunction(()=>__strgl.radial.building?.type==='fishery');
   await page.waitForTimeout(220); const w='.rd-opt[data-id="up:fishery"]'; await press(w);
   const n=await page.evaluate(s=>__strgl.sim.upBought(s,'fishery'),s);assert.equal(n,0,'preview is free');
