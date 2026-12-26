@@ -80,7 +80,7 @@ async function suite(name, opts) {
       d = await page.evaluate(() => { const b = __strgl.sim.wild.birds.find(b => b.bank === 1 && b.state === 'perch'), t = __strgl.view.tops.get(b.perch); return t && [t[0], t[1], t[2]]; });
       assert.ok(d, 'a perched bird has no drawn tree under it'); await look(d[0], d[2], Z - 2); await onScreen(d[0], d[1], d[2], 'the perch'); await shot('bird-perched-evil');
     });
-    await step('the whole battlefield, as the player sees it', async () => { await look(32, 18.5, 60); await shot('overview'); });
+    await step('the whole battlefield, as the player sees it', async () => { const [mw, mh] = await page.evaluate(async () => { const m = await import('./src/map.js'); return [m.W, m.H]; }); await look(mw / 2, mh / 2, 1e3); await shot('overview'); });
     assert.deepEqual(errors, [], 'the page reported errors');
     console.log(`ok   ${name}: ${done.length} scenarios`);
   } catch (e) { bad++; console.log(`FAIL ${name}\n     ${e.message}${errors.length ? '\n     page: ' + errors.join(' | ') : ''}`); }

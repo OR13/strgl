@@ -49,7 +49,7 @@ async function suite(name, opts) {
     await step('every unit class of both factions, heroes included, is drawn by the real renderer', async () => {
       for (const s of [0, 1]) {
         const R = await page.evaluate(async ([s, CLASSES, zoom]) => {
-          const { UNITS, HEROES } = await import('./src/data.js'), g = __strgl.sim, v = __strgl.view, cx = s ? 64 - 16 : 16, out = [];
+          const { UNITS, HEROES } = await import('./src/data.js'), { W } = await import('./src/map.js'), g = __strgl.sim, v = __strgl.view, cx = s ? W - 16 : 16, out = [];
           CLASSES.forEach((type, i) => {
             const need = UNITS[type].building, b = (b => (b.done || Object.assign(b, { done: true, progress: 1, hp: b.max }), b))(g.standing(s, need) || g.place(s, need, 0, true));
             if (HEROES[type]) { g.sides[s].losses[HEROES[type].class] = 99; b.train = type; }
@@ -78,9 +78,10 @@ async function suite(name, opts) {
         return [0, 1].map(s => g.units.filter(u => u.s === s && u.state === 'guard').length);
       });
       assert.deepEqual(n, [24, 24]);
+      const MW = await page.evaluate(async () => (await import('./src/map.js')).W); // the battlefield's width: drill fronts are given in Good's frame
       const Z = touch ? 24 : 12, stats = s => page.evaluate(s => { const g = __strgl.sim, us = g.units.filter(u => u.s === s && u.state === 'guard'); return { swinging: us.filter(u => u.swing > 0).length, ranks: new Set(us.map(u => u.post.rank)).size, front: g.sides[s].drill.front }; }, s);
       for (const s of [0, 1]) {
-        const side = s ? 'evil' : 'good', D = `g.sides[${s}].drill`, mx = x => s ? 64 - x : x;
+        const side = s ? 'evil' : 'good', D = `g.sides[${s}].drill`, mx = x => s ? MW - x : x;
         assert.ok(await advance(45, `g.time>14&&${D}.phase==='arms'&&${inRanks(s)}&&g.units.filter(u=>u.s===${s}&&u.swing>.2).length>=4`), side + ' ranks never formed for arms practice');
         const A = await stats(s); await look(mx(A.front - 3.2), 18.5, Z);
         assert.ok(A.ranks >= 6, 'classes should parade in separate ranks: ' + A.ranks); assert.ok(A.swinging >= 4, 'nobody was practising: ' + JSON.stringify(A));

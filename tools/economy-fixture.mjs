@@ -84,10 +84,10 @@ async function suite(name, opts) {
       const end = await page.evaluate(async t0 => { const g = __strgl.sim, site = g.standing(0, 'lodge'); await __fx.run(400, () => site.done); await __fx.frame(); return { done: site.done, has: g.hasLodge(0), same: g.lodge(0) === site, active: g.active(0, 'l1'), n: g.buildings.filter(b => b.type === 'lodge').length, hp: site.hp === site.max }; });
       assert.deepEqual(end, { done: true, has: true, same: true, active: true, n: 1, hp: true });
       await shot('lodge-good');
-      const evil = await page.evaluate(async () => { const g = __strgl.sim, b = g.place(1, 'lodge', 0, true), d = g.door(b); __fx.look(g.cx(b), g.cy(b), 9); await __fx.frame(); return { has: g.hasLodge(1), plot: [b.x, b.y], door: g.open(d.x | 0, d.y | 0), reach: g.fieldTo(g.sides[1].keep)[(d.y | 0) * 64 + (d.x | 0)] < 1e9, twin: g.place(1, 'lodge', 0, true) }; });
+      const evil = await page.evaluate(async () => { const { W } = await import('./src/map.js'), g = __strgl.sim, b = g.place(1, 'lodge', 0, true), d = g.door(b); __fx.look(g.cx(b), g.cy(b), 9); await __fx.frame(); return { has: g.hasLodge(1), plot: [b.x, b.y], door: g.open(d.x | 0, d.y | 0), reach: g.fieldTo(g.sides[1].keep)[(d.y | 0) * W + (d.x | 0)] < 1e9, twin: g.place(1, 'lodge', 0, true) }; });
       assert.deepEqual(evil, { has: true, plot: await page.evaluate(() => __strgl.sim.layout.plots[1].lodge[0]), door: true, reach: true, twin: null });
       await shot('lodge-evil');
-      await page.evaluate(async () => { __fx.look(32, 18.5, 30); await __fx.frame(); }); await shot('both-towns');
+      await page.evaluate(async () => { const { W, H } = await import('./src/map.js'); __fx.look(W / 2, H / 2, __strgl.view.farZoom()); await __fx.frame(); }); await shot('both-towns');
     });
 
     await step('the research screen shows the escalation and the exact prices recruiting debits', async () => {

@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
 import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal, treeTop, drawPet, drawKid, TEAM } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
-import { W, H, TREE, idx, rng, distToLane, riverX, riverHalf, LANES, COURT } from './map.js';
+import { W, H, MID, TREE, idx, rng, distToLane, riverX, riverHalf, BRIDGES, COURT } from './map.js';
 import { GOOD, EVIL, RULES } from './data.js';
 import { dress } from './dress.js';
 import { shore } from './shore.js';
@@ -11,6 +11,9 @@ import * as WX from './weather.js';
 import { WEAR } from './sim.js';
 
 const PITCH = 0.92, PAD = 9, DAY = 210, KEEP_TOP = 4.4; // keep roofline in world units, for picking
+const FIT = 4, NEAR = 9; // widest view: the whole battlefield with FIT/2 of forest border either way; closest: NEAR tiles tall
+const BEYOND = '#0c1a16'; // past the forest border, where a far view on a tall or wide screen looks: the deep wood at dusk
+export const FIXED_CAP = 18000; // instances per fixed batch (trees, bridges, ground dress): room for the whole wide forest, checked in tools/test.mjs
 export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : 2.4; // drawn height of each building, for picking and markers
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -32,6 +35,19 @@ function weatherMesh(geo, uniforms, vertexShader, fragmentShader) {
 const FX = [{ core: '#fff8dc', main: '#ffd75a', alt: '#7cc4ff', deep: '#3f8cff', smoke: '#cfd8e8' }, { core: '#ff4a5a', main: '#b04dff', alt: '#e0203c', deep: '#5a1a78', smoke: '#2a1030' }];
 const MAX_FX = 40; // rings, beams and pillars alive at once
 
+// Every tree on the battlefield and in its forest border, from the match's own dice. Returns, for each tree on the map,
+// where its top really is.
+export function forest(p, map) {
+  const { cells, seed } = map, r = rng(seed + 77), tops = new Map();
+  for (let y = -PAD; y < H + PAD; y++) for (let x = -PAD; x < W + PAD; x++) {
+    const a = r(), b = r(), c = r(), d = r(), out = x < 0 || y < 0 || x >= W || y >= H;
+    if (out ? Math.abs(x + 0.5 - riverX(y)) < riverHalf + 1 || a < 0.12 : cells[idx(x, y)] !== TREE) continue;
+    drawTree(p, x + 0.5 + (b - 0.5) * 0.45, y + 0.5 + (c - 0.5) * 0.45, d * 6.28, a * 0.999, blightAt(x, y) + (d - 0.5) * 0.4, 0);
+    if (!out) tops.set(idx(x, y), [x + 0.5 + (b - 0.5) * 0.45, treeTop(a * 0.999, blightAt(x, y) + (d - 0.5) * 0.4), y + 0.5 + (c - 0.5) * 0.45]);
+  }
+  return tops;
+}
+
 export class View {
   constructor(canvas) {
     this.canvas = canvas;
@@ -39,7 +55,7 @@ export class View {
     this.r.outputColorSpace = THREE.LinearSRGBColorSpace; // the pixelizer encodes sRGB itself
     this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap;
     this.pix = new Pixelizer(this.r);
-    this.scene = new THREE.Scene(); this.scene.background = new THREE.Color('#0b0a12');
+    this.scene = new THREE.Scene(); this.scene.background = new THREE.Color(BEYOND);
     this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 140);
     this.sun = new THREE.DirectionalLight('#fff', 3); this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.03;
@@ -47,7 +63,7 @@ export class View {
     this.scene.add(this.sun, this.sun.target, this.hemi);
     this.lamps = Array.from({ length: 6 }, () => { const l = new THREE.PointLight('#fff', 0, 9, 1.4); this.scene.add(l); return l; });
     this.dyn = makeBatches(this.scene, 7000); this.pen = new Pen(this.dyn);
-    this.fixed = makeBatches(this.scene, 14000); this.fpen = new Pen(this.fixed);
+    this.fixed = makeBatches(this.scene, FIXED_CAP); this.fpen = new Pen(this.fixed);
     this.look = { x: W / 2, y: H / 2 }; this.goal = { x: W / 2, y: H / 2 }; this.zoom = 21; this.auto = true;
     this.ray = new THREE.Raycaster(); this.box = new THREE.Box3(); this.v3 = new THREE.Vector3(); this.cue = false; this.cues = new Set(); // cues: ids of the player's buildings with an upgrade to buy now
     this.pixel = 3; this.bits = []; this.flashes = []; this.heat = []; this.fx = []; this.shake = 0; this.t = 0; this.nextCut = 0; this.sway = [];
@@ -121,12 +137,20 @@ export class View {
     };
     const pick = (set, k) => set[Math.min(k, set.length - 1)];
     const flag = [['#8f93a0', '#7d818f', '#6a6e7c'], ['#5a4f55', '#4d4349', '#443a41']].map(l => l.map(hex)), courts = this.sim.layout.court;
-    const pixels = im.data;
+    const pixels = im.data, GW = W + PAD * 2, GH = H + PAD * 2;
+    // Road distance is exact only near a road: one sample per tile first, and a tile more than 2.6 cells off every road
+    // keeps that sample (it moves at most 0.71 within the tile and the wobble at most 0.47, while the widest road blending radius is 1.34).
+    const coarse = new Float32Array(GW * GH); for (let b = 0; b < GH; b++) for (let a = 0; a < GW; a++) coarse[b * GW + a] = distToLane(a - PAD + 0.5, b - PAD + 0.5);
+    // Town streets and alleys (map.js streets): a soft field over their cells, so each reads as a worn footpath a cell
+    // wide with rounded turns, joining the roads and the forecourt.
+    const st = new Float32Array(W * H); for (const s of this.sim.layout.streets || []) st[s] = 1;
+    const stAt = (x, y) => { const fx = x - 0.5, fy = y - 0.5, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0, g = (a, b) => a >= 0 && b >= 0 && a < W && b < H ? st[b * W + a] : 0;
+      return (g(x0, y0) * (1 - tx) + g(x0 + 1, y0) * tx) * (1 - ty) + (g(x0, y0 + 1) * (1 - tx) + g(x0 + 1, y0 + 1) * tx) * ty; };
     for (let j = 0; j < gh; j++) {
-      const y = j / K - PAD + 0.5 / K, rowRiverX = riverX(y);
+      const y = j / K - PAD + 0.5 / K, rowRiverX = riverX(y), cb = Math.min(GH - 1, (j / K) | 0) * GW;
       for (let i = 0; i < gw; i++) {
         const x = i / K - PAD + 0.5 / K, q = r(), wob = baseNoise(i, j) * 0.18 + (q - 0.5) * 0.16;
-        const evil = smooth(-2.5, 3.5, x - rowRiverX) + (q - 0.5) * 0.3 > 0.5, lane = distToLane(x, y) + wob, shore = Math.abs(x - rowRiverX) - riverHalf + wob * 0.6;
+        const evil = smooth(-2.5, 3.5, x - rowRiverX) + (q - 0.5) * 0.3 > 0.5, lane = (coarse[cb + Math.min(GW - 1, (i / K) | 0)] > 2.6 ? 3 : distToLane(x, y)) + wob, shore = Math.abs(x - rowRiverX) - riverHalf + wob * 0.6;
         // Broad, interlocking habitats sit under the fine pixel grain: lush moss and dry meadow on
         // Good's side, peat and powdery dead soil on Evil's. One seeded sample per texel keeps this stable.
         const habitat = broad(i, j) + fine(i, j) * 0.32;
@@ -151,11 +175,17 @@ export class View {
             if (q > 0.978) c = gravel[(q * 100 | 0) % gravel.length];
           }
         }
+        // Soft town alleys blend into the surrounding meadow and peat rather than cutting a grid.
+        if (lane >= 1.1 && x > 0 && y > 0 && x < W && y < H) {
+          const edge = smooth(0.33, 0.75, stAt(x, y) + wob * 0.32);
+          if (edge > 0) { c = mix(c, pick(evil ? clay : dirt, k), edge); if (edge > 0.45) turf = 200; }
+        }
         // The forecourt before each keep's gate: a flagged apron at the gate, then a mown parade ground.
         for (const C of courts) {
           const u = (x - C.face) * C.dir, v = Math.abs(y - C.axis);
           if (u > 0 && u < 2.3 && v < 1.55) c = flag[C.dir < 0 ? 1 : 0][(u * 2.6 % 1 < 0.13 || (y - C.axis + 9) * 2.6 % 1 < 0.13) ? 2 : ((u * 2.6 | 0) + ((y - C.axis + 9) * 2.6 | 0)) & 1], turf = 200;
-          else if (u > 0 && Math.max(u - COURT.depth + 1.6, v - COURT.half + 0.5) + wob * 1.6 < 0 && q > 0.62 && lane >= 0.95) c = (C.dir < 0 ? ash : grass)[3]; // kept short; the bare earth comes from the drilling itself
+          else if (u > 2.3 && u < COURT.depth - 0.4 && v > COURT.half - 0.38 && v < COURT.half + 0.02 && lane >= 0.95) c = gravel[q < 0.25 ? 1 : q > 0.85 ? 2 : 0], turf = 200;
+          else if (u > 0 && Math.max(u - COURT.depth + 1.6, v - COURT.half + 0.5) + wob * 1.6 < 0 && lane >= 0.95 && (q > 0.62 || (u * 0.75 | 0) & 1)) c = (C.dir < 0 ? ash : grass)[3]; // kept short; the bare earth comes from the drilling itself
         }
         const offset = (j * gw + i) * 4;
         pixels[offset] = c[0]; pixels[offset + 1] = c[1]; pixels[offset + 2] = c[2]; pixels[offset + 3] = turf;
@@ -183,7 +213,7 @@ export class View {
         { vec2 wuv = vWear.xz / vec2(${W}., ${H}.);
           if (wuv.x > 0. && wuv.x < 1. && wuv.y > 0. && wuv.y < 1. && vWear.y > -.2) {
             float w = texture2D(wearMap, wuv).r, n = fract(sin(dot(floor(vWear.xz * 8.), vec2(12.9898, 78.233))) * 43758.5453);
-            float e = step(.5, smoothstep(-2.5, 3.5, vWear.x - (32. + 3. * sin((vWear.z - ${H / 2}) * .27))) + (n - .5) * .5);
+            float e = step(.5, smoothstep(-2.5, 3.5, vWear.x - (${MID.toFixed(1)} + 3. * sin((vWear.z - ${(H / 2).toFixed(1)}) * .27))) + (n - .5) * .5);
             if (diffuseColor.a > .9 && w > .05 + n * .18) diffuseColor.rgb = mix(wearA[0], wearA[1], e);
             if (diffuseColor.a > .9 && w > .18 + n * .42) diffuseColor.rgb = mix(wearB[0], wearB[1], e);
             if (w > .68 + n * .5) diffuseColor.rgb = mix(wearC[0], wearC[1], e);
@@ -204,16 +234,10 @@ export class View {
   }
   // Trees and bridges only change when lumber is felled.
   plant() {
-    const { cells, seed } = this.sim.map, p = this.fpen, r = rng(seed + 77);
-    this.tops = new Map(); // cell -> where the top of its tree really is, for perching birds
-    for (let y = -PAD; y < H + PAD; y++) for (let x = -PAD; x < W + PAD; x++) {
-      const a = r(), b = r(), c = r(), d = r(), out = x < 0 || y < 0 || x >= W || y >= H;
-      if (out ? Math.abs(x + 0.5 - riverX(y)) < riverHalf + 1 || a < 0.12 : cells[idx(x, y)] !== TREE) continue;
-      drawTree(p, x + 0.5 + (b - 0.5) * 0.45, y + 0.5 + (c - 0.5) * 0.45, d * 6.28, a * 0.999, blightAt(x, y) + (d - 0.5) * 0.4, 0);
-      if (!out) this.tops.set(idx(x, y), [x + 0.5 + (b - 0.5) * 0.45, treeTop(a * 0.999, blightAt(x, y) + (d - 0.5) * 0.4), y + 0.5 + (c - 0.5) * 0.45]);
-    }
-    for (const L of LANES) {
-      let y = L[2][1]; const x = riverX(y); p.at(x, 0, y);
+    const p = this.fpen;
+    this.tops = forest(p, this.sim.map); // cell -> where the top of its tree really is, for perching birds
+    for (const [x, y] of BRIDGES) {
+      p.at(x, 0, y);
       for (let i = -11; i <= 11; i++) p.box(i * 0.24, 0.08, 0, 0.25, 0.12, 2.9, i % 3 ? '#8a5d38' : '#75492c');
       for (const s of [-1, 1]) { p.box(0, 0.52, s * 1.42, 5.4, 0.1, 0.1, '#6a432b'); for (let i = -2; i <= 2; i++) p.box(i * 1.25, 0.2, s * 1.42, 0.17, 0.85, 0.17, '#5a3825'); }
     }
@@ -225,9 +249,10 @@ export class View {
       for (const v of [-1, 1]) {
         for (const u of [3.6, 6.6, 9.6]) at(u, v * (COURT.half - 0.1)).box(0, 0.16, 0, 0.3, 0.32, 0.3, stone).box(0, 0.36, 0, 0.2, 0.1, 0.2, s ? '#5a4f55' : '#7d818f');
         for (const u of [0.9, COURT.depth - 1.7]) { at(u, v * (u < 2 ? 1.9 : COURT.half - 0.1)).box(0, 0.12, 0, 0.36, 0.24, 0.36, stone).box(0, 1.15, 0, 0.09, 2.1, 0.09, '#3a2c28').box(C.dir * 0.03, 1.72, 0.07, 0.07, 0.8, 0.46, TEAM[s].main).box(C.dir * 0.03, 1.28, 0.07, 0.07, 0.14, 0.3, TEAM[s].trim); }
+        for (let u = 2.6; u < COURT.depth - 2.2; u += 1) if (Math.abs(u - 3.6) > 0.5 && Math.abs(u - 6.6) > 0.5 && Math.abs(u - 9.6) > 0.5) at(u, v * (COURT.half - 0.18)).box(0, 0.05, 0, 0.7, 0.1, 0.16, stone); // a low kerb between the stones
       }
     }
-    for (const b of Object.values(this.fixed)) b.flush();
+    for (const b of Object.values(this.fixed)) { if (b.n >= b.max) console.warn('strgl: fixed batch full, scenery dropped'); b.flush(); }
     this.fixedDirty = false;
   }
 
@@ -243,11 +268,22 @@ export class View {
     this.setZoom(this.zoom);
   }
   setPixel(p) { this.pixel = p; this.resize(this.cssW, this.cssH); }
-  setZoom(z) { const asp = this.lw / this.lh; this.zoom = Math.max(9, Math.min(z, (H + 4) * Math.sin(PITCH), (W + 4) / asp)); this.pan(0, 0); }
-  // Move by world units; clamps so the view never leaves the forest border.
+  // zoom is the view's height in world units. The widest fits the whole battlefield, both towns and the wild belt
+  // between them, on any screen: by its width on a portrait or ordinary landscape screen, by its depth on a very wide
+  // one. What then shows past the forest border is the plain dark wood of the background, never more geometry.
+  farZoom() { return Math.max((H + FIT) * Math.sin(PITCH), (W + FIT) * this.lh / this.lw); }
+  setZoom(z) { this.zoom = Math.max(NEAR, Math.min(z, this.farZoom())); this.pan(0, 0); }
+  // Move by world units; clamps so the view never leaves the forest border, and centres an axis the view outgrows.
   pan(dx, dy) {
     const hw = this.zoom * this.lw / this.lh / 2, hh = this.zoom / 2 / Math.sin(PITCH), c = (v, a, b) => a > b ? (a + b) / 2 : Math.max(a, Math.min(b, v));
     this.goal.x = c(this.goal.x + dx, hw - 2, W + 2 - hw); this.goal.y = c(this.goal.y + dy, hh - 2, H + 2 - hh);
+  }
+  // Points the camera at (x, y) on the ground, snapped to whole texels so pixels do not crawl; the view's half extents.
+  frame(x, y) {
+    const tx = this.zoom / this.lh, sp = Math.sin(PITCH), snap = v => Math.round(v / tx) * tx, lx = snap(x), lz = snap(y * sp) / sp;
+    const C = this.cam, hh = this.zoom / 2, hw = hh * this.lw / this.lh; C.left = -hw; C.right = hw; C.top = hh; C.bottom = -hh; C.updateProjectionMatrix();
+    C.position.set(lx, sp * 60, lz + Math.cos(PITCH) * 60); C.lookAt(lx, 0, lz);
+    return { lx, lz, hw, hh };
   }
   aim(x, y, snap) { this.goal.x = x; this.goal.y = y; this.pan(0, 0); if (snap) Object.assign(this.look, this.goal); }
   dragBy(px, py) { const k = this.zoom / this.cssH; this.pan(-px * k, -py * k / Math.sin(PITCH)); Object.assign(this.look, this.goal); }
@@ -256,6 +292,7 @@ export class View {
   // keep's full-height volume, so the towers and roof count wherever they are drawn, at any pan, zoom or pixel scale.
   pick(cx, cy, pad = 0.15) {
     const r = this.canvas.getBoundingClientRect(); if (!this.sim || !r.width || !r.height) return -1;
+    pad = Math.max(pad, 5 * this.zoom / r.height);
     this.cam.updateMatrixWorld(); this.ray.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, 1 - (cy - r.top) / r.height * 2), this.cam);
     let best = -1, bd = Infinity;
     for (const b of this.sim.buildings) if (b.type === 'keep' && b.hp > 0) {
@@ -267,8 +304,10 @@ export class View {
   }
   // Which building is under a client-space point, or null: the same ray, against each standing building's footprint
   // raised to its drawn height. Building sites count too, so they can be inspected.
+  // Far out a building is a few pixels across, so the pad grows to about five screen pixels, never below the one asked for.
   pickBuilding(cx, cy, pad = 0.15) {
     const r = this.canvas.getBoundingClientRect(); if (!this.sim || !r.width || !r.height) return null;
+    pad = Math.max(pad, 5 * this.zoom / r.height);
     this.cam.updateMatrixWorld(); this.ray.setFromCamera(new THREE.Vector2((cx - r.left) / r.width * 2 - 1, 1 - (cy - r.top) / r.height * 2), this.cam);
     let best = null, bd = Infinity;
     for (const b of this.sim.buildings) if (b.hp > 0) {
@@ -449,16 +488,15 @@ export class View {
     this.director();
     const e = 1 - Math.exp(-dt * (this.auto ? 1.6 : 9)); this.look.x += (this.goal.x - this.look.x) * e; this.look.y += (this.goal.y - this.look.y) * e;
     this.shake = Math.max(0, this.shake - dt * 0.8);
-    const tx = this.zoom / this.lh, sp = Math.sin(PITCH), snap = v => Math.round(v / tx) * tx;
-    const lx = snap(this.look.x + (Math.random() - 0.5) * this.shake), lz = snap((this.look.y + (Math.random() - 0.5) * this.shake) * sp) / sp;
-    const C = this.cam, hh = this.zoom / 2, hw = hh * this.lw / this.lh; C.left = -hw; C.right = hw; C.top = hh; C.bottom = -hh; C.updateProjectionMatrix();
-    C.position.set(lx, sp * 60, lz + Math.cos(PITCH) * 60); C.lookAt(lx, 0, lz);
-    const az = lerp(-0.9, 0.9, ph), reach = Math.max(hw, hh * 1.4) + 5, S = this.sun.shadow.camera, st = reach * 2 / 2048;
+    const tx = this.zoom / this.lh, sp = Math.sin(PITCH);
+    const { lx, lz, hw, hh } = this.frame(this.look.x + (Math.random() - 0.5) * this.shake, this.look.y + (Math.random() - 0.5) * this.shake), C = this.cam;
+    // The sun's shadow box follows the view but never grows past the whole battlefield and its border, however far out.
+    const az = lerp(-0.9, 0.9, ph), reach = Math.min(Math.max(hw, hh * 1.4) + 5, Math.hypot(W / 2 + PAD, H / 2 + PAD) + 2), S = this.sun.shadow.camera, st = reach * 2 / 2048;
     if (S.right !== reach) { S.left = S.bottom = -reach; S.right = S.top = reach; S.near = 1; S.far = 110; S.updateProjectionMatrix(); }
     this.sun.target.position.set(Math.round(lx / st) * st, 0, Math.round(lz / st) * st);
     this.sun.position.set(this.sun.target.position.x + Math.sin(az) * 30, 38, this.sun.target.position.z + 16);
     // Rain and splashes: at most two extra draws, and none at all while it is dry.
-    const box = [2 * hw + 6, this.zoom / sp + 8], rn = WX.rainCount(this.caps.rain, fx.rain);
+    const box = [Math.min(2 * hw + 6, W + PAD * 2), Math.min(this.zoom / sp + 8, H + PAD * 2)], rn = WX.rainCount(this.caps.rain, fx.rain); // rain falls on the land, not on the dark past it
     this.rain.visible = rn > 0; this.splash.visible = fx.rain > 0.12;
     if (this.rain.visible) {
       const R = this.rainU; this.rain.geometry.instanceCount = rn; R.uLook.value.set(lx, lz); R.uBox.value.set(...box); R.uWind.value.set(fx.windX, fx.windZ);

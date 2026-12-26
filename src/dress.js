@@ -41,6 +41,7 @@ export function dress(p, map, sim) {
     }
   for (const MINE of map.layout.mine) for (let y = MINE[1] - 2; y <= MINE[1] + 3; y++) for (let x = MINE[0] - 2; x <= MINE[0] + 3; x++) clearRock(x, y);
   for (const MINE of map.layout.mine) for (let y = MINE[1] - 1; y <= MINE[1] + 2; y++) for (let x = MINE[0] - 1; x <= MINE[0] + 2; x++) mark(x, y);
+  for (const i of map.layout.streets || []) { block[i] = 1; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) clearRock(i % W + dx, ((i / W) | 0) + dy); } // the town's streets and alleys stay trodden earth
   for (const c of CAMPS) {
     for (let y = (c.y | 0) - 3; y <= (c.y | 0) + 3; y++) for (let x = (c.x | 0) - 3; x <= (c.x | 0) + 3; x++) clearRock(x, y);
     for (let y = (c.y | 0) - 2; y <= (c.y | 0) + 2; y++) for (let x = (c.x | 0) - 2; x <= (c.x | 0) + 2; x++) mark(x, y);
