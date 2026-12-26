@@ -16,8 +16,9 @@ const unitOf = type => Object.keys(UNITS).find(u => UNITS[u].building === type &
 function jobLine(g, b, F) {
   const J = JOBS[b.type]; if (!J || !b.done) return '';
   if (!g.jobOpen(b)) return '';
-  const w = g.staff(b), who = F.units.worker, c = w && w.cargo, out = [w ? `${who} at work${c ? ' · carrying ' + ({ flour: 'flour', loaf: 'a loaf', basket: 'a basket to the mill' }[c.kind] || c.kind) : ''}` : `Waiting for a free ${who.toLowerCase()}`];
+  const w = g.staff(b), who = F.units.worker, c = w && w.cargo, out = [w ? `${who} at work${c ? ' · carrying ' + ({ flour: 'flour', loaf: 'a loaf', basket: 'a basket to the mill', goods: 'goods to the keep' }[c.kind] || c.kind) : ''}` : `Waiting for a free ${who.toLowerCase()}`];
   if (b.type === 'bakery') { out.push(`${b.stock || 0}/${J.stock} loaves`); if (b.dough) out.push(`baking ${Math.floor(100 * b.bake / J.bake)}%`); if (!g.finished(b.s, 'mill')) out.push('needs a standing mill for flour'); }
+  if (b.type === 'market') { const T = g.sides[b.s].trade; out.push(T ? `order ${T.stage === 'carry' ? 'on its way to the keep' : 'on the stall'}` : g.time < g.sides[b.s].tradeAt ? `next order in ${Math.ceil(g.sides[b.s].tradeAt - g.time)}s` : 'ready for an order'); }
   if (b.type === 'orchard') out.push(`crop ${Math.floor(100 * (b.grow || 0))}% · ${g.sides[b.s].econ.fruit} food picked so far`);
   return out.join(' · ');
 }
@@ -62,13 +63,13 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
 
   function wedges() {
     for (const w of ring.querySelectorAll('.rd-opt')) w.remove();
-    const s = b.s, ids = sim().localTech(b.type), n = ids.length, RADIUS = parseFloat(getComputedStyle(root).getPropertyValue('--rd-r')) || 66; // the ring size CSS chose for this screen
+    const s = b.s, ids = sim().offers(b.type), n = ids.length, RADIUS = parseFloat(getComputedStyle(root).getPropertyValue('--rd-r')) || 66; // the ring size CSS chose for this screen
     ring.classList.toggle('empty', !n); ring.style.setProperty('--n', n);
     ids.forEach((id, i) => {
-      const t = TECH[id], w = el('button', 'rd-opt'), a = -Math.PI / 2 + i * 2 * Math.PI / n;
+      const t = TECH[id], w = el('button', 'rd-opt'), a = -Math.PI / 2 + i * 2 * Math.PI / n, label = t ? t.name[s] : sim().offer(s, b, id).name;
       w.type = 'button'; w.dataset.id = id; w.style.left = `calc(50% + ${Math.cos(a) * RADIUS}px)`; w.style.top = `calc(50% + ${Math.sin(a) * RADIUS}px)`;
-      if (t.group) w.classList.add('excl');
-      w.append(icon(id, s), el('i', 'bang', '!')); w.setAttribute('aria-label', t.name[s]); w.title = t.name[s];
+      if (t && t.group) w.classList.add('excl');
+      w.append(icon(id, s), el('i', 'bang', '!')); w.setAttribute('aria-label', label); w.title = label;
       track(w, id); w.onclick = e => { if (fair(w, e)) api.select(id); };
       ring.append(w);
     });
@@ -98,14 +99,23 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
   function render() {
     const g = sim(), s = b.s, S = g.sides[s], F = names(), note = tag();
     for (const w of ring.querySelectorAll('.rd-opt')) {
-      const st = g.techState(s, w.dataset.id); w.dataset.st = st; w.className = `rd-opt ${st}${TECH[w.dataset.id].group ? ' excl' : ''}${sel === w.dataset.id ? ' selected' : ''}${mine() && b.done && st === 'ready' ? ' can' : ''}`;
-      w.setAttribute('aria-pressed', sel === w.dataset.id); w.setAttribute('aria-label', `${TECH[w.dataset.id].name[s]}: ${st === 'excluded' ? 'forfeited' : st}`);
+      const id = w.dataset.id, t = TECH[id], o = t ? null : g.offer(s, b, id), st = t ? g.techState(s, id) : o.st, look = { pending: 'owned', busy: 'locked', cooldown: 'saving' }[st] || st;
+      w.dataset.st = st; w.className = `rd-opt ${look}${t && t.group ? ' excl' : ''}${sel === id ? ' selected' : ''}${mine() && b.done && st === 'ready' ? ' can' : ''}`;
+      w.setAttribute('aria-pressed', sel === id); w.setAttribute('aria-label', `${t ? t.name[s] : o.name}: ${st === 'excluded' ? 'forfeited' : st}`);
     }
     setText(title, F.buildings[b.type]); setText(sub, note || (b.s === me() ? 'Your town' : ''));
     if (!sel) {
-      const n = g.localTech(b.type).length;
-      setText(text, status()); setText(req, n ? (mine() ? 'Tap an upgrade to preview its cost. Buying needs a second, separate Confirm.' : 'Tap an upgrade to inspect it.') : 'No upgrades are bought here.');
+      const n = g.offers(b.type).length;
+      setText(text, status()); setText(req, n ? (mine() ? 'Tap an option to preview its cost. Buying needs a second, separate Confirm.' : 'Tap an option to inspect it.') : 'No upgrades are bought here.');
       cost.hidden = true; setText(warn, ''); setText(state, ''); confirm.hidden = true; return;
+    }
+    if (!TECH[sel]) { // a barter order or a hero: the simulation describes it and re-checks it on Confirm
+      const o = g.offer(s, b, sel), act = o.cancel ? 'Cancel order · refund' : `Confirm · ${price(o.cost)}`;
+      setText(text, `${o.name}: ${o.text}`); costList(o.cost, S, mine() && o.st !== 'pending'); setText(req, o.req || ''); setText(warn, '');
+      setText(state, note || o.why || (o.st === 'ready' ? 'Ready' : '')); state.className = 'rd-state ' + (note ? 'readonly' : { pending: 'owned', busy: 'locked', cooldown: 'locked' }[o.st] || o.st);
+      confirm.disabled = !(mine() && b.done && (o.st === 'ready' || o.cancel)); setText(confirm, act); confirm.hidden = !mine() || (o.st === 'pending' && !o.cancel) || o.st === 'owned';
+      confirm.setAttribute('aria-label', o.cancel ? `Cancel ${o.name} and refund it` : `Confirm ${o.name} for ${price(o.cost)}`);
+      return;
     }
     const t = TECH[sel], st = g.techState(s, sel), lost = g.forfeit(s, sel);
     setText(text, `${t.name[s]}: ${t.text[s]}`);
@@ -151,7 +161,7 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
       if (!target) return;
       b = target; sel = null; key = ''; press = null; opened = performance.now();
       root.hidden = false; root.className = 'open ' + FACTIONS[b.s].id; root.dataset.side = b.s; root.dataset.type = b.type; root.dataset.mode = '';
-      wedges(); if (id && sim().localTech(b.type).includes(id)) api.select(id); else api.update();
+      wedges(); if (id && sim().offers(b.type).includes(id)) api.select(id); else api.update();
       const first = id && !confirm.hidden && !confirm.disabled ? confirm : ring.querySelector(id ? `.rd-opt[data-id="${id}"]` : '.rd-opt') || close; first.focus({ preventScroll: true });
     },
     select(id) { if (!b) return; sel = sel === id ? null : id; selAt = performance.now(); key = ''; api.update(); },
@@ -161,9 +171,9 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
       if (!b) return;
       const g = sim();
       if (b.hp <= 0 || !g.buildings.includes(b)) return api.close();
-      const S = g.sides[b.s], ids = g.localTech(b.type);
+      const S = g.sides[b.s], ids = g.offers(b.type);
       const k = [sel, me(), over(), b.done, Math.floor(b.progress * 100), Math.round(100 * b.hp / b.max), b.train, b.train && Math.ceil(b.timer), S.food, S.cap,
-        ...RESOURCES.map(r => Math.floor(S[r] * 10)), ...ids.map(id => g.techState(b.s, id)), jobLine(g, b, FACTIONS[b.s])].join();
+        ...RESOURCES.map(r => Math.floor(S[r] * 10)), ...ids.map(id => TECH[id] ? g.techState(b.s, id) : (({ st, why, cancel }) => st + why + cancel)(g.offer(b.s, b, id))), jobLine(g, b, FACTIONS[b.s])].join();
       if (k !== key) { key = k; render(); }
       place();
     },

@@ -1,5 +1,5 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS } from './data.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS } from './data.js';
 import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
@@ -31,7 +31,7 @@ export class Sim {
     this.sides = [0, 1].map(s => ({
       s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
       food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, recruited: 0, built: new Set(), razed: 0, spellAt: 0, think: 0.3 * s, picks: 0,
-      econ: { baked: 0, served: 0, picked: 0, fruit: 0, lost: 0 }, // the staffed buildings' ledger: what was made, delivered and lost on the way
+      econ: { baked: 0, served: 0, picked: 0, fruit: 0, trades: 0, lost: 0 }, trade: null, tradeAt: 0, // trade: the one open barter order // the staffed buildings' ledger: what was made, delivered and lost on the way
       mine: s ? { id: -2, x: W - MINE[0] - 2, y: H - MINE[1] - 2, w: 2, h: 2 } : { id: -1, x: MINE[0], y: MINE[1], w: 2, h: 2 },
       plan: this.makePlan(),
     }));
@@ -112,7 +112,10 @@ export class Sim {
   localTech(type) { return TECH_IDS.filter(id=>TECH[id].at===type); }
   // The player's purchase path: only at that side's own finished, standing building that hosts the upgrade.
   hostOk(s,b,id) { return !!b && !!TECH[id] && b.s===s && b.done && b.hp>0 && TECH[id].at===b.type && this.buildings.includes(b); }
-  buyAt(s,b,id) { return this.hostOk(s,b,id) && this.buyTech(s,id); }
+  buyAt(s,b,id) {
+    if (typeof id === 'string' && id.startsWith('trade:')) return this.tradeState(s, id.slice(6)) === 'pending' ? !!b && b.s === s && b.type === 'market' && this.cancelTrade(s) : this.orderTrade(s, b, id.slice(6));
+    return this.hostOk(s,b,id) && this.buyTech(s,id);
+  }
   // Something worth an exclamation mark: an upgrade at this finished building the side can buy right now.
   canUpgrade(s,b) { return !!b && b.s===s && b.done && b.hp>0 && this.localTech(b.type).some(id=>this.techState(s,id)==='ready'); }
   makePlan() {
@@ -438,7 +441,7 @@ export class Sim {
     this.time += dt;
     for (const S of this.sides) {
       S.grain += dt * this.buildings.filter(b=>b.s===S.s && b.type==='farm' && b.done && b.hp>0).length * (this.active(S.s,'t1') ? 1.5 : 1.2);
-      if ((S.think -= dt) <= 0) { S.think = 0.6; this.runTown(S); if (S.s !== this.human) this.aiTech(S.s); }
+      if ((S.think -= dt) <= 0) { S.think = 0.6; this.runTown(S); if (S.s !== this.human) { this.aiTech(S.s); this.aiTrade(S); } }
       if (this.active(S.s,'c2') && this.time >= S.spellAt) { S.spellAt = this.time + 20; this.capstoneSpell(S.s); }
     }
     if (this.time >= this.waveAt) this.launchWave();
@@ -556,6 +559,7 @@ export class Sim {
     if (b.flash > 0) b.flash -= dt;
     if (!b.done) return;
     const max=this.buildingHp(b.s,b.type); if(max!==b.max){b.hp*=max/b.max;b.max=max;}
+    if (b.type === 'market') { const T = this.sides[b.s].trade; b.stall = T && T.stage === 'wait' ? T.id : null; } // what is on show at the stall, for the renderer
     if (b.train && (b.timer -= dt) <= 0) { this.spawn(b.s, b.train, b); this.emit('spawn', { s: b.s, unit: b.train }); b.train = null; }
     const d = b.type === 'tower' ? BUILDINGS.tower : b.type === 'keep' ? { dmg: 9, cd: 1.2, range: 6 } : null;
     if (d && (b.cd -= dt) <= 0) {
@@ -976,15 +980,18 @@ export class Sim {
   release(u) {
     const c = u.cargo, b = u.job, S = this.sides[u.s], here = !!b && b.hp > 0 && this.buildings.includes(b);
     u.cargo = null;
-    if (c) { if (c.kind === 'flour') S.grain += c.n; else if (c.kind === 'loaf' && here) b.stock++; else if (c.kind === 'basket' && here) b.grow = 1; else S.econ.lost++; } // a basket set down: ripe again, for whoever comes next
+    if (c) { if (c.kind === 'flour') S.grain += c.n; else if (c.kind === 'loaf' && here) b.stock++; else if (c.kind === 'basket' && here) b.grow = 1; // a basket set down: ripe again, for whoever comes next
+      else if (c.kind === 'goods') { if (here && S.trade) { S.trade.stage = 'wait'; S.trade.load = 0; } else this.refundTrade(S); } // back on the stall; no stall left: the input comes back
+      else S.econ.lost++; }
     u.job = null; this.resumeGather(u);
   }
-  dropCargo(u) { u.cargo = null; this.sides[u.s].econ.lost++; }
+  dropCargo(u) { const S = this.sides[u.s]; if (u.cargo.kind === 'goods') { S.trade = null; S.tradeAt = this.time + JOBS.market.cooldown; } u.cargo = null; S.econ.lost++; }
   stepJob(u, dt) {
     const b = u.job;
     if (!this.jobOpen(b)) return this.release(u);
     if (b.type === 'bakery') return this.bakeryJob(u, b, dt);
     if (b.type === 'orchard') return this.orchardJob(u, b, dt);
+    if (b.type === 'market') return this.marketJob(u, b, dt);
   }
   at(u, t, dt, reach = 0.35) { if (this.dist(u, t) > reach) { this.approach(u, t, dt); return false; } return true; } // walks there; true once arrived
   // A loaf goes to a wounded nonhero soldier of the town resting between waves, out of combat for a while; most wounded first.
@@ -1031,6 +1038,63 @@ export class Sim {
     u.dir = Math.atan2(this.cx(b) - u.x, this.cy(b) - u.y); b.grow = Math.min(1, b.grow + dt / J.grow); // the crop ripens only under the orchardist's hand
     if (u.cd <= 0) { u.cd = 1.1; u.swing = 0.35; this.emit('tend', { s: u.s, x: this.cx(b), y: this.cy(b) }); }
     if (b.grow >= 1 - 1e-9) { b.grow = 0; u.cargo = { kind: 'basket', n: J.basket }; }
+  }
+
+  // ---------- market barter ----------
+  // 'pending' (this order is open), 'busy' (another is), 'locked' (no finished market), 'cooldown', 'saving' or 'ready'.
+  tradeState(s, id) {
+    const S = this.sides[s];
+    if (!TRADES[id]) return 'locked';
+    if (S.trade) return S.trade.id === id ? 'pending' : 'busy';
+    if (!this.finished(s, 'market')) return 'locked';
+    if (this.time < S.tradeAt) return 'cooldown';
+    return canPay(S, TRADES[id].give) ? 'ready' : 'saving';
+  }
+  // The one way to place an order: at the side's own finished market, one open order, the input debited once.
+  orderTrade(s, b, id) {
+    if (this.winner >= 0 || !b || b.s !== s || b.type !== 'market' || !b.done || b.hp <= 0 || !this.buildings.includes(b) || this.tradeState(s, id) !== 'ready') return false;
+    const S = this.sides[s]; if (!pay(S, TRADES[id].give)) return false;
+    S.trade = { id, stage: 'wait', load: 0 }; this.emit('order', { s, id, x: this.cx(b), y: this.cy(b) });
+    return true;
+  }
+  // Cancelling is possible while the goods are still on the stall: the input comes back, whole.
+  cancelTrade(s) { const S = this.sides[s]; if (!S.trade || S.trade.stage !== 'wait') return false; this.refundTrade(S); return true; }
+  refundTrade(S) { if (!S.trade) return; for (const [k, v] of Object.entries(TRADES[S.trade.id].give)) S[k] += v; S.trade = null; }
+  marketJob(u, b, dt) {
+    const S = this.sides[u.s], J = JOBS.market, T = S.trade, c = u.cargo;
+    if (c && c.kind === 'goods') { // the cart to the keep; credited once, on arrival
+      if (!this.at(u, S.keep, dt)) return;
+      for (const [k, v] of Object.entries(TRADES[c.id].get)) S[k] += v;
+      u.cargo = null; S.trade = null; S.tradeAt = this.time + J.cooldown; S.econ.trades++;
+      this.emit('trade', { s: u.s, id: c.id, x: u.x, y: u.y });
+      return;
+    }
+    if (T && T.stage === 'wait') {
+      if (!this.at(u, b, dt)) return;
+      u.dir = Math.atan2(this.cx(b) - u.x, this.cy(b) - u.y); T.load += dt;
+      if (u.cd <= 0) { u.cd = 0.8; u.swing = 0.35; }
+      if (T.load >= J.load) { T.stage = 'carry'; u.cargo = { kind: 'goods', id: T.id }; }
+      return;
+    }
+    this.at(u, b, dt, 0.6); // minding the stall
+  }
+  // An AI town barters its surplus for what it is short of, one order at a time.
+  aiTrade(S) {
+    const s = S.s, b = this.finished(s, 'market'); if (!b || S.trade || this.time < S.tradeAt) return;
+    const id = S.wood < 50 && S.gold >= 200 ? 'wood' : S.gold < 50 && S.wood >= 200 ? 'gold' : S.grain < 15 && S.gold >= 200 ? 'food' : S.gems < 1 && S.gold >= 260 && S.wood >= 120 ? 'gems' : null;
+    if (id) this.orderTrade(s, b, id);
+  }
+  // Options in a building's radial menu besides its research: the market's barter orders.
+  offers(type) { return [...this.localTech(type), ...(type === 'market' ? Object.keys(TRADES).map(k => 'trade:' + k) : [])]; }
+  // A non-research option, described for the radial menu: what it costs, its state and why.
+  offer(s, b, id) {
+    const S = this.sides[s];
+    if (id.startsWith('trade:')) {
+      const k = id.slice(6), T = TRADES[k], st = this.tradeState(s, k), list = c => Object.entries(c).map(([r, v]) => `${v} ${LABELS[r].toLowerCase()}`).join(' and ');
+      const why = { pending: S.trade && S.trade.stage === 'carry' ? 'On its way to the keep' : this.staff(b) ? 'Loading at the stall' : 'Waiting for a free trader', busy: 'Another order is open', locked: 'Needs a finished market', cooldown: `Next order in ${Math.ceil(S.tradeAt - this.time)}s`, saving: 'Not enough resources yet', ready: '' }[st];
+      return { name: `${list(T.give)} for ${list(T.get)}`, text: `Barter ${list(T.give)} for ${list(T.get)}, delivered to the keep by the trader.`, cost: T.give, st, why, cancel: st === 'pending' && S.trade.stage === 'wait' };
+    }
+    return null;
   }
 
   // ---------- workers ----------
@@ -1192,6 +1256,7 @@ export class Sim {
     for(const c of this.camps) if(!c.cleared&&!this.units.some(u=>u.s===2&&u.camp===c&&u.hp>0)){c.cleared=true;this.emit('campClear',{x:c.x,y:c.y});for(const h of this.units)if(HEROES[h.type]&&h.hp>0&&Math.hypot(h.x-c.x,h.y-c.y)<9)h.hungry=true;}
     for (const b of this.buildings) if (b.hp <= 0) {
       b.gone = true;
+      if (b.type === 'market' && this.sides[b.s].trade && this.sides[b.s].trade.stage === 'wait') this.refundTrade(this.sides[b.s]); // the stall fell with the goods unsold
       for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) this.block[idx(b.x + i, b.y + j)] = 0;
       const K = this.sides[1 - b.s]; K.razed++;
       this.changed(); this.emit('razed', { s: b.s, building: b.type, x: this.cx(b), y: this.cy(b), w: b.w });

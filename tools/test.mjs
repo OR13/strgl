@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Sim, SOLDIERS } from '../src/sim.js';
 const Sim0 = Sim;
-import { JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
+import { TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
 import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
@@ -1391,6 +1391,37 @@ const tests = {
       // No mill: the basket goes to the keep instead.
       const v=g.spawn(s,'worker',S.keep);v.state='job';v.job=b;mill.hp=0;g.reap();b.grow=1;const g2=S.grain;for(let i=0;i<60/dt&&S.grain===g2;i++){g.time+=dt;g.stepUnit(v,dt);}assert.equal(S.grain,g2+J.basket);assert.ok(g.dist(v,S.keep)<.5);
     }
+  },
+  'market barter: one order at a time, input taken once, output credited once at the keep, lossy, cancellable, cooled down'() {
+    const value={gold:1,wood:1,grain:1.5,gems:100},worth=c=>Object.entries(c).reduce((n,[k,v])=>n+v*value[k],0);
+    for(const [k,T] of Object.entries(TRADES))assert.ok(worth(T.get)<worth(T.give),k+' must lose value, so no chain of trades makes resources');
+    assert.equal(TECH.t6.at,'keep');assert.equal(TECH.t6.building,'market');assert.ok(unique('market'));assert.deepEqual(FACTIONS.map(f=>f.buildings.market),['Market','Black market']);
+    for(const s of [0,1]){
+      const g=new Sim({seed:12,human:s}),S=g.sides[s],J=JOBS.market,dt=.05,res=()=>RESOURCES.map(k=>S[k]);
+      assert.equal(g.tradeState(s,'wood'),'locked');
+      const b=g.place(s,'market',0,true),u=g.spawn(s,'worker',S.keep);u.state='job';u.job=b;assert.ok(g.offers('market').length<=6);
+      const step=(n,stop=()=>false)=>{for(let i=0;i<n&&!stop();i++){g.time+=dt;g.stepUnit(u,dt);}};
+      assert.equal(g.buyAt(1-s,b,'trade:wood'),false,'ordered at the enemy market');
+      for(const [k,T] of Object.entries(TRADES)){
+        for(const r of RESOURCES)S[r]=500;g.time=Math.max(g.time,S.tradeAt);
+        const r0=res();assert.ok(g.buyAt(s,b,'trade:'+k),k);
+        RESOURCES.forEach((r,i)=>assert.equal(S[r],r0[i]-(T.give[r]||0),'debit '+k+' '+r));
+        const r1=res();for(const k2 of Object.keys(TRADES))assert.notEqual(g.tradeState(s,k2),'ready');assert.equal(g.orderTrade(s,b,k==='wood'?'gold':'wood'),false);assert.deepEqual(res(),r1,'a second order is refused and free');
+        step(600,()=>S.trade&&S.trade.stage==='carry');assert.equal(S.trade.stage,'carry');assert.equal(g.cancelTrade(s),false,'no cancelling once the cart has left');assert.deepEqual(res(),r1,'nothing credited before arrival');
+        step(800,()=>!S.trade);assert.equal(S.trade,null);RESOURCES.forEach((r,i)=>assert.equal(S[r],r1[i]+(T.get[r]||0),'credit '+k+' '+r));assert.ok(g.dist(u,S.keep)<.5,'credited at the keep');
+        const r2=res();step(200);assert.deepEqual(res(),r2,'credited once');assert.equal(g.tradeState(s,'wood'),'cooldown');assert.ok(Math.abs(S.tradeAt-g.time-(J.cooldown-10))<1e-6);
+      }
+      assert.equal(S.econ.trades,Object.keys(TRADES).length);
+      // Cancel on the stall: refunded whole. Called away with the goods: back to the stall, then delivered once.
+      for(const r of RESOURCES)S[r]=500;g.time=S.tradeAt;let r0=res();assert.ok(g.orderTrade(s,b,'gold'));assert.ok(g.buyAt(s,b,'trade:gold'),'confirm on the open order cancels it');assert.deepEqual(res(),r0);assert.equal(S.trade,null);
+      assert.ok(g.orderTrade(s,b,'gold'));const r1=res();step(400,()=>S.trade.stage==='carry');g.release(u);assert.equal(S.trade.stage,'wait');assert.equal(u.cargo,null);assert.deepEqual(res(),r1);
+      u.state='job';u.job=b;step(1200,()=>!S.trade);assert.equal(S.gold,r1[0]+TRADES.gold.get.gold);
+      // Killed on the way: the goods are lost, nothing credited. The stall falls with an order on it: the input comes back.
+      g.time=S.tradeAt;assert.ok(g.orderTrade(s,b,'wood'));step(400,()=>S.trade.stage==='carry');const r3=res(),lost=S.econ.lost;u.hp=0;g.reap();assert.deepEqual(res(),r3);assert.equal(S.trade,null);assert.equal(S.econ.lost,lost+1);
+      g.time=S.tradeAt;r0=res();assert.ok(g.orderTrade(s,b,'food'));b.hp=0;g.reap();assert.deepEqual(res(),r0);assert.equal(S.trade,null);assert.equal(g.tradeState(s,'food'),'locked');
+    }
+    // The AI barters surplus for what it lacks.
+    const g=new Sim({seed:3}),S=g.sides[1];g.place(1,'market',0,true);S.wood=10;S.gold=500;g.aiTrade(S);assert.equal(S.trade&&S.trade.id,'wood');assert.equal(S.gold,460);
   },
   'matches end'() { for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), 1800).winner >= 0); },
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {
