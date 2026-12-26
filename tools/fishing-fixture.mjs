@@ -28,8 +28,9 @@ async function exercise(name, opts, s) {
     for(let i=0;i<4;i++) g.spawn(s,'worker',S.keep);
     g.assignJobs(S,g.units.filter(a=>a.s===s&&a.type==='worker'));
     const u=g.staff(b); if(!u)throw new Error('fishery unstaffed');
-    Object.assign(S,{gold:900,wood:900});
-    globalThis.__fishFixture={b,u,g0:S.grain,rot0:S.econ.spoiled,s,phases:new Set(),maxStep:0};
+    // Start above the rot reserve to exercise both fish credit and real spoilage.
+    Object.assign(S,{gold:900,wood:900,grain:80});
+    globalThis.__fishFixture={b,u,g0:S.grain,rot0:S.econ.spoiled,packed:0,refunded:0,s,phases:new Set(),maxStep:0};
     v.auto=false; v.setZoom(9); v.aim(g.cx(b),g.cy(b),true);
     return {b:b.id,u:u.id,haul:JOBS.fishery.haul};
   },s); assert.ok(init.u&&init.b);
@@ -37,20 +38,33 @@ async function exercise(name, opts, s) {
   const next = async (phase,max) => page.evaluate(async ({phase,max})=>{
     const g=__strgl.sim,v=__strgl.view,F=__fishFixture,S=g.sides[F.s],u=F.u; const {idx,WATER}=await import('./src/map.js'); const {bankOf,WILD}=await import('./src/wildlife.js');
     for(let i=0;i<max;i++){
-      const x=u.x,y=u.y; g.step();g.events.length=0;
+      const x=u.x,y=u.y,grain=S.grain,food=S.econ.fishFood,rot=S.econ.spoiled;
+      g.events.length=0;g.step();
+      let packed=0,refunded=0,fish=0;
+      for(const e of g.events)if(e.s===F.s){
+        if(e.type==='duelRationPack')packed+=e.amount;
+        if(e.type==='duelRationRefund')refunded+=e.amount;
+        if(e.type==='fishLanded')fish+=e.n;
+      }
+      F.packed+=packed; F.refunded+=refunded;g.events.length=0;
+      // Founding heroes and feast workers may pay real rations while the fisher works.
+      // Reconcile only those explicit, independent transactions: no unexplained debit/credit.
+      if(S.econ.fishFood-food!==fish*5)throw new Error('fish credit/landing mismatch');
+      if(Math.abs(S.grain-grain-(fish*5-(S.econ.spoiled-rot)-packed+refunded))>=1e-9)
+        throw new Error('unreconciled food tick');
       F.maxStep=Math.max(F.maxStep,Math.hypot(u.x-x,u.y-y)); F.phases.add(u.fishing?.phase);
       if(g.map.cells[idx(u.x|0,u.y|0)]===WATER||bankOf(u.x,u.y)!==F.s) throw new Error('crossed water');
       if(g.wild.fish.length+g.wild.fishDue.length!==WILD.fish)throw new Error('fish stock not conserved');
       if(S.econ.caught!==S.econ.landed+(u.cargo?.n||0)+S.econ.fishLost)throw new Error('catch ledger mismatch');
       const hit=phase==='landed'?S.econ.landed>0:u.fishing?.phase===phase;
-      if(hit){v.setZoom(9); v.aim(u.x,u.y,true);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return {hit:true,x:u.x,y:u.y,phase:u.fishing?.phase,cargo:u.cargo?.n||0,landed:S.econ.landed,food:S.econ.fishFood,grain:S.grain-F.g0,spoiled:S.econ.spoiled-F.rot0,phases:[...F.phases],maxStep:F.maxStep};}
+      if(hit){v.setZoom(9); v.aim(u.x,u.y,true);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return {hit:true,x:u.x,y:u.y,phase:u.fishing?.phase,cargo:u.cargo?.n||0,landed:S.econ.landed,food:S.econ.fishFood,grain:S.grain-F.g0,spoiled:S.econ.spoiled-F.rot0,packed:F.packed,refunded:F.refunded,phases:[...F.phases],maxStep:F.maxStep};}
       if(i%30===29)await new Promise(r=>requestAnimationFrame(r));
     }
     return {hit:false,phase:u.fishing?.phase,landed:S.econ.landed,phases:[...F.phases]};
   },{phase,max});
   const reel=await next('reel',3000);assert.ok(reel.hit,JSON.stringify(reel)); await shot('reeling');
   const back=await next('back',4000);assert.ok(back.hit&&back.cargo>0,JSON.stringify(back)); await shot('carrying');
-  const delivered=await next('landed',3200);assert.ok(delivered.hit&&delivered.landed>0,JSON.stringify(delivered)); assert.equal(delivered.food,delivered.landed*5); assert.ok(Math.abs(delivered.grain-delivered.food+delivered.spoiled)<1e-9, "food credited exactly once");
+  const delivered=await next('landed',3200);assert.ok(delivered.hit&&delivered.landed>0,JSON.stringify(delivered)); assert.equal(delivered.food,delivered.landed*5); assert.ok(delivered.spoiled>0, "real stored food spoiled"); assert.ok(Math.abs(delivered.grain-delivered.food+delivered.spoiled+delivered.packed-delivered.refunded)<1e-9, "food credited exactly once after accounted spoilage and rations: "+JSON.stringify(delivered));
   assert.ok(delivered.maxStep<.3&&delivered.phases.includes('out')&&delivered.phases.includes('reel')&&delivered.phases.includes('back'),JSON.stringify(delivered));
   await page.evaluate(()=>{const g=__strgl.sim,v=__strgl.view,b=__fishFixture.b;v.setZoom(14);v.aim(g.cx(b),g.cy(b),true);});
   await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
@@ -63,7 +77,7 @@ async function exercise(name, opts, s) {
   assert.equal(await page.evaluate(s=>__strgl.sim.upBought(s,'fishery'),s),1);
   assert.equal(await page.evaluate(s=>__strgl.sim.fishHaul(s),s),init.haul+1);
   await shot('nets-upgrade');
-  assert.deepEqual(errors,[]); console.log(`  ${name} side ${s}: fish landed ${delivered.landed}, credited food ${delivered.food}; max movement ${delivered.maxStep.toFixed(3)}`);
+  assert.deepEqual(errors,[]); console.log(`  ${name} side ${s}: fish landed ${delivered.landed}, credited food ${delivered.food}; rot ${delivered.spoiled.toFixed(3)}, packed/refunded ${delivered.packed}/${delivered.refunded}; max movement ${delivered.maxStep.toFixed(3)}`);
  } finally {await ctx.close();}
 }
 try { browser=await launchFixtureBrowser(chromium); console.log('browser-build '+browser.version());
