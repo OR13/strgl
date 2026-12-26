@@ -27,6 +27,7 @@ test('release versions preserve the exact runtime allowlist', () => {
   assert.deepEqual(requiredAssets('0.2.14'), expanded);
   const terrain = [...expanded, 'src/ground.js']; // 0.2.15 adds only the extracted terrain mesh
   assert.deepEqual(requiredAssets('0.2.15'), terrain);
+  assert.deepEqual(requiredAssets('0.2.16'), terrain); // walls use existing simulation and model modules
   assert.deepEqual(requiredAssets('0.3.0'), terrain);
   assert.deepEqual(requiredAssets('1.0.0'), terrain);
   assert.equal(new Set(terrain).size, terrain.length);
