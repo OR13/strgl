@@ -28,6 +28,18 @@ for(const seed of [1,3,7,23,73,127]){
   const first=capture(p=>drawBuilding(p,b,1,0,art)),again=capture(p=>drawBuilding(p,b,1,0,art));
   assert.deepEqual(first.map(r=>[r.c,r.m.toArray()]),again.map(r=>[r.c,r.m.toArray()]));
   assert(first.length<=170&&first.every(o=>o.m.toArray().every(Number.isFinite)));
+  if(!s&&['barracks','stable','forge'].includes(type)){
+   const r=new THREE.Vector3(),pos=new THREE.Vector3(),q=new THREE.Quaternion(),e=new THREE.Euler();
+   const sloped=first.filter(o=>{
+    if(o.k!=='box')return false;
+    o.m.decompose(pos,q,r);e.setFromQuaternion(q);
+    return pos.y>1&&Math.abs(e.x)>.35&&Math.abs(e.z)<.1&&r.y<.12;
+   });
+   const tiles=sloped.filter(o=>{o.m.decompose(pos,q,r);return r.y<.035&&r.x<=.60;});
+   assert(tiles.length>=(type==='forge'?18:30),'small staggered roof repairs on actual pitched faces');
+   assert(sloped.length<=38,'bounded roof detail');
+   assert(tiles.some((o,i)=>i&&o.c!==tiles[0].c),'subtle deterministic slate shade variation');
+  }
   if(['temple','stable','forge','armory'].includes(type)){
    const partScale=new THREE.Vector3(),center=new THREE.Vector3(),rot=new THREE.Quaternion();
    // Entire new silhouette and footing share the existing footprint; not

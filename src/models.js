@@ -5,6 +5,8 @@ import { GOOD } from './data.js';
 
 const colors = new Map();
 export const col = h => { let c = colors.get(h); if (!c) colors.set(h, c = new THREE.Color(h)); return c; };
+const roofMixes=new Map();
+function roofMix(a,b,k){const key=a+":"+b+":"+k;if(!roofMixes.has(key))roofMixes.set(key,"#"+new THREE.Color(a).lerp(new THREE.Color(b),k).getHexString());return roofMixes.get(key);}
 const WHITE = new THREE.Color(1.1, 1.05, 0.95), tmp = new THREE.Color();
 
 export class Batch {
@@ -677,13 +679,47 @@ export function drawBuilding(p, b, t, night, art=null) {
     return p.box(dx,h/2,dz,w+.14,h+.12,.08,BEAM[s]).box(dx,h/2,dz+.03,w,h,.08,'#1a141a');
   };
   const flag = (fx, fy, fz) => { p.box(fx, fy + 0.45, fz, 0.07, 0.9, 0.07, '#3a2c28'); for (let i = 0; i < 3; i++) p.box(fx + 0.17 + i * 0.2, fy + 0.72 + Math.sin(t * 5 + fx - i * 1.1) * 0.05, fz, 0.21, 0.32 - i * 0.05, 0.06, TEAM[s].main); };
+  const materialRoof=['barracks','stable','forge'].includes(b.type);
   // Broad hide skirt and raised smoke cap share one pole axis.
   const hideCap = (cx, y, cz, w, h, d, hide, binding) => {
     p.put('drum', cx, y + .04, cz, w, .1, d, binding)
       .put('cone', cx, y + h * .44, cz, w, h * .88, d, hide)
-      .put('cone', cx, y + h * .77, cz, w * .46, h * .46, d * .46, binding);
+      .put('cone', cx, y + h * .77, cz, w * .46, h * .46, d * .46, materialRoof?roofMix(hide,binding,.42):binding);
+    if(materialRoof){
+      // Short hide repairs follow the shape instead of wrapping it in stripes.
+      for(const side of [-1,1]){
+        const a=(side>0?.20:.32)+art.trim*.12,r=1-a;
+        p.box(cx+(art.variant-1)*w*.10,y+h*.88*a+.034,cz+side*d*.5*r,w*.19,.035,Math.min(.29,d*.23),roofMix(hide,binding,side>0?.24:.42),side*Math.atan2(h*.79,d*.5));
+      }
+    }
   };
   const gable = (gx, gy, gz, w, h, d, c, c2) => { // stepped pitched roof, ridge along x
+    if(materialRoof && w>=.7){
+      // Inset solid courses beneath continuous sloping slate, with short,
+      // staggered individual repairs instead of broad alternating stripes.
+      const span=d*.5, angle=Math.atan2(h,span), slope=Math.hypot(h,span);
+      for(let i=0;i<4;i++)p.box(gx,gy+h*(i+.5)/4,gz,w-.07,h/4+.01,d*(1-(i+1)/4.4),roofMix(c,c2,.20));
+      for(const side of [-1,1]){
+        p.box(gx,gy+h*.5,gz+side*span*.5,w,.086,slope,roofMix(c,c2,.60),side*angle);
+        const cols=w<1.6?3:5;
+        for(let row=0;row<3;row++){
+          const f=(row+.5)/3,dd=slope/3-.021;
+          // Every course is a staggered masonry bond, clipped at the
+          // verge. Visible seams are narrow, with only a few darker slates.
+          const offset=(row+art.variant)%2?.5:0;
+          for(let j=-1;j<cols;j++){
+            const left=Math.max(0,(j+offset)/cols),right=Math.min(1,(j+offset+1)/cols);
+            if(right-left<.045)continue;
+            const ww=w*(right-left)-.018,xfrac=(left+right)*.5;
+            const tint=(row*7+j*3+art.variant+Math.floor(art.trim*3)+(side>0?3:1)+30)%5;
+            p.box(gx+(xfrac-.5)*w,gy+h*f+.051*Math.cos(angle),gz+side*span*(1-f)+side*.051*Math.sin(angle),ww,.025,dd,roofMix(c,c2,[.04,.09,.16,.08,.32][tint]),side*angle);
+          }
+        }
+      }
+      p.box(gx,gy+h+.025,gz,w-.08,.068,.105,roofMix(c,c2,.69));
+      for(const side of [-1,1])p.box(gx,gy+.012,gz+side*span,w+.02,.065,.065,roofMix(c,c2,.63));
+      return;
+    }
     for (let i = 0; i < 4; i++) p.box(gx, gy + h * (i + 0.5) / 4, gz, w - i * 0.05, h / 4 + 0.01, d * (1 - i / 4.4), i % 2 ? c : c2);
     p.box(gx, gy + 0.025, gz - d / 2, w + 0.04, 0.07, 0.08, c2).box(gx, gy + 0.025, gz + d / 2, w + 0.04, 0.07, 0.08, c2);
     p.box(gx, gy + h + 0.015, gz, w - 0.12, 0.07, 0.12, c2); // continuous eaves and ridge tie the stepped courses together
@@ -1023,7 +1059,7 @@ export function drawBuilding(p, b, t, night, art=null) {
         // low hall + tall stone chimney, glowing furnace, brick stacks, anvil
         if (s) {
           p.put('drum', -.3, .54, -.2, 1.22, .96, 1.3, '#66504a')
-            .put('blob',-.3,.97,-.2,1.40,1.22,1.46,'#824632')
+            .put('blob',-.3,.97,-.2,1.40,1.22,1.46,['#824632','#784536','#8d4c38'][art.variant])
             .put('drum', .62, 1.49, -.55, .44, 2.8, .44, STONE2[1])
             .put('drum', .62, 2.95, -.55, .52, .14, .52, IRON);
         } else {
