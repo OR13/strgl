@@ -87,17 +87,87 @@ export function drawBird(p, b, x, y, z, dir, t) {
   else p.box(-.065, .1, -.01, .03, .08, .16, C.wing).box(.065, .1, -.01, .03, .08, .16, C.wing).box(-.03, .015, 0, .015, .04, .015, '#3a2f2a').box(.03, .015, 0, .015, .04, .015, '#3a2f2a');
   p.flat();
 }
-// surface: height of the water. A swimming fish is only a dark shape under it.
-export function drawFish(p, f, x, alt, z, t, surface, night) {
-  if (f.hook) { // on the line: thrashing at the surface, silver flashing
-    p.at(x, surface + 0.03 + Math.abs(Math.sin(t * 13 + f.id)) * 0.05, z, f.dir, 1.3, Math.sin(t * 19 + f.id) * 0.35);
-    p.box(0, 0, 0, .08, .13, .3, '#b9c4cf').box(0, .055, 0, .06, .035, .26, '#4f7186').box(0, 0, -.19, .03, .15, .09, '#4f7186', 0, Math.sin(t * 30) * 0.6);
-    return;
+// Species-specific fish silhouettes are drawn as a subtle optical proxy at the
+// opaque water shader's surface. The actual fish meshes swim below it and only
+// their fins/back break the surface during the simulation's brief surface phase.
+const FISH = {
+  salmon: { shadow:'#284955',deep:'#203747',body:'#9fafb2',belly:'#d6d2c2',back:'#536d72',fin:'#687d7b',line:'#bd8186',wake:'#80b5bb' },
+  catfish: { shadow:'#35433b',deep:'#26372d',body:'#5b6250',belly:'#98927a',back:'#323c38',fin:'#414d44',line:'#847967',wake:'#838e62' }
+};
+const clamp01=x=>Math.max(0,Math.min(1,x));
+export function drawFish(p,f,x,alt,z,t,surface,night,intensity=f.surface||0) {
+  const evil=f.species==='catfish'||(f.species==null&&f.channel===1),C=evil?FISH.catfish:FISH.salmon;
+  const s=clamp01(intensity), hook=!!f.hook, phase=t*(hook?18:7)+f.id*.71;
+  const wag=Math.sin(phase)*(hook?.64:.24),yaw=(f.dir||0)+Math.sin(phase*.65)*.08;
+  const scale=evil?1.18:1.34;
+  // Keep shadow aligned with the actual fish; no launch height or detached silhouette.
+  p.at(x,surface+.006,z,yaw,scale);
+  const shadow=night>.5?C.deep:C.shadow;
+  if(evil){
+    p.put('flat',0,0,.11,.18,.006,.25,shadow).put('flat',0,0,-.075,.13,.006,.21,shadow)
+      .put('flat',0,0,-.22,.06,.006,.13,shadow);
+    p.bend(0,0,-.23,0,wag).put('flat',0,0,-.065,.15,.007,.095,shadow).flat();
+    // Lateral whiskers make the rounded catfish profile recognisable even under murk.
+    for(const side of [-1,1])p.put('flat',side*.107,0,.205,.016,.007,.12,shadow,0,side*.82);
+  }else{
+    p.put('flat',0,0,.02,.11,.006,.30,shadow).put('flat',0,0,.18,.078,.006,.10,shadow)
+      .put('flat',0,0,-.174,.055,.006,.12,shadow);
+    p.bend(0,0,-.23,0,wag).put('flat',-.037,0,-.045,.082,.007,.083,shadow,0,-.38)
+      .put('flat',.037,0,-.045,.082,.007,.083,shadow,0,.38).flat();
   }
-  if (!f.jump) { p.at(x, surface + 0.028, z, f.dir + Math.sin(t * 5 + f.id) * 0.15).put('flat', 0, 0, 0, .13, .01, .30, night > 0.5 ? '#0a1430' : '#162b3d').put('flat', 0, 0, -.19, .075, .01, .13, night > 0.5 ? '#0a1430' : '#162b3d'); return; }
-  const k = Math.min(1, f.jump.k), rise = Math.cos(k * Math.PI) * 0.85 * Math.PI / f.jump.dur;
-  p.at(x, surface + alt, z, f.dir, 1.65, -Math.atan2(rise, 1.6));
-  p.box(0, 0, 0, .08, .15, .34, '#b9c4cf').box(0, .065, 0, .06, .04, .3, '#4f7186').box(0, -.055, .02, .07, .04, .26, '#eef2f4').box(0, 0, -.22 , .03, .17, .1, '#4f7186', 0, Math.sin(t * 30) * 0.5).box(0, .1, -.02, .02, .06, .1, '#4f7186').box(.045, .02, .12, .01, .03, .03, '#1b1a22').box(-.045, .02, .12, .01, .03, .03, '#1b1a22');
+  if(!hook&&s<=.015){p.flat();return;} // the buried mesh cannot contribute visible pixels
+  // Model origin is never airborne while free-swimming. At s=0 the entire fish
+  // lies below the opaque surface; at s=1 the dorsal line and fins just emerge.
+  const depth=Number.isFinite(alt)?Math.min(0,alt):-.2;
+  const buried=Math.min(-.20,depth),near=Math.max(-.06,Math.min(-.025,depth));
+  const bodyY=hook?surface+.016+Math.abs(Math.sin(phase))*.022:surface+lerp(buried,near,s);
+  p.at(x,bodyY,z,yaw,scale,hook?Math.sin(phase)*.25:Math.sin(phase*.5)*.018*s);
+  if(evil){
+    // A flat, blunt head, long tapering body, tiny top-set eyes and moustache barbels.
+    p.put('blob',0,-.02,-.025,.145,.105,.31,C.body)
+      .put('blob',0,.008,.14,.19,.075,.19,C.back)
+      .put('blob',0,-.034,.16,.16,.062,.145,C.belly)
+      .box(0,-.006,.228,.11,.018,.022,C.back)
+      .put('blob',0,-.025,-.207,.068,.075,.15,C.body);
+    for(const side of [-1,1]){
+      p.box(side*.064,.035,.158,.026,.021,.027,'#282737')
+        .box(side*.076,-.002,.215,.018,.015,.14,C.line,0,side*.93)
+        .box(side*.104,-.012,.156,.012,.014,.105,C.line,0,side*1.20)
+        .box(side*.09,-.018,.012,.09,.022,.12,C.fin,0,side*.23,side*-.25);
+    }
+    p.box(0,.037,-.065,.031,.082,.12,C.fin,-.38);
+    p.bend(0,-.018,-.23,0,wag).put('blob',0,0,-.065,.145,.095,.095,C.fin)
+      .box(0,.036,-.083,.105,.025,.075,C.back).flat();
+  }else{
+    // Streamlined salmon flanks with a soft pink lateral stripe (not a red jumper),
+    // a narrow silver snout, pectoral fins and distinctly forked tail.
+    p.put('blob',0,0,.018,.102,.125,.32,C.body)
+      .put('blob',0,.004,.162,.083,.09,.135,C.body)
+      .put('blob',0,-.043,.035,.088,.05,.26,C.belly)
+      .box(0,.052,.014,.065,.032,.28,C.back)
+      .box(0,.013,-.18,.056,.075,.145,C.body);
+    for(const side of [-1,1]){
+      p.box(side*.049,.005,.03,.011,.021,.22,C.line)
+        .box(side*.036,.018,.188,.014,.02,.024,'#26242b')
+        .box(side*.058,-.021,.063,.071,.017,.102,C.fin,0,side*.34,side*.30);
+    }
+    p.box(0,.075,-.038,.022,.095,.112,C.fin,-.31);
+    p.bend(0,.007,-.235,0,wag)
+      .box(0,.042,-.056,.029,.092,.125,C.fin,.45)
+      .box(0,-.041,-.056,.029,.091,.125,C.fin,-.45).flat();
+  }
+  // A small, tapered wake stays at the real water plane. Its width grows from zero
+  // as the fish approaches the surface and vanishes smoothly when it dives.
+  const w=hook?1:s;
+  if(w>.015){
+    p.at(x,surface+.012,z,yaw,scale);
+    for(const side of [-1,1]){
+      p.put('flat',side*(.085+.035*w),0,-.05,.014*w,.006,.20*w,C.wake,0,side*.20)
+        .put('flat',side*(.13+.052*w),0,-.195,.011*w,.005,.16*w,C.wake,0,side*.46);
+    }
+    if(w>.35)p.put('flat',0,0,-.36,.10*w,.005,.028*w,C.wake);
+  }
+  p.flat();
 }
 
 // What the hunter left: the animal on its side with the arrow in it, less of it as it is butchered.
@@ -150,7 +220,10 @@ export function drawWildlife(view, wild, p, alpha, dt, t, lamps) {
     if (top) { x = lerp(x, top[0], b.grip); y = lerp(y, top[1], b.grip); z = lerp(z, top[2], b.grip); }
     drawBird(p, b, x, y, z, turnTo(b, b.dir, dt * 10), t);
   }
-  for (const f of wild.fish) {const z=lerp(f.py,f.y,alpha);drawFish(p,f,lerp(f.px,f.x,alpha),Math.max(0,lerp(f.palt,f.alt,alpha)),z,t,surface(z),night);}
+  for(const f of wild.fish){
+    const z=lerp(f.py,f.y,alpha),rise=lerp(f.psurface??f.surface??0,f.surface??0,alpha);
+    drawFish(p,f,lerp(f.px,f.x,alpha),Math.min(0,lerp(f.palt??f.alt,f.alt,alpha)),z,t,surface(z),night,rise);
+  }
   for (const c of wild.carcasses) drawCarcass(p, c, 150);
   for (const f of wild.feasts || []) if (f?.meat>0) {
     const u=f.u;
