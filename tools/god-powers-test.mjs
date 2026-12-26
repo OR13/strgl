@@ -40,8 +40,10 @@ try {
     await page.evaluate(() => {
       const { sim, view } = __strgl;
       for (const side of sim.sides) side.duelWins = 1;
-      sim.spawn(0, 'melee', sim.sides[0].keep);
-      const u = sim.units.find(u => u.s === 0 && u.type === 'melee');
+      const barracks = sim.standing(0, 'barracks') || sim.place(0, 'barracks', 0, true);
+      Object.assign(barracks, { done: true, progress: 1, hp: barracks.max });
+      const u = sim.spawn(0, 'melee', barracks);
+      if (!u) throw new Error('cannot place real target soldier');
       view.auto = false;
       view.aim(u.x, u.y, true);
       window.target = u;
