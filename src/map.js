@@ -692,7 +692,7 @@ function planEvilGraph(seed,layout,cells,lane,terrain) {
   for(const [t,a] of Object.entries(plots))if(!moving.has(t))for(const [x,y]of a){const b=civicSpec(t);mark(x,y,b.w,b.h,occupied);mark(x,y,b.w,b.h,reserve,1);}
   for(const m of [layout.mine[s],layout.gemMine[s],layout.stoneMine[s]])mark(m[0],m[1],2,2,reserve,2);
   for(const i of layout.mineTracks[s])reserve.add(i);
-  const portTrack=new Set(layout.harbor[s].track);for(const i of portTrack)reserve.add(i);
+  const portTrack=new Set([...layout.harbor[s].track,...layout.harbor[s].boardwalk]);for(const i of portTrack)reserve.add(i);
   for(const i of reserveCells(C))reserve.add(i);
   const radial=(x,y)=>{const dx=Math.abs(x+.5-kc[0]),dy=Math.abs(y+.5-kc[1]);return Math.min(dx,dy)<.72&&!(x+.5>kc[0]&&dy<.72);};
   for(let y=keep[1]-4;y<=keep[1]+6;y++)for(let x=keep[0]-4;x<=keep[0]+6;x++)if(Math.hypot(x+.5-kc[0],y+.5-kc[1])<GARDEN.radius+.55)reserve.add(idx(x,y));
@@ -820,7 +820,7 @@ function placeForestry(seed,layout,cells,lane,terrain){
     }
     for(const m of [layout.mine[side],layout.gemMine[side],layout.stoneMine[side]]){mark(m[0],m[1],2,2,1,blocked);mark(m[0],m[1],2,2,2,reserved);}
     for(const i of reserveCells(layout.court[side]))reserved.add(i);
-    for(const i of layout.harbor[side].track)reserved.add(i);
+    for(const i of [...layout.harbor[side].track,...layout.harbor[side].boardwalk])reserved.add(i);
     for(const i of layout.evilGraph?.floorCells||[])reserved.add(i);
     for(const i of street)reserved.add(i);
     for(let i=0;i<cells.length;i++)if(cells[i]===ROCK||cells[i]===WATER||(i%W<MID)!==(side===0))blocked.add(i);
@@ -867,7 +867,7 @@ function placeFarmPastures(seed,layout,cells,lane,terrain){
   for(const p of [layout.mine,layout.gemMine,layout.stoneMine].flat()){
     mark(p[0],p[1],2,2,0,footprint);mark(p[0],p[1],2,2,2,reserve);
   }
-  for(const i of [...layout.streets,...layout.court.flatMap(c=>[...reserveCells(c)]),...layout.mineTracks.flat(),...layout.forestryTracks.flat(),...layout.harbor.flatMap(h=>h.track),...layout.campTrails.flatMap(t=>t.cells),...(layout.evilGraph?.floorCells||[])])reserve.add(i);
+  for(const i of [...layout.streets,...layout.court.flatMap(c=>[...reserveCells(c)]),...layout.mineTracks.flat(),...layout.forestryTracks.flat(),...layout.harbor.flatMap(h=>[...h.track,...h.boardwalk]),...layout.campTrails.flatMap(t=>t.cells),...(layout.evilGraph?.floorCells||[])])reserve.add(i);
   for(const c of CAMPS)mark(c.x|0,c.y|0,1,1,5,reserve);
   const eligible=new Uint8Array(W*H);
   for(let i=0;i<eligible.length;i++)if(!reserve.has(i)&&cells[i]!==WATER&&cells[i]!==ROCK&&lane[i]>=1.6&&terrain.mountain(i%W+.5,(i/W|0)+.5)<=.18)eligible[i]=1;
@@ -933,7 +933,7 @@ function placeRuralMills(seed,layout,cells,lane,terrain){
   for(const p of layout.plots)for(const [t,a]of Object.entries(p))for(const [x,y]of a){const b=BUILDINGS[t],door=b.door||[b.w/2,b.h+.5];mark(x,y,b.w,b.h,0,blocked);mark(x,y,b.w,b.h,1,reserved);mark(x+Math.floor(door[0]),y+Math.floor(door[1]),1,2,1,reserved);}
   for(const m of [layout.mine,layout.gemMine,layout.stoneMine].flat()){mark(m[0],m[1],2,2,0,blocked);mark(m[0],m[1],2,2,2,reserved);}
   const pasture=new Set(layout.farmPastures.flat(2));
-  for(const i of [...streets,...layout.court.flatMap(c=>[...reserveCells(c)]),...layout.mineTracks.flat(),...layout.forestryTracks.flat(),...layout.harbor.flatMap(h=>h.track),...layout.campTrails.flatMap(t=>t.cells),...(layout.evilGraph?.floorCells||[]),...pasture])reserved.add(i);
+  for(const i of [...streets,...layout.court.flatMap(c=>[...reserveCells(c)]),...layout.mineTracks.flat(),...layout.forestryTracks.flat(),...layout.harbor.flatMap(h=>[...h.track,...h.boardwalk]),...layout.campTrails.flatMap(t=>t.cells),...(layout.evilGraph?.floorCells||[]),...pasture])reserved.add(i);
   for(const c of CAMPS)mark(c.x|0,c.y|0,1,1,5,reserved);
   const region=(map,start,B)=>{const seen=new Uint8Array(W*H),q=[start];seen[start]=1;for(let n=0;n<q.length;n++){const i=q[n],x=i%W,y=i/W|0;for(const [dx,dy]of DIRS8.slice(0,4)){const nx=x+dx,ny=y+dy,j=idx(nx,ny);if(!inside(nx,ny)||seen[j]||B.has(j)||map[j]!==OPEN)continue;seen[j]=1;q.push(j);}}return seen;};
   for(const side of [0,1]){
@@ -991,7 +991,7 @@ function placeLandscapeBoulders(seed,layout,cells,lane,terrain,bridge,ruin,islan
     const d=b.door||[b.w/2,b.h+.5];mark(x+Math.floor(d[0]),y+Math.floor(d[1]),1,2,1,reserved);
   }
   for(const p of [layout.mine,layout.gemMine,layout.stoneMine].flat())mark(p[0],p[1],2,2,3,reserved);
-  const paths=[...layout.streets,...layout.court.flatMap(c=>[...reserveCells(c)]),...layout.mineTracks.flat(),...layout.forestryTracks.flat(),...(layout.millTracks||[]).flat(),...layout.harbor.flatMap(h=>h.track),...layout.campTrails.flatMap(t=>t.cells),...(layout.evilGraph?.floorCells||[])];
+  const paths=[...layout.streets,...layout.court.flatMap(c=>[...reserveCells(c)]),...layout.mineTracks.flat(),...layout.forestryTracks.flat(),...(layout.millTracks||[]).flat(),...layout.harbor.flatMap(h=>[...h.track,...h.boardwalk]),...layout.campTrails.flatMap(t=>t.cells),...(layout.evilGraph?.floorCells||[])];
   for(const i of paths)mark(i%W,i/W|0,1,1,1,reserved);
   for(const i of layout.farmPastures.flat(2))reserved[i]=1;
   for(const c of CAMPS)mark(c.x|0,c.y|0,1,1,4,reserved);
@@ -1323,7 +1323,7 @@ function placeTowers(seed, layout, cells, lane, terrain) {
     const r = rng(sideSeed(seed, side) * 389 + 53), plots = [];
     for (let k = 0; k < SLOTS.tower; k++) {
       if(k===2 && layout.harbor?.[side]){
-        const h=layout.harbor[side],blocked=new Set(),track=new Set(h.track);
+        const h=layout.harbor[side],blocked=new Set(),track=new Set([...h.track,...h.boardwalk]);
         for(const [t,[w,l]] of Object.entries(HARBOR_PLOTS)){const [x,y]=h[t];for(let dy=-1;dy<=l;dy++)for(let dx=-1;dx<=w;dx++)if(inside(x+dx,y+dy))blocked.add(idx(x+dx,y+dy));}
         for(const path of Object.values(h.piers||{}))for(const c of path)blocked.add(c);
         let best=null,score=Infinity;
@@ -1613,8 +1613,26 @@ function allocateHarbors(seed, layout, cells, lane, terrain) {
         if (wp >= 0) leg(i => i === wp);
       });
       if (!leg(road)) return null;
+      // A small dry apron, not another road over sea. A contiguous timber network joins both
+      // landfalls, the actual north academy door and the start of the winding inland track.
+      const apron=new Set();
+      for(let dz=by0;dz<=by1;dz++)for(let dx=bx0;dx<=bx1;dx++){
+        const c=T(x+dx,y+dz);if(trial[c]===OPEN&&!blocked.has(c))apron.add(c);
+      }
+      const doorCell=idx(plots.navy[0]+1,plots.navy[1]-1),goals=[doorCell,start,piers.shipyard[0]];
+      const deck=[piers.dock[0]],deckSet=new Set(deck);
+      for(const goal of goals){
+        if(!apron.has(goal)||!apron.has(deck[0]))return null;
+        const q=[goal],parent=new Map([[goal,-1]]);let end=-1;
+        for(let j=0;j<q.length&&end<0;j++){
+          const c=q[j];if(deckSet.has(c)){end=c;break;}
+          for(const n of [c-1,c+1,c-W,c+W])if(apron.has(n)&&!parent.has(n)){parent.set(n,c);q.push(n);}
+        }
+        if(end<0)return null;
+        for(let c=parent.get(end);c>=0;c=parent.get(c)){deck.push(c);deckSet.add(c);}
+      }
       cells.set(trial);
-      return { side, kind: side ? 'mud' : 'sand', ...plots, piers, channels, berth: berths.dock, shipBerth: berths.shipyard, yard: [mx(x + yx), y + yy], track: path };
+      return { side, kind: side ? 'mud' : 'sand', ...plots, piers, channels, berth: berths.dock, shipBerth: berths.shipyard, yard: [mx(x + yx), y + yy], track: path, boardwalk:deck };
     };
     let site = null;
     for (let pass = 0; pass < 2 && !site; pass++) {
@@ -1640,7 +1658,7 @@ function allocateHarbors(seed, layout, cells, lane, terrain) {
 function harborNear(layout, x, y, cx, cy) {
   const r = HARBOR.rock, cell = idx(cx, cy);
   for (const h of layout.harbor || []) {
-    if (h.track.includes(cell) || Object.values(h.piers||{}).some(p=>p.includes(cell)) || Object.values(h.channels||{}).some(p=>p.includes(cell)) || Math.hypot(h.berth[0] + 0.5 - x, h.berth[1] + 0.5 - y) < r) return true;
+    if (h.track.includes(cell) || h.boardwalk.includes(cell) || Object.values(h.piers||{}).some(p=>p.includes(cell)) || Object.values(h.channels||{}).some(p=>p.includes(cell)) || Math.hypot(h.berth[0] + 0.5 - x, h.berth[1] + 0.5 - y) < r) return true;
     for (const t in HARBOR_PLOTS) { const [w, d] = HARBOR_PLOTS[t], [px, py] = h[t]; if (x > px - r && x < px + w + r && y > py - r && y < py + d + r) return true; }
   }
   return false;

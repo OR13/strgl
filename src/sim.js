@@ -121,7 +121,7 @@ export const WATCH_DEVELOPMENT={min:780,max:1500,patrolHold:14,patrolPush:9,wave
 const WATCH_RESEARCH=['t1','l1','h1','m1','a1','t5','t6','t4','t8','t7','n1','n2','n3','n4','m4','h2','a3','a2','h3','m2','h4','t2','t3','m3','c1','c2'];
 
 const START_TOWERS = [0,1]; // middle and northern approach posts; coastal and farther posts remain buildable
-export const PIER = {wood:3,secs:1.8,dredgeWood:1,dredgeSecs:1.4};
+export const PIER = {wood:3,secs:1.8,boardWood:1,boardSecs:.9,dredgeWood:1,dredgeSecs:1.4};
 const WORKER_COVER = 4.5; // local threat radius for workers, including the remote countryside
 const ESCORT_BOOST = 0.3, ESCORT_MAX = 1.5; // a campaign worker who trails their wave hurries, never past 1.5x their own pace
 
@@ -135,7 +135,7 @@ export class Sim {
     this.duel = { seat: [null, null], phase: 'idle', truce: false, challenge: null, nextChallenge: 12, waitSince: null };
     this.duelRand = rng(seed*173+8741); // the duel isle: one hero per side admitted (see stepDuel)
     this.block = new Int32Array(W * H);             // building id per cell
-    this.pierBuilt=new Uint8Array(W*H); this.dredged=new Uint8Array(W*H);
+    this.pierBuilt=new Uint8Array(W*H); this.boardwalkBuilt=new Uint8Array(W*H); this.dredged=new Uint8Array(W*H);
     this.wood = new Map(); this.stumps = new Map(); this.saplings = new Map(); this.forestRev = 0;                          // lumber left per tree cell
     this.wear = new Float32Array(W * H * WEAR.res * WEAR.res); this.tread = new Uint8Array(W * H); this.paved = new Uint8Array(W * H); this.paveAge = new Uint16Array(W * H); this.wearRev = 0; this.wearT = 0; this.wfields = new Map();
     this.erand = rng(seed * 53 + 411); // errands roll their own dice
@@ -718,6 +718,7 @@ export class Sim {
     this.buildings.push(b);
     // A finished building from an explicit setup/fixture already includes its finished access; ordinary paid
     // construction never takes that shortcut. Piers remain after a port falls and can support rebuilding.
+    if(done&&type==='navy')for(const c of this.layout.harbor[s].boardwalk||[])this.boardwalkBuilt[c]=1;
     if(done&&(type==='dock'||type==='shipyard')){
       const h=this.layout.harbor[s];for(const c of h.piers?.[type]||[])if(this.map.cells[c]===WATER)this.pierBuilt[c]=1;
       for(const c of h.channels?.[type]||[])this.dredged[c]=1;this.naval?.fields.clear();
@@ -741,7 +742,7 @@ export class Sim {
     }
     for (const S of this.sides) for (const m of [S.mine, S.gemMine, S.stoneMine]) mark(m.x, m.y, m.w, m.h, 2);
     for (const C of this.layout.court) for (const c of courtCells(C)) mark(c % W, (c / W) | 0, 1, 1, 1);
-    for (const c of [...this.layout.streets,...(this.layout.evilGraph?.floorCells||[]),...(this.layout.mineTracks||[]).flat(),...(this.layout.forestryTracks||[]).flat(),...(this.layout.millTracks||[]).flat(),...(this.layout.harbor||[]).flatMap(h=>h.track||[]),...(this.layout.campTrails||[]).flatMap(t=>t.cells||[]),...(this.layout.farmPastures||[]).flat(2)]) ban[c] = 1;
+    for (const c of [...this.layout.streets,...(this.layout.evilGraph?.floorCells||[]),...(this.layout.mineTracks||[]).flat(),...(this.layout.forestryTracks||[]).flat(),...(this.layout.millTracks||[]).flat(),...(this.layout.harbor||[]).flatMap(h=>[...(h.track||[]),...(h.boardwalk||[])]),...(this.layout.campTrails||[]).flatMap(t=>t.cells||[]),...(this.layout.farmPastures||[]).flat(2)]) ban[c] = 1;
     for (let c = 0; c < W * H; c++) if (this.square[c] || this.streetParent[c] >= 0) ban[c] = 1;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const c = idx(x, y);
@@ -768,7 +769,7 @@ export class Sim {
     if (!halls.length) return null;
     const way = c => this.street[c] || this.streetPlan[c] || this.square[c] || this.streetParent[c] >= 0 || this.tread[c] || this.paved[c];
     const K=this.sides[s].keep;
-    const rural=new Set([...(this.layout.mineTracks||[]).flat(),...(this.layout.forestryTracks||[]).flat(),...(this.layout.harbor||[]).flatMap(h=>h.track||[]),...(this.layout.campTrails||[]).flatMap(t=>t.cells||[]),...(this.layout.farmPastures||[]).flat(2)]);
+    const rural=new Set([...(this.layout.mineTracks||[]).flat(),...(this.layout.forestryTracks||[]).flat(),...(this.layout.harbor||[]).flatMap(h=>[...(h.track||[]),...(h.boardwalk||[])]),...(this.layout.campTrails||[]).flatMap(t=>t.cells||[]),...(this.layout.farmPastures||[]).flat(2)]);
     const root=c=>{
       let k=c,n=0;while(k>=0&&!this.square[k]&&n++<=W*H)k=this.streetParent[k];
       return k>=0&&!!this.square[k]&&(k%W<MID)===(s===GOOD);
@@ -2622,7 +2623,7 @@ export class Sim {
   // the renderer adds cloth/hides as the market opens. Their tiny physical obstruction exists from the start.
   planGateStalls() {
     this.layout.gateStalls=[[],[]];
-    const pm=this.plotMask(),reserve=new Set([...this.layout.streets,...(this.layout.mineTracks||[]).flat(),...(this.layout.forestryTracks||[]).flat(),...(this.layout.millTracks||[]).flat(),...(this.layout.harbor||[]).flatMap(h=>h.track||[]),...(this.layout.farmPastures||[]).flat(2)]);
+    const pm=this.plotMask(),reserve=new Set([...this.layout.streets,...(this.layout.mineTracks||[]).flat(),...(this.layout.forestryTracks||[]).flat(),...(this.layout.millTracks||[]).flat(),...(this.layout.harbor||[]).flatMap(h=>[...(h.track||[]),...(h.boardwalk||[])]),...(this.layout.farmPastures||[]).flat(2)]);
     const mark=(x,y,w,h,r=0)=>{for(let j=-r;j<h+r;j++)for(let i=-r;i<w+r;i++)if(inside(x+i,y+j))reserve.add(idx(x+i,y+j));};
     for(const C of this.layout.court)for(const i of courtCells(C))reserve.add(i);
     for(const S of this.sides)for(const [t,plots]of Object.entries(this.layout.plots[S.s]))for(const [x,y]of plots){
@@ -2772,6 +2773,19 @@ export class Sim {
   // Workers construct offshore decks in order, always standing at the last completed segment. Dredging
   // happens from the finished pier's winch, opening the actual blocked navigation channel cell by cell.
   portAccess(u,b,dt) {
+    if(b.type==='navy'){
+      const deck=this.layout.harbor[b.s].boardwalk||[],work=deck.find(c=>!this.boardwalkBuilt[c]);
+      if(work==null){u.pierWork=null;return false;}
+      const x=work%W+.5,y=(work/W|0)+.5,spot={x,y,r:0};
+      if(!this.open(x|0,y|0))return true;
+      if(u.pierWork!==work){u.pierWork=work;u.timer=0;}
+      if(Math.hypot(u.x-x,u.y-y)>.3){u.timer=0;this.approach(u,spot,dt);return true;}
+      const S=this.sides[u.s];if(S.wood<PIER.boardWood){u.timer=0;return true;}
+      if(u.cd<=0){u.cd=.7;u.swing=.35;this.emit('tap',{s:u.s,x,y,boardwalk:true});}
+      if((u.timer+=dt)<PIER.boardSecs)return true;
+      S.wood-=PIER.boardWood;u.timer=0;u.pierWork=null;this.boardwalkBuilt[work]=1;
+      this.emit('boardwalk',{s:u.s,x,y,cell:work});return true;
+    }
     if(b.type!=='dock'&&b.type!=='shipyard')return false;
     const h=this.layout.harbor[b.s], path=h.piers?.[b.type]||[], channel=h.channels?.[b.type]||[];
     const i=path.findIndex(c=>this.map.cells[c]===WATER&&!this.pierBuilt[c]);
