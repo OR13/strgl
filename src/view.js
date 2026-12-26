@@ -552,7 +552,7 @@ export class View {
     const g = cv.getContext('2d'), im = g.createImageData(gw, gh), hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
     const grass = ['#4b8038', '#558b3c', '#437534', '#639a44'].map(hex), ash = ['#54423f', '#5e4a44', '#4a3a3a', '#6b5349'].map(hex);
     const moss = ['#3d7133', '#497e38', '#355f2d', '#568640'].map(hex), meadow = ['#668b3e', '#759848', '#597c37', '#829e4d'].map(hex);
-    const swamp=['#49433a','#514d3c','#373a33','#5a5641'].map(hex),slime=['#546332','#69774a','#37452d','#5f6839'].map(hex);
+    const swamp=['#49433a','#514d3c','#373a33','#5a5641'].map(hex),slime=['#45532f','#655d3d','#37452e','#535d36'].map(hex);
     const peat = ['#443b3b', '#514343', '#393538', '#5c4945'].map(hex), dust = ['#66564e', '#725e53', '#594a47', '#7b6658'].map(hex);
     const dirt = ['#a37c4e', '#96703f', '#b08a5a'].map(hex), clay = ['#7a5146', '#6d473f', '#875c4e'].map(hex), sand = ['#c4a872', '#b4965f'].map(hex), gravel = ['#a89468', '#93805a', '#b5a170'].map(hex);
     const wet = ['#756d55', '#84775b', '#696650'].map(hex), mire = ['#61584d', '#6d6152', '#514c46'].map(hex);
@@ -764,14 +764,19 @@ export class View {
         const coastFade=smooth(-beachWidth-1.25,-beachWidth+1.35,delta+.29*broadNoise+.14*detail);
         if(coastFade>.01&&cape<.93){
           const bog=smooth(-2,11,x-rowRiverX),mats=marshByColumn[i],wrack=.63*Math.sin(x*.75+delta*1.75)+.37*Math.sin(x*.36-delta*2.1);
-          const wetPatch=habitat+tuft*.12+.35*mats+.21*wrack;
+          const wetPatch=habitat+tuft*.12+.34*mats+.19*wrack;
           const wetEdge=(1-smooth(.0,2.8,-delta))*smooth(-.5,.35,delta+1.6);
           const mudGate=coastFade*(1-smooth(.26,.95,cape)),slimeGate=smooth(.24,.93,wetPatch);
           c=mix(c,pick(sand,k),mudGate*(1-bog));
           c=mix(c,pick(dampSand,k),mudGate*(1-bog)*wetEdge*.72);
           c=mix(c,pick(swamp,k),mudGate*bog);
           c=mix(c,pick(slime,k),mudGate*bog*slimeGate*.76);
-          c=mix(c,pick(tidalSilt,k),mudGate*bog*wetEdge*.57);
+          c=mix(c,pick(tidalSilt,k),mudGate*bog*wetEdge*.67);
+          // Stranded seaweed and saturated black mud form discontinuous tongues
+          // across the bank, with brown hollows instead of brilliant lawn patches.
+          const seep=.53*Math.sin(x*.47+Math.sin(delta*.87)*1.2)+.30*Math.sin(x*.19-delta*.69)+.17*detail;
+          const slick=terrainTransition(Math.abs(delta+.23+.55*seep),.12,2.45+.58*mats,.32*wrack)*mudGate*bog;
+          c=mix(c,mix(tidalSilt[3],slime[0],smooth(-.46,.46,seep)),slick*.78);
           if(mudGate>.38)turf=180;
         }
         if(coastFade<.85 && shore>.28 && cape<.22){
@@ -1072,11 +1077,11 @@ export class View {
         float reach=11.+2.4*sin(q.x*.19)+1.5*sin(q.x*.43+flow*.11);
         float marsh=vCoast.y*smoothstep(-.85,.1,vCoast.x)*(1.-smoothstep(1.,reach,vCoast.x));
         float ooze=.58*sin(q.x*.55-vCoast.x*.71+flow*.08)+.30*sin(q.x*.21+vCoast.x*1.47-flow*.23)+.12*sin(local.x*4.);
-        vec3 mud=mix(vec3(.039,.087,.039),vec3(.102,.165,.053),smoothstep(-1.,1.,a+ooze*.78));
+        vec3 mud=mix(vec3(.039,.080,.035),vec3(.092,.142,.051),smoothstep(-1.,1.,a*.57+ooze*.79));
         mud=mix(mud,vec3(.102,.078,.043),smoothstep(.08,.81,-ooze)*.40);
         c=mix(c,mud,marsh*.98);
         float algae=smoothstep(.56,.94,ooze)*(.55+.45*smoothstep(-.6,1.,a))*marsh*(1.-smoothstep(3.1,7.3,vCoast.x));
-        c=mix(c,vec3(.137,.191,.062),algae*.81);
+        c=mix(c,vec3(.119,.151,.052),algae*.78);
         // Still, enclosed backwaters near burned earth are oily slate pools with a
         // reflective surface, not the green meadow-looking colour of the flowing channel.
         float pond=step(190.,edge.y)*(1.-step(-999.,vCoast.x)), oily=pond*smoothstep(.20,.72,toxin);
@@ -1084,8 +1089,8 @@ export class View {
         c=mix(c,still,oily*.98);
         vec3 crestTint=mix(mix(vec3(.34,.59,.69),vec3(.40,.67,.66),brackish),vec3(.36,.46,.20),toxin);
         crestTint=mix(crestTint,vec3(.29,.43,.45),oily);
-        crestTint=mix(crestTint,vec3(.42,.47,.26),marsh*.9);
-        c=mix(c,crestTint,clamp(crest*.67+rp*.55+thread*.32,0.,1.)*(1.-marsh*.31));
+        crestTint=mix(crestTint,vec3(.36,.38,.24),marsh*.9);
+        c=mix(c,crestTint,clamp(crest*.67+rp*.55+thread*.32,0.,1.)*(1.-marsh*.61));
         // Local foamy eddies peel downstream from the two heaps of collapsed bridge timbers.
         float bx=${BRIDGES[3][0].toFixed(3)}, bz=${BRIDGES[3][1].toFixed(3)}, bw=${(BRIDGES[3][2]/2).toFixed(3)};
         float downstream=q.y-bz, heapX=abs(q.x-bx)-bw*.68;

@@ -299,15 +299,59 @@ export function swampCoast(p,map,reserved,elevation) {
   // move previously seeded clusters. Tamarisk-like silhouettes and mossy driftwood
   // pile up in irregular wet pockets, not in a fence along the sea.
   const wrack=rng(map.seed+25437),willows=[];
-  for(let x=W/2+11+wrack()*5;x<W-12;x+=4.7+wrack()*5.5){
+  for(let x=W/2+11+wrack()*5;x<W-12;x+=3.8+wrack()*4.6){
     const habitat=marshProfile(x,map.seed);
     if(marshBank(x,T)<.35||wrack()>.48+.43*habitat)continue;
     for(let n=0;n<5;n++){
-      const px=x+(wrack()-.5)*3.2,z=T.shoreY(px)-(1.75+wrack()*1.35);
+      const px=x+(wrack()-.5)*3.2,z=T.shoreY(px)-(1.88+wrack()*1.52);
       if(!clear(px,z)||seen.some(a=>Math.hypot(a[0]-px,a[1]-z)<1.05)||willows.some(a=>Math.hypot(a[0]-px,a[1]-z)<3.05))continue;
       // Broad willow foliage stays over dry land; a boat never clips a hanging branch.
       if(T.sea(px-1.48,z+1.48)||T.sea(px+1.48,z+1.48)||T.mountain(px,z)>.18)continue;
-      willow(px,z,.90+wrack()*.25,wrack);willows.push([px,z]);break;
+      willow(px,z,1.10+wrack()*.35,wrack);willows.push([px,z]);break;
+    }
+  }
+  // Broad reed and rotten-root colonies occupy actual mud pockets. Draw a few
+  // irregular little tidal islands of vegetation, not a chain parallel to the shore.
+  const colony=rng(map.seed+81409);
+  for(let x=W/2+9+colony()*3;x<W-9;x+=2.1+colony()*4.1){
+    const habitat=marshProfile(x,map.seed);
+    if(marshBank(x,T)<.28||colony()>.48+.46*habitat)continue;
+    const z=T.shoreY(x)-(.65+colony()*1.8),rad=.75+colony()*1.05;
+    if(!clear(x,z))continue;
+    const n=5+((colony()*6)|0);
+    for(let k=0;k<n;k++){
+      const angle=colony()*6.283,d=Math.sqrt(colony())*rad,px=x+Math.cos(angle)*d,pz=z+Math.sin(angle)*d*.75;
+      if(!clear(px,pz)||seen.some(a=>Math.hypot(a[0]-px,a[1]-pz)<.32)||willows.some(a=>Math.hypot(a[0]-px,a[1]-pz)<.65))continue;
+      const q=colony(),base=elevation(px,pz),size=.64+colony()*.85;
+      p.at(px,base,pz,colony()*6.28,size);
+      p.put('blob',0,.012,0,.84,.095,.63,'#4e4937');
+      if(q<.36){
+        // Buried cypress root knees, rotting wood and low tangled moss.
+        const h=.29+colony()*.65;
+        p.box(0,h*.37,0,.19,h*.74,.15,'#493c31',.20,0,.24)
+          .put('cone',.04,h*.83,0,.105,h*.48,.13,'#68503c',0,0,.17)
+          .box(-.12,.07,.12,.48,.12,.085,'#43372e',0,.68,.04);
+        p.put('blob',-.13,.055,.08,.47,.17,.35,'#535538')
+          .put('blob',.13,.14,-.03,.27,.18,.28,'#66643f');
+      }else{
+        // Broad, drooping sedge leaves: black centres with yellow-brown tips.
+        const leaves=5+((colony()*3)|0);
+        for(let j=0;j<leaves;j++){
+          const ang=j*6.283/leaves+(colony()-.5)*.45,h=.35+colony()*.67;
+          const dx=Math.cos(ang)*.19,dz=Math.sin(ang)*.19;
+          p.box(dx,h*.26,dz,.075,h*.65,.10,'#3c4830',.20,-ang,.49)
+            .box(dx*1.85,h*.48,dz*1.85,.072,h*.54,.105,j%3?'#777046':'#59613b',0,-ang,.98);
+        }
+        if(q>.78)p.put('blob',.06,.09,.16,.23,.08,.26,'#8a7950');
+      }
+    }
+    // Tiny mats float in the flooded shallows without blocking boats or berths.
+    if(colony()<.84){
+      const px=x+(colony()-.5)*2.1,pz=T.shoreY(px)+.10+colony()*.55;
+      if(clear(px,pz,true)){
+        p.at(px,-.30,pz,colony()*6.28);
+        for(let j=0;j<5;j++)p.put('flat',(colony()-.5)*.8,.006,(colony()-.5)*.52,.16+colony()*.25,.018,.10+colony()*.24,j%2?'#4e5536':'#6b663c',0,colony()*6.28);
+      }
     }
   }
   // Tangled tidal debris caught on the wet sand and among roots. Only tiny floating
