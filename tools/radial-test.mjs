@@ -138,7 +138,21 @@ async function suite(name, opts) {
     await step('at the viewport edges the ring and card stay fully on screen', async () => {
       // The clickable health orb now owns part of the desktop upper-left corner. The four sides plus a near-corner
       // unobstructed canvas location must still support real picking; the orb itself is covered by orb-hud-test.
-      for (const [dx, dy] of [[0.8, 0], [-0.8, 0], [0, 0.75], [0, -0.75], [0.8, touch ? 0.75 : 0.58]]) { await open(0, 'keep', dx, dy); const a = await info(); inside(a.ring, `ring ${dx},${dy}`); inside(a.card, `card ${dx},${dy}`); await outside(); }
+      for (const [dx, dy] of [[0.8, 0], [-0.8, 0], [0, 0.75], [0, -0.75], [0.8, touch ? 0.75 : 0.58]]) {
+        let point=null;
+        // The added god powers/hero roster legitimately occupy some corner
+        // pixels. Find a nearby unobstructed point still close to the same
+        // requested edge; never tap through a UI control.
+        for(const scale of [1,.94,.87,.80,.73,.65]){
+          const p=await frame(0,'keep',dx*scale,dy*scale);
+          if(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.id==='view',p)){point=p;break;}
+        }
+        assert.ok(point,`no unobstructed canvas at edge ${dx},${dy}`);
+        if(dx) assert.ok(dx>0?point[0]<VW*.30:point[0]>VW*.70,`not near horizontal edge: ${point}`);
+        if(dy) assert.ok(dy>0?point[1]<VH*.30:point[1]>VH*.70,`not near vertical edge: ${point}`);
+        await tapAt(...point); await page.waitForFunction(()=>__strgl.radial.building?.s===0&&__strgl.radial.building?.type==='keep',null,{timeout:3000});
+        await sleep(320);const a=await info();inside(a.ring,`ring ${dx},${dy}`);inside(a.card,`card ${dx},${dy}`);await outside();
+      }
       await shot('3-edge');
     });
     if (touch) await step('a pinch that starts while the ring is open only closes it', async () => {
