@@ -2347,8 +2347,27 @@ const tests = {
       g.rand=()=>{badRand++;return rand();};so.step(0);g.rand=rand; // the social dice are its own: the sim's are never rolled here
       g.step();g.events.length=0;
       for(const p of so.pairs)if(!seen.has(p)){seen.add(p);assert.equal(p.kind,p.s?'duel':'talk');assert.equal(p.a.s,p.s);assert.equal(p.b.s,p.s);
-        for(const u of [p.a,p.b]){assert.ok(u.type==='worker'?u.state==='gather'&&!u.carry:u.state==='guard'&&!u.target,'paired while busy');assert.ok(!['champion','ranger','archmage'].includes(u.type));}
-        assert.equal(p.a.type==='worker',p.b.type==='worker');assert.ok(Math.hypot(p.a.x-p.b.x,p.a.y-p.b.y)<=SOCIAL.near+3);}
+        // An Evil adult may challenge an actual roaming farm pig instead of another adult.
+        // Livestock have neither a soldier's guard state nor a worker's gather state.
+        for(const u of [p.a,p.b]){
+          if(u.type==='pig'){
+            assert.equal(u,p.b);assert.equal(p.kind,'duel');assert.equal(p.s,1);
+            assert.equal(u.kind,'pig');assert.ok(g.animals.includes(u)&&!g.units.includes(u)&&u.hp>0);
+            assert.ok(g.open(u.x|0,u.y|0),'the livestock challenger is reachable');
+            assert.ok(g.buildings.some(b=>b.s===1&&b.type==='farm'&&b.done&&b.hp>0&&g.cx(b)===u.hx&&g.cy(b)===u.hy),'the pig belongs to an actual Evil farm');
+            assert.ok(Math.hypot(u.x-u.hx,u.y-u.hy)<=u.bound+1,'pig stays near its farm');
+          }else{
+            assert.ok(u.type==='worker'?u.state==='gather'&&!u.carry:u.state==='guard'&&!u.target,'paired while busy');
+            assert.ok(!['champion','ranger','archmage'].includes(u.type));
+          }
+        }
+        if(p.b.type!=='pig')assert.equal(p.a.type==='worker',p.b.type==='worker');
+        else assert.ok(g.units.includes(p.a),'a farm duel has one adult challenger');
+        assert.ok(Math.hypot(p.a.x-p.b.x,p.a.y-p.b.y)<=SOCIAL.near+3);}
+      for(const p of seen)if(p.b.type==='pig'){
+        assert.ok(p.b.hp>=p.b.max*SOCIAL.floor-1e-8,'farm brawl cannot kill the pig');
+        assert.ok((p.a.blood||0)<=SOCIAL.yieldCap&&(p.b.blood||0)<=SOCIAL.yieldCap,'farm brawl perks remain capped');
+      }
       assert.ok(so.pairs.filter(p=>p.s===1).length<=1&&so.pairs.filter(p=>p.s===0).length<=SOCIAL.maxTalks,'bounded');
       for(const u of g.units){assert.ok(!(u.s===0&&u.blood)&&!(u.s===1&&(u.friend||u.grief)));if(u.friend)assert.ok(g.units.some(o=>o.id===u.friend&&o.friend===u.id),'a friend is a living unit');}
     }
