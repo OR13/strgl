@@ -1,7 +1,7 @@
 // Single pure analytic ground profile. No mesh, DOM, time, simulation mutations, or rendering dependencies.
 // The exposed height contract deliberately retains existing world support exactly. Decks/actors add their
 // existing explicit offsets; changing those requires a separate validated anchoring pass.
-import { ISLE, alpineWaterLevel, shoreDist } from './map.js';
+import { W, H, WATER, ISLE, alpineWaterLevel, shoreDist } from './map.js';
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 export function riverbedY(distance) { return -0.9 * (1 - smooth(-0.7, 0.35, distance)); }
 
@@ -12,4 +12,32 @@ export function groundY(T, x, z, mountain=T.mountain(x,z)) {
   const arena = 0.14 * smooth(0, 0.5, ISLE.len + 0.25 - Math.hypot(x - ISLE.x, z - ISLE.y));
   const tarnLift = alpineWaterLevel(z)*(1-smooth(2.5,12,d));
   return Math.min(carve, sea) + mountain + (T.erosionRelief?.(x,z,mountain)||0) + arena + tarnLift;
+}
+
+// Render-support coordinates, not simulation elevation. Keep the exact old
+// truncation/clamp rule, even for an actor interpolating just outside the map.
+const supportCell=(x,z)=>Math.max(0,Math.min(W-1,x|0))+W*Math.max(0,Math.min(H-1,z|0));
+export const BRIDGE_WALK_Y=.14; // absolute top of the existing road bridge/stepping floor
+export function legacyUnitSupportY(map,x,z){
+  const i=supportCell(x,z);
+  return map.bridge[i]||map.isle[i]?BRIDGE_WALK_Y:0;
+}
+// Actual current deck geometry bases. The dry boardwalk's boards have a
+// uniform top +.0975 above their model origin. The wet pier has tiny seeded
+// plank wear (top +.087 .. +.099), so use its nominal central walking plane.
+export function boardwalkBaseY(T,x,z){return Math.max(0,groundY(T,x,z)+.038);}
+export function pierBaseY(bed){return Math.max(0,bed+.07);}
+export const BOARDWALK_WALK_OFFSET=.0975, PIER_WALK_OFFSET=.093;
+
+// Phase A2 uses legacy support by default, preserving the exact published
+// actor matrices. A later elevation phase can pass an absolute land sampler
+// (T,x,z -> world Y). Never add a terrain height to a bridge/arena deck;
+// the paid structures keep their own already-rendered support planes.
+export function unitSupportY(sim,x,z,landSampler){
+  const map=sim.map,i=supportCell(x,z);
+  if(map.bridge[i]||map.isle[i])return BRIDGE_WALK_Y;
+  if(!landSampler)return 0;
+  if(sim.pierBuilt?.[i])return pierBaseY(groundY(map.terrain,i%W+.5,(i/W|0)+.5))+PIER_WALK_OFFSET;
+  if(sim.boardwalkBuilt?.[i]&&map.cells[i]!==WATER)return boardwalkBaseY(map.terrain,i%W+.5,(i/W|0)+.5)+BOARDWALK_WALK_OFFSET;
+  return landSampler(map.terrain,x,z);
 }

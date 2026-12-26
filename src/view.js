@@ -10,7 +10,7 @@ import { drawMountainGoats } from './mountain-goats.js';
 import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, ALPINE_LEVELS, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
 import { GOOD, EVIL, RULES, TECH } from './data.js';
 import { dress } from './dress.js';
-import { groundY } from './ground.js';
+import { groundY, boardwalkBaseY, pierBaseY, legacyUnitSupportY, unitSupportY } from './ground.js';
 export { groundY } from './ground.js'; // backwards-compatible view/test export
 import { shore, shoreProfile, marshProfile, marshBank, swampCoast } from './shore.js';
 import * as WX from './weather.js';
@@ -2416,7 +2416,7 @@ export class View {
         if(!sim.boardwalkBuilt[c]||sim.map.cells[c]===WATER||sim.pierBuilt[c])continue;
         const cx=c%W+.5,cz=(c/W|0)+.5;
         const horizontal=(cells.has(c-1)?1:0)+(cells.has(c+1)?1:0),vertical=(cells.has(c-W)?1:0)+(cells.has(c+W)?1:0);
-        drawBoardwalkCell(p,cx,cz,Math.max(0,groundY(sim.map.terrain,cx,cz)+.038),h.side,horizontal>vertical?Math.PI*.5:0,c);
+        drawBoardwalkCell(p,cx,cz,boardwalkBaseY(sim.map.terrain,cx,cz),h.side,horizontal>vertical?Math.PI*.5:0,c);
       }
     }
     for(const h of sim.layout.harbor||[])for(const type of ['dock','shipyard']){
@@ -2426,7 +2426,7 @@ export class View {
         const x=c%W+.5,z=(c/W|0)+.5,bed=groundY(sim.map.terrain,x,z);
         const next=path[k+1]??path[k-1]??c,dx=next%W-c%W,dz=(next/W|0)-(c/W|0);
         const angle=Math.abs(dx)>Math.abs(dz)?Math.PI*.5:0;
-        drawPierCell(p,x,z,Math.max(.48,-bed+.05),h.side,angle,c,!path[k+1]||!sim.pierBuilt[path[k+1]],Math.max(0,bed+.07));
+        drawPierCell(p,x,z,Math.max(.48,-bed+.05),h.side,angle,c,!path[k+1]||!sim.pierBuilt[path[k+1]],pierBaseY(bed));
       }
       // The winched, dredged shipping lane is marked only as it becomes navigable, with alternating port and
       // starboard floats outside the clear centerline; it never becomes a wood/stone road over the sea.
@@ -2545,21 +2545,8 @@ export class View {
       }
       for(const q of sim.naval.shots){const total=Math.max(.01,Math.hypot(q.tx-q.x,q.ty-q.y)/9),f=1-Math.max(0,Math.min(1,q.left/total));p.at(lerp(q.x,q.tx,f),.12+Math.sin(f*Math.PI)*.6,lerp(q.y,q.ty,f)).put('blob',0,0,0,.10,.10,.10,'#322e34');}
     }
-    // Units
-    for (const u of sim.units) {
-      const x = lerp(u.px, u.x, alpha), z = lerp(u.py, u.y, alpha), i = idx(Math.max(0, Math.min(W - 1, x | 0)), Math.max(0, Math.min(H - 1, z | 0)));
-      let turn = u.dir - (u.face ??= u.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); u.face += turn * Math.min(1, dt * 12);
-      const y = sim.map.bridge[i] || sim.map.isle[i] ? 0.14 : 0; drawUnit(p, u, x, y, z, u.face, t, alpha, Math.max(0,(u.duelMealUntil||0)-sim.time));
-      if (u.hp < u.max * 0.995 || ['champion','ranger','archmage'].includes(u.type)) this.bar(x, y + (['champion','ranger','archmage'].includes(u.type) ? u.type === 'archmage' ? 1.98 : 1.7 : u.type === 'heavy' ? 2.2 : 1.65), z, u.type === 'champion' ? 1.4 : 0.8, u.hp / u.max, u.s);
-      if (u.ward > sim.time) { const k = Math.min(1, (u.ward - sim.time) / 0.5); p.at(x, y + 0.07, z); for (let i = 0; i < 6; i++) { const a = (this.weatherOpts.reducedMotion?0:t*1.4)+i*1.0472; p.put('glow', Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42, 0.16 * k, 0.04, 0.05, i & 1 ? FX[0].main : FX[0].alt, 0, -a - 1.5708, 0); } } // a Good ward: a slow gold and blue circle at the feet
-      if (u.curse > sim.time) { const h = y + (u.type === 'heavy' ? 1.85 : u.type === 'archmage' ? 1.5 : 1.3), k = Math.min(1, (u.curse - sim.time) / 0.5); p.at(x, h, z); for (let i = 0; i < 3; i++) { const a = (this.weatherOpts.reducedMotion?0:-t*2.2)+i*2.0944; p.put('glow', Math.cos(a) * 0.24, Math.sin(t * 3 + i) * 0.04, Math.sin(a) * 0.24, 0.07 * k, 0.07 * k, 0.07 * k, i ? FX[1].main : FX[1].core); } } // an Evil curse: motes circling the head
-      if (u.doom > sim.time) { p.at(x, y + (u.type === 'heavy' ? 2.05 : 1.5), z, (this.weatherOpts.reducedMotion?0:t*.8)); p.box(0, (this.weatherOpts.reducedMotion?0:Math.sin(t*2+u.id)*.04), 0, 0.16, 0.14, 0.14, '#e3dcc4').glow(-0.04, (this.weatherOpts.reducedMotion?0:Math.sin(t*2+u.id)*.04), 0.07, 0.035, 0.035, 0.02, FX[1].alt).glow(0.04, (this.weatherOpts.reducedMotion?0:Math.sin(t*2+u.id)*.04), 0.07, 0.035, 0.035, 0.02, FX[1].alt); } // Raise Dead: a little bone skull hangs over the cursed
-      if (u.chill > sim.time && Math.random() < dt * 6) this.bit({ x: x + (Math.random() - 0.5) * 0.5, y: 0.3 + Math.random() * 0.8, z, vy: 0.3, life: 0.6, c: '#dff6ff', k: 'glow', size: 0.05 }); // chilled by blizzard shards
-      if (u.level) for (let k = 0; k < u.level; k++) p.at(x, y + (u.type === 'archmage' ? 2.25 : 1.97), z, 0, 1, -PITCH).put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0, 0.14, 0.14, 0.02, '#0b0a12').put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0.03, 0.09, 0.09, 0.02, u.s?FX[1].main:FX[0].main); // faction-tinted hero level pips
-      if (u.taunt || u.social || u.friend || u.grief || u.blood) this.social(u, x, y, z, dt);
-
-      if (['champion','ranger','archmage'].includes(u.type)) lamps.push({ x, y: 2.6, z: z + 1, c: u.s ? '#ff5a24' : '#fff0b0', power: 3 + night * 6 });
-    }
+    // Units: poses, model shadow matrices and attached markers share one support sample.
+    for (const u of sim.units) this.renderUnit(u,p,alpha,dt,t,night,lamps);
     // Projectiles
     for (const s of sim.shots) {
       const age = s.age + alpha * RULES.tick; if (age < 0) continue;
@@ -2646,6 +2633,21 @@ export class View {
       const n = Math.ceil(u.blood - 1e-9); // the win tally over the head: a red mark per whole level, a smaller amber one for a half (a yield)
       for (let i = 0; i < n; i++) { const full = u.blood >= i + 1 - 1e-9, r = full ? 0.1 : 0.065; p.at(x + (i - (n - 1) / 2) * 0.26, y + tall - 0.12, z, this.t * 2 + i).glow(0, 0, 0, r, r, r, full ? '#ff3a20' : '#ffb02a'); }
     }
+  }
+  renderUnit(u,p,alpha,dt,t,night,lamps){
+    const sim=this.sim;
+    const x = lerp(u.px, u.x, alpha), z = lerp(u.py, u.y, alpha);
+    let turn = u.dir - (u.face ??= u.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); u.face += turn * Math.min(1, dt * 12);
+    const y=unitSupportY(sim,x,z,this.unitGroundSampler), delta=this.unitGroundSampler?y-legacyUnitSupportY(sim.map,x,z):0; drawUnit(p, u, x, y, z, u.face, t, alpha, Math.max(0,(u.duelMealUntil||0)-sim.time));
+    if (u.hp < u.max * 0.995 || ['champion','ranger','archmage'].includes(u.type)) this.bar(x, y + (['champion','ranger','archmage'].includes(u.type) ? u.type === 'archmage' ? 1.98 : 1.7 : u.type === 'heavy' ? 2.2 : 1.65), z, u.type === 'champion' ? 1.4 : 0.8, u.hp / u.max, u.s);
+    if (u.ward > sim.time) { const k = Math.min(1, (u.ward - sim.time) / 0.5); p.at(x, y + 0.07, z); for (let i = 0; i < 6; i++) { const a = (this.weatherOpts.reducedMotion?0:t*1.4)+i*1.0472; p.put('glow', Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42, 0.16 * k, 0.04, 0.05, i & 1 ? FX[0].main : FX[0].alt, 0, -a - 1.5708, 0); } } // a Good ward: a slow gold and blue circle at the feet
+    if (u.curse > sim.time) { const h = y + (u.type === 'heavy' ? 1.85 : u.type === 'archmage' ? 1.5 : 1.3), k = Math.min(1, (u.curse - sim.time) / 0.5); p.at(x, h, z); for (let i = 0; i < 3; i++) { const a = (this.weatherOpts.reducedMotion?0:-t*2.2)+i*2.0944; p.put('glow', Math.cos(a) * 0.24, Math.sin(t * 3 + i) * 0.04, Math.sin(a) * 0.24, 0.07 * k, 0.07 * k, 0.07 * k, i ? FX[1].main : FX[1].core); } } // an Evil curse: motes circling the head
+    if (u.doom > sim.time) { p.at(x, y + (u.type === 'heavy' ? 2.05 : 1.5), z, (this.weatherOpts.reducedMotion?0:t*.8)); p.box(0, (this.weatherOpts.reducedMotion?0:Math.sin(t*2+u.id)*.04), 0, 0.16, 0.14, 0.14, '#e3dcc4').glow(-0.04, (this.weatherOpts.reducedMotion?0:Math.sin(t*2+u.id)*.04), 0.07, 0.035, 0.035, 0.02, FX[1].alt).glow(0.04, (this.weatherOpts.reducedMotion?0:Math.sin(t*2+u.id)*.04), 0.07, 0.035, 0.035, 0.02, FX[1].alt); } // Raise Dead: a little bone skull hangs over the cursed
+    if (u.chill > sim.time && Math.random() < dt * 6) this.bit({ x: x + (Math.random() - 0.5) * 0.5, y: delta + 0.3 + Math.random() * 0.8, z, vy: 0.3, life: 0.6, c: '#dff6ff', k: 'glow', size: 0.05 }); // chilled by blizzard shards
+    if (u.level) for (let k = 0; k < u.level; k++) p.at(x, y + (u.type === 'archmage' ? 2.25 : 1.97), z, 0, 1, -PITCH).put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0, 0.14, 0.14, 0.02, '#0b0a12').put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0.03, 0.09, 0.09, 0.02, u.s?FX[1].main:FX[0].main); // faction-tinted hero level pips
+    if (u.taunt || u.social || u.friend || u.grief || u.blood) this.social(u, x, y, z, dt);
+
+    if (['champion','ranger','archmage'].includes(u.type)) lamps.push({ x, y: delta + 2.6, z: z + 1, c: u.s ? '#ff5a24' : '#fff0b0', power: 3 + night * 6 });
   }
   bar(x, y, z, w, f, s) {
     f = Math.max(0.02, Math.min(1, f));
