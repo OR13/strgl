@@ -4,7 +4,7 @@
 // Guide, the orbs follow real keep health, learned upgrades appear beside them, enemy/spectator research is read-only, and the
 // clock and upgrade tiles pass input through.
 // Needs Playwright on NODE_PATH. node tools/orb-hud-test.mjs [port]   STRGL_SHOTS=dir saves screenshots.
-import { openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer, pressControl } from './browser-support.mjs';
+import { launchFixtureBrowser, openOverview, closeOverview, verifyKeepRadial, devices, selectDevices, startServer, pressControl } from './browser-support.mjs';
 import { createRequire } from 'node:module';
 import { mkdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
@@ -36,7 +36,7 @@ async function suite(name, opts) {
   // Fixture: only the camera is placed (the game's own setZoom/aim); the tap that follows is real and goes through picking.
   const frame = async side => { await page.evaluate(s => { const k = __strgl.sim.sides[s].keep, v = __strgl.view; v.auto = false; v.setZoom(21); v.aim(k.x + k.w / 2, k.y + k.h / 2, true); }, side); await settle(); return keepPt(side); };
   const openKeep = async side => { await tapAt(...await frame(side)); await verifyKeepRadial(page, side); await openOverview(page, press, side); await sleep(380); };
-  const pause = async () => { await press('#menu'); await press('#settings [data-speed="0"]'); await press('#resume'); assert.equal(await page.evaluate(() => __strgl.speed), 0); };
+  const pause = async () => { await press('#menu'); await press('.watch-speed [data-speed="0"]'); await press('#resume'); assert.equal(await page.evaluate(() => __strgl.speed), 0); };
   const node = id => `#gd-graph .tech[data-id="${id}"]`;
   const state = () => page.evaluate(() => { const S = __strgl.sim.sides, r = s => ({ gold: S[s].gold, wood: S[s].wood, grain: S[s].grain, gems: S[s].gems, tech: [...S[s].tech].join() }); return { 0: r(0), 1: r(1), sel: document.querySelector('#gd-graph .tech.selected')?.dataset.id || null, act: document.querySelector('#gd-act')?.textContent || '', status: document.querySelector('#gd-status')?.textContent || '', time: __strgl.sim.time }; });
   const escBack = async () => { await page.keyboard.press('Escape'); await page.waitForFunction(() => document.querySelector('#guide').hidden && __strgl.paused); await press('#resume'); await page.waitForFunction(() => !__strgl.paused); };
@@ -76,24 +76,26 @@ async function suite(name, opts) {
       assert.equal(await page.locator('#resume').isVisible(),false); assert.equal(await page.locator('#setup-open').isVisible(),true);
     });
     await press('#sides [data-side="0"]'); await page.waitForFunction(() => __strgl.sim.time > 0.3);
+    await page.waitForSelector('#top [data-challenge="0"]:not([hidden])');
+    assert.equal(await page.locator('#top [data-challenge]:visible').count(),1,'one challenge control for the active faction');
     await pause(); await shot('1-battle');
 
     await step('battle HUD: both resource balances, orbs and upgrades', async () => {
       const L = await page.evaluate(() => {
         const r = s => { const b = document.querySelector(s).getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
         return { vw: innerWidth, vh: innerHeight, orbs: [r('#orb0'), r('#orb1')], clock: r('#clock'), menu: r('#menu'), text: document.querySelector('#clock').innerText.replace(/\s+/g, ' ').trim(), clockText: document.querySelector('#wave').textContent,
-          res: [0, 1].map(s => [...document.querySelectorAll((s ? '.evil' : '.good') + ' .hud-resources li')].map(li => ({key:li.dataset.resource, shown:Number(li.textContent), expected:Math.floor(__strgl.sim.sides[s][li.dataset.resource]), icons:li.querySelectorAll('i').length, numeric:/^\d+$/.test(li.textContent)}))), oldPanels:document.querySelectorAll('#field [id^="r0-"], #field [id^="r1-"], #field .hero').length, panel: getComputedStyle(document.querySelector('#guide')).display,
-          art: [0, 1].map(s => ({ paths: document.querySelectorAll(`#orb${s} svg path`).length, label: document.querySelector('#orb' + s).getAttribute('aria-label') })), buttons: [...document.querySelectorAll('#field button')].filter(b => b.getClientRects().length && !b.matches('[data-power]')).map(b => b.id) };
+          res: [0, 1].map(s => [...document.querySelectorAll((s ? '.evil' : '.good') + ' .hud-resources li')].map(li => ({key:li.dataset.resource, shown:Number(li.textContent), expected:Math.floor(__strgl.sim.sides[s][li.dataset.resource]), icons:li.querySelectorAll('i').length, numeric:/^\d+$/.test(li.textContent)}))), heroes:[...document.querySelectorAll('#top .hero-roster [data-state="active"]')].map(e=>e.textContent), challenge:document.querySelectorAll('#top [data-challenge]:not([hidden])').length, oldPanels:document.querySelectorAll('#field [id^="r0-"], #field [id^="r1-"], #field .hero').length, panel: getComputedStyle(document.querySelector('#guide')).display,
+          art: [0, 1].map(s => ({ paths: document.querySelectorAll(`#orb${s} svg path`).length, label: document.querySelector('#orb' + s).getAttribute('aria-label') })), buttons: [...document.querySelectorAll('#field button')].filter(b => b.getClientRects().length && !b.matches('[data-power],[data-challenge]')).map(b => b.id) };
       });
-      assert.equal(L.oldPanels, 0, 'no hero panels on the battle page'); for(const side of L.res) { assert.equal(side.length,5); assert.deepEqual(side.map(v=>v.key), ['grain','gold','wood','gems','stone']); for(const v of side) assert.ok(v.shown===v.expected&&v.icons===1&&v.numeric,'resource icon and actual count'); } assert.equal(L.panel, 'none');
-      assert.equal(L.text, L.clockText + ' until the next wave', 'the only HUD text is the wave clock (and its screen-reader label)'); assert.deepEqual(L.buttons, ['orb0', 'orb1', 'menu'], 'battle controls');
+      assert.equal(L.oldPanels, 0, 'no legacy hero panels on the battle page'); assert.deepEqual(L.heroes,['VanguardLv 1','DreadlordLv 1']); assert.equal(L.challenge,0,'challenge unavailable while time is paused'); for(const side of L.res) { assert.equal(side.length,5); assert.deepEqual(side.map(v=>v.key), ['grain','gold','wood','gems','stone']); for(const v of side) assert.ok(v.shown===v.expected&&v.icons===1&&v.numeric,'resource icon and actual count'); } assert.equal(L.panel, 'none');
+      assert.equal(L.text, L.clockText + ' until the next wave', 'wave clock and its screen-reader label'); assert.deepEqual(L.buttons, ['orb0', 'orb1', 'menu'], 'battle controls');
       for (const [s, o] of L.orbs.entries()) { assert.ok(o.w >= 60 && o.h >= 60 && o.l >= 0 && o.r <= L.vw && o.t >= 0 && o.b < L.vh * 0.18, 'orb size/placement ' + JSON.stringify(o)); assert.ok(L.art[s].paths > 20, 'statue art missing'); }
       assert.ok(L.orbs[0].r < L.clock.l && L.clock.r < L.orbs[1].l, 'angel left, clock, demon right'); assert.match(L.art[0].label, /Good castle health \d+%/); assert.match(L.art[1].label, /Evil fortress health \d+%/);
       assert.ok(L.menu.w * L.menu.h < L.vw * L.vh * 0.01, 'menu stays small');
     });
 
-    await step('clock and upgrade tiles leave the map reachable', async () => {
-      const pts = await page.evaluate(() => [...document.querySelectorAll('#top .ups, #clock')].map(el => { const b = el.getBoundingClientRect(); return [b.left + Math.max(b.width, 20) / 2, b.top + Math.max(b.height, 20) / 2]; }));
+    await step('clock, heroes and upgrade tiles leave the map reachable', async () => {
+      const pts = await page.evaluate(() => [...document.querySelectorAll('#top .ups, #clock, #top .hero-roster')].map(el => { const b = el.getBoundingClientRect(); return [b.left + Math.max(b.width, 20) / 2, b.top + Math.max(b.height, 20) / 2]; }));
       for (const p of pts) assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, p), 'view', 'HUD covers the map at ' + p);
       const k = await frame(0), orbs = await page.evaluate(() => [...document.querySelectorAll('#top .keep')].map(el => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }));
       assert.ok(orbs.every(b => !(k[0] > b[0] && k[0] < b[2] && k[1] > b[1] && k[1] < b[3])), 'HUD sits over the framed keep');
@@ -251,8 +253,7 @@ async function suite(name, opts) {
 }
 
 try {
-  const args = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
-  browser = await chromium.launch({ channel: process.env.STRGL_CHROME_CHANNEL || 'chrome', args }).catch(() => chromium.launch({ args }));
+  browser = await launchFixtureBrowser(chromium);
   console.log("browser-build "+browser.version());
   for (const [name, opts] of selectDevices().map(name => [name, devices[name]])) await suite(name, opts);
 } finally { await browser?.close(); server.close(); }
