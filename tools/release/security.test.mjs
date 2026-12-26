@@ -21,8 +21,13 @@ test('release versions preserve the exact runtime allowlist', () => {
   ]);
   const guide = [...modern, 'src/guide.js']; // 0.2.13 adds the Main Menu's documentation scrolls
   assert.deepEqual(requiredAssets('0.2.13'), guide);
-  assert.deepEqual(requiredAssets('0.3.0'), guide);
-  assert.deepEqual(requiredAssets('1.0.0'), guide);
+  const expanded = [...guide, 'src/coastal-view.js', 'src/coastal-wildlife.js', 'src/habitat.js', 'src/menu.js', 'src/mountain-goats.js',
+    'src/music-archive/ashen-drum.js', 'src/music-archive/breakbeat.js', 'src/music-archive/dubstep.js', 'src/music-archive/hollow-crown.js',
+    'src/music-groove.js', 'src/music-library.js', 'src/music-techno.js', 'src/naval.js'];
+  assert.deepEqual(requiredAssets('0.2.14'), expanded);
+  assert.deepEqual(requiredAssets('0.3.0'), expanded);
+  assert.deepEqual(requiredAssets('1.0.0'), expanded);
+  assert.equal(new Set(expanded).size, expanded.length);
   assert.deepEqual(requiredAssets('0.2.9'), legacy);
   for (const version of ['latest', '0.2.13-beta', '0.02.13', '0.2.9999999999999999999']) {
     assert.throws(() => requiredAssets(version));

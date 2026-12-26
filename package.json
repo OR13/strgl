@@ -6,6 +6,7 @@
   "scripts": {
     "start": "node tools/serve.mjs",
     "test": "node tools/test.mjs",
+    "check:local": "node tools/release/quick.mjs",
     "check:hygiene": "node tools/check-release-hygiene.mjs",
     "test:browser": "node tools/browser-test.mjs",
     "test:hud": "node tools/orb-hud-test.mjs",

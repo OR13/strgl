@@ -32,7 +32,7 @@ vendor/three.core.js
 vendor/three.module.js
 `.trim().split('\n');
 
-// All versions from 0.2.12 onward use the same reviewed runtime allowlist; 0.2.13 adds src/guide.js.
+// Reviewed runtime assets are additive by release. No wildcard allowlisting of source directories.
 // Additional runtime assets must be individually approved and added here.
 export function requiredAssets(version) {
   const match = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.exec(version);
@@ -41,7 +41,13 @@ export function requiredAssets(version) {
   if (![major, minor, patch].every(Number.isSafeInteger)) throw new Error('invalid release version');
   const modern = major > 0 || minor > 2 || (minor === 2 && patch >= 12);
   const guide = major > 0 || minor > 2 || (minor === 2 && patch >= 13); // 0.2.13: the Main Menu's documentation scrolls
-  return modern ? [...assets, 'src/radial.js', 'src/social.js', 'src/pets.js', 'src/civilians.js', 'src/weather.js', ...(guide ? ['src/guide.js'] : [])] : [...assets];
+  const expanded = major > 0 || minor > 2 || (minor === 2 && patch >= 14);
+  const next = [
+    'src/coastal-view.js', 'src/coastal-wildlife.js', 'src/habitat.js', 'src/menu.js', 'src/mountain-goats.js',
+    'src/music-archive/ashen-drum.js', 'src/music-archive/breakbeat.js', 'src/music-archive/dubstep.js',
+    'src/music-archive/hollow-crown.js', 'src/music-groove.js', 'src/music-library.js', 'src/music-techno.js', 'src/naval.js'
+  ];
+  return modern ? [...assets, 'src/radial.js', 'src/social.js', 'src/pets.js', 'src/civilians.js', 'src/weather.js', ...(guide ? ['src/guide.js'] : []), ...(expanded ? next : [])] : [...assets];
 }
 
 export function manifest(candidate) {
