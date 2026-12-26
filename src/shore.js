@@ -40,7 +40,8 @@ export function shore(p, map) {
 
   for (let y = 0; y < H; y++) for (const side of [-1, 1]) {
     const cy = y + 0.5, evil = side > 0 ? 1 : 0;
-    if (r() >= 0.42 + 0.56 * patch(cy + side * 3.1)) continue;
+    // The duel approaches reserve a large part of the bank; fill more of the remaining safe habitat.
+    if (r() >= 0.88 + 0.11 * patch(cy + side * 3.1)) continue;
     // Neighbouring clumps favour the same habitat, but never form an even stripe.
     const drift = Math.sin(cy * 0.47 + side * 2.4), kind = r();
     const type = kind < 0.36 + drift * 0.1 ? 0 : kind < 0.76 ? 1 : 2;
