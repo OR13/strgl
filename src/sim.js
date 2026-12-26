@@ -577,6 +577,12 @@ export class Sim {
     const u = { id: this.nextId++, s, type, x, y, px: x, py: y, r: UNITS[type].r, hp: m, max: m, cd: this.rand(), dir: s ? -1.57 : 1.57,
       jit: (this.rand() - 0.5) * 0.5, jit2: (this.rand() - 0.5) * 0.5, look: this.rand() * 0.3, target: null, moving: 0, swing: 0, flash: 0,
       state: type === 'worker' ? 'idle' : 'guard', lane: 1, step: 0, carry: 0, kind: null, timer: 0, born: this.time };
+    if(type==='worker'){
+      const S=this.sides[s],n=S.workerBirths||0;S.workerBirths=n+1;
+      const alive=this.units.filter(w=>w.s===s&&w.type==='worker'&&w.hp>0),female=alive.filter(w=>w.sex==='female').length,male=alive.length-female;
+      u.sex=female===male?(((n+s+(this.map.seed|0))&1)?'female':'male'):female<male?'female':'male'; // balanced living workers, no battle RNG
+      u.workerLook=(Math.imul(u.id+17,0x9e3779b1)^Math.imul((this.map.seed|0)+31,0x85ebca6b))>>>0;
+    }
     if (HEROES[type]) { u.level = 1; u.xp = 0; u.kills = 0; u.assists = 0; }
     this.units.push(u);
     return u;
@@ -2694,6 +2700,7 @@ export class Sim {
 
   stepWorker(u, dt) {
     const S = this.sides[u.s];
+    if(u.care&&u.state!=='gather'){u.care=null;u.anchor=false;} // a real job, site, repair or campaign always wins
     if (u.feastWorker&&u.watch)return this.watchStep(u,dt);
     if (u.state === 'march') return this.stepFollower(u, dt);
     if (u.state === 'job') return this.stepJob(u, dt);
@@ -2714,7 +2721,8 @@ export class Sim {
       return;
     }
     if (u.state !== 'gather') return;
-    if (this.takeCover(u, S, dt)) return;
+    if (this.takeCover(u, S, dt)) {if(u.care){u.care=null;u.anchor=false;}return;}
+    if(this.careStep(u,S,dt))return;
     if (this.social.act(u, dt)) return;
     if(u.carry){
       const mine=this.mineOf(S,u.carryKind);
@@ -2764,6 +2772,40 @@ export class Sim {
     if((u.timer+=dt)<D.work)return;
     u.carry=Math.min(D.basket,b.harvest);u.carryKind='grain';b.harvest-=u.carry;u.timer=0;u.farm=null;
     this.emit('harvestLoad',{s:u.s,unit:u.id,farm:b.id,x:u.x,y:u.y,amount:u.carry});
+  }
+  // An occasional unpaid domestic errand from genuine spare hands. Gender never changes cost,
+  // speed, health, capacity or labour: a care visit is just a short walk and grooming/comfort.
+  careStep(u,S,dt){
+    if(u.sex!=='female'||(!u.care&&this.time<Math.max(18,S.careAt||0,u.careTry||0)))return false;
+    const cancel=()=>{u.care=null;u.anchor=false;u.careTry=this.time+12;return false;};
+    const safe=k=>k&&k.s===u.s&&this.open(k.x|0,k.y|0)&&this.regionAt(k.x,k.y)===this.mainRegion&&!k.social&&
+      (k.kind==='child'||k.kind==='skeleton'?this.civ.kids.includes(k)&&k.state==='play'&&!k.bout:this.animals.includes(k)&&(k.hp==null||k.hp>0));
+    if(u.carry||u.meat||u.cargo||u.social||u.errand||u.timer>.1||S.muster||u.cover>this.time||this.social.emergency(u.s))return u.care?cancel():false;
+    if(S.gold<30||S.wood<22||S.grain<16||S.wants===BUILDINGS.farm||S.wants===BUILDINGS.barracks)return u.care?cancel():false;
+    if(!u.care){
+      if(this.time<Math.max(18,S.careAt||0,u.careTry||0))return false;
+      const workers=this.units.filter(w=>w.s===u.s&&w.type==='worker'&&w.hp>0);
+      if(workers.some(w=>w.care)||workers.filter(w=>w.state==='gather'&&!w.care).length<4||workers.length<WORKFORCE.min+1)return false;
+      if(this.buildings.some(b=>b.s===u.s&&!b.done&&b.hp>0&&!workers.some(w=>w.state==='build'&&w.site===b)))return false;
+      const groups=[this.animals,this.civ.kids],order=(S.careN||0)&1;
+      let target=null;
+      for(const list of [groups[order],groups[1-order]]){
+        target=list.filter(k=>safe(k)&&Math.hypot(k.x-u.x,k.y-u.y)<12)
+          .sort((a,b)=>Math.hypot(a.x-u.x,a.y-u.y)-Math.hypot(b.x-u.x,b.y-u.y)||a.id-b.id)[0];
+        if(target)break;
+      }
+      if(!target){u.careTry=this.time+3;return false;}
+      u.care={target,until:this.time+13,clock:0,phase:'walk'};S.careAt=this.time+18;
+    }
+    const c=u.care,k=c.target;
+    if(!safe(k)||this.time>c.until||this.regionAt(u.x,u.y)!==this.mainRegion)return cancel();
+    if(Math.hypot(u.x-k.x,u.y-k.y)>.72){c.phase='walk';c.clock=0;u.anchor=false;this.approach(u,{x:k.x,y:k.y,r:0},dt);return true;}
+    u.dir=Math.atan2(k.x-u.x,k.y-u.y);u.anchor=true;c.phase='tend';
+    k.careUntil=this.time+.16;k.careBy=u.id;
+    if(c.clock===0)this.emit('workerCare',{s:u.s,kind:k.kind,x:u.x,y:u.y,tx:k.x,ty:k.y});
+    c.clock+=dt;if(u.cd<=0){u.swing=.28;u.cd=.65;}
+    if(c.clock>=1.35){S.careN=(S.careN||0)+1;S.careAt=this.time+18;return cancel();}
+    return true;
   }
   // A gatherer with an enemy soldier close by drops the round and walks to whichever of the town's standing buildings is
   // furthest from the raiders (the keep, unless they are at its walls), unloading if that is the keep, and goes back to
@@ -2862,6 +2904,7 @@ export class Sim {
         a.tx = null; continue;
       }
       if (this.social.actPig(a,dt)) continue;
+      if(a.careUntil>this.time){a.peck=0;continue;}
       if (a.wait > 0) { a.wait -= dt; a.peck = a.wait > 0 && a.wait < 1.6 ? 1 : 0; continue; }
       if (a.tx == null) { // somewhere new, between about one and four steps from the farm
         for (let i = 0; i < 4 && a.tx == null; i++) { const ang = r() * 6.283, d = 1.4 + r() * (a.bound - 1.4), x = a.hx + Math.cos(ang) * d, y = a.hy + Math.sin(ang) * d; if (free(x, y) && this.clearLine(a, x, y)) { a.tx = x; a.ty = y; } }

@@ -93,9 +93,10 @@ export class Civilians {
       if (k.swing > 0) k.swing -= dt; if (k.recoil > 0) k.recoil -= dt; if (k.cheer > 0) k.cheer -= dt;
       const danger = near(k);
       if (danger && k.bout) this.part(k.bout, 'broken'); // shelter first, always
-      if (!danger && k.s === EVIL) calm.push(k);
+      if (!danger && k.s === EVIL && !(k.careUntil>g.time)) calm.push(k);
       if (k.state === 'hide') this.hide(k, danger, dt);
       else if (danger || k.state === 'flee') this.flee(k, danger, dt);
+      else if(k.careUntil>g.time&&k.state==='play'){const w=g.units.find(u=>u.id===k.careBy&&u.care?.target===k);if(w)k.dir=Math.atan2(w.x-k.x,w.y-k.y);else k.careUntil=0;}
       else if (k.state === 'spar') { if (!k.bout || k.bout.over) { k.bout = null; k.state = 'play'; } continue; } // the referee below moves both sides of a bout
       else if (k.state === 'scatter' || k.state === 'recover') this.mend(k, dt);
       else { if (k.pluck < 1) k.pluck = Math.min(1, k.pluck + K.regain * dt); this.play(k, dt); }

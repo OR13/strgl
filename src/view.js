@@ -1907,6 +1907,7 @@ export class View {
       case 'blooded': hot(2); this.burst(18, e.x, 0.5, e.y, 2.4, { c: '#ff3a20', k: 'glow', g: -2, life: 1 }); this.burst(8, e.x, 0.8, e.y, 1.8, { c: '#8f1a14', life: 0.9, size: 0.16 }); this.light(e.x, 1.5, e.y, '#ff3a20', 12, 0.9); break;
       case 'yield': this.burst(7, e.x, 1.2, e.y, 1.1, { c: '#d8cfae', life: 0.6, size: 0.1 }); break;
       // Pets (pets.js): a nuzzle, a bond for good, a pet pining for its lost person, a pet that wandered off.
+      case 'workerCare': this.heart(e.tx, e.kind==='child'||e.kind==='skeleton'?1.15:.65,e.ty,.065);this.burst(4,e.tx,.75,e.ty,.6,{c:e.s?'#b49ca8':'#f5d1a0',life:.7,size:.055});break;
       case 'petted': this.heart(e.x, 2.15, e.y, 0.06); this.heart(e.px, e.kind === 'bat' ? 1.7 : 0.9, e.py, 0.05); break;
       case 'bonded': for (let i = 0; i < 5; i++) this.heart(e.x + (Math.random() - 0.5) * 0.6, 1.8 + Math.random() * 0.6, e.y, 0.075); this.light(e.x, 1.4, e.y, '#ffb0c8', 10, 0.8); break;
       case 'pine': this.burst(6, e.x, 0.6, e.y, 0.7, { c: '#6fa8ff', life: 0.8, size: 0.07 }); break;

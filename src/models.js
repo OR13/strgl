@@ -157,12 +157,25 @@ export function drawUnit(p, u, x, y, z, dir, t, alpha = 1) {
 
   switch (type) {
     case 'worker': {
+      const woman=u.sex==='female',care=u.care?.phase==='tend',look=u.workerLook>>>0;
       legs(s ? '#4a3a30' : '#5b4630');
-      p.box(0, 0.47, 0, 0.36, 0.36, 0.26, s ? '#a83426' : '#5f86b8').box(0,.37,.01,.38,.07,.28,s?'#2b2430':'#d9b45a'); head(0.8);
-      if (!s) p.box(0, 0.95, 0.02, 0.42, 0.07, 0.42, '#d9b45a').box(0, 1.0, 0, 0.24, 0.1, 0.24, '#d9b45a').box(0,.78,.18,.07,.08,.05,skin);
+      const tunic=woman?(s?['#8d3135','#733b48','#9d4435'][look%3]:['#688cae','#698d74','#86789f'][look%3]):s?'#a83426':'#5f86b8';
+      p.box(0,0.47,0,0.36,0.36,0.26,tunic).box(0,.37,.01,.38,.07,.28,s?'#2b2430':'#d9b45a');head(.8);
+      if(woman){
+        // Work apron, woven shawl and a long plait/headscarf. Same adult body, arms and tools as every worker.
+        const cloth=s?'#6d2837':'#ddd2a8',hair=s?'#302329':['#654128','#583727','#8f603a'][look%3];
+        p.box(0,.31,.015,.42,.23,.30,tunic).box(0,.40,.165,s?.29:.25,s?.30:.24,.035,s?'#a1473b':cloth).box(0,.59,.11,.34,.09,.14,cloth);
+        if(s)p.box(0,.27,.184,.24,.025,.025,'#c4a18a');else p.box(0,.89,.14,.33,.06,.05,'#d9b45a');
+        p.box(0,.90,-.01,.34,.13,.33,cloth).box(0,.82,-.13,.33,.26,.10,hair);
+        const side=look&1?1:-1;p.box(side*.20,.70,-.105,.12,.24,.11,hair).box(side*.20,.56,-.105,.09,.04,.09,cloth);
+        if(s)p.put('cone',-.19,.96,0,.085,.18,.08,'#d8cfae',0,0,.48).put('cone',.19,.96,0,.085,.18,.08,'#d8cfae',0,0,-.48).glow(0,.82,.18,.13,.03,.025,'#ff6a32');
+        else p.box(side*.14,.88,.14,.06,.07,.035,'#e9c556');
+      }else if (!s) p.box(0, 0.95, 0.02, 0.42, 0.07, 0.42, '#d9b45a').box(0, 1.0, 0, 0.24, 0.1, 0.24, '#d9b45a').box(0,.78,.18,.07,.08,.05,skin);
       else p.box(0,.84,-.1,.36,.3,.18,T.dark).put('cone',-0.18, 0.94, 0, 0.1, 0.22, 0.1, '#d8cfae', 0, 0, 0.5).put('cone',0.18, 0.94, 0, 0.1, 0.22, 0.1, '#d8cfae', 0, 0, -0.5).glow(0,.82,.18,.16,.035,.025,'#ff6a32');
-      arm(-1, walk * 0.6, skin); arm(1,-.5-sw*1.9,skin); p.box(0,-.28,.22,.06,.06,.55,WOOD);
-      if(u.state==='repair'||u.state==='build'||u.state==='pave') p.box(0,-.28,.48,.22,.17,.18,IRON).box(0,-.28,.56,.20,.16,.04,STEEL);
+      arm(-1,care?-.42:walk*.6,skin);arm(1,care?-.7-sw*.35:-.5-sw*1.9,skin);
+      if(!care)p.box(0,-.28,.22,.06,.06,.55,WOOD);
+      if(care){/* open hands, no axe or shovel over a child */}
+      else if(u.state==='repair'||u.state==='build'||u.state==='pave') p.box(0,-.28,.48,.22,.17,.18,IRON).box(0,-.28,.56,.20,.16,.04,STEEL);
       else if(u.state==='hunt'&&u.hunt&&u.hunt.phase==='stalk') p.box(0,-.28,.5,.05,.74,.05,'#5a3a22').box(0,-.28,.44,.02,.68,.02,'#efe6cf'); // a hunter's bow
       else if(!(u.state==='job'&&u.fishing&&u.fishing.spot&&(u.fishing.phase==='wait'||u.fishing.phase==='reel'))) p.box(0,-.28,.48,.07,.30,.10,STEEL);
       else { // the fisher at the shore: rod up from the hands, the line down to the float on the real water spot (sim.fishingSpot)
