@@ -1,0 +1,180 @@
+// Focused real-browser checks for the orb HUD and two-step research, at desktop (mouse) and Android (touch) sizes, on a
+// fixed seed with the battle paused so every number is exact: the first tap on a node spends nothing, the second tap on
+// the same node spends exactly its cost, resources appear only on the research screen, the orbs follow real keep health,
+// learned upgrades appear beside them, enemy/spectator research is read-only, and the HUD never takes map input.
+// Needs Playwright on NODE_PATH. node tools/orb-hud-test.mjs [port]   STRGL_SHOTS=dir saves screenshots.
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+import assert from 'node:assert/strict';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const port = process.argv[2] || '8192', url = `http://127.0.0.1:${port}/?seed=7`;
+const server = spawn(process.execPath, [new URL('./serve.mjs', import.meta.url).pathname, port], { stdio: ['ignore', 'pipe', 'inherit'] });
+await new Promise(r => server.stdout.once('data', r));
+const shots = process.env.STRGL_SHOTS; if (shots) mkdirSync(shots, { recursive: true });
+const SIZES = { desktop: { viewport: { width: 1440, height: 900 } }, android: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' } };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+let bad = 0, browser;
+
+async function suite(name, opts) {
+  const touch = !!opts.hasTouch, ctx = await browser.newContext(opts), page = await ctx.newPage(), errors = [], done = [];
+  const cdp = touch ? await ctx.newCDPSession(page) : null, { width: VW, height: VH } = opts.viewport;
+  page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()));
+  const shot = async n => { if (shots) await page.screenshot({ path: `${shots}/${name}-${n}.png` }); };
+  const press = sel => touch ? page.tap(sel) : page.click(sel);
+  const tapAt = (x, y) => touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y);
+  const fingers = (type, pts) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+  async function drag(x0, y0, x1, y1, steps = 6) {
+    const at = i => [x0 + (x1 - x0) * i / steps, y0 + (y1 - y0) * i / steps];
+    if (touch) { await fingers('touchStart', [[x0, y0]]); for (let i = 1; i <= steps; i++) await fingers('touchMove', [at(i)]); await fingers('touchEnd', []); }
+    else { await page.mouse.move(x0, y0); await page.mouse.down(); for (let i = 1; i <= steps; i++) await page.mouse.move(...at(i)); await page.mouse.up(); }
+  }
+  const settle = () => page.evaluate(() => new Promise(done => { let n = 0; const f = () => { const v = __strgl.view; if (++n > 2 && Math.hypot(v.look.x - v.goal.x, v.look.y - v.goal.y) < 0.02 || n > 240) done(); else requestAnimationFrame(f); }; f(); }));
+  const camX = () => page.evaluate(() => __strgl.view.goal.x);
+  const keepPt = side => page.evaluate(s => { const k = __strgl.sim.sides[s].keep; return __strgl.view.screen(k.x + k.w / 2, 1.6, k.y + k.h / 2); }, side);
+  // Fixture: only the camera is placed (the game's own setZoom/aim); the tap that follows is real and goes through picking.
+  const frame = async side => { await page.evaluate(s => { const k = __strgl.sim.sides[s].keep, v = __strgl.view; v.auto = false; v.setZoom(21); v.aim(k.x + k.w / 2, k.y + k.h / 2, true); }, side); await settle(); return keepPt(side); };
+  const openKeep = async side => { await tapAt(...await frame(side)); await page.waitForFunction(s => __strgl.panel === s, side, { timeout: 3000 }); await sleep(380); };
+  const pause = async () => { await press('#menu'); await press('#settings [data-speed="0"]'); await press('#resume'); assert.equal(await page.evaluate(() => __strgl.speed), 0); };
+  const node = id => `#tree .tech[data-id="${id}"]`;
+  const state = () => page.evaluate(() => { const S = __strgl.sim.sides, r = s => ({ gold: S[s].gold, wood: S[s].wood, grain: S[s].grain, gems: S[s].gems, tech: [...S[s].tech].join() }); return { 0: r(0), 1: r(1), sel: document.querySelector('#tree .tech.selected')?.dataset.id || null, act: document.querySelector('#rp-act')?.textContent || '', time: __strgl.sim.time }; });
+  const cost = id => page.evaluate(async id => (await import('./src/data.js')).TECH[id].cost, id);
+  const spent = (a, b, c = {}) => { for (const k of ['gold', 'wood', 'grain', 'gems']) assert.equal(a[k] - b[k], c[k] || 0, `${k} spent`); };
+  const same = (a, b, why) => { assert.deepEqual([b[0], b[1]], [a[0], a[1]], why); };
+  const step = async (label, f) => { try { await f(); done.push(label); } catch (e) { e.message = `[${label}] ${e.message}`; throw e; } };
+
+  try {
+    await page.goto(url); await page.waitForFunction(() => globalThis.__strgl?.sim);
+    await press('#sides [data-side="0"]'); await page.waitForFunction(() => __strgl.sim.time > 0.3);
+    await pause(); await shot('1-battle');
+
+    await step('battle HUD: orbs and upgrades only, no resource counters', async () => {
+      const L = await page.evaluate(() => {
+        const r = s => { const b = document.querySelector(s).getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
+        return { vw: innerWidth, vh: innerHeight, orbs: [r('#orb0'), r('#orb1')], clock: r('#clock'), menu: r('#menu'), text: document.querySelector('#top').innerText.replace(/\s+/g, ' ').trim(), clockText: document.querySelector('#wave').textContent,
+          res: document.querySelectorAll('#field .resources, #field [id^="r0-"], #field [id^="r1-"], #field .hero').length, panel: getComputedStyle(document.querySelector('#research-panel')).display,
+          art: [0, 1].map(s => ({ paths: document.querySelectorAll(`#orb${s} svg path`).length, label: document.querySelector('#orb' + s).getAttribute('aria-label') })), buttons: [...document.querySelectorAll('#field button')].map(b => b.id) };
+      });
+      assert.equal(L.res, 0, 'no resource counters or hero panels on the battle page'); assert.equal(L.panel, 'none');
+      assert.equal(L.text, L.clockText + ' until the next wave', 'the only HUD text is the wave clock (and its screen-reader label)'); assert.deepEqual(L.buttons, ['menu'], 'minimal menu');
+      for (const [s, o] of L.orbs.entries()) { assert.ok(o.w >= 60 && o.h >= 60 && o.l >= 0 && o.r <= L.vw && o.t >= 0 && o.b < L.vh * 0.18, 'orb size/placement ' + JSON.stringify(o)); assert.ok(L.art[s].paths > 20, 'statue art missing'); }
+      assert.ok(L.orbs[0].r < L.clock.l && L.clock.r < L.orbs[1].l, 'angel left, clock, demon right'); assert.match(L.art[0].label, /Good castle health \d+%/); assert.match(L.art[1].label, /Evil fortress health \d+%/);
+      assert.ok(L.menu.w * L.menu.h < L.vw * L.vh * 0.01, 'menu stays small');
+    });
+
+    await step('HUD never takes map input', async () => {
+      const pts = await page.evaluate(() => [...document.querySelectorAll('#top .orb, #top .ups, #clock')].map(el => { const b = el.getBoundingClientRect(); return [b.left + Math.max(b.width, 20) / 2, b.top + Math.max(b.height, 20) / 2]; }));
+      for (const p of pts) assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.id, p), 'view', 'HUD covers the map at ' + p);
+      const x0 = await camX(), o = pts[3]; await drag(o[0], o[1], o[0] - 150, o[1] + 60); // from the demon's orb, toward open map await settle();
+      assert.ok(Math.abs(await camX() - x0) > 0.5, 'a drag that starts on the orb must pan the map');
+      const k = await frame(0), orbs = await page.evaluate(() => [...document.querySelectorAll('#top .keep')].map(el => { const b = el.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }));
+      assert.ok(orbs.every(b => !(k[0] > b[0] && k[0] < b[2] && k[1] > b[1] && k[1] < b[3])), 'HUD sits over the framed keep');
+    });
+
+    await step('orbs track real keep health, liquid clipped in the sphere', async () => {
+      for (const [f0, f1] of [[1, 1], [0.62, 0.25], [0.1, 0.03], [0.8, 0.5]]) {
+        await page.evaluate(([f0, f1]) => { for (const [s, f] of [[0, f0], [1, f1]]) { const k = __strgl.sim.sides[s].keep; k.hp = k.max * f; } }, [f0, f1]);
+        await page.waitForFunction(([f0, f1]) => Math.abs(document.querySelector('#orb0').dataset.frac - f0) < 1e-3 && Math.abs(document.querySelector('#orb1').dataset.frac - f1) < 1e-3, [f0, f1], { timeout: 3000 });
+        const G = await page.evaluate(() => [0, 1].map(s => { const o = document.querySelector('#orb' + s), b = e => e.getBoundingClientRect(), l = b(o.querySelector('.liquid')), g = b(o.querySelector('.glass')), k = __strgl.sim.sides[s].keep;
+          return { real: k.hp / k.max, drawn: l.height / g.height, inside: l.top >= g.top - 0.5 && l.bottom <= g.bottom + 0.5 && Math.abs(l.bottom - g.bottom) < 0.6 && l.left >= g.left - 0.5 && l.right <= g.right + 0.5, clipped: !!o.querySelector('.liquid').parentNode.getAttribute('clip-path'), fill: getComputedStyle(o.querySelector('.liquid')).fill, low: o.classList.contains('low'), label: o.getAttribute('aria-label') }; }));
+        for (const [s, g] of G.entries()) { assert.ok(Math.abs(g.drawn - g.real) < 0.012, `orb ${s} shows ${g.drawn}, keep is at ${g.real}`); assert.ok(g.inside && g.clipped, 'liquid leaves the sphere'); assert.equal(g.low, g.real < 0.25); assert.ok(g.label.includes(Math.ceil(g.real * 100) + '%')); }
+        assert.match(G[0].fill, /orb-liq0/); assert.match(G[1].fill, /orb-liq1/);
+        if (f1 === 0.25) await shot('2-wounded');
+      }
+    });
+
+    let c;
+    await step('own research: resources shown; first tap selects and spends nothing; second tap spends the exact cost', async () => {
+      await openKeep(0); c = await cost('t1');
+      const R = await page.evaluate(() => ({ mode: document.querySelector('#research-panel').dataset.mode, res: [...document.querySelectorAll('#rp-res li')].map(li => [li.title, li.querySelector('b').textContent, li.querySelector('i').getBoundingClientRect().width >= 12]), want: ['grain', 'gold', 'wood', 'gems'].map(k => String(Math.floor(__strgl.sim.sides[0][k]))), buy: document.querySelectorAll('#research-panel #research').length, tip: document.querySelector('#tip').textContent, sheet: document.querySelector('.sheet').getBoundingClientRect().toJSON(), vw: innerWidth, vh: innerHeight }));
+      assert.equal(R.mode, 'own'); assert.deepEqual(R.res.map(r => r[0]), ['Food', 'Gold', 'Wood', 'Gems']); assert.deepEqual(R.res.map(r => r[1]), R.want, 'research shows this faction\'s counts'); assert.ok(R.res.every(r => r[2]), 'resource icons render');
+      assert.equal(R.buy, 0, 'no separate buy button'); assert.match(R.tip, /Tap it again/); assert.ok(R.sheet.left >= 0 && R.sheet.top >= 0 && R.sheet.right <= R.vw && R.sheet.bottom <= R.vh, 'sheet leaves the viewport');
+      const a = await state(); assert.equal(a.sel, null, 'nothing is selected on open');
+      if (!touch) { await page.hover(node('t1')); await sleep(80); assert.equal((await state()).sel, null, 'hover must not select'); }
+      await press(node('t1')); const b = await state();
+      assert.equal(b.sel, 't1'); same(a, b, 'the first tap must not spend or learn anything'); assert.match(b.act, /Tap again to research/);
+      const T = await page.evaluate(() => ({ text: document.querySelector('#tip').innerText, cost: [...document.querySelectorAll('#tip .cost li')].map(li => [li.dataset.k, +li.querySelector('b').textContent]), pressed: document.querySelector('#tree .tech.selected').getAttribute('aria-pressed') }));
+      assert.deepEqual(Object.fromEntries(T.cost), Object.fromEntries(Object.entries(c).filter(e => e[1]))); assert.match(T.text, /Resource mill/); assert.match(T.text, /No prerequisites/); assert.equal(T.pressed, 'true');
+      await shot('3-selected'); await sleep(350);
+      await press(node('t1')); const d = await state();
+      assert.equal(d[0].tech, [a[0].tech, 't1'].filter(Boolean).join()); spent(a[0], d[0], c); assert.deepEqual(d[1], a[1], 'the enemy is untouched'); assert.match(d.act, /Researched/);
+      await sleep(350); await press(node('t1')); same(d, await state(), 'a third tap buys nothing more'); await shot('4-purchased');
+    });
+
+    await step('no accidental purchase: other node, locked, unaffordable, drag, double fire, held key', async () => {
+      const a = await state();
+      await press(node('a1')); await sleep(350); await press(node('h1')); await sleep(350); await press(node('a1')); let b = await state();
+      assert.equal(b.sel, 'a1'); same(a, b, 'tapping a different node only moves the selection');
+      await press(node('a2')); await sleep(350); await press(node('a2')); b = await state(); same(a, b, 'a locked node must not be bought'); assert.match(b.act, /Locked: needs Forge/);
+      assert.equal(await page.evaluate(() => document.querySelector('#tip .reqs .unmet')?.textContent), 'Forge');
+      await page.evaluate(() => { __strgl.sim.sides[0].gold = 10; }); const poor = await state();
+      await press(node('h1')); await sleep(350); await press(node('h1')); b = await state(); same(poor, b, 'an unaffordable node must not be bought'); assert.match(b.act, /Not enough resources/);
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#tip .cost .short')].map(li => li.dataset.k)), ['gold'], 'the short resource is marked');
+      await page.evaluate(g => { __strgl.sim.sides[0].gold = g; }, a[0].gold); await page.waitForFunction(() => /Tap again/.test(document.querySelector('#rp-act').textContent));
+      const box = await page.locator(node('h1')).boundingBox(), x = box.x + box.width / 2, y = box.y + box.height / 2; // h1 is selected and affordable: a drag across it must still not buy
+      await drag(x - 8, y - 8, x + 9, y + 9, 4); await sleep(120); same(a, await state(), 'a drag released on the selected node must not buy');
+      if (touch) { await drag(x, y, x, y - 70, 5); await sleep(120); same(a, await state(), 'a scroll flick over the selected node must not buy'); }
+      await press(node('m1')); if (touch) { // two touches queued back to back, faster than any deliberate second tap
+        const m = await page.locator(node('a1')).boundingBox(), pt = [[m.x + m.width / 2, m.y + m.height / 2]];
+        await page.evaluate(() => { window.__clicks = []; document.querySelector('#tree').addEventListener('click', e => window.__clicks.push(e.timeStamp), true); });
+        await Promise.all([fingers('touchStart', pt), fingers('touchEnd', []), fingers('touchStart', pt), fingers('touchEnd', [])]); await sleep(120);
+        const t = await page.evaluate(() => window.__clicks); assert.ok(t.length === 2 && t[1] - t[0] < 300, 'fixture: expected two clicks under 300ms apart, got ' + t);
+        b = await state(); assert.equal(b.sel, 'a1'); same(a, b, 'one touch firing twice is a single tap');
+      }
+      await page.focus(node('m2')); await sleep(60); assert.notEqual((await state()).sel, 'm2', 'focus alone must not select');
+      await page.keyboard.down('Enter'); for (let i = 0; i < 4; i++) await page.keyboard.down('Enter'); await page.keyboard.up('Enter'); b = await state(); // auto-repeat
+      assert.equal(b.sel, 'm2'); same(a, b, 'a held Enter selects once and never buys');
+      await sleep(350); await page.keyboard.press('Enter'); const m2 = await cost('m2'); b = await state(); assert.ok(b[0].tech.endsWith('m2'), 'second Enter buys'); spent(a[0], b[0], m2);
+      await page.keyboard.press('Escape'); await sleep(200); assert.equal(await page.evaluate(() => __strgl.panel), -1);
+      await page.keyboard.press('q'); let h = await state(); assert.equal(await page.evaluate(() => __strgl.panel), 0, 'a hotkey opens your research'); assert.equal(h.sel, 'a1'); same(b, h, 'the first hotkey press only selects');
+      await page.keyboard.press('q'); h = await state(); assert.ok(h[0].tech.endsWith('a1')); spent(b[0], h[0], await cost('a1'));
+      await press('#rp-close'); await sleep(200);
+    });
+
+    await step('learned upgrades appear beside the orbs; a full set still leaves the map and keep free', async () => {
+      await page.waitForFunction(() => document.querySelectorAll('#ups0 li').length === __strgl.sim.sides[0].tech.size);
+      let U = await page.evaluate(() => [0, 1].map(s => ({ ids: [...document.querySelectorAll(`#ups${s} li`)].map(li => li.dataset.id).join(), tech: [...__strgl.sim.sides[s].tech].join(), named: [...document.querySelectorAll(`#ups${s} li`)].every(li => li.title && li.querySelector('.sr').textContent.startsWith(li.title)),
+        drawn: [...document.querySelectorAll(`#ups${s} canvas`)].every(c => c.getBoundingClientRect().width >= 16 && c.getContext('2d').getImageData(0, 0, 12, 12).data.some(v => v)), dormant: [...document.querySelectorAll(`#ups${s} li.dormant`)].map(li => li.dataset.id).join(), want: [...__strgl.sim.sides[s].tech].filter(id => !__strgl.sim.active(s, id)).join() })));
+      assert.equal(U[0].ids, 't1,m2,a1'); for (const u of U) { assert.equal(u.ids, u.tech, 'icons must be exactly the learned upgrades'); assert.ok(u.named && u.drawn, 'upgrade icon missing or unnamed'); assert.equal(u.dormant, u.want, 'an upgrade whose building is not standing shows dormant'); }
+      await shot('5-upgrades');
+      await page.evaluate(async () => { const { TECH_IDS } = await import('./src/data.js'); for (const S of __strgl.sim.sides) for (const id of TECH_IDS) S.tech.add(id); }); // fixture: the most icons the HUD will ever hold
+      await page.waitForFunction(() => document.querySelectorAll('#ups0 li').length === 14 && document.querySelectorAll('#ups1 li').length === 14);
+      const L = await page.evaluate(() => { const r = s => { const b = document.querySelector(s).getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }; return { u0: r('#ups0'), u1: r('#ups1'), o0: r('#orb0'), o1: r('#orb1'), clock: r('#clock'), vw: innerWidth, vh: innerHeight, tiles: [...document.querySelectorAll('.ups li')].map(li => { const b = li.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }) }; });
+      assert.ok(L.u0[0] >= L.o0[2] && L.u0[2] <= L.clock[0] + 1 && L.u1[0] >= L.clock[2] - 1 && L.u1[2] <= L.o1[0], 'upgrades sit between their orb and the clock: ' + JSON.stringify(L));
+      assert.ok(L.tiles.every(t => t[0] >= 0 && t[2] <= L.vw && t[3] < L.vh * 0.14 && (t[2] <= L.clock[0] + 1 || t[0] >= L.clock[2] - 1)), 'an upgrade tile overflows the HUD band');
+      await shot('6-all-upgrades');
+      await openKeep(0); assert.equal(await page.evaluate(() => __strgl.panel), 0, 'the keep is still tappable under a full HUD'); await page.keyboard.press('Escape'); await sleep(200);
+    });
+
+    await step('enemy research is read-only', async () => {
+      await page.evaluate(() => { for (const S of __strgl.sim.sides) { S.tech.delete('c1'); S.tech.delete('c2'); S.gold = 900; S.wood = 900; S.gems = 20; S.grain = 90; } }); // fixture: both could afford the last nodes
+      await openKeep(1); const a = await state();
+      const R = await page.evaluate(() => ({ mode: document.querySelector('#research-panel').dataset.mode, res: [...document.querySelectorAll('#rp-res b')].map(b => b.textContent).join(' '), title: document.querySelector('#rp-title').textContent }));
+      assert.equal(R.mode, 'readonly'); assert.equal(R.res, '90 900 900 20', 'research shows the clicked faction\'s food, gold, wood and gems'); assert.match(R.title, /Evil fortress/);
+      await press(node('c1')); await sleep(350); await press(node('c1')); await sleep(350); await press(node('c1')); await page.keyboard.press('1'); await page.keyboard.press('1');
+      const b = await state(); assert.equal(b.sel, 'c1'); same(a, b, 'nothing may be bought from the enemy screen, for either side'); assert.match(b.act, /view only/);
+      await shot('7-enemy-readonly'); await press('#rp-close'); await sleep(200);
+    });
+
+    await step('spectator research is read-only', async () => {
+      await press('#menu'); await press('#watch'); await page.waitForFunction(() => __strgl.sim.time > 0.3); await pause();
+      await page.evaluate(() => { for (const S of __strgl.sim.sides) { S.gold = 900; S.wood = 900; S.gems = 20; S.grain = 90; } });
+      for (const s of [0, 1]) {
+        await openKeep(s); const a = await state(); await press(node('t1')); await sleep(350); await press(node('t1')); await page.keyboard.press('e'); await page.keyboard.press('e');
+        const b = await state(); assert.equal(b.sel, 't1'); same(a, b, 'spectators buy nothing'); assert.match(b.act, /Spectating/); await press('#rp-close'); await sleep(200);
+      }
+    });
+
+    assert.deepEqual(errors, []);
+    console.log(`ok   ${name} (${touch ? 'touch' : 'mouse'}): ${done.length} scenarios`); for (const d of done) console.log('       - ' + d);
+  } catch (e) { bad++; await shot('FAIL').catch(() => {}); console.log(`FAIL ${name}\n     ${e.message}\n     passed: ${done.join(' | ')}\n     ${errors.join('\n     ')}`); }
+  await ctx.close();
+}
+
+try {
+  const args = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'];
+  browser = await chromium.launch({ channel: process.env.STRGL_CHROME_CHANNEL || 'chrome', args }).catch(() => chromium.launch({ args }));
+  for (const [name, opts] of Object.entries(SIZES)) await suite(name, opts);
+} finally { await browser?.close(); server.kill(); }
+process.exit(bad ? 1 : 0);

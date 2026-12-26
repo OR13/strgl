@@ -3,6 +3,7 @@ import { View } from './view.js';
 import { TECH, TECH_IDS, HOTKEYS, FACTIONS, RULES, BUILDINGS, RESOURCES, LABELS, UNITS, HEROES, HERO_LEVELS, TAVERN } from './data.js';
 import { W, H } from './map.js';
 import { icon } from './icons.js';
+import { mountHud, updateHud } from './hud.js';
 import { play, wake, sound } from './audio.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
@@ -10,6 +11,7 @@ const LANE = ['north road', 'middle road', 'south road'];
 let sim, me = -1, speed = 1, acc = 0, rate = 1, started = false, menuSpeed = 1, tipId = null, alarmed = -99, over = false;
 
 let view;
+mountHud();
 try { view = new View($('#view')); } catch (e) { $('#lead').textContent = 'strgl needs WebGL, which this browser has turned off.'; throw e; }
 
 // ---------- match setup ----------
@@ -30,7 +32,9 @@ function openMenu(text) { closeResearch(); menuSpeed=speed; $('#title').classLis
 
 // ---------- research screen ----------
 // Opened by clicking a keep on the battlefield. `panel` is the faction on show (-1 when closed); only the player's own is buyable.
-let panel = -1, opened = 0;
+// Two steps, always: the first activation of a node only selects it and shows its details (tipId); a second activation of
+// that same selected node buys it. Hover and focus never select, so nothing is spent by passing over or tabbing through.
+let panel = -1, opened = 0, armed = 0, press = null;
 const shown = () => panel < 0 ? Math.max(0, me) : panel, mine = () => panel >= 0 && panel === me && !over;
 function price(c) { return RESOURCES.filter(k=>c[k]).map(k=>`${c[k]} ${LABELS[k].toLowerCase()}`).join(' · '); }
 function openResearch(s) {
@@ -58,8 +62,10 @@ function buildTree() {
     b.setAttribute('aria-label',`${t.name[s]}, ${t.text[s]}, ${price(t.cost)}`);
     const name=document.createElement('span'); name.className='node-name'; name.textContent=t.name[s];
     b.append(icon(id,s),name);
-    b.onfocus=()=>tip(id); b.onpointerenter=e=>{if(e.pointerType!=='touch')tip(id);};
-    b.onclick=()=>{tip(id);if(matchMedia('(max-width:760px)').matches)$('#tip').scrollIntoView({block:'nearest'});};
+    b.setAttribute('aria-pressed','false');
+    b.onpointerdown=e=>{press={id,x:e.clientX,y:e.clientY,type:e.pointerType,ok:true};}; b.onpointercancel=()=>{if(press)press.ok=false;};
+    b.onkeydown=e=>{if(e.repeat&&(e.key==='Enter'||e.key===' '))e.preventDefault();}; // a held key is one activation, not two
+    b.onclick=e=>activate(id,e);
     box.append(b);
   }
   const list=$('#hero-list'); list.replaceChildren();
@@ -71,18 +77,42 @@ function buildTree() {
   }
   tip(null);
 }
+// Everything from here to choose() is research-only: selection, details, two-step purchase.
+function costRow(c, S, check) {
+  const ul=document.createElement('ul'); ul.className='resources cost'; ul.setAttribute('aria-label','Cost');
+  for(const k of ['grain','gold','wood','gems']) if(c[k]) { // same order as the resource row above the tree
+    const li=document.createElement('li'),i=document.createElement('i'),sr=document.createElement('span'),n=document.createElement('b');
+    li.title=LABELS[k]; li.dataset.k=k; li.dataset.n=c[k]; i.className=k; i.setAttribute('aria-hidden','true'); sr.className='sr'; sr.textContent=LABELS[k]; n.textContent=c[k];
+    li.classList.toggle('short',check&&S[k]<c[k]); li.append(i,sr,n); ul.append(li);
+  }
+  return ul;
+}
 function tip(id) {
   if(panel<0) return;
-  tipId=id; const box=$('#tip'),s=shown(); box.replaceChildren();
+  tipId=id; const box=$('#tip'),s=shown(),S=sim.sides[s]; box.replaceChildren(); box.dataset.st='';
   const note=mine()?'':over?'The battle is over.':me<0?`Spectating: ${FACTIONS[s].name} chooses its own research.`:`Enemy research: view only.`;
-  if(!id){box.textContent=(mine()?'':note+' ')+'Select a node to inspect its resource cost and prerequisites.';return;}
-  const t=TECH[id], st=sim.techState(s,id), title=document.createElement('b'), details=document.createElement('p'), cost=document.createElement('u');
-  title.textContent=t.name[s]; details.textContent=t.text[s];
-  cost.textContent=st==='locked'?'Needs '+t.req.filter(r=>!sim.has(s,r)).map(r=>TECH[r].name[s]).join(' + '):st==='owned'?'Researched':price(t.cost);
-  box.append(title,details,cost);
+  if(!id){box.textContent=mine()?'Tap a node to see its cost and prerequisites. Tap it again to research it.':note+' Tap a node to inspect its cost and prerequisites.';return;}
+  const t=TECH[id], st=sim.techState(s,id), title=document.createElement('b'), details=document.createElement('p'), reqs=document.createElement('p'), act=document.createElement('p');
+  box.dataset.st=st; title.textContent=t.name[s]; details.textContent=t.text[s];
+  reqs.className='reqs'; reqs.append(t.req.length?'Requires ':'No prerequisites');
+  t.req.forEach((r,i)=>{const el=document.createElement('span');el.className=sim.has(s,r)?'met':'unmet';el.textContent=TECH[r].name[s];if(i)reqs.append(' + ');reqs.append(el);});
+  box.append(title,details,costRow(t.cost,S,mine()&&st!=='owned'),reqs);
   if(t.building){const b=BUILDINGS[t.building], el=document.createElement('p'), actual=sim.buildings.find(x=>x.s===s&&x.type===t.building&&x.hp>0);el.className='build-note';el.textContent=`${FACTIONS[s].buildings[t.building]}: ${actual?(actual.done?'operational':Math.floor(actual.progress*100)+'% built'):st==='owned'?'awaiting construction':'construction costs '+price(b)+' · '+b.time+'s'}`;box.append(el);}
-  if(st!=='owned'&&mine()){const buy=document.createElement('button');buy.id='research';buy.textContent=st==='ready'?'Research':st==='saving'?'Need resources':'Locked';buy.disabled=st!=='ready';buy.onclick=()=>choose(id);box.append(buy);}
-  else if(note){const el=document.createElement('p');el.className='readonly';el.textContent=note;box.append(el);}
+  act.id='rp-act'; act.className=st==='owned'?'owned':mine()?st:'readonly';
+  act.textContent=st==='owned'?'Researched':!mine()?note:st==='ready'?'Tap again to research':st==='saving'?'Not enough resources yet':'Locked: needs '+t.req.filter(r=>!sim.has(s,r)).map(r=>TECH[r].name[s]).join(' + ');
+  box.append(act);
+}
+// One activation of a node: a click, a tap, or Enter/Space on the focused node. A pointer click that travelled (a drag or
+// a scroll released over a node) or was cancelled does nothing, and a touch that fires twice in a moment is still one tap.
+function activate(id, e) {
+  if (panel < 0) return;
+  const now = performance.now(), byPointer = !!(e && e.detail), p = byPointer ? press : null; press = null;
+  // A pointer click counts only if it was pressed on this very node and stayed put. The tap that opened the screen from
+  // the map also lands a click on whatever node appeared under the finger: it has no press here, so it selects nothing.
+  if (byPointer && (!p || p.id !== id || !p.ok || now - opened < 350 || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 12)) return;
+  if (tipId !== id) { armed = now; tip(id); refresh(); if (matchMedia('(max-width:760px)').matches) $('#tip').scrollIntoView({ block: 'nearest' }); return; } // first: select, never buy
+  if (!mine() || ((!p || p.type !== 'mouse') && now - armed < 300)) return;
+  choose(id);
 }
 // Buys for the player only, never for the faction merely on show.
 function choose(id) {
@@ -93,8 +123,7 @@ function choose(id) {
 // ---------- HUD ----------
 const setText = (el, v) => { if (el.textContent !== String(v)) el.textContent = v; };
 function refresh() {
-  for(const side of sim.sides) for(const k of RESOURCES) setText($(`#r${side.s}-${k}`),Math.floor(side[k]));
-  for (const k of sim.sides) $('#hp' + k.s).style.width = Math.max(0, k.keep.hp / k.keep.max) * 100 + '%';
+  updateHud(sim); // health orbs and learned upgrades; resource counts live on the research screen only
   const left = Math.max(0, Math.ceil(sim.waveAt - sim.time)); setText($('#wave'), `${left / 60 | 0}:${String(left % 60).padStart(2, '0')}`);
   view.cue = me >= 0 && !over && TECH_IDS.some(id => sim.techState(me, id) === 'ready');
   if (panel < 0) return;
@@ -102,6 +131,7 @@ function refresh() {
   setText($('#rp-mode'), mine() ? 'Your town' : over ? 'Battle over' : me < 0 ? 'Spectating · view only' : 'Enemy town · view only');
   setText($('#pop'),`${S.food}/${S.cap} units`);
   const L=HERO_LEVELS.xp, pct=v=>Math.round(v*100);
+  for(const k of RESOURCES) setText($('#rp-'+k),Math.floor(S[k]));
   for(const [id,h] of Object.entries(HEROES)){
     const hero=sim.units.find(u=>u.s===s&&u.type===id&&u.hp>0), living=!!hero, training=sim.buildings.find(b=>b.s===s&&b.train===id), need=h.losses*((S.heroRecruitments[id]||0)+1), losses=S.losses[h.class]||0;
     const top=hero&&hero.level>=L.length;
@@ -113,7 +143,8 @@ function refresh() {
   setText($('#tavern-stat'),`${tn}: ${tav?(tav.done?`open · ${Math.round(tav.hp)}/${Math.round(tav.max)} hp`:Math.floor(tav.progress*100)+'% built'):`none standing · ${price(BUILDINGS.tavern)} · ${BUILDINGS.tavern.time}s, built automatically`}. Heroes are recruited only while it stands. A meal costs ${TAVERN.food} food, takes ${TAVERN.time}s, restores ${Math.round(TAVERN.heal*TAVERN.time*100)}% health; ${TAVERN.cooldown}s between meals.`);
   setText($('#hero-rules'),`Kills earn experience, assists ${pct(HERO_LEVELS.assist)}%. Each level adds ${pct(HERO_LEVELS.hp)}% health and ${pct(HERO_LEVELS.dmg)}% damage, up to level ${L.length} (+${pct(HERO_LEVELS.hp*(L.length-1))}% / +${pct(HERO_LEVELS.dmg*(L.length-1))}%).`);
   let changed=false;
-  for(const b of $$('.tech')){const st=sim.techState(s,b.dataset.id);if(b.dataset.st!==st){b.className='tech '+st;b.dataset.st=st;changed=true;} b.classList.toggle('selected',tipId===b.dataset.id);}
+  for(const b of $$('.tech')){const st=sim.techState(s,b.dataset.id);if(b.dataset.st!==st){b.className='tech '+st;b.dataset.st=st;changed=true;} b.classList.toggle('selected',tipId===b.dataset.id);b.setAttribute('aria-pressed',tipId===b.dataset.id);}
+  for(const li of $$('#tip .cost li'))li.classList.toggle('short',mine()&&$('#tip').dataset.st!=='owned'&&S[li.dataset.k]<+li.dataset.n);
   for(const e of $$('.graph-edges line'))e.classList.toggle('active',e.dataset.from==='root'||sim.has(s,e.dataset.from));
   if(tipId){const tr=TECH[tipId],build=tr.building&&sim.buildings.find(x=>x.s===s&&x.type===tr.building&&x.hp>0);const note=(build?(build.done?'done':Math.floor(build.progress*100)):'none')+(over?'x':'');if(changed||$('#tip').dataset.note!==String(note)){ $('#tip').dataset.note=String(note); tip(tipId); }}
 }
@@ -197,6 +228,12 @@ cv.addEventListener('wheel', e => { e.preventDefault(); view.setZoom(view.zoom *
 $('#rp-close').onclick = closeResearch;
 $('#research-panel').onclick = e => { if (e.target === e.currentTarget && performance.now() - opened > 350) closeResearch(); }; // tap outside the sheet
 
+// A research hotkey takes the same two steps as a tap: the first press opens your research on that node, the second buys it.
+function hotkey(id) {
+  if (me < 0 || over || (panel >= 0 && panel !== me)) return;
+  if (panel < 0) openResearch(me);
+  if (tipId !== id) { tip(id); refresh(); $(`.tech[data-id="${id}"]`).focus({ preventScroll: true }); } else choose(id);
+}
 const keys = new Set(), byKey = Object.fromEntries(Object.entries(HOTKEYS).map(([id, k]) => [k, id]));
 let lastSpeed = 1;
 addEventListener('keydown', e => {
@@ -205,7 +242,7 @@ addEventListener('keydown', e => {
   if (e.key.startsWith('Arrow')) { keys.add(e.key); setFollow(false); e.preventDefault(); return; }
   if (e.repeat) return;
   const k = e.key.toUpperCase();
-  if (byKey[k]) choose(byKey[k]);
+  if (byKey[k]) hotkey(byKey[k]);
   else if (k === 'P') nextPixel();
   else if (k === ' ' && e.target.tagName !== 'BUTTON') { e.preventDefault(); if (speed) { lastSpeed = speed; setSpeed(0); } else setSpeed(lastSpeed); }
 });

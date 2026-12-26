@@ -1,12 +1,13 @@
 {
   "name": "strgl",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "private": true,
   "type": "module",
   "scripts": {
     "start": "node tools/serve.mjs",
     "test": "node tools/test.mjs",
     "test:browser": "node tools/browser-test.mjs",
+    "test:hud": "node tools/orb-hud-test.mjs",
     "test:fixture": "node tools/fixture-test.mjs",
     "test:townlife": "node tools/browser-townlife.mjs",
     "test:drill": "node tools/drill-fixture.mjs",

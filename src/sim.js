@@ -6,6 +6,7 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -
 const SOLDIERS = ['melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy'];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const DRILL_ORDER = ['pike', 'melee', 'ranged', 'caster', 'wizard', 'heavy'];
+const ANIMAL_BOUND = 4.2; // how far, in cells, a farm animal may ever roam from the middle of its home farm
 const SPACING = 0.72; // room one soldier needs in a fighting line
 
 export class Sim {
@@ -778,8 +779,9 @@ export class Sim {
   }
 
   // ---------- farm animals ----------
-  // Every finished farm keeps a pig and two chickens. They wander within a few steps of home, around buildings, trees
-  // and water, pausing to root and peck. They take no part in the war and nothing targets them.
+  // Every finished farm keeps two or three animals of its faction's own kind: Good farms keep chickens and only chickens,
+  // Evil farms keep pigs and only pigs. Each is bound for life to a fixed radius around its home farm (a.bound) and wanders
+  // inside it, around buildings, trees and water, pausing to peck or root. They take no part in the war and nothing targets them.
   plotMask() { // every cell a building may ever stand on, for both towns: animals keep off them
     if (this.plots) return this.plots;
     const m = this.plots = new Uint8Array(W * H);
@@ -790,10 +792,11 @@ export class Sim {
     const r = this.arand, M = this.plotMask(), clear = (x, y) => this.open(x | 0, y | 0) && !M[idx(x | 0, y | 0)], free = (x, y) => clear(x, y) && this.open((x + 0.3) | 0, y | 0) && this.open((x - 0.3) | 0, y | 0) && this.open(x | 0, (y + 0.3) | 0) && this.open(x | 0, (y - 0.3) | 0);
     for (const b of this.buildings) if (b.type === 'farm' && b.done && !b.stock) {
       b.stock = true;
-      for (const kind of ['pig', 'chicken', 'chicken']) {
+      const kind = b.s ? 'pig' : 'chicken', count = 2 + (r() < 0.5 ? 1 : 0);
+      for (let n = 0; n < count; n++) {
         const hx = this.cx(b), hy = this.cy(b); let x = hx, y = hy + 1.5;
         for (let i = 0; i < 30; i++) { const a = r() * 6.283, d = 1.5 + r() * 2, ax = hx + Math.cos(a) * d, ay = hy + Math.sin(a) * d; if (free(ax, ay)) { x = ax; y = ay; break; } }
-        this.animals.push({ id: this.animals.length + 1, s: b.s, kind, hx, hy, x, y, px: x, py: y, dir: r() * 6.283, tx: null, ty: 0, wait: r() * 3, moving: 0, peck: 0 });
+        this.animals.push({ id: this.animals.length + 1, s: b.s, kind, hx, hy, bound: ANIMAL_BOUND, x, y, px: x, py: y, dir: r() * 6.283, tx: null, ty: 0, wait: r() * 3, moving: 0, peck: 0 });
       }
     }
     for (const a of this.animals) {
@@ -806,7 +809,7 @@ export class Sim {
       }
       if (a.wait > 0) { a.wait -= dt; a.peck = a.wait > 0 && a.wait < 1.6 ? 1 : 0; continue; }
       if (a.tx == null) { // somewhere new, between about one and four steps from the farm
-        for (let i = 0; i < 4 && a.tx == null; i++) { const ang = r() * 6.283, d = 1.4 + r() * 2.8, x = a.hx + Math.cos(ang) * d, y = a.hy + Math.sin(ang) * d; if (free(x, y) && this.clearLine(a, x, y)) { a.tx = x; a.ty = y; } }
+        for (let i = 0; i < 4 && a.tx == null; i++) { const ang = r() * 6.283, d = 1.4 + r() * (a.bound - 1.4), x = a.hx + Math.cos(ang) * d, y = a.hy + Math.sin(ang) * d; if (free(x, y) && this.clearLine(a, x, y)) { a.tx = x; a.ty = y; } }
         if (a.tx == null) { a.wait = 0.4; continue; }
       }
       const dx = a.tx - a.x, dy = a.ty - a.y, d = Math.hypot(dx, dy);
@@ -814,7 +817,8 @@ export class Sim {
       // Turn gradually and walk the way they face, so paths curve instead of snapping.
       let turn = Math.atan2(dx, dy) - a.dir; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); a.dir += clamp(turn, -3.2 * dt, 3.2 * dt);
       const v = Math.min(d, (a.kind === 'pig' ? 0.5 : 0.8) * dt * Math.max(0.25, Math.cos(turn))), nx = a.x + Math.sin(a.dir) * v, ny = a.y + Math.cos(a.dir) * v;
-      if (!clear(nx, ny)) { a.tx = null; a.wait = 0.3; continue; }
+      const out = Math.hypot(nx - a.hx, ny - a.hy);
+      if (!clear(nx, ny) || (out > a.bound && out > Math.hypot(a.x - a.hx, a.y - a.hy))) { a.tx = null; a.wait = 0.3; continue; } // never onto a plot, never further out than its bound
       a.x = nx; a.y = ny; a.moving = 1;
     }
   }

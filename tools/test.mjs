@@ -316,12 +316,16 @@ const tests = {
     const T2=g.place(0,'tavern',0,true);S.grain=100;hero.mealAt=0;run(30,()=>!!hero.meal);assert.ok(hero.meal&&hero.meal.at===T2);g.launchWave();assert.equal(hero.state,'guard');
     run(30,()=>!hero.meal);hero.hp=hero.max;hero.rest=false;hero.hungry=false;g.launchWave();assert.equal(hero.state,'march');assert.equal(hero.meal,null);
   },
-  'pigs and chickens roam near their farm, smoothly, on open ground, and never touch the war'(){
+  'Good farms keep only chickens and Evil farms only pigs, two or three each, roaming inside a fixed bound, smoothly, on open ground, and never touching the war'(){
     const a=new Sim({seed:9}),b=new Sim({seed:9});b.stepAnimals=()=>{};
     for(let i=0;i<120*20;i++){a.step();b.step();a.events.length=0;b.events.length=0;}
     assert.equal(JSON.stringify(a.units.map(u=>[u.x,u.y,u.hp])),JSON.stringify(b.units.map(u=>[u.x,u.y,u.hp])),'animals changed the battle');
     const g=new Sim({seed:9});g.waveAt=1e9;assert.equal(g.animals.length,0);g.step();
-    const farms=g.buildings.filter(f=>f.type==='farm'&&f.done);assert.equal(g.animals.length,farms.length*3);assert.equal(g.animals.filter(x=>x.kind==='pig').length,farms.length);
+    const herd=f=>g.animals.filter(x=>x.hx===g.cx(f)&&x.hy===g.cy(f)),species=()=>{const farms=g.buildings.filter(f=>f.type==='farm'&&f.done);assert.ok(farms.some(f=>f.s===0)&&farms.some(f=>f.s===1));let n=0;
+      for(const f of farms){const h=herd(f);n+=h.length;assert.ok(h.length===2||h.length===3,'a farm keeps '+h.length+' animals');for(const x of h){assert.equal(x.s,f.s);assert.equal(x.kind,f.s?'pig':'chicken','a '+x.kind+' at a '+(f.s?'Evil':'Good')+' farm');}}
+      assert.equal(g.animals.length,n,'an animal without a home farm');assert.ok(g.animals.every(x=>x.kind===(x.s?'pig':'chicken')));return farms.length;};
+    const first=species(),food=new Sim({seed:9}).sides.map(S=>[S.cap,S.grain]);assert.deepEqual(g.sides.map(S=>[S.cap,S.grain]).map(v=>v[0]),food.map(v=>v[0]),'farm output changed');
+    const bounds=new Map(g.animals.map(x=>[x.id,x.bound])),shoved=new Set();assert.ok(g.animals.every(x=>x.bound>2&&x.bound<=5));
     const ids=g.animals.map(x=>x.id).join(),walked=new Map(),turned=new Map();
     for(let i=0;i<180*20;i++){
       g.step();g.events.length=0;
@@ -329,11 +333,12 @@ const tests = {
       for(const x of g.animals){
         const step=Math.hypot(x.x-x.px,x.y-x.py),home=Math.hypot(x.x-x.hx,x.y-x.hy);walked.set(x.id,(walked.get(x.id)||0)+step);
         assert.ok(step<=.8*.05+1e-9||!g.open(x.px|0,x.py|0),'an animal jumped '+step.toFixed(3));assert.ok(home<=5,'strayed '+home.toFixed(1)+' from the farm');
+        if(!g.open(x.px|0,x.py|0))shoved.add(x.id);assert.ok(home<=x.bound+1e-9||shoved.has(x.id),x.kind+' left its bound: '+home.toFixed(2));assert.equal(x.bound,bounds.get(x.id)??x.bound,'the bound changed');
         const d=x.dir-(turned.get(x.id)??x.dir);if(step>0&&g.open(x.px|0,x.py|0))assert.ok(Math.abs(Math.atan2(Math.sin(d),Math.cos(d)))<=3.2*.05+1e-9,'an animal snapped round');turned.set(x.id,x.dir);
         assert.ok(g.open(x.x|0,x.y|0),'an animal is inside a structure, tree or water');assert.ok(!g.plotMask()[idx(x.x|0,x.y|0)],'an animal is standing on a building plot');
       }
     }
-    assert.equal(g.animals.map(x=>x.id).join().startsWith(ids),true,'animals persist');
+    assert.equal(g.animals.map(x=>x.id).join().startsWith(ids),true,'animals persist');assert.ok(species()>first,'the farms built mid-roam were not stocked');
     for(const x of g.animals.filter(x=>ids.includes(x.id)))assert.ok(walked.get(x.id)>4,x.kind+' barely moved: '+walked.get(x.id).toFixed(1));
     const far=g.animals.map(x=>Math.hypot(x.x-x.hx,x.y-x.hy));assert.ok(Math.max(...far)>2,'nobody wandered');
     assert.ok(g.units.every(u=>u.type!=='pig'&&u.type!=='chicken'));const farm=g.buildings.find(f=>f.type==='farm'&&f.s===1);farm.hp=0;g.reap();const n=g.animals.length;for(let i=0;i<40;i++)g.step();assert.equal(g.animals.length,n,'animals outlive their farm');

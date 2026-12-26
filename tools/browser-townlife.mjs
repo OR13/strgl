@@ -91,13 +91,16 @@ async function suite(name, opts) {
   });
 
   await step('farm animals roam near their farms', async () => {
-    const A = await page.evaluate(() => { const g = __strgl.sim, f = g.buildings.find(b => b.s === 0 && b.type === 'farm' && b.done); return { n: g.animals.length, farms: g.buildings.filter(b => b.type === 'farm' && b.done).length, x: f.x + 1, y: f.y + 1, at: g.animals.map(a => [a.x, a.y]) }; });
-    assert.equal(A.n, A.farms * 3, 'a pig and two chickens per farm');
+    const A = await page.evaluate(() => { const g = __strgl.sim, f = g.buildings.find(b => b.s === 0 && b.type === 'farm' && b.done); const e = g.buildings.find(b => b.s === 1 && b.type === 'farm' && b.done);
+      return { n: g.animals.length, herds: g.buildings.filter(b => b.type === 'farm' && b.done).map(b => ({ s: b.s, kinds: g.animals.filter(a => a.hx === g.cx(b) && a.hy === g.cy(b)).map(a => a.kind) })), x: f.x + 1, y: f.y + 1, ex: e.x + 1, ey: e.y + 1, at: g.animals.map(a => [a.x, a.y]) }; });
+    assert.ok(A.herds.some(h => h.s === 0) && A.herds.some(h => h.s === 1), 'both towns need a finished farm');
+    for (const h of A.herds) { assert.ok(h.kinds.length === 2 || h.kinds.length === 3, 'two or three animals per farm: ' + JSON.stringify(h)); assert.ok(h.kinds.every(k => k === (h.s ? 'pig' : 'chicken')), 'Good farms keep only chickens, Evil farms only pigs: ' + JSON.stringify(h)); }
+    assert.equal(A.n, A.herds.reduce((n, h) => n + h.kinds.length, 0), 'an animal without a home farm');
     await look(A.x + 2, A.y + 1, 9); await shot('animals-1');
     const B = await page.evaluate(at => { const g = __strgl.sim; let jump = 0; for (let i = 0; i < 200; i++) { g.step(); for (const a of g.animals) jump = Math.max(jump, Math.hypot(a.x - a.px, a.y - a.py)); }
-      return { jump, moved: g.animals.filter((a, i) => at[i] && Math.hypot(a.x - at[i][0], a.y - at[i][1]) > 0.5).length, n: g.animals.length, far: Math.max(...g.animals.map(a => Math.hypot(a.x - a.hx, a.y - a.hy))), blocked: g.animals.filter(a => !g.open(a.x | 0, a.y | 0)).length }; }, A.at);
-    assert.ok(B.moved >= B.n / 3, 'animals stood still: ' + JSON.stringify(B)); assert.ok(B.jump <= 0.045, 'an animal jumped'); assert.ok(B.far <= 5 && B.blocked === 0, JSON.stringify(B));
-    await shot('animals-2');
+      return { jump, moved: g.animals.filter((a, i) => at[i] && Math.hypot(a.x - at[i][0], a.y - at[i][1]) > 0.5).length, n: g.animals.length, far: Math.max(...g.animals.map(a => Math.hypot(a.x - a.hx, a.y - a.hy))), out: g.animals.filter(a => Math.hypot(a.x - a.hx, a.y - a.hy) > a.bound + 1e-9).length, wrong: g.animals.filter(a => a.kind !== (a.s ? 'pig' : 'chicken')).length, blocked: g.animals.filter(a => !g.open(a.x | 0, a.y | 0)).length }; }, A.at);
+    assert.ok(B.moved >= B.n / 3, 'animals stood still: ' + JSON.stringify(B)); assert.ok(B.jump <= 0.045, 'an animal jumped'); assert.ok(B.far <= 5 && B.blocked === 0 && B.out === 0 && B.wrong === 0, JSON.stringify(B));
+    await shot('animals-2'); await look(A.ex - 1, A.ey + 1, 9); await shot('animals-evil');
   });
 
   let H;

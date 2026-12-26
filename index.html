@@ -8,18 +8,18 @@
 <meta name="theme-color" content="#17141f">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/jersey-10.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=0.2.7">
+<link rel="stylesheet" href="style.css?v=0.2.8">
 <!-- Cache busting: every module in the graph is remapped to a versioned URL. Bump v= everywhere on each release (npm test checks it). -->
 <script type="importmap">{"imports":{
-"./src/sim.js":"./src/sim.js?v=0.2.7","./src/view.js":"./src/view.js?v=0.2.7","./src/data.js":"./src/data.js?v=0.2.7","./src/map.js":"./src/map.js?v=0.2.7",
-"./src/icons.js":"./src/icons.js?v=0.2.7","./src/audio.js":"./src/audio.js?v=0.2.7","./src/post.js":"./src/post.js?v=0.2.7","./src/models.js":"./src/models.js?v=0.2.7",
-"./vendor/three.module.js":"./vendor/three.module.js?v=0.2.7","./vendor/three.core.js":"./vendor/three.core.js?v=0.2.7"}}</script>
+"./src/sim.js":"./src/sim.js?v=0.2.8","./src/view.js":"./src/view.js?v=0.2.8","./src/data.js":"./src/data.js?v=0.2.8","./src/map.js":"./src/map.js?v=0.2.8",
+"./src/icons.js":"./src/icons.js?v=0.2.8","./src/hud.js":"./src/hud.js?v=0.2.8","./src/audio.js":"./src/audio.js?v=0.2.8","./src/post.js":"./src/post.js?v=0.2.8","./src/models.js":"./src/models.js?v=0.2.8",
+"./vendor/three.module.js":"./vendor/three.module.js?v=0.2.8","./vendor/three.core.js":"./vendor/three.core.js?v=0.2.8"}}</script>
 </head>
 <body>
 <main id="game">
   <section id="field">
     <canvas id="view" aria-label="Battlefield. Click the castle or the fortress to open its research."></canvas>
-    <header id="top"><div class="keep good"><div class="hp" role="img" aria-label="Good castle health" title="Good castle health"><i id="hp0"></i></div><ul class="resources" aria-label="Good resources"><li title="Food"><i class="grain" aria-hidden="true"></i><span class="sr">Food</span><b id="r0-grain">0</b></li><li title="Gold"><i class="gold" aria-hidden="true"></i><span class="sr">Gold</span><b id="r0-gold">0</b></li><li title="Wood"><i class="wood" aria-hidden="true"></i><span class="sr">Wood</span><b id="r0-wood">0</b></li><li title="Gems"><i class="gems" aria-hidden="true"></i><span class="sr">Gems</span><b id="r0-gems">0</b></li></ul></div><div id="clock" title="Next wave"><b id="wave">0:50</b><span class="sr">until the next wave</span></div><div class="keep evil"><div class="hp" role="img" aria-label="Evil fortress health" title="Evil fortress health"><i id="hp1"></i></div><ul class="resources" aria-label="Evil resources"><li title="Food"><i class="grain" aria-hidden="true"></i><span class="sr">Food</span><b id="r1-grain">0</b></li><li title="Gold"><i class="gold" aria-hidden="true"></i><span class="sr">Gold</span><b id="r1-gold">0</b></li><li title="Wood"><i class="wood" aria-hidden="true"></i><span class="sr">Wood</span><b id="r1-wood">0</b></li><li title="Gems"><i class="gems" aria-hidden="true"></i><span class="sr">Gems</span><b id="r1-gems">0</b></li></ul></div></header>
+    <header id="top"><div class="keep good"><div class="orb" id="orb0" role="img" aria-label="Good castle health"></div><ul class="ups" id="ups0" aria-label="Good upgrades"></ul></div><div id="clock" title="Next wave"><b id="wave">0:50</b><span class="sr">until the next wave</span></div><div class="keep evil"><div class="orb" id="orb1" role="img" aria-label="Evil fortress health"></div><ul class="ups" id="ups1" aria-label="Evil upgrades"></ul></div></header>
     <ol id="log" aria-live="polite"></ol>
     <nav id="tools"><button id="menu">Menu</button></nav>
   </section>
@@ -27,6 +27,7 @@
 <div id="research-panel" role="dialog" aria-modal="true" aria-labelledby="rp-title">
   <div class="sheet">
     <header><div><h2 id="rp-title">Research</h2><p><span id="rp-mode"></span> · <span id="pop"></span></p></div><button id="rp-close" aria-label="Close research and return to the battle">Back</button></header>
+    <ul id="rp-res" class="resources" aria-label="Resources"><li title="Food"><i class="grain" aria-hidden="true"></i><span class="sr">Food</span><b id="rp-grain">0</b></li><li title="Gold"><i class="gold" aria-hidden="true"></i><span class="sr">Gold</span><b id="rp-gold">0</b></li><li title="Wood"><i class="wood" aria-hidden="true"></i><span class="sr">Wood</span><b id="rp-wood">0</b></li><li title="Gems"><i class="gems" aria-hidden="true"></i><span class="sr">Gems</span><b id="rp-gems">0</b></li></ul>
     <div class="rp-body">
       <div id="tree"></div>
       <div class="rp-side">
@@ -56,6 +57,6 @@
   </div>
 </div>
 <noscript>strgl needs JavaScript and WebGL.</noscript>
-<script type="module" src="src/main.js?v=0.2.7"></script>
+<script type="module" src="src/main.js?v=0.2.8"></script>
 </body>
 </html>
