@@ -37,6 +37,10 @@ const drawPowers = mountPowers(id => {
     $('#view').classList.add('targeting');
   }
   refresh();
+}, side => {
+  if(!started||!speed||over||menuUp()||me!==side)return;
+  cancelPower();radial.close();
+  if(sim.callDuel(side))refresh();
 });
 function castAt(id, event) {
   if (!mayCast(id)) return;
@@ -165,6 +169,8 @@ function drain() {
       if (e.type === 'razed' && f && e.building !== 'keep') log(`${n} lost a ${f.buildings[e.building]}`, cls);
       if (e.type === 'alarm' && e.s === me && sim.time - alarmed > 20 && (alarmed = sim.time)) log('Your town is under attack', 'u');
       if (e.type === 'spawn' && f && HEROES[e.unit]) log(f.units[e.unit] + ' joins the battle', cls);
+      if (e.type === 'heroChallenge') log(n+' challenges a rival hero',cls);
+      if (e.type === 'duelOutcome') log(e.retreat?'Both armies withdraw to their towns':'The armies resume their march','u');
       if (e.type === 'campClear') log('Neutral camp defeated', 'u');
       if (e.type === 'level' && f) log(`${f.units[e.unit]} reaches level ${e.level}`, cls);
       if (e.type === 'built' && f && e.building === 'lodge') log(`${n} raises a ${f.buildings.lodge.toLowerCase()}`, cls);

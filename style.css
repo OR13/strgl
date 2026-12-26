@@ -404,3 +404,5 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 #title .menu-page #lead,#title .menu-page #resume,#title .menu-page #guide-open,
 #title .menu-page #diff,#title .menu-page #sides,#title .menu-page #match-note,
 #title .menu-page #settings,#title .menu-page .match-actions {grid-area:auto;}
+
+.power-row button[data-challenge][hidden] { display:none }

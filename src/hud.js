@@ -254,8 +254,8 @@ export function updateHud(sim) {
 
 
 export const powers = data.GOD_POWERS || {};
-export function mountPowers(select) {
-  const slots = [];
+export function mountPowers(select, challenge) {
+  const slots = [], calls = [];
   for (const side of [0, 1]) {
     const row = document.createElement('div');
     row.className = 'power-row';
@@ -269,9 +269,20 @@ export function mountPowers(select) {
       row.append(button);
       slots.push({ id, power, button, badge });
     }
+    if(challenge){
+      const button=document.createElement('button'),badge=document.createElement('small');
+      button.dataset.challenge=side;button.hidden=true;button.disabled=true;button.append(icon('up:melee',side),badge);
+      button.onclick=()=>challenge(side);row.append(button);calls.push({side,button,badge});
+    }
     if (row.childElementCount) document.querySelector('#orb' + side).after(row);
   }
   return (sim, player, armed) => {
+    for(const {side,button,badge} of calls){
+      button.hidden=player!==side;const state=player===side?sim.challengeState?.(side):null;
+      badge.textContent=state?.remaining?Math.ceil(state.remaining)+'s':'Duel';
+      button.disabled=!state?.ready;button.title=state?.reason||'Call a hero duel';
+      button.setAttribute('aria-label','Duel challenge: '+button.title);
+    }
     for (const { id, power, button, badge } of slots) {
       const state = sim.powerState?.(power.side, id);
       const status = !state?.unlocked ? 'Locked' : state.remaining > 0 ? Math.ceil(state.remaining) + 's' : state.ready ? 'Ready' : 'Unavailable';
