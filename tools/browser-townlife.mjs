@@ -38,21 +38,26 @@ async function suite(name, opts) {
         const b = (b => (b.done || Object.assign(b, { done: true, progress: 1, hp: b.max }), b))(g.standing(s, UNITS[type].building) || g.place(s, UNITS[type].building, 0, true));
         for (let i = 0; i < k; i++) g.spawn(s, type, b);
       }
-      return g.units.filter(u => u.s === 0 && u.state === 'guard').length;
+      return g.units.filter(u => u.s === 0 && u.state === 'guard' && u.type !== 'worker' && !u.level).length;
     });
     assert.ok(n >= 24);
-    const inRanks = `g.sides[0].drill.phase==='PH'&&g.units.filter(u=>u.s===0&&u.state==='guard').every(u=>u.post&&Math.hypot(u.post.x-u.x,u.post.y-u.y)<.1)`;
-    await look(16, 18.5, 12);
+    // Founding champions are real autonomous heroes: they hunt while troops
+    // drill. Require all ordinary soldiers (not workers or heroes) in rank.
+    const soldiers = `g.units.filter(u=>u.s===0&&u.state==='guard'&&u.type!=='worker'&&!u.level)`;
+    const inRanks = `g.sides[0].drill.phase==='PH'&&${soldiers}.every(u=>u.post&&Math.hypot(u.post.x-u.x,u.post.y-u.y)<.1)`;
+    const C=await page.evaluate(()=>__strgl.sim.sides[0].court);
+    await look(C.face+C.dir*6,C.axis,12);
     assert.ok(await advance(40, inRanks.replace('PH', 'arms') + '&&g.sides[0].drill.tt>1.7&&g.sides[0].drill.tt<1.8&&g.time>14'), 'ranks never formed for arms practice');
-    if (touch) await look(await page.evaluate(() => { const us = __strgl.sim.units.filter(u => u.s === 0 && u.state === 'guard').slice(0, 3); return us.reduce((a, u) => a + u.x, 0) / 3; }) - 2, 18.5, 12); // a phone shows about nine tiles across: frame the ranks being checked
+    const centroid=await page.evaluate(touch=>{let us=__strgl.sim.units.filter(u=>u.s===0&&u.state==='guard'&&u.type!=='worker'&&!u.level);if(touch)us=us.slice(0,3);return [us.reduce((a,u)=>a+u.x,0)/us.length,us.reduce((a,u)=>a+u.y,0)/us.length];},touch);
+    await look(centroid[0],centroid[1],12); // frame actual ranks on both desktop and phone
     await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-    const A = await page.evaluate(() => { const g = __strgl.sim, us = g.units.filter(u => u.s === 0 && u.state === 'guard'); return { swinging: us.filter(u => u.swing > 0).length, arrows: g.shots.filter(p => p.drill).length, ranks: new Set(us.map(u => u.post.rank)).size, pts: us.slice(0, 3).map(u => __strgl.view.screen(u.x, 0.8, u.y)) }; });
+    const A = await page.evaluate(() => { const g = __strgl.sim, us = g.units.filter(u => u.s === 0 && u.state === 'guard' && u.type !== 'worker' && !u.level); return { swinging: us.filter(u => u.swing > 0).length, arrows: g.shots.filter(p => p.drill).length, ranks: new Set(us.map(u => u.post.rank)).size, pts: us.slice(0, 3).map(u => __strgl.view.screen(u.x, 0.8, u.y)) }; });
     assert.ok(A.ranks >= 6, 'classes should parade in separate ranks: ' + A.ranks); assert.ok(A.swinging >= 4, 'nobody was practising: ' + JSON.stringify(A));
     for (const [x, y] of A.pts) assert.ok(x > VW * 0.028 && x < VW * 0.972 && y > 60 && y < VH - 40, 'the drill is off screen: ' + JSON.stringify(A.pts));
     await shot('drill-arms');
     assert.ok(await advance(8, `g.shots.some(p=>p.drill&&p.age>p.life*.4)`), 'archers never loosed a practice volley'); await shot('drill-volley');
-    assert.ok(await advance(12, `g.sides[0].drill.phase==='march'&&g.sides[0].drill.adv>1&&g.units.filter(u=>u.s===0&&u.state==='guard').every(u=>u.drill==='march'&&u.moving>0)`), 'the block never marched'); await shot('drill-march');
-    await look(48, 18.5, 12); await shot('drill-evil');
+    assert.ok(await advance(12, `g.sides[0].drill.phase==='march'&&g.sides[0].drill.adv>1&&${soldiers}.every(u=>u.drill==='march'&&u.moving>0)`), 'the block never marched'); await shot('drill-march');
+    const E=await page.evaluate(()=>__strgl.sim.sides[1].court); await look(E.face+E.dir*6,E.axis,12); await shot('drill-evil');
   });
 
   await step('both town AIs pay for a tavern and their workers build it over time', async () => {
@@ -77,12 +82,12 @@ async function suite(name, opts) {
   });
 
   await step('the drilled wave leaves from its ranks and engages', async () => {
-    await look(19, 18.5, 14);
+    const C=await page.evaluate(()=>__strgl.sim.sides[0].court); await look(C.face+C.dir*6,C.axis,14);
     await page.evaluate(() => { const g = __strgl.sim; g.waveAt = g.time + 7; g.rand = () => 0.5; });
     assert.ok(await advance(6.9, `g.sides[0].drill.phase==='muster'&&g.waveAt-g.time<.2`), 'no muster before the wave'); await shot('drill-muster');
-    const x0 = await page.evaluate(() => Math.min(...__strgl.sim.units.filter(u => u.s === 0 && u.state === 'guard').map(u => u.x)));
+    const x0 = await page.evaluate(() => Math.min(...__strgl.sim.units.filter(u => u.s === 0 && u.state === 'guard' && !u.level).map(u => u.x)));
     assert.ok(await advance(4, `g.waveNo>0&&g.time>g.waveAt-45+3`)); await page.evaluate(() => { __strgl.sim.waveAt += 600; });
-    const M = await page.evaluate(() => { const us = __strgl.sim.units.filter(u => u.s === 0 && u.type !== 'worker'); const m = us.filter(u => u.state === 'march'); return { marching: m.length, n: us.length, minX: Math.min(...m.map(u => u.x)) }; });
+    const M = await page.evaluate(() => { const us = __strgl.sim.units.filter(u => u.s === 0 && u.type !== 'worker' && !u.level); const m = us.filter(u => u.state === 'march'); return { marching: m.length, n: us.length, minX: Math.min(...m.map(u => u.x)) }; });
     assert.ok(M.marching >= 24, 'the wave did not leave: ' + JSON.stringify(M)); assert.ok(M.minX > x0 - 0.3, 'soldiers walked back before leaving'); await shot('wave-leaves');
     assert.ok(await advance(40, `g.units.filter(u=>u.s===0&&u.state==='march'&&u.target&&u.target.s===1&&g.dist(u,u.target)<=g.range(u)).length>=6`), 'the wave never engaged');
     const F = await page.evaluate(() => { const g = __strgl.sim, us = g.units.filter(u => u.s === 0 && u.state === 'march' && u.target); return { x: us.reduce((a, u) => a + u.x, 0) / us.length, y: us.reduce((a, u) => a + u.y, 0) / us.length }; });
