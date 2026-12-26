@@ -204,7 +204,7 @@ async function suite(name, opts) {
       await settle(); const c0 = await cam(); await press('#menu');
       assert.equal(await page.evaluate(() => document.querySelector('#title').classList.contains('open') && !document.querySelector('#resume').hidden), true);
       const t = await time(); await sleep(500); assert.equal(await time(), t, 'menu should pause the battle');
-      await press('#settings [data-speed="2"]'); await press('#resume');
+      await press('.watch-speed [data-speed="2"]'); await press('#resume');
       assert.equal(await page.evaluate(() => document.querySelector('#title').classList.contains('open')), false); assert.equal(await page.evaluate(() => __strgl.speed), 2);
       await runs(1); assert.deepEqual(await cam(), c0, 'resume must keep the camera');
       await openKeep(0); await escBack('Escape');

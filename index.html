@@ -62,13 +62,11 @@
         <button data-side="1" class="evil"><b>Evil</b><span>Violence and pain</span><span class="act" hidden></span></button>
       </div>
       <p id="match-note" hidden>Take either side or watch without restarting. Difficulty applies on restart.</p>
-      <div class="match-actions"><button id="watch">Just watch</button><button id="restart" hidden>Restart: new match</button></div>
+      <div class="match-actions"><button id="watch">Just watch</button><div class="watch-speed" role="group" aria-label="Battle speed"><button data-speed="0" aria-label="Pause">Ⅱ</button><button data-speed="1">1×</button><button data-speed="2">2×</button><button data-speed="4">4×</button></div><button id="restart" hidden>Restart: new match</button></div>
     </section>
     <section class="menu-page" id="menu-settings" data-page="settings" aria-label="Settings" hidden>
       <header class="menu-heading"><button type="button" class="menu-back" data-menu-home>Back</button><h2>Settings</h2></header>
-      <h3>Battle speed</h3>
       <div id="settings" aria-label="Game controls">
-        <button data-speed="0">Pause</button><button data-speed="1">1x</button><button data-speed="2">2x</button><button data-speed="4">4x</button>
         <h3>Camera and visuals</h3>
         <button id="follow">Follow</button><button id="pixel">Pixels</button><button id="weather" aria-pressed="true">Weather on</button><button id="flashes" aria-pressed="true">Flashes on</button>
         <h3>Audio</h3>

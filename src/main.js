@@ -10,7 +10,8 @@ import { play, wake, resetMatchAudio, sound, set, setShuffle, tune, watch, stat 
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const LANE = ['north road', 'middle road', 'south road'];
-let sim, me = -1, speed = 1, acc = 0, rate = 1, started = false, alarmed = -99, over = false;
+const readSpeed=()=>{try{const n=Number(localStorage.getItem('strgl.speed'));return [1,2,4].includes(n)?n:1;}catch{return 1;}};
+let sim, me = -1, speed = readSpeed(), lastSpeed = speed, acc = 0, rate = 1, started = false, alarmed = -99, over = false;
 
 let view;
 mountHud();
@@ -184,7 +185,12 @@ function finish(e) {
 }
 
 // ---------- input ----------
-function setSpeed(v) { speed = v; $$('[data-speed]').forEach(b => b.classList.toggle('on', +b.dataset.speed === v)); }
+function setSpeed(v) {
+  if (![0,1,2,4].includes(v)) return;
+  speed=v;
+  if(v>0){lastSpeed=v;try{localStorage.setItem('strgl.speed',String(v));}catch{/* private mode */}}
+  $$('[data-speed]').forEach(b=>{const active=+b.dataset.speed===v;b.classList.toggle('on',active);b.setAttribute('aria-pressed',String(active));});
+}
 function setFollow(v) { view.auto = v; view.nextCut = 0; $('#follow').classList.toggle('on', v); }
 const PIX = [3, 4, 2, 0];
 const nextPixel = () => { view.setPixel(PIX[(PIX.indexOf(view.pixel) + 1) % 4]); $('#pixel').textContent = view.pixel ? `Pixels ${view.pixel}` : 'Raw 3D'; };
@@ -286,7 +292,6 @@ function cycle() {
   const b = own[(own.indexOf(radial.building) + 1) % own.length]; setFollow(false); view.aim(b.x + b.w / 2, b.y + b.h / 2); radial.open(b);
 }
 const keys = new Set(), byKey = Object.fromEntries(Object.entries(HOTKEYS).map(([id, k]) => [k, id]));
-let lastSpeed = 1;
 addEventListener('keydown', e => {
   if (guide.isOpen()) { if (e.key === 'Escape') { e.preventDefault(); guide.close(); } return; } // Escape: back to the menu, still paused
   if(menuUp()){if(e.key==='Escape'&&menuNav.page!=='home'){e.preventDefault();menuNav.show();}return;}
