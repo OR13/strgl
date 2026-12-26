@@ -565,7 +565,128 @@ export function makeMap(seed) {
   allocateHarbors(seed, layout, cells, lane, terrain);
   placeShoreRocks(seed, layout, cells, lane, terrain);
   placeTowers(seed, layout, cells, lane, terrain);
+  planEvilGraph(seed,layout,cells,lane,terrain);
   return { cells, bridge, ruin, isle, island, lane, seed, layout, terrain, openLanes: OPEN_LANES };
+}
+
+// Evil's settlement grows around fighting/market pits rather than a rectangular street grid.
+// Build on a copy, reserve all real geography and fixed plots, then commit only a connected layout.
+function planEvilGraph(seed,layout,cells,lane,terrain) {
+  const s=1, plots=layout.plots[s], keep=plots.keep[0], C=layout.court[s], kc=[keep[0]+1.5,keep[1]+1.5];
+  const moving=new Set(['barracks','range','stable','tavern','pikehall','mill','bakery','orchard','temple','academy','forge','armory','guild','market','musichall','farm']);
+  const minX=W-TOWN.edge-1,maxX=W-REAR+9,minY=TY,maxY=TY+TH-1;
+  const world=(x,y)=>x>=minX&&x<=maxX&&y>=minY&&y<=maxY&&inside(x,y);
+  const copy=new Uint8Array(cells), occupied=new Set(), reserve=new Set(), roads=new Set(), floorCells=new Set(), pits=[], edges=[], next={...plots}, rng0=rng(seed*8563+19);
+  const mark=(x,y,w,h,set,gap=0)=>{for(let dy=-gap;dy<h+gap;dy++)for(let dx=-gap;dx<w+gap;dx++)if(inside(x+dx,y+dy))set.add(idx(x+dx,y+dy));};
+  for(const [t,a] of Object.entries(plots))if(!moving.has(t))for(const [x,y]of a){const b=BUILDINGS[t];mark(x,y,b.w,b.h,occupied);mark(x,y,b.w,b.h,reserve,1);}
+  for(const m of [layout.mine[s],layout.gemMine[s],layout.stoneMine[s]])mark(m[0],m[1],2,2,reserve,2);
+  const portTrack=new Set(layout.harbor[s].track);for(const i of portTrack)reserve.add(i);
+  for(const i of reserveCells(C))reserve.add(i);
+  const radial=(x,y)=>{const dx=Math.abs(x+.5-kc[0]),dy=Math.abs(y+.5-kc[1]);return Math.min(dx,dy)<.72&&!(x+.5>kc[0]&&dy<.72);};
+  for(let y=keep[1]-4;y<=keep[1]+6;y++)for(let x=keep[0]-4;x<=keep[0]+6;x++)if(Math.hypot(x+.5-kc[0],y+.5-kc[1])<GARDEN.radius+.55)reserve.add(idx(x,y));
+  const canWalk=(x,y)=>world(x,y)&&copy[idx(x,y)]!==WATER&&copy[idx(x,y)]!==ROCK&&!occupied.has(idx(x,y))&&
+    (Math.hypot(x+.5-kc[0],y+.5-kc[1])>=GARDEN.radius+.4||radial(x,y));
+  const addRoad=i=>{roads.add(i);if(copy[i]===TREE)copy[i]=OPEN;};
+  const ring=(node,w=.55)=>{const q=[];for(let y=Math.floor(node.y-node.r-w);y<=node.y+node.r+w;y++)for(let x=Math.floor(node.x-node.r-w);x<=node.x+node.r+w;x++){
+    const d=Math.hypot(x+.5-node.x,y+.5-node.y),i=idx(x,y);if(d>=node.r-1.05&&d<=node.r+w&&canWalk(x,y))q.push(i);
+  }return q;};
+  const main={x:C.face-PIT.offset,y:C.axis,r:PIT.radius,main:true};pits.push(main);
+  // Independent compact nodes beside the side gates, with seeded asymmetric locations.
+  for(const sign of [-1,1]){
+    let best=null,score=Infinity;
+    for(let y=minY+3;y<=maxY-3;y++)for(let x=minX+4;x<=maxX-4;x++){
+      const node={x:x+.5,y:y+.5,r:2.45},dy=node.y-kc[1];if(dy*sign<7.7||dy*sign>15.8||Math.abs(node.x-kc[0])>10)continue;
+      if(pits.some(p=>Math.hypot(p.x-node.x,p.y-node.y)<p.r+node.r+3))continue;
+      let ok=true;for(let yy=y-3;yy<=y+3;yy++)for(let xx=x-3;xx<=x+3;xx++)
+        if(Math.hypot(xx-x,yy-y)<3.15&&(!canWalk(xx,yy)||reserve.has(idx(xx,yy))||lane[idx(xx,yy)]<1.6))ok=false;
+      if(!ok)continue;
+      const v=Math.abs(node.x-kc[0]+(sign>0?2.8:5))*.52+Math.abs(dy*sign-11)*.42+rng0()*3;
+      if(v<score){best=node;score=v;}
+    }
+    if(best)pits.push(best);
+  }
+  if(pits.length<2)return false;
+  for(const p of pits)for(let y=Math.floor(p.y-p.r-1);y<=p.y+p.r+1;y++)for(let x=Math.floor(p.x-p.r-1);x<=p.x+p.r+1;x++){
+    const d=Math.hypot(x+.5-p.x,y+.5-p.y);if(d<=p.r+.35){reserve.add(idx(x,y));floorCells.add(idx(x,y));if(copy[idx(x,y)]===TREE)copy[idx(x,y)]=OPEN;}
+  }
+  // Each path meanders between its source and the established graph, staying off footprints and water.
+  const search=(start,target,seedPhase=0)=>{
+    const q=[start],prev=new Map([[start,-1]]);let end=-1;
+    for(let h=0;h<q.length;h++){
+      const i=q[h];if(target(i)){end=i;break;}
+      const x=i%W,y=i/W|0,rot=(Math.floor((Math.sin(x*.37+y*.68+seedPhase)+1)*2))%4;
+      for(let n=0;n<4;n++){const [dx,dy]=DIRS8[(rot+n)%4],nx=x+dx,ny=y+dy,j=idx(nx,ny);
+        if(!canWalk(nx,ny)||prev.has(j)||portTrack.has(j)||pits.some(p=>Math.hypot(nx+.5-p.x,ny+.5-p.y)<p.r-1.05)&&!roads.has(j))continue;prev.set(j,i);q.push(j);
+      }
+    }if(end<0)return null;
+    const path=[];for(let i=end;i>=0;i=prev.get(i))path.push(i);
+    return path.reverse();
+  };
+  for(const i of ring(main))addRoad(i);
+  for(const i of C.approach)addRoad(i);
+  const attach=(start,phase)=>{const path=search(start,i=>roads.has(i),phase);if(!path)return null;
+    for(const i of path)addRoad(i);if(path.length>1)edges.push({cells:path});return path;
+  };
+  for(let n=1;n<pits.length;n++){
+    const p=pits[n],r=ring(p),start=r.reduce((a,i)=>Math.hypot(i%W+.5-main.x,(i/W|0)+.5-main.y)<Math.hypot(a%W+.5-main.x,(a/W|0)+.5-main.y)?i:a,r[0]);
+    if(!attach(start,n*5))return false;for(const i of r)addRoad(i);
+  }
+  // Three cardinal civic gates; the rear gate keeps its natural dirt track.
+  const gatePaths=[];
+  for(const [dx,dy]of [[-1,0],[0,-1],[0,1]]){
+    const path=[];for(let d=2;d<=5;d++){const x=Math.floor(kc[0]+dx*d),y=Math.floor(kc[1]+dy*d);if(!canWalk(x,y))return false;path.push(idx(x,y));}
+    const end=path[path.length-1],link=attach(end,dx+dy+9);
+    if(!link)return false;
+    for(const i of path)addRoad(i);gatePaths.push({dir:[dx,dy],cells:[...path,...link.slice(1)]});
+  }
+  const room=(x,y,b)=>{if(!world(x-1,y-1)||!world(x+b.w,y+b.h+1))return false;
+    for(let dy=-1;dy<=b.h;dy++)for(let dx=-1;dx<=b.w;dx++){
+      const i=idx(x+dx,y+dy);if(occupied.has(i)||copy[i]===WATER||copy[i]===ROCK)return false;
+      if(dx>=0&&dx<b.w&&dy>=0&&dy<b.h&&(reserve.has(i)||roads.has(i)||lane[i]<1.9))return false;
+    }
+    for(let dy=0;dy<2;dy++){const i=idx(x+Math.floor(b.w/2),y+b.h+dy);if(!canWalk(x+Math.floor(b.w/2),y+b.h+dy)||reserve.has(i)&&!roads.has(i))return false;}
+    return true;
+  };
+  // Streets branch to real doors. Cluster the big halls first, then the smaller huts/trades; the pig farms come
+  // last on outer pit-side ground, not in the paved circles.
+  for(const t of moving){
+    const b=BUILDINGS[t],a=[];
+    for(let n=0;n<plots[t].length;n++){
+      let best=null,score=Infinity,siteR=rng(seed*1771+t.length*3751+n*17);
+      for(let y=minY+1;y<maxY-b.h;y++)for(let x=minX+1;x<maxX-b.w;x++){
+        if(!room(x,y,b))continue;
+        const cx=x+b.w/2,cy=y+b.h/2,door=idx(x+Math.floor(b.w/2),y+b.h);
+        let pd=Infinity;for(const p of pits)pd=Math.min(pd,Math.abs(Math.hypot(cx-p.x,cy-p.y)-(p.r+(t==='farm'?5:3.2))));
+        let road=Infinity;for(const i of roads){const d=Math.abs(i%W-door%W)+Math.abs((i/W|0)-(door/W|0));if(d<road)road=d;}
+        if(road>6)continue;
+        const desired=t==='tavern'?Math.max(0,Math.hypot(cx-main.x,cy-main.y)-5)*1.6:0;
+        const farms=t==='farm'?Math.max(0,7-Math.hypot(cx-kc[0],cy-kc[1]))*2:0;
+        const v=pd*1.6+road*.9+siteR()*3.7+desired+farms;
+        if(v<score){best=[x,y];score=v;}
+      }
+      if(!best)return false;
+      const [x,y]=best;mark(x,y,b.w,b.h,occupied);mark(x,y,b.w,b.h,reserve);
+      for(let dy=-1;dy<=b.h+1;dy++)for(let dx=-1;dx<=b.w;dx++){const i=idx(x+dx,y+dy);if(copy[i]===TREE)copy[i]=OPEN;}
+      const door=idx(x+Math.floor(b.w/2),y+b.h),path=attach(door,n+t.length);if(!path)return false;a.push(best);
+    }next[t]=a;
+  }
+  // All ring/footpath cells remain clear, including every pit centre. Old groves are removed only where the actual
+  // settlement needed space; unused forest and the opposite faction are untouched.
+  // Broaden the major inter-pit routes, retaining their ragged edges and keeping the small door alleys narrow.
+  for(const e of edges.slice(0,pits.length-1))for(let k=1;k<e.cells.length-1;k++){
+    const i=e.cells[k],a=e.cells[k-1],x=i%W,y=i/W|0,dx=(i%W)-(a%W),dy=(i/W|0)-(a/W|0);
+    for(const sgn of [1,-1]){const nx=x+dy*sgn,ny=y-dx*sgn,j=idx(nx,ny);
+      if(canWalk(nx,ny)&&!reserve.has(j)&&!occupied.has(j)&&Math.hypot(nx+.5-kc[0],ny+.5-kc[1])>GARDEN.radius+.6&&lane[j]>1.2){addRoad(j);break;}
+    }
+  }
+  for(const i of roads)if(occupied.has(i)||copy[i]!==OPEN)return false;
+  C.approach=pitApproach(C,[...roads]);
+  for(const i of C.approach)addRoad(i);
+  layout.plots[s]=next;cells.set(copy);
+  const court=new Set(C.approach);layout.streets=[...layout.streets.filter(i=>i%W<MID),...roads].filter(i=>!court.has(i));
+  layout.groves=layout.groves.filter(i=>copy[i]===TREE);
+  layout.evilGraph={pits,edges,gatePaths,planned:[...roads],floorCells:[...floorCells],reserved:[...reserve]};
+  return true;
 }
 
 // Public layout callers get the same sites as makeMap, including terrain-dependent mines and towers.

@@ -287,7 +287,7 @@ export class View {
 
   // ---------- terrain ----------
   makeGround() {
-    const map = this.sim.map, T=map.terrain, K = 9, gw = (W + PAD * 2) * K, gh = (H + PAD * 2) * K, r = rng(map.seed + 5);
+    const map = this.sim.map, T=map.terrain, extraPits=(map.layout.evilGraph?.pits||[]).filter(p=>!p.main), K = 9, gw = (W + PAD * 2) * K, gh = (H + PAD * 2) * K, r = rng(map.seed + 5);
     const cv = document.createElement('canvas'); cv.width = gw; cv.height = gh;
     const g = cv.getContext('2d'), im = g.createImageData(gw, gh), hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
     const grass = ['#4b8038', '#558b3c', '#437534', '#639a44'].map(hex), ash = ['#54423f', '#5e4a44', '#4a3a3a', '#6b5349'].map(hex);
@@ -399,6 +399,18 @@ export class View {
           c = mix(sand[1], clay[0], .48 + .12 * broadNoise + .12 * q);
           c = mix(c, peat[1], smooth(PIT.radius - .85, PIT.radius, pitD)*.24);
           turf = 128;
+        }
+        // Smaller tribal gathering pits are real open nodes in the layout. Burnished earth in the middle,
+        // rough pebbly banks, and narrow entrances into the worker-built gravel graph, never rectangular pads.
+        if(evil&&extraPits.length)for(const pit of extraPits){
+          const dx=x-pit.x,dy=y-pit.y;if(Math.abs(dx)>pit.r+1||Math.abs(dy)>pit.r+1)continue;
+          const rad=Math.hypot(dx,dy),w=rad+detail*.075+broadNoise*.12;
+          if(w>pit.r+.75)continue;
+          const rim=smooth(pit.r-.95,pit.r-.2,w)*(1-smooth(pit.r+.15,pit.r+.75,w));
+          const floor=1-smooth(pit.r-.15,pit.r+.48,w);
+          const stones=pick(mire,k);c=mix(c,mix(clay[1],peat[1],.34+q*.2),floor*.87);
+          c=mix(c,stones,rim*(.62+.3*q));if(q>.8&&rim>.48)c=mix(c,gravel[k%gravel.length],.24);
+          if(floor>.3||rim>.5)turf=128;
         }
         // High rocky range, warm estuary sand, and a garden lawn where the gate opens.
         const high=T.mountain(x,y);
@@ -680,6 +692,7 @@ export class View {
     // Reserve the packed yards and their entrances from grass, deadfall and rock scatter.
     const map = this.sim.map;
     const reserved = new Uint8Array(this.sim.plotMask());
+    for(const i of map.layout.evilGraph?.floorCells||[])reserved[i]=1;
     for (let i = 0; i < reserved.length; i++) {
       if (standEdge(i % W + 0.5, Math.floor(i / W) + 0.5) < 0.8 || map.isle[i]) reserved[i] = 1;
     }
@@ -729,6 +742,17 @@ export class View {
         p.box(.21,.65,-.04,.39,.085,.08,'#5b4a3c',0,0,-.49);
         p.box(-.23,1.03,.02,.10,.31,.10,'#5a4136',0,0,.45);
         for(const side of [-1,1])p.box(side*.19,.09,.05,.42,.12,.13,'#3b342c',0,side*.25,side*.18);
+      }
+    }
+    for(const pit of (map.layout.evilGraph?.pits||[]).filter(p=>!p.main)){
+      const dice=rng(map.seed+Math.floor(pit.x*541+pit.y*73)),paths=map.layout.evilGraph.planned;
+      for(let k=0;k<24;k++){
+        const a=(k+.18*dice())*Math.PI*2/24,rx=Math.cos(a),rz=Math.sin(a);
+        // Gaps at actual gravel entrances, not four artificial compass gaps.
+        if(paths.some(i=>{const dx=i%W+.5-pit.x,dz=(i/W|0)+.5-pit.y,rad=Math.hypot(dx,dz);return rad>pit.r+.32&&rad<pit.r+1.8&&(dx*rx+dz*rz)/rad>.96;}))continue;
+        const d=pit.r+.07+dice()*.16;p.at(pit.x+rx*d,0,pit.y+rz*d,-a);
+        p.put('blob',0,.07,0,.28+dice()*.2,.18,.41,'#625653');
+        if(k%4===0){const h=.42+dice()*.3;p.box(0,h*.5,0,.09,h,.10,'#514039',.16);if(k%8===0)p.glow(0,h+.08,0,.09,.15,.09,'#e98743');}
       }
     }
     dress(p, map, { plotMask: () => reserved });
