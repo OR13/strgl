@@ -304,20 +304,37 @@ addEventListener('keyup', e => keys.delete(e.key)); addEventListener('blur', () 
 // ---------- loop ----------
 const fit = () => { const r = $('#field').getBoundingClientRect(); view.resize(r.width, r.height); };
 new ResizeObserver(fit).observe($('#field')); fit();
-let then = performance.now(), hud = 0;
+let then = null, hud = 0, titleTicksLeft = 1500;
+function warmTitle() {
+  const deadline = performance.now() + 4;
+  let timber = false;
+  for (let i = 0; i < 32 && titleTicksLeft; i++) {
+    sim.step();
+    timber ||= sim.events.some(e => e.type === 'timber');
+    sim.events.length = 0;
+    titleTicksLeft--;
+    if (performance.now() >= deadline) break;
+  }
+  if (timber || !titleTicksLeft) view.plant();
+}
 function frame(now) {
-  const dt = Math.min(0.1, (now - then) / 1000); then = now;
+  const first = then === null;
+  const dt = first ? 0 : Math.min(0.1, (now - then) / 1000); then = now;
   const k = dt * view.zoom * 0.9; if (keys.size) view.pan((keys.has('ArrowRight') - keys.has('ArrowLeft')) * k, (keys.has('ArrowDown') - keys.has('ArrowUp')) * k);
   const frozen = paused(); // the menu's pause: zero ticks, AI and clocks included; wall time spent here is never caught up
-  if (frozen) acc = 0; else acc += dt * speed;
-  while (acc >= RULES.tick) { sim.step(); acc -= RULES.tick; }
-  drain(); if (me < 0 && started && !over) watch(view.look.x / W);
+  if (!started && titleTicksLeft) {
+    // Paint once before warming. Warmup owns the title clock until its last tick.
+    if (!first) warmTitle();
+  } else {
+    if (frozen) acc = 0; else acc += dt * speed;
+    while (acc >= RULES.tick) { sim.step(); acc -= RULES.tick; }
+    drain();
+  }
+  if (me < 0 && started && !over) watch(view.look.x / W);
   view.render(acc / RULES.tick, frozen ? 0 : dt * (speed ? 1 : 0)); radial.follow();
   if ((hud += dt) > 0.12) { hud = 0; refresh(); }
   requestAnimationFrame(frame);
 }
 start(-1); $('#title').classList.add('open');
-for (let i = 0; i < 1500; i++) { sim.step(); sim.events.length = 0; } // the menu opens on a town already at work
-view.plant();
 requestAnimationFrame(frame);
 globalThis.__strgl = { get sim() { return sim; }, get view() { return view; }, get speed() { return speed; }, get panel() { return panel; }, get radial() { return radial; }, get paused() { return paused(); }, get audio() { return stat(); } }; // read-only handle for the browser regression test
