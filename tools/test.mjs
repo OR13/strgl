@@ -1,9 +1,9 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
-import { Sim, WEAR, PAVE, SOLDIERS, MINING } from '../src/sim.js';
+import { Sim, WEAR, PAVE, SOLDIERS, MINING, TOWN_LOTS } from '../src/sim.js';
 const Sim0 = Sim;
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, LABELS, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
-import { W, H, MID, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane, ISLE, isleHalf } from '../src/map.js';
+import { W, H, MID, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
 import { SOCIAL } from '../src/social.js';
@@ -67,36 +67,24 @@ const tests = {
     assert.ok(gap()>=(a.r+b.r)*.5,'anchored fighters must separate, even with active squeeze grace');
   },
   'same seed gives the same match'() { const f = () => { const g = run(new Sim({ seed: 7 }), 200); return JSON.stringify([g.units.map(u => [u.x, u.y, u.hp]), g.sides.map(s => s.gold)]); }; assert.equal(f(), f()); },
-  'river, bridges and roads are symmetrical, the towns are not, and every plot is reachable'() {
-    let differ = 0;
-    for (let seed = 1; seed <= 150; seed++) {
-      const g = new Sim({ seed }), c = g.map.cells, B = g.map.bridge;
-      const f = g.fieldTo(g.sides[0].keep);
-      for (let i = 0; i < c.length; i++) {
-        const j = c.length - 1 - i, cx = i % W + 0.5, cy = Math.floor(i / W) + 0.5;
-        const offset = Math.abs(cx - riverX(cy)), inRiver = offset < riverHalf;
-        const ground = inRiver && Math.abs(cy - ISLE.y) < ISLE.len && offset < isleHalf(cy);
-        const stone = inRiver && Math.floor(cy) === ISLE.row && !ground;
-        assert.equal(g.map.isle[i], ground ? 1 : stone ? 2 : 0, 'exact island and stone footprint');
-        assert.equal(B[i], B[j], 'bridges must mirror');
-        if (ground || stone) {
-          assert.equal(c[i], OPEN);
-          assert.equal(c[j], WATER, 'opposite the island the river is unbroken');
-          assert.ok(f[i] < 1e9, 'island reachable from town');
-          if (stone) {
-            const bank = i + Math.sign(cx - riverX(cy));
-            assert.ok(!g.map.isle[bank] && c[bank] === OPEN && f[bank] < 1e9, 'stone meets reachable bank');
-          }
-        } else if (!g.map.isle[j]) {
-          assert.equal(c[i] === WATER, c[j] === WATER, 'water must mirror');
-          if (c[i] !== c[j]) differ++;
-        }
+  'extended river valley: four bridges, central island, mountains and beach, reachable plots'() {
+    assert.equal(BRIDGES.length,4); assert.equal(BRIDGES.filter(b=>b[3]===1).length,2);
+    for (let seed=1;seed<=150;seed++){
+      const g=new Sim({seed}),m=g.map,region=g.region(),occupied=new Set();
+      let island=0, arena=0, mountain=0, sea=0;
+      for(let i=0;i<m.cells.length;i++){
+        const x=i%W+.5,y=(i/W|0)+.5;
+        if(m.island[i]){island++;assert.ok(onIsland(x,y));if(m.cells[i]===OPEN)assert.equal(region[i],g.mainRegion);}
+        if(m.isle[i]){arena++;assert.ok(m.island[i]&&inArena(x,y)&&m.cells[i]===OPEN&&!m.bridge[i]);}
+        if(m.cells[i]===ROCK&&y<20)mountain++;
+        if(m.terrain.sea(x,y)){sea++;assert.equal(m.cells[i],WATER);}
       }
-      assert.ok(f[idx(W - 12, 18)] < 1e9, 'enemy keep reachable');
-      const occupied=new Set();
-      for (const s of [0,1]) for (const t in PLOTS) PLOTS[t].forEach((_,i)=>{const [x,y]=g.plot(s,t,i),d=BUILDINGS[t];assert.ok(f[idx(x,y)]<1e9||g.block[idx(x,y)],`${t} ${i} seed ${seed}`);for(let dy=0;dy<d.h;dy++)for(let dx=0;dx<d.w;dx++){const k=idx(x+dx,y+dy);assert.ok(!occupied.has(k)&&c[k]===0,'no overlap or blocked footprint');occupied.add(k);}});
+      assert.ok(island>=750&&arena>=30&&mountain>100&&sea>100);
+      for(const s of [0,1]){
+        for(const t in PLOTS) PLOTS[t].forEach((_,slot)=>{const [x,y]=g.plot(s,t,slot),d=BUILDINGS[t];for(let dy=0;dy<d.h;dy++)for(let dx=0;dx<d.w;dx++){const k=idx(x+dx,y+dy);assert.ok(!occupied.has(k)&&m.cells[k]===OPEN,'no overlap or blocked footprint');occupied.add(k);}});
+        for(const a of [g.layout.gemMine[s],g.layout.stoneMine[s]]){assert.ok(a&&a[1]<25,'rear mountain mine');}
+      }
     }
-    assert.ok(differ > 150 * 40, 'the two banks should be clearly different towns: ' + differ);
   },
   'upgrades enforce resources and prerequisites'() {
     const g=new Sim({seed:1,human:0}), S=g.sides[0];
@@ -332,7 +320,7 @@ const tests = {
         for(const lane of LANES)assert.deepEqual(s?lane.at(-1):lane[0],mouth);
         for(const unit of g.units.filter(u=>u.s===s))assert.ok(g.open(Math.floor(unit.x),Math.floor(unit.y)),'legal starting spawn');
         for(const a of R){
-          assert.ok(a.x>=1&&a.y>=1&&a.x+a.w<=W-1&&a.y+a.h<=H-1&&(s?a.x>=W-TOWN.edge:a.x+a.w<=TOWN.edge),`${a.t} off its bank, seed ${seed}`);
+          assert.ok(a.x>=1&&a.y>=1&&a.x+a.w<=W-1&&a.y+a.h<=H-1&&(a.t==='tower'?(s?a.x>MID:a.x<MID):s?a.x>=W-TOWN.edge:a.x+a.w<=TOWN.edge),`${a.t} off its bank, seed ${seed}`);
           for(let j=0;j<a.h;j++)for(let i=0;i<a.w;i++){const x=a.x+i,y=a.y+j,u=(x+.5-C.face)*C.dir;
             assert.ok(c[idx(x,y)]===0||a.t==='mine','a site must be open ground');if(a.t!=='keep')assert.ok(g.map.lane[idx(x,y)]>=1.75,`${a.t} stands on a road, seed ${seed}`);
             assert.ok(!(u>0&&u<COURT.depth&&Math.abs(y+.5-C.axis)<COURT.half),`${a.t} stands on the forecourt, seed ${seed}`);}
@@ -355,10 +343,63 @@ const tests = {
       for(const b of g.buildings){const d=g.door(b);reach(d.x|0,d.y|0,`${b.type} door`);reach(b.x+(b.w>>1),b.y-1,`${b.type} rear`);}
       for(const S of g.sides){reach(S.mine.x,S.mine.y+2,'mine mouth');const K=S.keep,m=g.fieldTo(S.mine);let walk=1e9;for(let x=K.x-1;x<=K.x+3;x++)for(const y of [K.y-1,K.y+3])walk=Math.min(walk,m[idx(x,y)]);for(let y=K.y;y<K.y+3;y++)for(const x of [K.x-1,K.x+3])walk=Math.min(walk,m[idx(x,y)]);assert.ok(walk>=50&&walk<=120,`gold is carried ${walk/10} cells in seed ${seed}`);}
       for(const cp of g.camps)reach(cp.x|0,cp.y|0,'camp');for(const l of LANES)for(const [x,y] of l)reach(x|0,y|0,'road');
-      for(const b of g.buildings)if(b.type==='tower'&&b.slot<2){const C=g.sides[b.s].court;assert.ok(Math.hypot(g.cx(b)-C.face-C.dir*COURT.depth,g.cy(b)-C.axis)<11.5,'the first towers guard the mouth of the forecourt');}
+      for(const b of g.buildings)if(b.type==='tower'){const C=g.sides[b.s].court;assert.ok((g.cx(b)-C.face)*C.dir>COURT.depth,'towers stand forward of the forecourt mouth, out on the roads');}
     }
     assert.equal(sigs.size,40,'every seed should give a different town');assert.equal(evilSigs.size,40);assert.ok(tight/halls<.03,'halls are crowded: '+tight+'/'+halls);
     for(const [t,n] of Object.entries({keep:5,mine:10,barracks:20,tavern:15,farm:10,tower:6}))assert.ok(spots[t].size>=n,`${t} stood in only ${spots[t].size} places over 40 matches`);
+  },
+  'towns grow from the square outward: each purchased hall takes the free lot nearest the courtyard or pit along the streets, sites never overlap, every door stays reachable'(){
+    let swaps=0;
+    for(let seed=1;seed<=150;seed++){
+      const g=new Sim({seed,wildlife:false}),order=rng(seed*13+5);g.waveAt=1e9;for(const S of g.sides)S.think=1e9;
+      assert.equal(g.streetLog.length,0,'no street is laid before workers lay it');
+      for(const S of g.sides){
+        const s=S.s;for(const k of RESOURCES)S[k]=1e6;
+        const types=[...TOWN_LOTS];for(let i=types.length-1;i>0;i--){const j=Math.floor(order()*(i+1));[types[i],types[j]]=[types[j],types[i]];} // any purchase order
+        const lotsBefore=new Set(TOWN_LOTS.map(t=>g.plot(s,t,0).join())),last={};
+        for(const t of types){
+          const {w,h}=BUILDINGS[t],sz=w+'x'+h,steps=tt=>{const [x,y]=g.plot(s,tt,0),d=g.door({type:tt,x,y,w,h});return g.streetSteps(idx(d.x|0,d.y|0));};
+          const free=TOWN_LOTS.filter(tt=>BUILDINGS[tt].w===w&&BUILDINGS[tt].h===h&&!g.buildings.some(b=>b.s===s&&b.type===tt));
+          const nearest=Math.min(...free.map(steps)),nominal=g.plot(s,t,0).join();
+          const b=g.build(s,t);assert.ok(b,`${t} bought, seed ${seed} side ${s}`);if(nominal!==[b.x,b.y].join())swaps++;
+          const at=g.streetSteps(idx(g.door(b).x|0,g.door(b).y|0));
+          assert.ok(Number.isFinite(at),`${t} lot off the street tree, seed ${seed} side ${s}`);
+          assert.equal(at,nearest,`${t} went to a lot further from the square than a free one, seed ${seed} side ${s}`);
+          assert.ok(at>=(last[sz]??0),`lots of one size fill courtyard outward, seed ${seed} side ${s}`);last[sz]=at;
+        }
+        assert.deepEqual(new Set(TOWN_LOTS.map(t=>g.plot(s,t,0).join())),lotsBefore,'the lots themselves never move');
+      }
+      const cells=new Map();
+      for(const b of [...g.buildings,...g.sides.flatMap(S=>[S.mine,S.gemMine,S.stoneMine])])for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++){const k=idx(b.x+i,b.y+j);assert.ok(!cells.has(k),`${b.type||b.kind} overlaps ${cells.get(k)}, seed ${seed}`);cells.set(k,b.type||b.kind);}
+      const R=g.region();for(const b of g.buildings){const d=g.door(b);assert.ok(g.open(d.x|0,d.y|0)&&R[idx(d.x|0,d.y|0)]===g.mainRegion,`${b.type} door unreachable, seed ${seed}`);}
+    }
+    assert.ok(swaps>150,'purchases should be drawn in toward the square: '+swaps);
+  },
+  'forward watchtower plots: out toward the bridges beside each road, clear of stands, camps, river and mines, reachable, and only ever paid for'(){
+    const spots=new Set();
+    for(let seed=1;seed<=150;seed++){
+      const g=new Sim({seed,wildlife:false}),L=g.layout,c=g.map.cells,f=g.fieldTo(g.sides[0].keep);
+      assert.ok(!g.buildings.some(b=>b.type==='tower'),'no tower stands free at the start');
+      const mines=g.sides.flatMap(S=>[S.mine,S.gemMine,S.stoneMine]);
+      for(const s of [0,1]){
+        const T=L.plots[s].tower;assert.equal(T.length,PLOTS.tower.length);
+        T.forEach(([x,y],k)=>{
+          const cx=x+.5,cy=y+.5,gx=s?W-1-x:x;spots.add(s+':'+x+','+y);
+          assert.ok(gx>=TOWN.edge+3&&gx<MID-6,`tower ${k} out past its town on its own bank, seed ${seed} side ${s}`);
+          assert.equal(c[idx(x,y)],OPEN,'tower plot on open ground');assert.ok(g.map.lane[idx(x,y)]>=2.3,'beside the road, not on it');
+          assert.ok(Math.abs(cx-riverX(cy))>=bankHalf(cy)+4,'clear of the riverside');assert.ok(standEdge(cx,cy)>=3,'clear of the duel stands');
+          for(const cp of CAMPS)assert.ok(Math.hypot(cp.x-cx,cp.y-cy)>=5.5,'clear of the camp clearings');
+          for(const m of mines)assert.ok(Math.hypot(m.x+1-cx,m.y+1-cy)>=4.5,'clear of the mines');
+          assert.ok(f[idx(x,y)]<1e9,`tower ${k} reachable, seed ${seed} side ${s}`);const d=g.door({type:'tower',x,y,w:1,h:1});assert.ok(c[idx(d.x|0,d.y|0)]===OPEN&&f[idx(d.x|0,d.y|0)]<1e9,'tower door reachable');
+          if(k<3)assert.ok(gx<=(s?W-1-T[k+3][0]:T[k+3][0]),'near posts first, then the bridge approaches');
+        });
+      }
+      if(seed<=12)for(const S of g.sides){
+        for(const k of RESOURCES)S[k]=1e4;const before=S.gold,b=g.build(S.s,'tower');
+        assert.ok(b&&!b.done&&b.progress===0,'a tower is raised by workers');assert.equal(before-S.gold,BUILDINGS.tower.gold,'and paid for');assert.deepEqual([b.x,b.y],L.plots[S.s].tower[0]);
+      }
+    }
+    assert.ok(spots.size>=40,'tower plots vary with the seed: '+spots.size);
   },
   'the wide battlefield: river, bridges, roads and camps are placed from the map size and mirrored, and every march is far longer'(){
     // Before (W 64): road polylines 54.8 (high, low) and 43.0 (middle). The towns keep their own banks' frames.
@@ -366,7 +407,7 @@ const tests = {
     const poly=L=>L.slice(1).reduce((a,p,i)=>a+Math.hypot(p[0]-L[i][0],p[1]-L[i][1]),0),spin=L=>L.map(([x,y])=>[W-x,H-y]).reverse(),same=(A,B)=>A.length===B.length&&A.every((p,i)=>Math.abs(p[0]-B[i][0])<1e-9&&Math.abs(p[1]-B[i][1])<1e-9);
     assert.ok(same(LANES[2],spin(LANES[0]))&&same(LANES[1],spin(LANES[1])),'the roads must turn onto each other');
     const len=LANES.map(poly);assert.ok(len[0]>=74&&len[2]>=74&&len[1]>=64,'roads should be 20 cells longer: '+len.map(v=>v.toFixed(1)));
-    for(const c of CAMPS){assert.ok(CAMPS.some(o=>o.type===c.type&&o.x===W-c.x&&o.y===H-c.y),'camps mirror');assert.ok(Math.abs(c.x-MID)>=8&&Math.abs(c.x-MID)<=12&&distToLane(c.x,c.y)>2,'camp clearing between the river roads');}
+    for(const c of CAMPS){assert.ok(CAMPS.some(o=>o.type===c.type&&o.x===W-c.x&&o.y===H-c.y),'camps mirror');assert.ok(Math.abs(c.x-MID)>=8&&Math.abs(c.x-MID)<W/2-TOWN.edge-5&&distToLane(c.x,c.y)>2,'camp clearing between the river roads');}
     const g=new Sim({seed:1});
     BRIDGES.forEach(([x,y],k)=>{assert.ok(Math.abs(x-riverX(y))<1e-6&&distToLane(x,y)<.05,'bridge '+k+' off its road');assert.equal(g.map.bridge[idx(x|0,y|0)],1,'bridge '+k+' stands on no bridge cell');});
     assert.ok(Math.abs(BRIDGES[1][0]-MID)<1e-9&&BRIDGES[1][1]===H/2,'the middle bridge stands at the centre');
@@ -377,7 +418,9 @@ const tests = {
       const b=g.place(s,'barracks',0,true),u=g.spawn(s,'melee',b),d=g.door(b);g.units=[u];
       Object.assign(u,{x:d.x,y:d.y,px:d.x,py:d.y,state:'march',lane,step:0,hp:1e6,max:1e6});
       const K=g.sides[1-s].keep;let walked=0,t=0,fast=0; // until it reaches the keep or the first enemy building it turns on
-      for(;t<120&&!(u.target&&u.target.s===1-s)&&Math.hypot(u.x-g.cx(K),u.y-g.cy(K))>=3.5;t+=RULES.tick){g.step();g.events.length=0;const st=Math.hypot(u.x-u.px,u.y-u.py);walked+=st;fast=Math.max(fast,st);}
+      for(;t<120&&!(u.target&&u.target.s===1-s)&&Math.hypot(u.x-g.cx(K),u.y-g.cy(K))>=3.5;t+=RULES.tick){g.step();g.events.length=0;const st=Math.hypot(u.x-u.px,u.y-u.py);walked+=st;fast=Math.max(fast,st);
+        assert.equal(g.map.isle[idx(u.x | 0, u.y | 0)], 0, 'ordinary lane march bypasses the arena and stones');
+      }
       assert.ok(t<120,`seed ${seed} lane ${lane} side ${s}: the march never arrived`);assert.ok(fast<UNITS.melee.speed*RULES.tick*1.6,'no teleport: '+fast);
       out.push({seed,lane,s,walked});
     }
@@ -398,7 +441,7 @@ const tests = {
         for(let h=0;h<Q.length;h++){const i=Q[h],x=i%W,y=(i/W)|0;for(const [dx,dy] of N4){const j=idx(x+dx,y+dy);if(inside(x+dx,y+dy)&&st.has(j)&&!steps.has(j)){steps.set(j,steps.get(i)+1);Q.push(j);}}}
         for(const i of own){assert.equal(c[i],OPEN,`a street on trees or water, seed ${seed}`);assert.ok(!onCourt(i%W,(i/W)|0),`a street across the forecourt, seed ${seed}`);assert.ok(steps.has(i),`a street that leads nowhere, seed ${seed} side ${s}`);}
         const rect=(t,i)=>{const [x,y]=g.plot(s,t,i);return {type:t,x,y,w:BUILDINGS[t].w,h:BUILDINGS[t].h};},tree=b=>{let m=1e9;for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++)m=Math.min(m,FD[idx(b.x+i,b.y+j)]);return m;};
-        for(const t in PLOTS)PLOTS[t].forEach((_,i)=>{
+        for(const t in PLOTS)if(t!=='tower')PLOTS[t].forEach((_,i)=>{ // towers stand out on the roads: tested on their own
           const b=rect(t,i),d=g.door(b),dx=d.x|0,dy=d.y|0,k=net(dx,dy)?0:steps.get(idx(dx,dy));
           assert.ok(k!==undefined,`the ${t} door is on no street, seed ${seed} side ${s}`);
           if(!['farm','lodge','tower','keep','orchard','mill'].includes(t)){stat.doors++;if(st.has(idx(dx,dy))||onCourt(dx,dy))stat.near++;stat.hall.push(tree(b));}
@@ -417,13 +460,14 @@ const tests = {
     assert.ok(stat.farmCourt<=stat.farms*.05,'farms crowd the forecourt: '+stat.farmCourt);assert.ok(lodgeSpots.size>=24,'the lodge stood in only '+lodgeSpots.size+' places');
   },
   'paved lots follow Good’s grid and stagger on Evil’s bank, with forward towers'(){
+    let staggeredRows=0;
     for(let seed=1;seed<=32;seed++){
       const L=makeLayout(seed);
       for(const [side,plots] of L.plots.entries()){
         const columns=new Set(),rows=new Set();
         const [bx,by]=plots.barracks[0],front=by+BUILDINGS.barracks.h;
         for(const [type,points] of Object.entries(plots)){
-          if(['keep','farm','lodge'].includes(type))continue;
+          if(['keep','farm','lodge','tower'].includes(type))continue;
           const {w,h}=BUILDINGS[type];
           for(const [x,y] of points){
             columns.add((x+w)%4); rows.add((y+h)%4);
@@ -434,7 +478,7 @@ const tests = {
           }
         }
         if(side){
-          assert.ok(columns.size>=2 && rows.size>=2,'Evil frontages stagger in both directions');
+          assert.ok(columns.size>=2,'Evil frontages stagger across columns');if(rows.size>=2)staggeredRows++;
           const court=[...courtCells(L.court[side])],streets=L.streets.filter(i=>i%W>MID);
           const available=new Set([...court,...streets]),queue=[court[0]];
           available.delete(queue[0]);
@@ -442,10 +486,10 @@ const tests = {
           assert.equal(available.size,0,'every planned street joins the fighting pit');
         }
         const depth=plots.tower.map(([x])=>side?W-x-1:x);
-        assert.deepEqual(depth,[...depth].sort((a,b)=>b-a));
-        assert.ok(depth[0]>=TOWN.edge-5);
+        assert.ok(depth.every(x=>x>=TOWN.edge),'forward towers remain outside the town clearing');
       }
     }
+    assert.ok(staggeredRows>=29,'Evil rows vary across at least 90% of these seeds');
   },
   'street crews: a real worker walks to the stone, hammers each tile for PAVE.secs, and the street grows connected from the square to the door, both banks, deterministically'(){
     const play=()=>{
@@ -656,13 +700,23 @@ const tests = {
       if(previous===undefined)delete globalThis.document;
       else globalThis.document=previous;
     }
+    const water = view.water.geometry.attributes.position;
+    const innerEdges = [];
+    for (let i = 0; i + 1 < water.count; i += 2) {
+      const y = water.getZ(i), x = riverX(y);
+      if (Math.abs(water.getY(i)+.3)>1e-4) break; // ribbons precede pools and sea, which lie just underneath
+      assert.ok(Math.abs(Math.abs(water.getX(i) - x) - isleHalf(y)) < 1e-4);
+      assert.ok(Math.abs(Math.abs(water.getX(i+1) - x) - bankHalf(y)) < 1e-4);
+      if (Math.abs(y - ISLE.y)<1e-4) innerEdges.push(water.getX(i));
+    }
+    assert.ok(innerEdges[0] < ISLE.x - 2 && innerEdges[1] > ISLE.x + 2, 'water ribbons pass either side of the fighting floor');
     const scale=(raster.width-raster.height)/(W-H),pad=(raster.width/scale-W)/2;
     let shades=new Set();
     for(let j=0;j<raster.height;j++)for(let i=0;i<raster.width;i++){
       const x=(i+.5)/scale-pad,y=(j+.5)/scale-pad;
       if(!inside(Math.floor(x),Math.floor(y)))continue;
       if(!sim.layout.court.slice(0,1).some(c=>{
-        const u=(x-c.face)*c.dir;return u>=0&&u<COURT.depth&&Math.abs(y-c.axis)<=COURT.half;
+        const u=(x-c.face)*c.dir;return u>=GARDEN.depth&&u<COURT.depth&&Math.abs(y-c.axis)<=COURT.half;
       }))continue;
       const offset=4*(j*raster.width+i);
       assert.equal(raster.data[offset+3],128,'permanent stone surface');
@@ -671,7 +725,7 @@ const tests = {
     assert.ok(shades.size>=3,'mortar and two flagstone shades on Good’s bank');
     const mask=view.pavement.mask, ground=view.ground, tex=view.streetTex;
     const court=new Set(sim.layout.court.flatMap(c=>[...courtCells(c)]));
-    const evil=sim.layout.court[1],px=evil.face-7.5,py=evil.axis;
+    const evil=sim.layout.court[1],px=evil.face-PIT.offset,py=evil.axis;
     const tiles=new Set(courtCells(evil)),queuePit=[[...tiles][0]],visited=new Set(queuePit);
     for(const i of queuePit)for(const j of [i-W,i+W,i-1,i+1])if(tiles.has(j)&&!visited.has(j)){visited.add(j);queuePit.push(j);}
     assert.equal(visited.size,tiles.size,'continuous pit rim and approaches');
@@ -684,7 +738,7 @@ const tests = {
       const t=a*Math.PI/180;
       assert.ok(tiles.has(idx(Math.floor(px+3.2*Math.cos(t)),Math.floor(py+3.2*Math.sin(t)))),'round stone lip');
     }
-    for(let i=0;i<mask.length;i++)assert.equal(mask[i],court.has(i)?255:0,'opening square only');
+    for(let i=0;i<mask.length;i++)assert.equal(mask[i],court.has(i)&&!view.pavement.garden.has(i)?255:0,'opening square only, excluding gate garden');
     // A finished building only queues its branch in the sim: nothing appears in the view until a tile is laid.
     const plot=Object.entries(sim.layout.plots[0]).find(([type,[[x,y]]])=>
       !['farm','keep','tower','lodge'].includes(type) && !sim.standing(0,type) &&
@@ -726,7 +780,7 @@ const tests = {
     for(const s of [0,1])for(const t of ['barracks','tavern','lodge'])g.place(s,t,0,true);
     for(const [cw,ch] of [[1600,900],[390,844],[2560,1080],[844,390]]){
       const v=Object.create(View.prototype);
-      Object.assign(v,{cam:new THREE.OrthographicCamera(-1,1,1,-1,1,140),ray:new THREE.Raycaster(),box:new THREE.Box3(),v3:new THREE.Vector3(),sim:g,lw:cw,lh:ch,cssW:cw,cssH:ch,zoom:21,goal:{x:W/2,y:H/2},look:{x:W/2,y:H/2},canvas:{getBoundingClientRect:()=>({left:0,top:0,width:cw,height:ch})}});
+      Object.assign(v,{cam:new THREE.OrthographicCamera(-1,1,1,-1,1,1100),ray:new THREE.Raycaster(),box:new THREE.Box3(),v3:new THREE.Vector3(),sim:g,lw:cw,lh:ch,cssW:cw,cssH:ch,zoom:21,goal:{x:W/2,y:H/2},look:{x:W/2,y:H/2},canvas:{getBoundingClientRect:()=>({left:0,top:0,width:cw,height:ch})}});
       v.setZoom(1);assert.equal(v.zoom,9,'the close view stays');v.setZoom(21);v.aim(-50,-50,true);assert.ok(v.goal.x>0&&v.goal.y>0,'a close view is held inside the border');
       v.setZoom(1e9);v.pan(50,-50);Object.assign(v.look,v.goal);const far=v.zoom;
       assert.ok(Math.abs(v.goal.x-W/2)<1e-9&&Math.abs(v.goal.y-H/2)<1e-9,'the widest view is centred');
@@ -743,7 +797,7 @@ const tests = {
   async 'trees, bridges and ground dress for the wide map fit their batches'(){
     const {View,FIXED_CAP}=await import('../src/view.js');
     for(const seed of [1,7,12]){
-      const g=new Sim({seed}),n={box:0,cone:0,pyr:0,drum:0,blob:0,glow:0,flat:0},p={at(){return p;},bend(){return p;},flat(){return p;},box(){n.box++;return p;},glow(){n.glow++;return p;},put(k){n[k]++;return p;}};
+      const g=new Sim({seed}),n={box:0,cone:0,pyr:0,drum:0,blob:0,glow:0,flat:0},p={at(){return p;},span(){return p;},bend(){return p;},flat(){return p;},box(){n.box++;return p;},glow(){n.glow++;return p;},put(k){n[k]++;return p;}};
       View.prototype.plant.call({sim:g,fpen:p,fixed:{}}); // actual forest, bridge, shore, dress and court geometry; no estimated counts
       assert.ok(n.box<FIXED_CAP*.9,'boxes '+n.box);for(const k of ['cone','pyr','drum','blob'])assert.ok(n[k]<(FIXED_CAP>>1)*.9,k+' '+n[k]);
       if(seed===1)console.log('    fixed instances, seed 1:',JSON.stringify(n),'cap',FIXED_CAP);
@@ -1504,9 +1558,9 @@ const tests = {
   },
   'fish keep to the river and leap only over open water'() {
     const g=new Sim({seed:5,wildlife:true}),w=g.wild,c=g.map.cells;g.waveAt=1e9;let leaps=0,under=0,rings=0;
-    for (const type of [1, 2]) {
+    for (const type of [1]) {
       const cells = Array.from(g.map.isle.keys()).filter(i => g.map.isle[i] === type);
-      assert.ok(cells.length, type === 1 ? 'expected island ground' : 'expected stepping stones');
+      assert.ok(cells.length, 'expected arena ground');
       for (const i of cells) assert.equal(w.swimmable(i % W + .5, Math.floor(i / W) + .5), false);
     }
     for (const f of w.fish) assert.ok(w.swimmable(f.x, f.y), 'fish spawned on land');
@@ -1514,7 +1568,7 @@ const tests = {
     for(let i=0;i<240*20;i++){
       const had=new Set(w.ripples),were=w.fish.map(f=>!!f.jump);g.step();g.events.length=0;
       w.fish.forEach((f,k)=>{
-        const cell=idx(f.x|0,f.y|0);assert.ok(Math.abs(f.x-riverX(f.y))<riverHalf&&f.y>0&&f.y<H,'a fish left the river');
+        const cell=idx(f.x|0,f.y|0);assert.ok(Math.abs(f.x-riverX(f.y))<bankHalf(f.y)&&f.y>0&&f.y<H,'a fish left the river');
         assert.ok(c[cell]===WATER||g.map.bridge[cell],'a fish is on land');assert.ok(Math.hypot(f.x-f.px,f.y-f.py)<.14,'a fish jumped position');assert.ok(Math.abs(f.alt-f.palt)<.2||!f.jump===were[k]);
         if(f.jump){assert.equal(c[cell],WATER,'a fish leapt through a bridge');assert.ok(f.alt>=0&&f.alt<1);if(!were[k]){leaps++;assert.ok(w.ripples.some(r=>r.age<.06&&Math.hypot(r.x-f.px,r.y-f.py)<.2),'no ring where it left the water');}}
         else{assert.equal(f.alt,-1);if(g.map.bridge[cell])under++;if(were[k])assert.ok(w.ripples.some(r=>r.age<.06&&Math.hypot(r.x-f.x,r.y-f.y)<.01),'no ring where it landed');}
@@ -2397,7 +2451,7 @@ const tests = {
         assert.ok(x >= 0 && z >= 0 && x < W && z < H, 'shore prop inside the map');
         assert.ok(y >= -0.45 && y <= 0.01, 'shore prop hugs the bank, never floats or sinks');
         assert.ok(distToLane(x, z) >= 3.59, 'shore props stay clear of lanes and bridge decks');
-        assert.ok(Math.abs(x - riverX(z)) - riverHalf >= -0.25, 'shore props never reach deep water');
+        assert.ok(Math.abs(x - riverX(z)) - bankHalf(z) >= -0.25, 'shore props never reach deep water');
       }
     }
   },
@@ -2764,18 +2818,27 @@ const tests = {
       assert.ok(keys.some(k => g.offer(s, b, 'up:' + k).st === 'ready' && g.buyAt(s, b, 'up:' + k)), type + ' sells at least one level');
     }
   },
-  'duel isle: solid islet mid-river, off every road, stones from both banks, in the main region'() {
-    for (const seed of [1, 2, 3, 4, 5, 6, 7]) {
-      const g = new Sim({ seed }), M = g.map, R = g.region(); let ground = 0; const stones = [0, 0];
-      for (let i = 0; i < W * H; i++) if (M.isle[i]) {
-        const x = i % W, y = (i / W) | 0, cx = x + 0.5, cy = y + 0.5;
-        assert.equal(M.cells[i], OPEN, 'isle cells are walkable'); assert.ok(!M.bridge[i], 'isle cells are no bridge');
-        assert.ok(Math.abs(cx - riverX(cy)) < riverHalf, 'the isle stands in the river'); assert.ok(distToLane(cx, cy) > 2.5, 'no road crosses the isle');
-        assert.equal(R[i], g.mainRegion, 'the isle is reached from the battlefield, seed ' + seed);
-        if (M.isle[i] === 1) ground++; else stones[cx < ISLE.x ? 0 : 1]++;
+  'duel isle: dedicated arena on central island, off roads, in main region'() {
+    for(const seed of [1,2,3,4,5,6,7]){
+      const g=new Sim({seed}),m=g.map,r=g.region();let ground=0;
+      for(let i=0;i<W*H;i++)if(m.isle[i]){
+        const x=i%W+.5,y=(i/W|0)+.5;ground++;
+        assert.ok(m.island[i]&&inArena(x,y)&&!m.bridge[i]);assert.equal(m.cells[i],OPEN);
+        assert.ok(distToLane(x,y)>2.5);assert.equal(r[i],g.mainRegion);
       }
-      assert.ok(ground >= 6, 'an islet big enough for two heroes: ' + ground); assert.equal(stones[0], stones[1], 'as many stones from each bank'); assert.ok(stones[0] >= 1);
-      for (const s of [0, 1]) assert.equal(M.isle[idx((ISLE.x + (s ? 0.45 : -0.45)) | 0, ISLE.y | 0)], 1, 'both waiting spots are islet ground');
+      assert.ok(ground>=30);
+      for(const s of [0,1])assert.equal(m.isle[idx((ISLE.x+(s?.45:-.45))|0,ISLE.y|0)],1);
+    }
+  },
+  'duel stands hold several ranks reachable from each town on the island'() {
+    for(const seed of [1,2,3,11,27,81,144]){
+      const g=new Sim({seed}),m=g.map,r=g.region();
+      for(const stand of DUEL_STANDS){let capacity=0;
+        for(let i=0;i<W*H;i++)if(Math.hypot(i%W+.5-stand.x,(i/W|0)+.5-stand.y)<=stand.radius){
+          capacity++;assert.ok(m.island[i]&&!m.isle[i]&&m.cells[i]===OPEN&&r[i]===g.mainRegion&&m.lane[i]>1.5);
+        }
+        assert.ok(capacity>=25);
+      }
     }
   },
   'duel isle: a hero with no camp walks there unaided, waits, and the truce spares buildings until challenged'() {

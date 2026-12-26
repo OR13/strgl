@@ -1,7 +1,7 @@
 // Wildlife: deer and rabbits that live in the woods, birds in the trees and fish in the river. Headless, like the
 // rest of the simulation. Everything here rolls its own dice (this.rand), reads the map through cell queries and
 // never touches a soldier, so the woods can be switched off (new Sim({ wildlife: false })) without changing a battle.
-import { W, H, WATER, TREE, idx, inside, rng, riverX, riverHalf , ROCK } from './map.js';
+import { W, H, WATER, TREE, ROCK, idx, inside, rng, riverX, bankHalf, isleHalf, ISLE } from './map.js';
 
 // cap: most animals one bank's woods will carry; trees: forest cells needed per animal; scare: how near anyone may come.
 export const WILD = {
@@ -27,7 +27,7 @@ export class Wildlife {
     this.sim = sim; this.rand = rng(seed * 131 + 4243);
     this.prey = []; this.birds = []; this.fish = []; this.ripples = []; this.arrows = []; this.carcasses = []; this.spits = [];
     this.nextId = 1; this.tick = 0; this.version = -1; this.hunting = true;
-    this.fishDue = []; this.fishIn = 0; this.angled = [0, 1].map(() => ({ caught: 0 })); // fishDue: when each landed fish is replaced, oldest first
+    this.fishDue = []; this.angled = [0, 1].map(() => ({ caught: 0 })); // fishDue: when each landed fish is replaced, oldest first
     this.ledger = [0, 1].map(() => ({ killed: 0, butchered: 0, delivered: 0, cooked: 0, lost: 0, wood: 0 })); // where every scrap of meat went, per town
     this.cover = new Uint8Array(W * H); this.depth = new Uint8Array(W * H); this.meadow = new Uint8Array(W * H); this.trees = [[], []]; this.sites = [[], []];
     this.survey(); this.populate();
@@ -73,7 +73,7 @@ export class Wildlife {
   pass(x, y, bank, clear = false) { // clear: not under a tree either
     if (!(x > 0.3 && y > 0.3 && x < W - 0.3 && y < H - 0.3)) return false;
     const i = idx(x | 0, y | 0), m = this.sim.map;
-    return m.cells[i] !== WATER && m.cells[i] !== ROCK && !(clear && m.cells[i] === TREE) && !m.bridge[i] && !this.sim.block[i] && (x - riverX(y)) * (bank ? 1 : -1) > riverHalf + 0.45;
+    return m.cells[i] !== WATER && m.cells[i] !== ROCK && !(clear && m.cells[i] === TREE) && !m.bridge[i] && !this.sim.block[i] && (x - riverX(y)) * (bank ? 1 : -1) > bankHalf(y) + 0.45;
   }
   hiddenAt(x, y) { return this.sim.map.cells[idx(clamp(x | 0, 0, W - 1), clamp(y | 0, 0, H - 1))] === TREE; }
   rehome(a) {
@@ -108,7 +108,7 @@ export class Wildlife {
     }
     for (const b of this.birds) { b.px = b.x; b.py = b.y; }
     for (let n = 0; n < WILD.fish; n++) {
-      const y = 1.5 + (H - 3) * (n + r()) / WILD.fish, off = (r() - 0.5) * 1.5, f = { id: this.nextId++, y, off, vy: (r() < 0.5 ? -1 : 1) * (0.45 + r() * 0.45), x: riverX(y) + off, alt: -1, dir: 0, jump: null, next: 2 + r() * 14 };
+      const y = 1.5 + (H - 3) * (n + r()) / WILD.fish, off = (r() - 0.5) * 2 * (bankHalf(y) - 0.85), f = { id: this.nextId++, y, off, vy: (r() < 0.5 ? -1 : 1) * (0.45 + r() * 0.45), x: riverX(y) + off, alt: -1, dir: 0, jump: null, next: 2 + r() * 14 };
       // Island ground interrupts the river. Search at most one map height for a wet home.
       for (let i = 0; i < H && !this.swimmable(f.x, f.y); i++) {
         f.y = f.y > 1 ? f.y - 1 : H - 1;
@@ -294,15 +294,17 @@ export class Wildlife {
   // Each fish patrols a stretch of the real river, a fixed distance off its centre line, and passes unseen under the
   // bridges. Now and then one leaps: out and back in over open water only, leaving a ring where it left and where it lands.
   ripple(x, y) { if (this.ripples.length < WILD.ripples) this.ripples.push({ x, y, age: 0, life: 1.8 }); }
-  wet(x, y) { return inside(x | 0, y | 0) && this.sim.map.cells[idx(x | 0, y | 0)] === WATER && Math.abs(x - riverX(y)) < riverHalf - 0.35; }
+  wet(x, y) { return this.swimmable(x, y) && this.sim.map.cells[idx(x | 0, y | 0)] === WATER && Math.abs(x - riverX(y)) < bankHalf(y) - 0.35; }
   swimmable(x, y) {
-    if (x < 0 || x >= W || y < 0 || y >= H || Math.abs(x - riverX(y)) >= riverHalf) return false;
+    if (x < 0 || x >= W || y < 0 || y >= H) return false;
+    const offset = Math.abs(x - riverX(y));
+    if (offset >= bankHalf(y) || offset < isleHalf(y)) return false;
     const i = idx(x | 0, y | 0), map = this.sim.map;
     return map.cells[i] === WATER || !!map.bridge[i];
   }
   stepFish(f, dt) {
     f.px = f.x; f.py = f.y; f.palt = f.alt;
-    const j = f.jump, lim = riverHalf - 0.9; // far enough from the bank that the cell they are over is always water
+    const j = f.jump, lim = bankHalf(f.y) - 0.9; // far enough from the bank that the cell they are over is always water
     if (f.hook && !this.holds(f)) f.hook = null; // the line went slack: the fisher left, fled or fell, and the fish swims on
     if (f.hook) { // drawn toward the line in the water by the fisher's bank, thrashing at the surface; never out of the river
       const h = f.hook, dx = h.x - f.x, dy = h.y - f.y, d = Math.hypot(dx, dy), v = Math.min(d, WILD.hookPull * dt);
@@ -312,7 +314,9 @@ export class Wildlife {
       return;
     }
     if ((f.y < 1 && f.vy < 0) || (f.y > H - 1 && f.vy > 0)) f.vy = -f.vy;
-    f.off = clamp(f.off + Math.sin(this.sim.time * 0.5 + f.id) * 0.12 * dt, -lim, lim);
+    // Cruise across the wider reaches gradually. A leap holds its take-off course.
+    const target = -Math.sign(f.vy) * lim * (0.76 + 0.18 * Math.sin(this.sim.time * 0.32 + f.id));
+    if (!j) f.off += clamp(target - f.off, -0.4 * dt, 0.4 * dt);
     f.y += f.vy * dt * (j ? 2.2 : 1); f.x = riverX(f.y) + f.off;
     if (!this.swimmable(f.x, f.y) || (j && !this.wet(f.x, f.y))) {
       f.x = f.px; f.y = f.py; f.off = f.x - riverX(f.y); f.vy = -f.vy;
@@ -352,11 +356,12 @@ export class Wildlife {
     this.fishDue.push(this.sim.time + WILD.fishBack); this.ripple(f.x, f.y); this.sim.emit('splash', { x: f.x, y: f.y });
     return true;
   }
-  // A new fish swims in from the river's end, top and bottom by turns, on the centre line; no dice are rolled for it.
+  // A new fish swims in from the river's end, in the less densely stocked reach, on the centre line; no dice are rolled for it.
   restock() {
     while (this.fishDue.length && this.fishDue[0] <= this.sim.time && this.fish.length < WILD.fish) {
       this.fishDue.shift();
-      const top = this.fishIn++ % 2 === 0, y = top ? 0.6 : H - 0.6, f = { id: this.nextId++, y, off: 0, vy: top ? 0.6 : -0.6, x: riverX(y), alt: -1, dir: top ? 0 : Math.PI, jump: null, next: this.sim.time + 10 };
+      const north = this.fish.filter(f => f.y < ISLE.y).length;
+      const top = north * H < this.fish.length * ISLE.y, y = top ? 0.6 : H - 0.6, f = { id: this.nextId++, y, off: 0, vy: top ? 0.6 : -0.6, x: riverX(y), alt: -1, dir: top ? 0 : Math.PI, jump: null, next: this.sim.time + 10 };
       f.px = f.x; f.py = f.y; f.palt = f.alt; this.fish.push(f);
     }
   }

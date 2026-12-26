@@ -3,7 +3,7 @@ import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
 import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawMountain, drawTree, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
-import { W, H, MID, TREE, idx, rng, distToLane, riverX, riverHalf, BRIDGES, COURT, PIT, courtCells } from './map.js';
+import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, COURT, PIT, GARDEN, courtCells, RIVER, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
 import { GOOD, EVIL, RULES } from './data.js';
 import { dress } from './dress.js';
 import { shore } from './shore.js';
@@ -13,9 +13,19 @@ import { WEAR } from './sim.js';
 // The stone street mask is the simulation's: the civic squares from the start, then only tiles a worker has
 // finished laying (sim.street, sim.streetLog). sync() copies just the tiles laid since the last look into the small
 // mask texture's bytes and reports whether anything changed; the ground mesh is never rebuilt for a street.
+// Good's gate garden: forecourt cells beside the central walk, nearest the gate. Drawn as lawn and beds, never stone.
+export function gardenCells(court) {
+  const out = new Set();
+  if (court.dir < 0) return out;
+  for (const i of courtCells(court)) {
+    const u = (i % W + 0.5 - court.face) * court.dir, v = Math.abs(Math.floor(i / W) + 0.5 - court.axis);
+    if (u >= 0 && u < GARDEN.depth && v > GARDEN.walk) out.add(i);
+  }
+  return out;
+}
 function townPavement(sim) {
-  const mask = new Uint8Array(W * H);
-  for (let i = 0; i < mask.length; i++) mask[i] = sim.street[i] ? 255 : 0;
+  const mask = new Uint8Array(W * H), garden = gardenCells(sim.layout.court[0]);
+  for (let i = 0; i < mask.length; i++) mask[i] = sim.street[i] && !garden.has(i) ? 255 : 0;
   let seen = sim.streetLog.length, rev = sim.streetRev;
   function sync() {
     if (sim.streetRev === rev) return false;
@@ -35,7 +45,7 @@ function townPavement(sim) {
       if (Math.hypot(rx - t * dx, ry - t * dy) <= 4) goldRun[idx(x,y)] = 1;
     }
   }
-  return { mask, sync, goldRun };
+  return { mask, sync, goldRun, garden };
 }
 // Wear to texels. Walking only ever wears earth, however long a road is used (the sim's paved cells included): every
 // texel stops short of the shader's cobble level, so only worker-laid street stone is ever drawn as stone.
@@ -43,12 +53,104 @@ export const WEAR_TOP = 246;
 export function wearTexels(w, px) { for (let i = 0; i < px.length; i++) px[i] = Math.min(WEAR_TOP, w[i] * 255); return px; }
 
 const PITCH = 0.92, PAD = 9, DAY = 210, KEEP_TOP = 4.4; // keep roofline in world units, for picking
-const FIT = 4, NEAR = 9; // widest view: the whole battlefield with FIT/2 of forest border either way; closest: NEAR tiles tall
-const BEYOND = '#0c1a16'; // past the forest border, where a far view on a tall or wide screen looks: the deep wood at dusk
-export const FIXED_CAP = 18000; // instances per fixed batch (trees, bridges, ground dress): room for the whole wide forest, checked in tools/test.mjs
+const FIT = 6, NEAR = 9; // widest view: the whole valley with FIT/2 of border either way, clear of the HUD; closest: NEAR tiles tall
+const CAM = 400; // the camera stands this far back along its line of sight, so the far scenery never meets its near or far plane
+const BEYOND = '#0c1a16'; // the clear colour; the backdrop (mountains, wood and sea) covers it at every zoom and pan
+export const FIXED_CAP = 28000; // instances per fixed batch (trees, bridges, crags, ground dress): room for the whole valley, checked in tools/test.mjs
+// The backdrop: lattice step and reach past the map on every side, enough for a portrait phone's far view.
+export const BACK = { step: 3, x: 150, z: 240 };
 export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : 2.4; // drawn height of each building, for picking and markers
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
+// The height of the ground anywhere, on the map or past it: the river and its backwaters carved down, the raised duel
+// floor, the mountains, and the sea floor falling away past the shore. T: the map's terrain (map.terrain).
+export function groundY(T, x, z) {
+  const d = shoreDist(x, z), carve = -0.9 * (1 - smooth(-0.7, 0.35, d)), sea = -T.seaDepth(x, z);
+  const arena = 0.14 * smooth(0, 0.5, ISLE.len + 0.25 - Math.hypot(x - ISLE.x, z - ISLE.y));
+  return Math.min(carve, sea) + T.mountain(x, z) + arena;
+}
+// Where the river reaches the open sea, down its middle.
+function mouthZ(T) { let z = H - 12; for (let k = 0; k < 40 && z < H + 20; k++) { if (z > T.shoreY(riverX(z)) - 0.5) break; z += 0.5; } return z; }
+// Every water surface in one mesh: two ribbons that follow the banks and divide at the island, the island's backwaters,
+// and the sea. Distances travel with the vertices (aEdge) so the animated foam follows every bank and shore; on the sea
+// aEdge.y carries 100 more, which the shader reads as surf.
+function waterSurface(T) {
+  const positions = [], edges = [], indices = [], z0 = -PAD - 48, z1 = mouthZ(T);
+  for (const side of [-1, 1]) {
+    for (let row = 0; row <= (z1 - z0) * 8; row++) {
+      const y = row / 8 + z0, x = riverX(y), inner = isleHalf(y), outer = bankHalf(y);
+      const i = positions.length / 3;
+      for (const offset of [inner, outer]) positions.push(x + side * offset, -0.3, y);
+      edges.push(inner > 0 ? 0 : outer, outer - inner, outer - inner, 0);
+      if (row) indices.push(i - 2, i, i - 1, i - 1, i, i + 1);
+    }
+  }
+  // The backwaters: a fan of triangles over each capsule, a little past its rim so the carved bank hides the edge.
+  for (const [ax, ay, bx, by, r] of POOLS) {
+    const c = positions.length / 3, mx = (ax + bx) / 2, my = (ay + by) / 2, n = 28, R = r + Math.hypot(bx - ax, by - ay) / 2 + 0.4;
+    positions.push(mx, -0.31, my); edges.push(r, r); // a hair under the river's ribbons where an inlet meets them
+    for (let k = 0; k <= n; k++) {
+      const a = k / n * Math.PI * 2, px = mx + Math.cos(a) * R, pz = my + Math.sin(a) * R * (0.6 + 0.4 * (r / R));
+      positions.push(px, -0.31, pz); const e = Math.max(0, -poolDist(px, pz)); edges.push(e, e);
+      if (k) indices.push(c, c + k, c + k + 1);
+    }
+  }
+  // The sea: fine near the map, coarse out to the horizon of a portrait view.
+  const xs = [], zs = [], zTop = Math.min(...Array.from({ length: 49 }, (_, k) => T.shoreY(-PAD + k * (W + PAD * 2) / 48))) - 2.5;
+  for (let x = -BACK.x; x < -PAD - 6; x += 6) xs.push(x);
+  for (let x = -PAD - 6; x <= W + PAD + 6; x += 0.5) xs.push(x);
+  for (let x = W + PAD + 12; x <= W + BACK.x; x += 6) xs.push(x);
+  for (let z = zTop; z < H + PAD + 6; z += 0.5) zs.push(z);
+  for (let z = H + PAD + 6; z <= H + BACK.z; z += 4) zs.push(z);
+  const s0 = positions.length / 3;
+  for (const z of zs) for (const x of xs) {
+    positions.push(x, -0.31, z); // a hair under the river's ribbons where the two meet in the estuary
+    const e = Math.max(0, Math.max(-riverDist(x, z), z - T.shoreY(x)));
+    edges.push(e, 100 + e);
+  }
+  const nx = xs.length;
+  for (let j = 1; j < zs.length; j++) for (let i = 1; i < nx; i++) {
+    const a = s0 + (j - 1) * nx + i - 1, b = a + 1, c = a + nx, d = c + 1;
+    indices.push(a, c, b, b, c, d);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('aEdge', new THREE.Float32BufferAttribute(edges, 2));
+  geo.setIndex(indices);
+  return geo;
+}
+// The backdrop past the detailed ground: the mountains climbing on to the north, the wild wood east and west, the shore
+// and the sea floor south. One lattice of BACK.step, vertex coloured, with a hole for the detailed ground; its innermost
+// ring reaches a step under that ground, dropped out of sight, so no seam can open between the two.
+export function backdropGeometry(T) {
+  const s = BACK.step, x0 = -BACK.x, z0 = -BACK.z, nx = Math.round((W + 2 * BACK.x) / s) + 1, nz = Math.round((H + 2 * BACK.z) / s) + 1;
+  const inner = (x, z) => x > -PAD && x < W + PAD && z > -PAD && z < H + PAD;
+  const pos = new Float32Array(nx * nz * 3), col = new Float32Array(nx * nz * 3), c = new THREE.Color();
+  const pine = new THREE.Color('#25502c'), pine2 = new THREE.Color('#1c4227'), rot = new THREE.Color('#4a3d3d'), rot2 = new THREE.Color('#3a3034');
+  const scree = new THREE.Color('#77716a'), crag = new THREE.Color('#5d5a57'), snow = new THREE.Color('#e9edf2'), sand = new THREE.Color('#c9ae78'), deep = new THREE.Color('#2f5a62');
+  for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+    const x = x0 + i * s, z = z0 + j * s, k = (j * nx + i) * 3, n = Math.sin(x * 0.71 + z * 0.37) + Math.sin(x * 0.23 - z * 0.61 + 1.3);
+    let y = groundY(T, x, z);
+    const m = T.mountain(x, z), evil = x > riverX(z);
+    if (m > 0.05) c.copy(m > 9 + n ? snow : n > 0.4 ? crag : scree);
+    else if (T.sea(x, z)) c.copy(deep);
+    else if (T.beach(x, z)) c.copy(sand);
+    else if (riverDist(x, z) < 1.2) c.copy(evil ? rot2 : pine2);
+    else { c.copy(evil ? (n > 0 ? rot : rot2) : (n > 0 ? pine : pine2)); y += 0.55 + 0.25 * n; } // the canopy of the wild wood
+    if (inner(x, z)) y -= 1.2;
+    pos[k] = x; pos[k + 1] = y; pos[k + 2] = z; col[k] = c.r; col[k + 1] = c.g; col[k + 2] = c.b;
+  }
+  const index = [];
+  for (let j = 1; j < nz; j++) for (let i = 1; i < nx; i++) {
+    const a = (j - 1) * nx + i - 1, b = a + 1, cc = a + nx, d = cc + 1;
+    if ([a, b, cc, d].every(v => inner(x0 + (v % nx) * s, z0 + Math.floor(v / nx) * s))) continue; // wholly under the detailed ground
+    index.push(a, cc, b, b, cc, d);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  geo.setIndex(index); geo.computeVertexNormals();
+  return geo;
+}
 const blightAt = (x, y) => smooth(-2.5, 3.5, x - riverX(y));
 const DUSK = new THREE.Color(1, 0.5, 0.25), COOL_SUN = new THREE.Color('#9db4d8'), COOL_HEMI = new THREE.Color('#8da6d1'), FLASH_TINT = new THREE.Color(0.76, 0.86, 1), STORM_WATER = new THREE.Color(0.62, 0.7, 0.8);
 // One static quad for every rain streak or splash, x across and y along; each instance places itself in the shader.
@@ -71,9 +173,10 @@ const MAX_FX = 40; // rings, beams and pillars alive at once
 // where its top really is.
 export function forest(p, map) {
   const { cells, seed } = map, r = rng(seed + 77), tops = new Map();
+  const T = map.terrain, bare = (x, y) => shoreDist(x, y) < 1.2 || (T && (T.beach(x, y) || y < T.ridge(x) + 0.8)); // no tree in the water, on the sand or on the rock
   for (let y = -PAD; y < H + PAD; y++) for (let x = -PAD; x < W + PAD; x++) {
     const a = r(), b = r(), c = r(), d = r(), out = x < 0 || y < 0 || x >= W || y >= H;
-    if (out ? Math.abs(x + 0.5 - riverX(y)) < riverHalf + 1 || a < 0.12 : cells[idx(x, y)] !== TREE) continue;
+    if (out ? bare(x + 0.5, y + 0.5) || a < 0.62 : cells[idx(x, y)] !== TREE) continue;
     drawTree(p, x + 0.5 + (b - 0.5) * 0.45, y + 0.5 + (c - 0.5) * 0.45, d * 6.28, a * 0.999, blightAt(x, y) + (d - 0.5) * 0.4, 0);
     if (!out) {
       const [dx, by, dz] = treePerch(a * .999, blightAt(x, y) + (d - .5) * .4, d * 6.28);
@@ -91,7 +194,7 @@ export class View {
     this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap;
     this.pix = new Pixelizer(this.r);
     this.scene = new THREE.Scene(); this.scene.background = new THREE.Color(BEYOND);
-    this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 140);
+    this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 1, 1100);
     this.sun = new THREE.DirectionalLight('#fff', 3); this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.03;
     this.hemi = new THREE.HemisphereLight('#bcd4ff', '#5a4a38', 1.3);
@@ -117,7 +220,7 @@ export class View {
     this.riverTex = new THREE.DataTexture(new Uint8Array(64 * 4), 64, 1); this.riverTex.magFilter = this.riverTex.minFilter = THREE.NearestFilter;
     this.splashU = { uLook: v2(), uBox: v2(), uRiverX: v2(), uRiverZ: f(new THREE.Vector2(-PAD, H + PAD * 2)), uClock: f(0), uSeedPhase: f(0), uRain: f(0), uSwell: f(0),
       uHalf: f(riverHalf), uPitch: f(Math.sin(PITCH)), uTexel: f(0.07), uRiver: f(this.riverTex), uColGround: f(new THREE.Color('#9fb4d4')), uColWater: f(new THREE.Color('#aadcf8')), uAlpha: f(0) };
-    this.splash = weatherMesh(quadPool(-0.5, WX.CAPS.splash[0], [['aSeed', 4]]), this.splashU, WX.SPLASH_VERT, WX.SPLASH_FRAG);
+    this.splash = weatherMesh(quadPool(-0.5, WX.CAPS.splash[0], [['aSeed', 4]]), this.splashU, WX.SPLASH_VERT.replace('step(d, uHalf - 0.2)', 'step(d, rv.b * 24. - .2) * step(rv.a * 24., d)').replace('step(uHalf + 0.55, d)', 'max(step(rv.b * 24. + .55, d), step(d + .2, rv.a * 24.))'), WX.SPLASH_FRAG);
     this.scene.add(this.rain, this.splash);
     const lit = this.fixed.box.m.material; // shared by every fixed batch that is lit: trees and bridges only
     lit.onBeforeCompile = s => {
@@ -129,16 +232,22 @@ export class View {
 
   load(sim) {
     this.sim = sim; this.bits = []; this.flashes = []; this.heat = []; this.sway = []; this.fx = [];
-    if (this.ground) { this.scene.remove(this.ground, this.water); this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose(); }
+    if (this.ground) { this.scene.remove(this.ground, this.water, this.backdrop); this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose(); this.water?.geometry.dispose(); this.water?.material.dispose(); this.backdrop?.geometry.dispose(); this.backdrop?.material.dispose(); }
     this.weather = new WX.Weather(rng(sim.map.seed + WX.WEATHER_SEED)); this.weather.mix = this.weatherOpts.enabled ? 1 : 0;
-    const T = WX.riverTable(riverX, -PAD, H + PAD * 2); this.riverTex.image.data.set(T.data); this.riverTex.needsUpdate = true; this.splashU.uRiverX.value.set(T.min, T.range);
+    const T = WX.riverTable(riverX, -PAD, H + PAD * 2);
+    for (let i = 0; i < T.n; i++) {
+      const y = -PAD + (i + 0.5) / T.n * (H + PAD * 2);
+      T.data[i * 4 + 2] = Math.min(255, Math.round(bankHalf(y) / 24 * 255)); // half widths in 24ths: the island's channels run wide
+      T.data[i * 4 + 3] = Math.min(255, Math.round(isleHalf(y) / 24 * 255));
+    }
+    this.riverTex.image.data.set(T.data); this.riverTex.needsUpdate = true; this.splashU.uRiverX.value.set(T.min, T.range);
     this.splashU.uSeedPhase.value = this.weather.seedPhase;
     this.makeGround(); this.plant();
   }
 
   // ---------- terrain ----------
   makeGround() {
-    const map = this.sim.map, K = 12, gw = (W + PAD * 2) * K, gh = (H + PAD * 2) * K, r = rng(map.seed + 5);
+    const map = this.sim.map, T=map.terrain, K = 9, gw = (W + PAD * 2) * K, gh = (H + PAD * 2) * K, r = rng(map.seed + 5);
     const cv = document.createElement('canvas'); cv.width = gw; cv.height = gh;
     const g = cv.getContext('2d'), im = g.createImageData(gw, gh), hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
     const grass = ['#4b8038', '#558b3c', '#437534', '#639a44'].map(hex), ash = ['#54423f', '#5e4a44', '#4a3a3a', '#6b5349'].map(hex);
@@ -182,12 +291,12 @@ export class View {
     this.streetTex?.dispose();
     this.streetTex = new THREE.DataTexture(this.pavement.mask, W, H, THREE.RedFormat);
     this.streetTex.needsUpdate = true;
-    for (const court of courts) for (const cell of courtCells(court)) pavement[cell] = 1;
+    for (const court of courts) for (const cell of courtCells(court)) if(!this.pavement.garden.has(cell)) pavement[cell] = 1;
     for (let j = 0; j < gh; j++) {
-      const y = j / K - PAD + 0.5 / K, rowRiverX = riverX(y), cb = Math.min(GH - 1, (j / K) | 0) * GW;
+      const y = j / K - PAD + 0.5 / K, rowRiverX = riverX(y), outerBank = bankHalf(y), innerBank = isleHalf(y), cb = Math.min(GH - 1, (j / K) | 0) * GW;
       for (let i = 0; i < gw; i++) {
         const x = i / K - PAD + 0.5 / K, q = r(), wob = baseNoise(i, j) * 0.18 + (q - 0.5) * 0.16;
-        const evil = smooth(-2.5, 3.5, x - rowRiverX) + (q - 0.5) * 0.3 > 0.5, lane = (coarse[cb + Math.min(GW - 1, (i / K) | 0)] > 2.6 ? 3 : distToLane(x, y)) + wob, shore = Math.abs(x - rowRiverX) - riverHalf + wob * 0.6;
+        const evil = smooth(-2.5, 3.5, x - rowRiverX) + (q - 0.5) * 0.3 > 0.5, lane = (coarse[cb + Math.min(GW - 1, (i / K) | 0)] > 2.6 ? 3 : distToLane(x, y)) + wob, shore = Math.max(Math.abs(x - rowRiverX) - outerBank, innerBank > 0 ? innerBank - Math.abs(x - rowRiverX) : -Infinity) + wob * 0.6;
         // Broad, interlocking habitats sit under the fine pixel grain: lush moss and dry meadow on
         // Good's side, peat and powdery dead soil on Evil's. One seeded sample per texel keeps this stable.
         const broadNoise = broad(i, j), detail = fine(i, j), habitat = broadNoise + detail * 0.32;
@@ -204,6 +313,9 @@ export class View {
         }
         // Packed earth, broken shoulders and interrupted wheel ruts share the same granular treatment.
         // Evil's verges are charred and dark, never the pale gravel used on Good's bank.
+        if (Math.abs(x - rowRiverX) < innerBank) c = mix(pick(gravel, k), pick(moss, k), 0.44 + 0.24 * broadNoise);
+        const yard = standEdge(x, y) + broadNoise * 0.33;
+        if (yard < 0.55) c = mix(c, pick(evil ? clay : dirt, k), 0.85 * (1 - smooth(-0.35, 0.55, yard)));
         let road = 0;
         if (lane < 1.58) {
           const sh = shoulders(i, j), ragged = lane + sh * 0.075 + detail * 0.025;
@@ -241,6 +353,14 @@ export class View {
           c = mix(c, peat[1], smooth(PIT.radius - .85, PIT.radius, pitD)*.24);
           turf = 128;
         }
+        // High rocky range, warm estuary sand, and a garden lawn where the gate opens.
+        const high=T.mountain(x,y);
+        if(high>.2){c=mix(c,high>9+broadNoise?[221,226,228]:[115,109,100],smooth(.1,1.4,high));turf=128;}
+        else if(T.beach(x,y)){c=mix(c,pick(sand,k),smooth(0,2,y-(T.shoreY(x)-T.beachW(x))));turf=180;}
+        const u=(x-courts[0].face)*courts[0].dir,v=Math.abs(y-courts[0].axis);
+        if(u>=0&&u<GARDEN.depth&&v>GARDEN.walk&&v<COURT.half)c=pick(meadow,k);
+        const eu=(x-courts[1].face)*courts[1].dir,ev=Math.abs(y-courts[1].axis);
+        if(eu>=0&&eu<3.2&&ev>1.2&&ev<COURT.half){c=mix(pick(peat,k),pick(ash,k),.5);turf=128;}
         const offset = (j * gw + i) * 4;
         pixels[offset] = c[0]; pixels[offset + 1] = c[1]; pixels[offset + 2] = c[2]; pixels[offset + 3] = turf;
       }
@@ -250,8 +370,8 @@ export class View {
     const geo = new THREE.PlaneGeometry(W + PAD * 2, H + PAD * 2, (W + PAD * 2) * 2, (H + PAD * 2) * 2); geo.rotateX(-Math.PI / 2); geo.translate(W / 2, 0, H / 2);
     const P = geo.attributes.position, shore = new Float32Array(P.count);
     for (let i = 0; i < P.count; i++) {
-      const x = P.getX(i), z = P.getZ(i), d = Math.abs(x - riverX(z)) - riverHalf; shore[i] = d;
-      P.setY(i, -0.9 * (1 - smooth(-0.7, 0.35, d)) + (d > 1.5 && distToLane(x, z) > 3 ? n(x, z) * 0.05 : 0));
+      const x=P.getX(i), z=P.getZ(i), d=shoreDist(x,z); shore[i]=d;
+      P.setY(i,groundY(T,x,z)+(d>1.5&&!T.beach(x,z)&&distToLane(x,z)>3 ? n(x,z)*.035:0));
     }
     geo.computeVertexNormals(); geo.setAttribute('aShore', new THREE.BufferAttribute(shore, 1));
     // Worn ground: the sim's wear grid as a small texture, blended into the terrain in the shader. Grass is trodden
@@ -344,68 +464,101 @@ export class View {
     };
     this.ground = new THREE.Mesh(geo, mat); this.ground.receiveShadow = true;
     this.waterU ||= { sun: { value: new THREE.Color() }, flow: { value: 0 }, rain: { value: 0 }, flash: { value: 0 }, wind: { value: new THREE.Vector2() } };
-    this.water ||= new THREE.Mesh(new THREE.PlaneGeometry(14, H + PAD * 2).rotateX(-Math.PI / 2).translate(W / 2, -0.3, H / 2), new THREE.ShaderMaterial({
-      uniforms: this.waterU, vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-      fragmentShader: WX.WATER_FRAG }));
-    this.scene.add(this.ground, this.water);
+    this.water = new THREE.Mesh(waterSurface(T), new THREE.ShaderMaterial({
+      side: THREE.DoubleSide, uniforms: this.waterU, vertexShader: 'attribute vec2 aEdge; varying vec2 edge; varying vec3 p; void main(){ edge = aEdge; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+      fragmentShader: 'varying vec2 edge;\n' + WX.WATER_FRAG.replace('gl_FragColor =', 'float sea = step(99.,edge.y); c = mix(c,vec3(.018,.17,.25),sea*.55); c = mix(c, vec3(.58,.78,.74), (1. - smoothstep(.12,.54,min(edge.x,edge.y))) * smoothstep(-.5,1.,a)); gl_FragColor =') }));
+    this.backdrop=new THREE.Mesh(backdropGeometry(T),new THREE.MeshLambertMaterial({vertexColors:true})); this.backdrop.receiveShadow=true;
+    this.scene.add(this.ground, this.water,this.backdrop);
   }
   // Trees and bridges only change when lumber is felled.
   plant() {
     const p = this.fpen;
     this.tops = forest(p, this.sim.map); // cell -> where the top of its tree really is, for perching birds
     const r = rng(this.sim.map.seed + 1741), oak = ['#805334', '#8a5d38', '#91643e', '#795037', '#865b39'], wear = ['#67452f', '#9a6b42', '#765035'];
-    for (const [x, y] of BRIDGES) {
-      p.at(x, 0, y);
+    for (const [x, y, span=8] of BRIDGES) {
+      p.at(x, 0, y).span((span+1.2)/8.76,1);
       // Separate boards and flush grain strips keep the walking surface exactly at its old 0.14 height.
-      for (let i = -11; i <= 11; i++) {
+      for (let i = -18; i <= 18; i++) {
         const w = 0.241, edge = 0.018 + r() * 0.008, d = 2.9, dz = 0; // contiguous deck, weathered seams without see-through gaps
         p.box(i * 0.24 - edge / 2, 0.08, dz, w - edge, 0.12, d, oak[(r() * oak.length) | 0]);
         p.box(i * 0.24 + (w - edge) / 2, 0.08, dz, edge, 0.12, d, wear[(r() * wear.length) | 0]);
       }
       for (const s of [-1, 1]) {
-        p.box(0, -0.035, s * 1.08, 5.42, 0.17, 0.2, '#483128'); // longitudinal bearer
-        p.box(0, 0.57, s * 1.42, 5.42, 0.16, 0.16, '#70492f');
-        p.box(0, 0.31, s * 1.42, 5.3, 0.12, 0.13, '#7b5334');
+        p.box(0, -0.035, s * 1.08, 8.76, 0.17, 0.2, '#483128'); // longitudinal bearer
+        p.box(0, 0.57, s * 1.42, 8.76, 0.16, 0.16, '#70492f');
+        p.box(0, 0.31, s * 1.42, 8.6, 0.12, 0.13, '#7b5334');
         p.box(-1.25, -0.15, s * 1.2, 0.18, 0.48, 0.18, '#352a25').box(1.25, -0.15, s * 1.2, 0.18, 0.48, 0.18, '#352a25');
         for (let i = -2; i <= 2; i++) {
-          p.box(i * 1.25, 0.21, s * 1.42, 0.22, 1.08, 0.22, '#53382a');
-          p.box(i * 1.25, 0.77, s * 1.42, 0.27, 0.08, 0.26, '#8a5d38');
-          p.box(i * 1.25, 0.57, s * 1.539, 0.065, 0.065, 0.022, '#3a3030');
+          p.box(i * 2.08, 0.21, s * 1.42, 0.22, 1.08, 0.22, '#53382a');
+          p.box(i * 2.08, 0.77, s * 1.42, 0.27, 0.08, 0.26, '#8a5d38');
+          p.box(i * 2.08, 0.57, s * 1.539, 0.065, 0.065, 0.022, '#3a3030');
         }
         for (const e of [-1, 1]) {
-          p.box(e * 2.5, -0.02, s * 1.42, 0.42, 0.18, 0.26, '#625450');
-          p.box(e * 2.5, 0.075, s * 1.42, 0.3, 0.07, 0.22, '#85756c');
+          p.box(e * 4.16, -0.02, s * 1.42, 0.42, 0.18, 0.26, '#625450');
+          p.box(e * 4.16, 0.075, s * 1.42, 0.3, 0.07, 0.22, '#85756c');
         }
       }
     }
     // The duel isle: a rocky, mossy islet rising from the river bed to the deck height units stand at (0.14), ringed by
     // uneven boulders where it meets open water, and flat grey stepping stones (not planks) out to each bank.
-    const isle = this.sim.map.isle, rock = ['#6f6a62', '#7b766c', '#625e58', '#86807a'], mossy = ['#4e7a37', '#5b8640', '#44702f', '#66904a'];
+    const isle = this.sim.map.island, rock = ['#6f6a62', '#7b766c', '#625e58', '#86807a'], mossy = ['#4e7a37', '#5b8640', '#44702f', '#66904a'];
     for (let i = 0; i < isle.length; i++) if (isle[i]) {
       const x = i % W, y = (i / W) | 0;
       p.at(x + 0.5, 0, y + 0.5);
-      if (isle[i] === 2) { // two stones a stride apart, their tops level with the islet
+      if (this.sim.map.isle[i] === 2) { // two stones a stride apart, their tops level with the islet
         for (const s of [-1, 1]) { const dz = (r() - 0.5) * 0.18, w = 0.36 + r() * 0.08; p.box(s * 0.24, -0.4, dz, w + 0.06, 0.92, w + 0.1, '#4c4843').box(s * 0.24, 0.1, dz, w, 0.08, w + 0.04, rock[(r() * 4) | 0]); }
         continue;
       }
-      p.box(0, -0.39, 0, 1.02, 1.02, 1.02, rock[(r() * 4) | 0]); // the rock body, from the river bed to 0.12
-      p.box((r() - 0.5) * 0.1, 0.13, (r() - 0.5) * 0.1, 0.72 + r() * 0.28, 0.02, 0.72 + r() * 0.28, mossy[(r() * 4) | 0]); // moss, to 0.14
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         const j = idx(x + dx, y + dz); if (isle[j] || this.sim.map.cells[j] !== 1) continue; // only where open water lies beside
         for (let k = 0; k < 2; k++) {
-          const t = (k - 0.5) * 0.5 + (r() - 0.5) * 0.2, h = 0.22 + r() * 0.22, w = 0.24 + r() * 0.2, bx = dx * 0.5 + (dz ? t : 0), bz = dz * 0.5 + (dx ? t : 0);
+          const t = (k - 0.5) * 0.5 + (r() - 0.5) * 0.2, h = 0.28 + r() * 0.57, w = 0.24 + r() * 0.2, bx = dx * 0.5 + (dz ? t : 0), bz = dz * 0.5 + (dx ? t : 0);
           p.box(bx, -0.3 + h / 2, bz, w, 0.6 + h, w * (0.8 + r() * 0.4), rock[(r() * 4) | 0]);
-          if (r() < 0.5) p.box(bx, h, bz, w * 0.7, 0.04, w * 0.6, mossy[(r() * 4) | 0]);
+          if (k === 0 && y !== ISLE.row && r() < 0.48) for (const stem of [-1, 0, 1]) p.box(bx + dx * 0.28 + stem * 0.07, 0.03, bz + dz * 0.28, 0.055, 0.65 + r() * 0.28, 0.055, '#748547', 0, 0, stem * 0.15);
+          if (r() < 0.8) p.box(bx, h, bz, w * 0.7, 0.04, w * 0.6, mossy[(r() * 4) | 0]);
         }
       }
     }
-    dress(p, this.sim.map, this.sim);
+    // The raised dueling ring is on dry island land, with low worn grey stones and open approaches.
+    for(let k=0;k<32;k++){const a=k*Math.PI*2/32;if(Math.abs(Math.sin(a))<.25)continue;p.at(ISLE.x+Math.cos(a)*(ISLE.len-.08),.14,ISLE.y+Math.sin(a)*(ISLE.len-.08),-a);p.box(0,.045,0,.42,.09,.22,k%2?'#9a9991':'#696765');}
+    // A low arc of capped stakes marks the back rank, leaving its entries open.
+    for (const [side, yard] of DUEL_STANDS.entries()) {
+      for (const angle of [-0.86, -0.42, 0, 0.42, 0.86]) {
+        const radius = yard.radius + 0.24;
+        p.at(yard.x + (side ? 1 : -1) * radius * Math.cos(angle), 0, yard.y + radius * Math.sin(angle));
+        p.box(0, 0.23, 0, 0.17, 0.46, 0.17, side ? '#514044' : '#796048');
+        p.box(0, 0.46, 0, 0.20, 0.07, 0.20, side ? '#96665c' : '#a6aa80');
+      }
+    }
+    // Forward watchtower plots out on the roads: a packed-earth pad pegged at its corners, the pegs capped in the
+    // owner's colour, so the post can be seen waiting long before it is bought and raised.
+    for (const [side, plots] of this.sim.layout.plots.entries()) for (const [x, y] of plots.tower ?? []) {
+      p.at(x + 0.5, 0, y + 0.5);
+      p.box(0, 0.012, 0, 1.08, 0.024, 1.08, side ? '#5d5249' : '#7a6a4f');
+      for (const [dx, dz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+        p.box(dx * 0.6, 0.2, dz * 0.6, 0.09, 0.4, 0.09, side ? '#4a3a36' : '#6e5a40');
+        p.box(dx * 0.6, 0.42, dz * 0.6, 0.12, 0.06, 0.12, side ? '#c0392b' : '#3f7fe0');
+      }
+    }
+    // Reserve the packed yards and their entrances from grass, deadfall and rock scatter.
+    const map = this.sim.map;
+    const reserved = new Uint8Array(this.sim.plotMask());
+    for (let i = 0; i < reserved.length; i++) {
+      if (standEdge(i % W + 0.5, Math.floor(i / W) + 0.5) < 0.8 || map.isle[i]) reserved[i] = 1;
+    }
+    dress(p, map, { plotMask: () => reserved });
     for (const m of this.sim.layout.mountains ?? []) drawMountain(p, m.x - 1, m.y - 1, m.height, m.seed, m.x >= MID ? 1 : 0);
     shore(p, this.sim.map);
     // Each forecourt is marked out: banner poles at its mouth and by the gate, low stones along its edges.
     for (const [s, C] of this.sim.layout.court.entries()) {
       if (s === 1) {
         const dice = rng(this.sim.map.seed + 701);
+        for(const side of [-1,1])for(let u=.7;u<3.1;u+=.75){
+          p.at(C.face-C.dir*-u,0,C.axis+side*(1.8+.2*dice()),dice()*6.28);
+          p.box(0,.025,0,.63,.05,.46,'#33292c').put('blob',.04,.13,.02,.23,.17,.22,'#cbb999')
+            .box(-.16,.075,.13,.26,.07,.07,'#d2c5a3',0,.5).box(.13,.075,-.14,.24,.065,.07,'#aa9a82',0,-.4);
+          p.box(.08,.15,.12,.12,.05,.03,'#403437');
+        }
         for (let k = 0; k < 34; k++) {
           const a = (k + .25*dice()) * Math.PI * 2 / 34;
           if (Math.abs(Math.sin(a)) < .37) continue;
@@ -421,7 +574,12 @@ export class View {
         }
         continue;
       }
-      const at = (u, v) => p.at(C.face + C.dir * u, 0, C.axis + v), stone = s ? '#443a41' : '#8f93a0';
+      const at = (u, v) => p.at(C.face + C.dir * u, 0, C.axis + v), stone = '#8f93a0';
+      // Boxwood hedges, flowering beds, a few knee-high stepping stones on either side of the gate walk.
+      for(const side of [-1,1])for(let u=.65;u<2.9;u+=.56){
+        at(u,side*2.1).box(0,.06,0,.54,.12,1.02,'#604a2b').put('blob',0,.21,0,.42,.31,.89,'#35683b');
+        for(const t of [-.26,.20])p.put('blob',.11,.32,t,.14,.13,.14,(Math.floor(u*10)%2)?'#dfba55':'#df718d');
+      }
       for (const v of [-1, 1]) {
         for (const u of [3.6, 6.6, 9.6]) at(u, v * (COURT.half - 0.1)).box(0, 0.16, 0, 0.3, 0.32, 0.3, stone).box(0, 0.36, 0, 0.2, 0.1, 0.2, s ? '#5a4f55' : '#7d818f');
         for (const u of [0.9, COURT.depth - 1.7]) { at(u, v * (u < 2 ? 1.9 : COURT.half - 0.1)).box(0, 0.12, 0, 0.36, 0.24, 0.36, stone).box(0, 1.15, 0, 0.09, 2.1, 0.09, '#3a2c28').box(C.dir * 0.03, 1.72, 0.07, 0.07, 0.8, 0.46, TEAM[s].main).box(C.dir * 0.03, 1.28, 0.07, 0.07, 0.14, 0.3, TEAM[s].trim); }
@@ -447,7 +605,7 @@ export class View {
   // zoom is the view's height in world units. The widest fits the whole battlefield, both towns and the wild belt
   // between them, on any screen: by its width on a portrait or ordinary landscape screen, by its depth on a very wide
   // one. What then shows past the forest border is the plain dark wood of the background, never more geometry.
-  farZoom() { return Math.max((H + FIT) * Math.sin(PITCH), (W + FIT) * this.lh / this.lw); }
+  farZoom() { return Math.max((H + FIT) * Math.sin(PITCH) + 2 * KEEP_TOP * Math.cos(PITCH), (W + FIT) * this.lh / this.lw); }
   setZoom(z) { this.zoom = Math.max(NEAR, Math.min(z, this.farZoom())); this.pan(0, 0); }
   // Move by world units; clamps so the view never leaves the forest border, and centres an axis the view outgrows.
   pan(dx, dy) {
@@ -458,7 +616,7 @@ export class View {
   frame(x, y) {
     const tx = this.zoom / this.lh, sp = Math.sin(PITCH), snap = v => Math.round(v / tx) * tx, lx = snap(x), lz = snap(y * sp) / sp;
     const C = this.cam, hh = this.zoom / 2, hw = hh * this.lw / this.lh; C.left = -hw; C.right = hw; C.top = hh; C.bottom = -hh; C.updateProjectionMatrix();
-    C.position.set(lx, sp * 60, lz + Math.cos(PITCH) * 60); C.lookAt(lx, 0, lz);
+    C.position.set(lx, sp * CAM, lz + Math.cos(PITCH) * CAM); C.lookAt(lx, 0, lz);
     return { lx, lz, hw, hh };
   }
   aim(x, y, snap) { this.goal.x = x; this.goal.y = y; this.pan(0, 0); if (snap) Object.assign(this.look, this.goal); }

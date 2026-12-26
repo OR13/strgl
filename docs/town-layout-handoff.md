@@ -19,6 +19,21 @@ State of the seeded town work and how to bring in the next buildings. Map scale 
 - Check at generation: every open cell reachable from the forecourt with every site built,
   both faces of every site reachable, mine walk 5 to 12 cells.
 
+## Growth order (0.2.14)
+
+- Town lots (`TOWN_LOTS` in `src/sim.js`: every hall and trade except farms, the lodge and towers) are laid out
+  nearest first by street steps from the drill square, with a little per-town dice, so the reserved lots cluster
+  round the forecourt (Good) or fighting pit (Evil) and the outskirts stay countryside.
+- `Sim.build` (the only paid path, used by both the AI and the player's research) calls `claimLot`: the purchased type
+  takes the free lot of its own footprint (2x2 or 3x2) nearest the square along the planned street tree
+  (`streetSteps`), swapping nominal lots with the type that held it. Lots never move, so footprints, doorsteps and
+  street frontage stay as validated at generation. Streets are still only laid tile by tile by worker crews.
+- Watchtower plots are no longer in town: `placeTowers` (`src/map.js`) puts three near posts and three posts toward
+  the bridge approaches beside the three roads, clear of camps and trails, duel stands, the riverside, every mine and
+  rock pocket, on cleared ground with a cleared path to the road. The view pegs each plot. Towers are only ever paid
+  for and raised by workers.
+- Fishing spots use `bankHalf(y)`, so the broad reaches are fished from their real bank.
+
 ## Buildable sites
 
 Both banks have one lodge, musicians’ hall, bakery, orchard and market plot apiece. The range hosts its workshop. The layout uses the dimensions in `BUILDINGS` for placement and doorstep clearance.

@@ -1,6 +1,6 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
 import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES, GOD_POWERS, GOD_POWER_IDS, GOD } from './data.js';
-import { W, H, MID, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, riverHalf, ISLE, courtCells } from './map.js';
+import { W, H, MID, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, bankHalf, ISLE, courtCells } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
 import { Pets } from './pets.js';
@@ -15,7 +15,7 @@ const SPACING = 0.72; // room one soldier needs in a fighting line
 // Ground wears under real footsteps and grows back when left alone. res: wear cells per map cell. gain: wear per cell
 // walked. fade, bare: share and flat amount regrown each second. tread: wear at which a cell counts as path, then road.
 // pave: seconds of road-level traffic, net of quiet spells, after which a cell is laid with cobbles that stay for good.
-export const WEAR = { res: 2, gain: 0.12, fade: 0.004, bare: 0.0004, tread: [0.28, 0.6], pave: 90 };
+export const WEAR = { res: 2, gain: 0.12, fade: 0.0035, bare: 0.0004, tread: [0.28, 0.6], pave: 90 }; // fade: worn tracks linger a while after the traffic stops, then grass over
 // Stone streets are laid by hand, one tile at a time, outward from the civic square toward each finished building's
 // door. secs: labour per tile, hammering; beat: seconds between hammer blows; keep: gatherers that must stay on the
 // gold and wood after the crew is taken; giveUp, rest: a crew that cannot reach its tile goes back to gathering for a
@@ -26,7 +26,9 @@ export const PAVE = { secs: 3, beat: 0.6, keep: 3, giveUp: 25, rest: 12, stone: 
 // stoneWant: stock below which a town with streets waiting sends a quarryman; stonePlenty: stock at which quarrymen go
 // back to gold and wood. gemsLow: a spare hand mines gems while the stock is below this.
 export const MINING = { gold: { work: 1.6, load: 17 }, gems: { work: 3, load: 1.25, least: 1, most: 2 }, stone: { work: 2.4, load: 11, least: 10, most: 14 }, stoneWant: 8, stonePlenty: 30, gemsLow: 6 };
-const STREETLESS = new Set(['keep', 'farm', 'lodge']);
+const STREETLESS = new Set(['keep', 'farm', 'lodge', 'tower']); // towers stand out on the roads, farms and the lodge at the forest edge
+// The town's halls and trades: every one has a lot fronting the streets. Lots of one footprint are interchangeable, and a
+// purchased hall takes the free one nearest the drill square (see claimLot).
 export const TOWN_LOTS = ['barracks', 'range', 'stable', 'tavern', 'fishery', 'pikehall', 'mill', 'bakery', 'orchard', 'temple', 'academy', 'forge', 'armory', 'guild', 'market', 'musichall'];
 // Between drills a soldier has business in town: first their own hall, then the places their trade takes them.
 const HAUNTS = { bard: ['musichall', 'tavern', 'keep'], melee: ['barracks', 'forge', 'armory', 'tavern', 'farm', 'keep'], pike: ['pikehall', 'forge', 'armory', 'tavern', 'farm', 'tower'], ranged: ['range', 'mill', 'tavern', 'farm', 'tower', 'keep'],
@@ -1545,10 +1547,10 @@ export class Sim {
     const s = b.s, side = s ? 1 : -1, R = this.region(), f = this.fieldTo(b, true), c = this.map.cells, wet = (x, y) => this.wild ? this.wild.wet(x, y) : c[idx(x | 0, y | 0)] === WATER;
     let best = null, bv = 1e9;
     for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
-      const i = idx(x, y), cx = x + 0.5, cy = y + 0.5, gap = (cx - riverX(cy)) * side - riverHalf;
+      const i = idx(x, y), cx = x + 0.5, cy = y + 0.5, half = bankHalf(cy), gap = (cx - riverX(cy)) * side - half; // the bank where it stands: the broad reaches lie further out
       if (gap < 0 || gap > 1.4 || !this.open(x, y) || this.map.bridge[i] || this.map.lane[i] < 2.5 || R[i] !== this.mainRegion || f[i] >= 1e9) continue;
       if (![idx(x - 1, y), idx(x + 1, y), idx(x, y - 1), idx(x, y + 1)].some(j => c[j] === WATER)) continue;
-      const hx = riverX(cy) + side * (riverHalf - 0.9), hy = cy; // the float: in the water on the near half, never across it
+      const hx = riverX(cy) + side * (half - 0.9), hy = cy; // the float: in the water on the near half, never across it
       if (!wet(hx, hy) || this.threatAt(s, cx, cy, JOBS.fishery.fear + 1)) continue;
       if (f[i] < bv) { bv = f[i]; best = { x: cx, y: cy, hx, hy, cell: i }; }
     }
