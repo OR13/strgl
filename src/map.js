@@ -77,6 +77,16 @@ function pitApproach(court, streets) {
 export const RIVER = { amp: 3.5, k: 0.1 };
 export const riverX = y => MID + RIVER.amp * Math.sin((y - H / 2) * RIVER.k);
 export const riverHalf = 4.5;
+// The mountain tarn is the river's physical source. Its lobe closes before the
+// north map edge; an irregular inlet and an outlet merge into the same channel.
+export const ALPINE_SOURCE = 1.5;
+export const alpineWaterLevel = y => 2.8*(1-smooth(10,17,y));
+const alpineWidth = y => {
+  if (y <= ALPINE_SOURCE) return 0;
+  const u = (y - 8.6) / (y < 8.6 ? 7.1 : 7.8);
+  const tarn = Math.abs(u) < 1 ? 11.2 * Math.sqrt(1-u*u) * (1+.065*Math.sin(y*.92)+.035*Math.cos(y*1.83)) : 0;
+  return Math.max(tarn, riverHalf * smooth(7.5, 15.5, y));
+};
 // The central island: ISLAND.half wide either side of the stream's middle at its broadest, ISLAND.len rows north and
 // south of the valley's middle, with an open channel of at least ISLAND.channel cells on each side.
 export const ISLAND = { half: 15.6, len: 18.8, channel: 5.5, wob: 0.055 };
@@ -87,6 +97,7 @@ export const isleHalf = y => {
 // The estuary: below the low road the stream widens out over the sand into the sea.
 const ESTUARY = H - 13;
 export const bankHalf = y => {
+  if(y<16.5)return alpineWidth(y);
   const distance=Math.abs(y-H/2),v=distance/(ISLAND.len+7),wide=1-smooth(.51,1,v), flare=2.5*(1-smooth(17,27,distance));
   return riverHalf + isleHalf(y) + (ISLAND.channel-riverHalf)*wide + flare + .37*wide*Math.sin(y*.39) + (y > ESTUARY ? 0.42 * (y - ESTUARY) ** 1.25 : 0);
 };
@@ -105,7 +116,7 @@ const segDist = (x, y, [ax, ay, bx, by]) => {
 };
 export const poolDist = (x, y) => { let d = Infinity; for (const P of POOLS) d = Math.min(d, segDist(x, y, P) - P[4]); return d; };
 // Signed distance to the river's edge: positive on dry ground (the island included), negative in the stream.
-export const riverDist = (x, y) => { const o = Math.abs(x - riverX(y)), ih = isleHalf(y); return Math.max(o - bankHalf(y), ih > 0 ? ih - o : -Infinity); };
+export const riverDist = (x, y) => { if(y<=ALPINE_SOURCE)return Math.hypot(x-riverX(ALPINE_SOURCE),y-ALPINE_SOURCE); const o = Math.abs(x - riverX(y)), ih = isleHalf(y); return Math.max(o - bankHalf(y), ih > 0 ? ih - o : -Infinity); };
 // The same, with the island's backwaters as water too: what the banks, reeds and wet ground follow.
 export const shoreDist = (x, y) => Math.min(riverDist(x, y), poolDist(x, y));
 export const onIsland = (x, y) => Math.abs(x - riverX(y)) < isleHalf(y);
@@ -211,13 +222,14 @@ export function makeTerrain(seed) {
   };
   T.mountain = (x, z) => { // height of the range above the valley floor (0 off the mountains)
     const depth = ridge(x) - z;
-    if (depth <= 0) return T.flank(x,z);
+    if (depth <= 0) { let h=T.flank(x,z); for(const [fx,fz,fr] of T.flats) h*=smooth(fr,fr+1.6,Math.hypot(x-fx,z-fz)); return h; }
     let h = Math.min(14, 1.3 * depth ** 0.9) + (Math.sin(x * 0.37 + z * 0.21 + p[6]) + 0.6 * Math.sin(x * 0.91 - z * 0.67 + p[7])) * Math.min(1, depth / 3) * 1.15
       + 6 * smooth(8, 30, depth) * (0.5 + 0.5 * Math.sin(x * 0.083 + p[8]) * Math.sin(z * 0.097 + p[9])); // far peaks and saddles
 
     h *= smooth(0.3, 5, riverDist(x, z)); // the river's gorge
+    h=Math.max(0,h,T.flank(x,z));
     for (const [fx, fz, fr] of T.flats) h *= smooth(fr, fr + 1.6, Math.hypot(x - fx, z - fz));
-    return Math.max(0, h,T.flank(x,z));
+    return h;
   };
   T.sea = (x, z) => z > shoreY(x);
   T.beach = (x, z) => z > shoreY(x) - beachW(x);
@@ -668,21 +680,31 @@ function allocateResources(seed, layout, cells, lane, terrain) {
   for (const side of [0, 1]) {
     const random = rng(seed * 107 + 237);
     const T = (x, y) => idx(side ? W - 1 - x : x, y); // mirrored east to west: both towns' mines are in the north
-    const [gx0, gy] = layout.mine[side], gx = side ? W - 2 - gx0 : gx0, chosen = [], blocked=new Set(), tracks=new Set();
+    const chosen = [], blocked=new Set(), tracks=new Set();
+    // Reserve the town's building lots; the rear mining tracks cannot tunnel
+    // through a future building, or cross the other mine mouths.
+    for(const [type,plots] of Object.entries(layout.plots[side])) for(const [x,y] of plots) {
+      const b=BUILDINGS[type]; if(!b)continue;
+      for(let dy=0;dy<b.h;dy++)for(let dx=0;dx<b.w;dx++)blocked.add(idx(x+dx,y+dy));
+    }
+    const sites={mine:[REAR+16,TY-2],gemMine:[5,TY-4],stoneMine:[REAR-3,TY-4]};
+    const rr = rng(seed * 929 + 27);
+    for(const k of Object.keys(sites)){sites[k][0]+=(rr()-.5)*5;sites[k][1]+=(rr()-.5)*3;}
     for (const kind of ['mine','gemMine', 'stoneMine']) {
       let best = null;
       for (let pass = 0; pass < 3 && !best; pass++) {
         let bs = Infinity;
-        for (let y = 4; y <= TY - 3; y++) for (let x = TOWN.edge + 4; x <= MID - 20; x++) {
+        for (let y = TY-10; y <= TY - 2; y++) for (let x = 3; x <= REAR+26; x++) {
+          if(kind==='gemMine' ? (x>10 || terrain.flank(side?W-x-1:x+1,y+1)<.6) : (x<11 || (kind==='mine'?x<REAR+6:x>REAR+4)))continue;
           const foot = [T(x, y), T(x + 1, y), T(x, y + 1), T(x + 1, y + 1)], front = [T(x, y + 2), T(x + 1, y + 2)], back = [T(x, y - 1), T(x + 1, y - 1)];
           if (foot.some(i => cells[i] === WATER || lane[i] < 2.2 || blocked.has(i)||tracks.has(i)) || front.some(i => cells[i] === WATER||blocked.has(i)) || back.some(i=>blocked.has(i)||tracks.has(i)||cells[i]===WATER||lane[i]<2.4)) continue;
           if (pass < 2 && back.some(i => cells[i] !== ROCK)) continue; // set into the rock face
-          if (pass < 1 && Math.min(lane[front[0]], lane[front[1]]) > 3.4) continue; // its mouth opens onto the high road
+          if (pass < 1 && Math.min(lane[front[0]], lane[front[1]]) > 65) continue;
           if (pass === 2 && y + 0.5 < terrain.ridge(x + 1) - 1.5) continue; // never deep in the range
-          if (Math.hypot(x - gx, y - gy) < 5.5 || chosen.some(([cx, cy]) => Math.hypot(x - cx, y - cy) < 5.5)) continue;
+          if (chosen.some(([cx, cy]) => Math.hypot(x - cx, y - cy) < 7.5)) continue;
           if (CAMPS.some(c => Math.hypot(c.x - (side ? W - 1 - x : x) - 1, c.y - y - 1) < 7)) continue;
           const rock = foot.filter(i => cells[i] === ROCK).length;
-          const v = Math.abs(x + 1 - mouth[0]) + Math.abs(y + 1 - mouth[1]) + rock * 1.5 + random() * 2;
+          const v = Math.abs(x + 1 - sites[kind][0]) + Math.abs(y + 1 - sites[kind][1]) + rock * .7 + random() * 3;
           if (v < bs) { bs = v; best = [x, y]; }
         }
       }
@@ -694,6 +716,7 @@ function allocateResources(seed, layout, cells, lane, terrain) {
       for (let dx = 0; dx <= 1; dx++) { const i = T(x + dx, y - 1); cells[i] = ROCK; blocked.add(i); for(let dy=0;dy<2;dy++)blocked.add(T(x+dx,y+dy)); tracks.add(T(x+dx,y+2)); } // the rock face over the mouth
       if (!carve(cells, [T(x, y + 2), T(x + 1, y + 2)], i => lane[i] < 1.6,blocked,tracks)) throw new Error('No track to ' + kind + ', seed ' + seed);
       terrain.flats.push([at[0] + 1, at[1] + 1, 1.25]);
+      for(const i of tracks)if(terrain.mountain(i%W+.5,Math.floor(i/W)+.5)>.25)terrain.flats.push([i%W+.5,Math.floor(i/W)+.5,.76]);
     }
   }
   // Crags to draw on the range inside the map: one on a jittered three-cell lattice wherever the rock runs deep

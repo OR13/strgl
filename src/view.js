@@ -4,7 +4,7 @@ import { Pixelizer } from './post.js';
 import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawMountain, drawTree, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
 import { drawMountainGoats } from './mountain-goats.js';
-import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
+import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
 import { GOOD, EVIL, RULES } from './data.js';
 import { dress } from './dress.js';
 import { shore } from './shore.js';
@@ -83,7 +83,8 @@ export function impactWeight(look, zoom, aspect, x, z) {
 export function groundY(T, x, z) {
   const d = shoreDist(x, z), carve = -0.9 * (1 - smooth(-0.7, 0.35, d)), sea = -T.seaDepth(x, z);
   const arena = 0.14 * smooth(0, 0.5, ISLE.len + 0.25 - Math.hypot(x - ISLE.x, z - ISLE.y));
-  return Math.min(carve, sea) + T.mountain(x, z) + arena;
+  const tarnLift = alpineWaterLevel(z)*(1-smooth(0,3,d));
+  return Math.min(carve, sea) + T.mountain(x, z) + arena + tarnLift;
 }
 // Where the river reaches the open sea, down its middle.
 function mouthZ(T) { let z = H - 12; for (let k = 0; k < 40 && z < H + 20; k++) { if (z > T.shoreY(riverX(z)) - 0.5) break; z += 0.5; } return z; }
@@ -91,12 +92,12 @@ function mouthZ(T) { let z = H - 12; for (let k = 0; k < 40 && z < H + 20; k++) 
 // and the sea. Distances travel with the vertices (aEdge) so the animated foam follows every bank and shore; on the sea
 // aEdge.y carries 100 more, which the shader reads as surf.
 function waterSurface(T) {
-  const positions = [], edges = [], indices = [], z0 = -PAD - 48, z1 = mouthZ(T);
+  const positions = [], edges = [], indices = [], z0 = ALPINE_SOURCE, z1 = mouthZ(T);
   for (const side of [-1, 1]) {
     for (let row = 0; row <= (z1 - z0) * 8; row++) {
       const y = row / 8 + z0, x = riverX(y), inner = isleHalf(y), outer = bankHalf(y);
       const i = positions.length / 3;
-      for (const offset of [inner, outer]) positions.push(x + side * offset, -0.3, y);
+      for (const offset of [inner, outer]) positions.push(x + side * offset, -0.3 + alpineWaterLevel(y), y);
       edges.push(inner > 0 ? 0 : outer, outer - inner, outer - inner, 0);
       if (row) indices.push(i - 2, i, i - 1, i - 1, i, i + 1);
     }
@@ -205,8 +206,16 @@ export function forest(p, map) {
   const T = map.terrain, bare = (x, y) => shoreDist(x, y) < 1.2 || (T && (T.beach(x, y) || y < T.ridge(x) + 0.8)); // no tree in the water, on the sand or on the rock
   for (let y = -PAD; y < H + PAD; y++) for (let x = -PAD; x < W + PAD; x++) {
     const a = r(), b = r(), c = r(), d = r(), out = x < 0 || y < 0 || x >= W || y >= H;
-    if (out ? bare(x + 0.5, y + 0.5) || a < 0.62 : cells[idx(x, y)] !== TREE) continue;
-    const island=!!map.island?.[idx(x,y)],mixed=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
+    const cx=x+.5+(b-.5)*.45, cz=y+.5+(c-.5)*.45;
+    const elevation=groundY(T,cx,cz), hillside=T.mountain(cx,cz);
+    const alpine= (out || (cells[idx(x,y)]===3)) && hillside>.65 && hillside<5.2 &&
+      shoreDist(cx,cz)>1.2 && !T.beach(cx,cz) &&
+      !T.flats.some(([fx,fz,fr])=>Math.hypot(cx-fx,cz-fz)<fr+1.3) &&
+      a < .24*(.4+.6*Math.sin(cx*.49+cz*.44+seed)**2) &&
+      Math.max(Math.abs(groundY(T,cx+.45,cz)-groundY(T,cx-.45,cz)),Math.abs(groundY(T,cx,cz+.45)-groundY(T,cx,cz-.45)))<1.7;
+    if(!alpine && (out ? bare(x+.5,y+.5)||a<.62||hillside>.65 : cells[idx(x,y)]!==TREE)) continue;
+    if(alpine){drawTree(p,cx,cz,d*6.28,a*.999,blightAt(x,y)+(d-.5)*.4,elevation);continue;}
+    const island=!out&&!!map.island?.[idx(x,y)],mixed=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
     drawTree(p, x + 0.5 + (b - 0.5) * 0.45, y + 0.5 + (c - 0.5) * 0.45, d * 6.28, a * 0.999, mixed + (d - 0.5) * 0.4, 0);
     if (!out) {
       const [dx, by, dz] = treePerch(a * .999, mixed + (d - .5) * .4, d * 6.28);
@@ -328,7 +337,7 @@ export class View {
       const y = j / K - PAD + 0.5 / K, rowRiverX = riverX(y), outerBank = bankHalf(y), innerBank = isleHalf(y), cb = Math.min(GH - 1, (j / K) | 0) * GW;
       for (let i = 0; i < gw; i++) {
         const x = i / K - PAD + 0.5 / K, q = r(), wob = baseNoise(i, j) * 0.18 + (q - 0.5) * 0.16;
-        const evil = smooth(-2.5, 3.5, x - rowRiverX) + (q - 0.5) * 0.3 > 0.5, lane = (coarse[cb + Math.min(GW - 1, (i / K) | 0)] > 2.6 ? 3 : distToLane(x, y)) + wob, shore = Math.max(Math.abs(x - rowRiverX) - outerBank, innerBank > 0 ? innerBank - Math.abs(x - rowRiverX) : -Infinity) + wob * 0.6;
+        const evil = smooth(-2.5, 3.5, x - rowRiverX) + (q - 0.5) * 0.3 > 0.5, lane = (coarse[cb + Math.min(GW - 1, (i / K) | 0)] > 2.6 ? 3 : distToLane(x, y)) + wob, shore = (y<=ALPINE_SOURCE?riverDist(x,y):Math.max(Math.abs(x - rowRiverX) - outerBank, innerBank > 0 ? innerBank - Math.abs(x - rowRiverX) : -Infinity)) + wob * 0.6;
         // Broad, interlocking habitats sit under the fine pixel grain: lush moss and dry meadow on
         // Good's side, peat and powdery dead soil on Evil's. One seeded sample per texel keeps this stable.
         const broadNoise = broad(i, j), detail = fine(i, j), habitat = broadNoise + detail * 0.32;
