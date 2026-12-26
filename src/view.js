@@ -140,7 +140,7 @@ export class View {
       return blended;
     };
     const pick = (set, k) => set[Math.min(k, set.length - 1)];
-    const flag = [['#8f93a0', '#7d818f', '#6a6e7c'], ['#5a4f55', '#4d4349', '#443a41']].map(l => l.map(hex)), courts = this.sim.layout.court;
+    const flag = [['#aaa193', '#948a7c', '#71695f'], ['#77716c', '#655e59', '#4b4542']].map(l => l.map(hex)), courts = this.sim.layout.court;
     const pixels = im.data, GW = W + PAD * 2, GH = H + PAD * 2;
     // Road distance is exact only near a road: one sample per tile first, and a tile more than 2.6 cells off every road
     // keeps that sample (it moves at most 0.71 within the tile and the wobble at most 0.47, while the widest road blending radius is 1.34).
