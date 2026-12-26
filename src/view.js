@@ -507,13 +507,28 @@ export function mineApronWeights(x,z,faces,seed,broad=0,detail=0,out=new Float32
   let a=0,shoulder=0;
   for(const f of faces){
     const dz=z-f.z,dx=x-f.x;if(dz<.7||dz>4.1||Math.abs(dx)>2.25)continue;
-    const width=.73+.19*Math.max(0,dz-1),flank=dx-(.13*Math.sin(dz*1.12+seed*.07)+f.sign*.11);
+    const width=.64+.14*Math.max(0,dz-1),flank=dx-(.13*Math.sin(dz*1.12+seed*.07)+f.sign*.11);
     const rag=detail*.10+broad*.21+.10*Math.sin(x*4.8+z*1.6+seed*.13);
-    const taper=smooth(.65,1.0,dz)*(1-smooth(2.15,3.9,dz+.38*broad));
+    const taper=smooth(.65,1.0,dz)*(1-smooth(1.85,3.18,dz+.25*broad));
     const fan=(1-smooth(width*.38,width*1.30,Math.abs(flank)+rag))*taper;
     a=Math.max(a,fan);shoulder=Math.max(shoulder,(1-smooth(width*.74,width*1.62,Math.abs(flank)+rag))*taper);
   }
   out[0]=a;out[1]=shoulder;return out;
+}
+
+// A continuous distance to the *actual* apron boundary. Rectangular logical
+// reservations remain intact, but the last texel inside any outer edge tends to
+// zero and cannot abruptly stamp a dirt rectangle into the adjoining meadow.
+export function mineApronEdge(x,z,apron,shaft){
+  const ix=x|0,iz=z|0;
+  if(!apron.has(idx(ix,iz)))return 0;
+  let d=1.5;
+  for(let dz=-2;dz<=2;dz++)for(let dx=-2;dx<=2;dx++){
+    const px=ix+dx,pz=iz+dz,j=idx(px,pz);if(apron.has(j)||shaft.has(j))continue;
+    const a=Math.max(px-x,0,x-px-1),b=Math.max(pz-z,0,z-pz-1);
+    d=Math.min(d,Math.hypot(a,b));
+  }
+  return smooth(0,.9,d);
 }
 
 // Only genuine existing mountain rock may carry the surrounding mine buttress.
@@ -922,15 +937,19 @@ export class View {
     }
     const baseNoise = field(1, 0, 1, 0), broad = field(.42, 7.1, .42, -3.7),
       fine = field(1.55, -2.3, 1.55, 8.2), tufts = field(2.1, 0, 2.3, 0), shoulders = field(2.8, 4, 2.8, -3);
-    const blended = [0, 0, 0], mix = (a, b, t) => {
-      for (let k = 0; k < 3; k++) blended[k] = Math.round(lerp(a[k], b[k], t));
-      return blended;
-    };
+    const blended = [0, 0, 0], secondary=[0,0,0], blendInto=(out,a,b,t)=>{
+      for(let k=0;k<3;k++)out[k]=Math.round(lerp(a[k],b[k],t));
+      return out;
+    },mix=(a,b,t)=>blendInto(blended,a,b,t),mixSecondary=(a,b,t)=>blendInto(secondary,a,b,t);
+    // An intermediate target colour must never alias the live pixel's blend buffer;
+    // otherwise even a zero-alpha paint pass silently replaces the original pixel.
+
     const pick = (set, k) => set[Math.min(k, set.length - 1)];
     const flag = [['#aaa193', '#948a7c', '#71695f'], ['#77716c', '#655e59', '#4b4542']].map(l => l.map(hex)), courts = this.sim.layout.court;
     const yards=[keepYardCells(this.sim,0),keepYardCells(this.sim,1)]; const portTrack=new Set((map.layout.harbor||[]).flatMap(h=>h.track));
     const mineApron=new Set((map.layout.mineAprons||[]).flat()),forestryTrack=new Set((map.layout.forestryTracks||[]).flat());
-    const faces=mineFaces(map),apronSample=new Float32Array(2);
+    const faces=mineFaces(map),apronSample=new Float32Array(2),shaft=new Set();
+    for(const f of faces)for(let dz=-1;dz<=0;dz++)for(let dx=-1;dx<=0;dx++)shaft.add(idx(f.x+dx,f.z+dz));
     const mineWest=Math.max(...faces.filter(m=>m.s===0).map(m=>m.x+5.4)),mineEast=Math.min(...faces.filter(m=>m.s===1).map(m=>m.x-5.4));
     const pixels = im.data, GW = W + PAD * 2, GH = H + PAD * 2;
     const coastByColumn=Float32Array.from({length:gw},(_,i)=>T.shoreY(i/K-PAD+.5/K));
@@ -1148,10 +1167,11 @@ export class View {
           const j0=(Math.min(GH-1,(j/K)|0))*GW+Math.min(GW-1,(i/K)|0);
           if(talusDist[j0]<7){
             const d=foot(i,j),pocket=.45*broadNoise+.14*detail+.66*Math.sin(x*.31+y*.43+map.seed*.11);
-            const halo=terrainTransition(d,.48,5.7,1.05*pocket)*(1-smooth(.38,2.1,high));
+            const halo=terrainTransition(d,evil?.48:.20,evil?5.7:2.25,(evil?1.05:.42)*pocket)*(1-smooth(.38,2.1,high));
             if(halo>.01){const bed=pick(evil?talusAsh:talusMoss,k),verdure=pick(evil?peat:meadow,k),shelter=smooth(-.25,.65,pocket)*(1-smooth(.35,1.3,grade(i,j)));
-              const shoulder=mix(bed,verdure,.22+shelter*.42);c=mix(c,shoulder,halo*.82);
-              if(q>.89&&halo>.25&&pocket<.38)c=mix(c,bed,(q-.89)*3*halo);
+              const shoulder=mixSecondary(bed,verdure,evil?.22+shelter*.42:.63+shelter*.26);
+              c=mix(c,shoulder,halo*(evil?.82:.47));
+              if(q>(evil?.89:.96)&&halo>.30&&pocket<.38&&(evil||d<1.45))c=mix(c,bed,(evil?(q-.89)*3:(q-.96)*3.5)*halo);
             }
           }
         }
@@ -1215,11 +1235,12 @@ export class View {
           if(mineApron.has(cell)){
             // The excavated face sheds a tapered fan of mixed gravel and soil.
             // It is strongest against the real south-facing mouth, never a circular dirt decal.
-            const [a,shoulder]=mineApronWeights(x,y,faces,map.seed,broadNoise,detail,apronSample);
-            const loose=pick(evil?talusAsh:talusMoss,k),earth=mix(pick(evil?clay:dirt,k),loose,.38+.20*smooth(-.35,.7,habitat));
-            c=mix(c,loose,shoulder*.43);c=mix(c,earth,a*.75);
-            if(q>.83&&shoulder>.20)c=mix(c,loose,.32*shoulder);
-            if(a>.47)turf=200;
+            const [raw,rawShoulder]=mineApronWeights(x,y,faces,map.seed,broadNoise,detail,apronSample);
+            const fade=mineApronEdge(x,y,mineApron,shaft),a=raw*fade,shoulder=rawShoulder*fade;
+            if(a>.001||shoulder>.001){const loose=pick(evil?talusAsh:talusMoss,k),earth=mixSecondary(pick(evil?clay:dirt,k),loose,.46+.22*smooth(-.35,.7,habitat));
+            c=mix(c,loose,shoulder*.25);c=mix(c,earth,a*.58);
+            if(q>.91&&shoulder>.25)c=mix(c,loose,.16*shoulder);}
+            // Keep the underlying wear classification: actual traffic will wear a dirt walk, not a painted pad.
           }else if(forestryTrack.has(cell)&&!yards[evil?1:0].has(cell)){
             const cx=x|0,cy=y|0;let dist=4;
             for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){
