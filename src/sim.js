@@ -605,7 +605,7 @@ export class Sim {
     }
     for (const S of this.sides) for (const m of [S.mine, S.gemMine, S.stoneMine]) mark(m.x, m.y, m.w, m.h, 2);
     for (const C of this.layout.court) for (const c of courtCells(C)) mark(c % W, (c / W) | 0, 1, 1, 1);
-    for (const c of this.layout.streets) ban[c] = 1;
+    for (const c of [...this.layout.streets,...(this.layout.evilGraph?.floorCells||[])]) ban[c] = 1;
     for (let c = 0; c < W * H; c++) if (this.square[c] || this.streetParent[c] >= 0) ban[c] = 1;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const c = idx(x, y);
@@ -644,7 +644,8 @@ export class Sim {
       }
       if (near > 1e8) continue;
       const jit = ((Math.imul(seed ^ 0x9e3779b9, 31) ^ Math.imul(c + 1, 0x85ebca6b) ^ (s * 0x27d4eb2f)) >>> 0) / 4294967296;
-      cands.push({ x, y, c, v: near + (way(d) ? -1 : 0) + jit * 1.5 });
+      const pit=s===EVIL&&this.layout.evilGraph?Math.min(...this.layout.evilGraph.pits.map(p=>Math.abs(Math.hypot(x+.5-p.x,y+.5-p.y)-p.r-1.4))):0;
+      cands.push({ x, y, c, v: near + (way(d) ? -1 : 0) + jit * 1.5 + pit*.65 });
     }
     cands.sort((a, b) => a.v - b.v || a.c - b.c);
     const before = this.homeReach(s);
@@ -1181,7 +1182,7 @@ export class Sim {
     const st = DUEL_STANDS[s], dir = Math.sign(ISLE.x - st.x), list = [];
     for (let r = 0; r < WATCH.ranks; r++) for (let f = 0; f <= 2 * WATCH.files; f++) { // front rank first, each rank from its middle file outward
       const o = f & 1 ? (f + 1) / 2 : -f / 2, x = st.x + dir * (WATCH.front - r * WATCH.gap), y = st.y + o * WATCH.gap;
-      if (Math.hypot(x - st.x, y - st.y) > st.radius + WATCH.spill || !this.map.island[idx(x|0,y|0)] || this.map.isle[idx(x|0,y|0)] || !this.open(x | 0, y | 0) || this.regionAt(x, y) !== this.mainRegion) continue;
+      if (Math.hypot(x - st.x, y - st.y) > st.radius + WATCH.spill || !this.map.island[idx(x|0,y|0)] || this.map.lane[idx(x|0,y|0)]<1.6 || this.map.isle[idx(x|0,y|0)] || !this.open(x | 0, y | 0) || this.regionAt(x, y) !== this.mainRegion) continue;
       list.push({ x, y, r: 0, rank: r, key: x.toFixed(2) + ',' + y.toFixed(2) });
     }
     C[s] = { v: this.version, list };

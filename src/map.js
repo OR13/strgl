@@ -122,16 +122,16 @@ export const shoreDist = (x, y) => Math.min(riverDist(x, y), poolDist(x, y));
 export const onIsland = (x, y) => Math.abs(x - riverX(y)) < isleHalf(y);
 
 // ---------- the duel arena ----------
-// A round, raised stone floor on the island's south half, well off the middle road. Only heroes go there, to fight one
+// A round, raised stone floor at the middle crossing. During a duel, only heroes fight there, one
 // another alone (see Sim.duel). ISLE.len is its radius; its cells are map.isle === 1.
-export const ISLE = { y: H / 2 + 3.6, len: 4.45, half: 4.45 };
+export const ISLE = { y: H / 2, len: 4.45, half: 4.45 };
 ISLE.x = riverX(ISLE.y); ISLE.row = Math.floor(ISLE.y);
 export const inArena = (x, y) => Math.hypot(x - ISLE.x, y - ISLE.y) < ISLE.len;
 // The spectator banks: a grassy terrace for each army either side of the arena, on the island, far enough apart that
 // the two crowds never come to blows across the floor.
 const standOffset = 8.5;
-export const DUEL_STANDS = [-1, 1].map(side => ({ x: ISLE.x + side * standOffset, y: ISLE.y, radius: 3 }));
-export const standEdge = (x, y) => Math.hypot(Math.abs(x - ISLE.x) - standOffset, y - ISLE.y) - DUEL_STANDS[0].radius;
+export const DUEL_STANDS = [-1, 1].map(side => ({ x: ISLE.x + side * standOffset, y: ISLE.y + side * 4.2, radius: 3 }));
+export const standEdge = (x,y) => Math.min(Math.hypot(x-DUEL_STANDS[0].x,y-DUEL_STANDS[0].y),Math.hypot(x-DUEL_STANDS[1].x,y-DUEL_STANDS[1].y))-DUEL_STANDS[0].radius;
 
 // ---------- the roads ----------
 const west = x => REAR + x, east = x => W - west(x);
@@ -145,7 +145,7 @@ const crossW = riverX(YT) - bankHalf(YT) - 3, crossE = riverX(YT) + bankHalf(YT)
 const top = [mouth, [west(27), TY + 5.5], [west(33), TY + 5.9], [west(40), TY + 0.4], [west(48), 21], [crossW, YT], [crossE, YT], [east(48), 21.4], [east(40), TY + 0.9], [east(33), TY + 6.08], [east(27), TY + 6.5], eastMouth];
 const midY=H/2, islandLip=isleHalf(midY)-1.25;
 const middle = [mouth,[west(29),midY],[west(41),midY-1.2],[west(49),midY],
- [MID-islandLip,midY],[MID-10,midY-5.0],[MID,midY-6.3],[MID+10,midY-5.0],[MID+islandLip,midY],
+ [MID-islandLip,midY],[MID,midY],[MID+islandLip,midY],
  [east(49),midY],[east(41),midY+1.2],[east(29),midY],eastMouth];
 export const LANES = [top, middle, spin(top).reverse()];
 // The bridges, west to east, north to south: [x, y, span, lane]. span: the open water the deck must cross.

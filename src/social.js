@@ -128,7 +128,18 @@ export class Social {
         .sort((a,b)=>a.id-b.id)[0];
       if(pig&&(!b||this.rand()<.35))b=pig;
     }
-    if (b) this.start(duel ? 'duel' : 'talk', a, b);
+    if (b) {
+      const pair=this.start(duel ? 'duel' : 'talk',a,b);
+      // The ritual is held in the nearest walkable tribal pit where possible.
+      // Livestock stay within their actual farm; nearby pigs are challenged where they root.
+      if(pair&&duel&&!isPig(b)&&g.layout.evilGraph){
+        const pit=g.layout.evilGraph.pits.filter(p=>g.open(p.x|0,p.y|0)&&g.regionAt(p.x,p.y)===c)
+          .sort((p,q)=>Math.hypot(a.x-p.x,a.y-p.y)+Math.hypot(b.x-p.x,b.y-p.y)-Math.hypot(a.x-q.x,a.y-q.y)-Math.hypot(b.x-q.x,b.y-q.y))[0];
+        if(pit&&Math.max(Math.hypot(a.x-pit.x,a.y-pit.y),Math.hypot(b.x-pit.x,b.y-pit.y))<9){
+          pair.pit=pit;pair.until=t+16;
+        }
+      }
+    }
   }
   start(kind, a, b) {
     if(a.s!==b.s||a.kind==='chicken'||b.kind==='chicken')return null;
@@ -169,6 +180,12 @@ export class Social {
         p.phase = 'talk'; p.until = g.time + K.talkTime; p.sayAt = g.time; p.speaker = o;
       }
       face(); return true;
+    }
+    if(p.pit&&p.phase==='meet'){
+      // Both step onto opposing points on the earthen floor before either delivers a blow.
+      const spot={x:p.pit.x+(u===p.a?-.45:.45),y:p.pit.y,r:0};
+      if(Math.hypot(u.x-spot.x,u.y-spot.y)>.3){g.approach(u,spot,dt);return true;}
+      if(Math.hypot(o.x-p.pit.x,o.y-p.pit.y)>1.1){face();return true;}
     }
     if (g.dist(u, o) > Math.min(g.range(u), isPig(o) ? .45 : K.reach)) { g.approach(u, o, dt); return true; }
     if (p.phase === 'meet') { p.phase = 'fight'; p.until = g.time + K.duelTime; }
