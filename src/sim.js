@@ -2352,7 +2352,7 @@ export class Sim {
       if(mine){
         const rear=this.rearGate(S);
         if(Math.hypot(u.x-rear.x,u.y-rear.y)>.35)return this.approach(u,rear,dt);
-        this.emit('mineDelivery',{s:u.s,kind:u.carryKind,x:rear.x,y:rear.y});
+        this.emit('mineDelivery',{s:u.s,kind:u.carryKind,x:u.x,y:u.y,amount:u.carry*S.rate});
       }else if(this.dist(u,S.keep)>.35)return this.approach(u,S.keep,dt);
       S[u.carryKind]+=u.carry*S.rate;u.carry=0;return;
     }
@@ -2395,7 +2395,7 @@ export class Sim {
       const rear=this.rearGate(S);
       if(gap(rear.x,rear.y)>WORKER_COVER){
         if(Math.hypot(u.x-rear.x,u.y-rear.y)>.35){this.approach(u,rear,dt);return true;}
-        S[u.carryKind]+=u.carry*S.rate;u.carry=0;u.timer=0;return true;
+        this.emit('mineDelivery',{s:u.s,kind:u.carryKind,x:u.x,y:u.y,amount:u.carry*S.rate});S[u.carryKind]+=u.carry*S.rate;u.carry=0;u.timer=0;return true;
       }
       // The rear entrance is threatened. Shelter without pretending a carried load was delivered.
       if(this.dist(u,R)>.35)this.approach(u,R,dt);u.timer=0;return true;

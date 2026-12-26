@@ -674,8 +674,9 @@ const tests = {
       assert.equal(w.carryKind,kind);assert.ok(w.carry>=lo&&w.carry<=hi,kind+' load '+w.carry);
       for(const M of ['mine','gemMine','stoneMine'])if(M!==site)assert.ok(g.dist(w,S[M])>1,'worked at its own site only');
       const load=w.carry;
-      for(t=0;t<120*20&&w.carry;t++){g.step();g.events.length=0;if(w.carry)assert.deepEqual(mineResources.map(k=>S[k]),r0,'carried, not yet credited');}
-      assert.equal(w.carry,0);assert.ok(g.dist(w,S.keep)<=.36,'credited at the keep');
+      let delivery=null;
+      for(t=0;t<120*20&&w.carry;t++){g.step();delivery ||= g.events.find(e=>e.type==='mineDelivery'&&e.s===0&&e.kind===kind);g.events.length=0;if(w.carry)assert.deepEqual(mineResources.map(k=>S[k]),r0,'carried, not yet credited');}
+      assert.equal(w.carry,0);assert.ok(delivery&&Math.hypot(delivery.x-g.rearGate(S).x,delivery.y-g.rearGate(S).y)<=.35,'credited at the rear gate');
       mineResources.forEach((k,i)=>assert.ok(Math.abs(S[k]-r0[i]-(k===kind?load*S.rate:0))<1e-9,kind+' delivery changed '+k));
       // A miner cut down on the way home: the load is lost, nothing credited.
       for(t=0;t<120*20&&!w.carry;t++){g.step();g.events.length=0;}
@@ -728,10 +729,10 @@ const tests = {
     const g=new Sim({seed:6});let hauls=[0,0],gemHauls=0;
     for(let t=0;t<420*20&&g.winner<0;t++){
       const pre=g.sides.map(S=>({stone:S.stone,laid:S.laid,carriers:g.units.filter(u=>u.s===S.s&&u.type==='worker'&&u.carry>0&&u.carryKind==='stone'),gems:g.units.filter(u=>u.s===S.s&&u.type==='worker'&&u.carry>0&&u.carryKind==='gems')}));
-      g.step();g.events.length=0;
+      g.step();const deliveries=g.events.filter(e=>e.type==='mineDelivery');g.events.length=0;
       for(const S of g.sides){
         const p=pre[S.s],dropped=p.carriers.filter(u=>!u.carry&&u.hp>0),expect=p.stone-(S.laid-p.laid)*PAVE.stone;
-        if(S.stone>expect+1e-9){assert.ok(dropped.some(u=>g.dist(u,S.keep)<=.36),'stone credited without a delivery at the keep');assert.ok(S.stone-expect<=MINING.stone.most*S.rate*dropped.length+1e-9,'more stone than was carried');hauls[S.s]++;}
+        if(S.stone>expect+1e-9){assert.ok(deliveries.some(e=>e.s===S.s&&e.kind==='stone'&&Math.hypot(e.x-g.rearGate(S).x,e.y-g.rearGate(S).y)<=.35),'stone credited without a delivery at the keep');assert.ok(S.stone-expect<=MINING.stone.most*S.rate*dropped.length+1e-9,'more stone than was carried');hauls[S.s]++;}
         else assert.ok(Math.abs(S.stone-expect)<1e-9,'stone changed without a tile or a haul');
         gemHauls+=p.gems.filter(u=>!u.carry&&u.hp>0).length;
         assert.ok(S.stone>=0);const c=g.census(S.s);assert.ok(c.workers<=g.workerCap(S.s),'workforce cap');
