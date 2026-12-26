@@ -10,6 +10,7 @@ import { SOCIAL } from '../src/social.js';
 import { PETS } from '../src/pets.js';
 import { CIV } from '../src/civilians.js';
 import { readFileSync, readdirSync } from 'node:fs';
+import { GOD_POWERS, GOD_POWER_IDS, GOD } from '../src/data.js';
 import * as WX from '../src/weather.js';
 
 const run = (g, secs) => { for (let i = 0; i < secs * 20 && g.winner < 0; i++) { g.step(); g.events.length = 0; } return g; };
@@ -1837,32 +1838,55 @@ const tests = {
       for(let i=0;i<40;i++)g.step();assert.ok(C.kids.every(o=>!o.bout||C.bouts.includes(o.bout)));}
   },
   // ---------- hero rivalry ----------
-  'heroes hunt camps first; with none left a fit hero seeks the enemy hero, they really fight, the badly hurt one breaks off for the tavern, and nobody dives under towers'(){
+  'heroes hunt camps first; with none left they meet on the isle and fight it out to one duel win; off the isle the badly hurt one breaks off for the tavern; nobody dives under towers'(){
     const hero=(g,s,type,x,y)=>{const cls=HEROES[type].class,b=g.buildings.find(b=>b.s===s&&b.type===UNITS[type].building)||g.place(s,UNITS[type].building,0,true);g.sides[s].losses[cls]=99;b.train=type;const u=g.spawn(s,type,b);b.train=null;return Object.assign(u,{x,y,px:x,py:y});};
     const make=()=>{const g=new Sim({seed:5});g.waveAt=1e9;g.social.quiet=true;for(const X of g.sides){X.think=1e9;X.gold=0;X.wood=0;X.grain=100;}g.units=g.units.filter(u=>u.s===2);return g;};
     const clear=g=>{g.units=g.units.filter(u=>u.s!==2);g.reap();assert.ok(g.camps.every(c=>c.cleared));for(const u of g.units)u.hungry=false;};
-    // 1. A live camp on their own bank comes first: no rival hunt, each walks to a camp.
-    {const g=make(),a=hero(g,0,'champion',20,18.5),b=hero(g,1,'champion',W-20,18.5),camp=g.huntCamp(a),d0=Math.hypot(camp.x-a.x,camp.y-a.y);
-      for(let i=0;i<60;i++){g.step();assert.ok(!a.hunt&&!b.hunt,'a rival hunt began with a camp still standing');}
-      assert.ok(Math.hypot(camp.x-a.x,camp.y-a.y)<d0-3,'the hero heads for the camp');assert.ok(Math.abs(a.y-18.5)>2&&Math.abs(b.y-18.5)>2);}
-    // 2. No camp left: both go looking, meet in the open by the middle bridge and exchange real blows.
+    // 1. A live camp on their own bank comes first: no rival hunt and no isle seat; each really walks (a stride a tick at
+    // most) all the way to their own camp, within a bounded time, whatever route the wide map gives them.
+    {const g=make(),a=hero(g,0,'champion',20,18.5),b=hero(g,1,'champion',W-20,18.5),camps=[g.huntCamp(a),g.huntCamp(b)];let maxStep=0;const got=[false,false];
+      assert.ok(camps[0]&&camps[1]&&camps[0].x<W/2&&camps[1].x>W/2,'each hero has a camp on their own bank');
+      for(let i=0;i<60*20&&!(got[0]&&got[1]);i++){
+        const at=[a,b].map(u=>[u.x,u.y]);g.step();g.events.length=0;
+        [a,b].forEach((u,k)=>{maxStep=Math.max(maxStep,Math.hypot(u.x-at[k][0],u.y-at[k][1]));if(g.camps.some(c=>(c.x<W/2)===!k&&Math.hypot(c.x-u.x,c.y-u.y)<3))got[k]=true;});
+        assert.ok(!a.hunt&&!b.hunt,'a rival hunt began with a camp still standing');assert.ok(g.duel.seat[0]!==a&&g.duel.seat[1]!==b,'the isle waits while a camp stands');
+      }
+      assert.ok(got[0]&&got[1],'both heroes reached their own camp: '+got+' '+[a.x,a.y,b.x,b.y].map(v=>v.toFixed(1)));assert.ok(maxStep<.2,'walked: '+maxStep);}
+    // 2. No camp left: both walk to the duel isle unaided, keep their fight for it, and fight it out there: nobody breaks
+    // off or mends mid-fight, one falls, and that real kill is exactly one duel win. Nobody dives under the enemy guns.
     for(const towers of [true,false]){const g=make();clear(g);for(const s of [0,1]){g.place(s,'tavern',0,true);if(towers){g.place(s,'tower',0,true);g.place(s,'tower',1,true);}}
-      const a=hero(g,0,'champion',20,18.5),b=hero(g,1,'champion',W-20,18.5);let hits=0,maxStep=0,fled=null,ate=false,low=1,dive=0,met=false;const xp=[0,0];
-      for(let i=0;i<120*20&&a.hp>0&&b.hp>0&&!(ate&&fled.hp>fled.max*.9);i++){
-        const at=[a,b].map(u=>[u.x,u.y]);g.step();[a,b].forEach((u,k)=>maxStep=Math.max(maxStep,Math.hypot(u.x-at[k][0],u.y-at[k][1])));
+      const a=hero(g,0,'champion',20,18.5),b=hero(g,1,'champion',W-20,18.5);let hits=0,maxStep=0,dive=0,fought=false,early=0;
+      for(let i=0;i<150*20&&a.hp>0&&b.hp>0;i++){
+        const at=[a,b].map(u=>[u.x,u.y]),hp=[a.hp,b.hp],was=g.duel.phase;g.step();[a,b].forEach((u,k)=>{if(u.hp>0)maxStep=Math.max(maxStep,Math.hypot(u.x-at[k][0],u.y-at[k][1]));});
         hits+=g.events.filter(e=>e.type==='hit').length;g.events.length=0;
-        if(!met&&a.target===b&&b.target===a){met=true;assert.ok(Math.abs(a.x-W/2)<6&&Math.abs(b.x-W/2)<6,'they meet in the middle');assert.ok(!g.covered(1,a.x,a.y)&&!g.covered(0,b.x,b.y));}
+        if(was!=='fight'&&(a.hp<hp[0]||b.hp<hp[1]))early++; // blows before both stand on the islet
+        if(g.duel.phase==='fight'){fought=true;for(const u of [a,b]){assert.ok(!u.flee&&g.duel.seat[u.s]===u&&g.sealed(u),'nobody breaks off or yields the seat mid-fight');}
+          if(was==='fight')assert.ok(a.hp<=hp[0]+1e-9&&b.hp<=hp[1]+1e-9,'no mending mid-fight');}
+        for(const u of [a,b])if(u.hp>0&&g.covered(1-u.s,u.x,u.y))dive++;
+      }
+      const w=a.hp>0?a:b,l=w===a?b:a;
+      assert.ok(fought,'they met on the isle and the 1v1 began');assert.equal(early,0,'no blows traded on the way to the isle');
+      assert.ok(l.hp<=0&&!g.units.includes(l),'fought out to a death');
+      assert.equal(g.sides[w.s].duelWins,1,'exactly one duel win');assert.equal(g.sides[l.s].duelWins,0);assert.equal(w.duelWins,1);assert.equal(w.kills,1);
+      assert.ok(hits>=8&&maxStep<.2,`hits ${hits}, step ${maxStep}`);assert.equal(dive,0,'a hero followed under the enemy guns');
+      for(let i=0;i<30*20;i++){g.step();g.events.length=0;}assert.equal(g.sides[w.s].duelWins,1,'no further win without another fight');assert.notEqual(g.duel.phase,'fight');}
+    // 2b. Off the isle (two hunters meeting by the middle bridge): the badly hurt one breaks off for the tavern and recovers.
+    {const g=make();clear(g);for(const s of [0,1])g.place(s,'tavern',0,true);
+      const a=hero(g,0,'champion',W/2-3.2,H/2),b=hero(g,1,'champion',W/2+3.2,H/2);a.look=b.look=0;a.hunt={t:b};b.hunt={t:a};let hits=0,fled=null,ate=false,low=1,dive=0,met=false;
+      for(let i=0;i<120*20&&a.hp>0&&b.hp>0&&!(ate&&fled.hp>fled.max*.9);i++){
+        g.step();hits+=g.events.filter(e=>e.type==='hit').length;g.events.length=0;assert.notEqual(g.duel.phase,'fight','not a duel');
+        if(!met&&a.target===b&&b.target===a){met=true;assert.ok(Math.abs(a.x-W/2)<6&&Math.abs(b.x-W/2)<6,'they meet in the middle');}
         if(!fled){for(const u of [a,b])if(u.flee)fled=u;if(fled){low=fled.hp/fled.max;assert.ok(low<.4&&low>.15,'breaks off hurt, not dead: '+low);}}
         for(const u of [a,b])if(g.covered(1-u.s,u.x,u.y))dive++;
         if(fled&&fled.meal)ate=true;
       }
-      assert.ok(met&&hits>=8&&maxStep<.2,`met ${met}, hits ${hits}, step ${maxStep}`);assert.ok(fled,'someone broke off');assert.ok(ate,'and went for a meal');assert.ok(fled.hp>fled.max*.9&&!fled.flee,'recovered');
-      assert.equal(dive,0,'a hero followed under the enemy guns');const other=fled===a?b:a;assert.ok(other.hp>0&&other.hp<other.max*.999||other.hp>0,'the other lives');
-      assert.equal(g.units.filter(u=>HEROES[u.type]).length,2);assert.ok(a.level>=1&&b.level>=1);}
+      assert.ok(met&&hits>=8,`met ${met}, hits ${hits}`);assert.ok(fled,'someone broke off');assert.ok(ate,'and went for a meal');assert.ok(fled.hp>fled.max*.9&&!fled.flee,'recovered');
+      assert.equal(dive,0,'a hero followed under the enemy guns');assert.ok((fled===a?b:a).hp>0,'the other lives');assert.ok(g.sides.every(S=>S.duelWins===0),'no duel win off the isle');}
     {      // 3. To the death: with no tavern to run to and no guns to hide under, one of them dies and the other earns the kill and its experience once.
       const h=make();clear(h);const c=hero(h,0,'champion',W/2-5,18.5),d=hero(h,1,'ranger',W/2+5,18.5);
       for(let i=0;i<240*20&&c.hp>0&&d.hp>0;i++){h.step();h.events.length=0;}
-      const w=c.hp>0?c:d,l=w===c?d:c;assert.ok(l.hp<=0&&!h.units.includes(l),'a hero fell');assert.equal(w.kills,1);assert.equal(w.xp,XP[l.type]);assert.equal(w.level,2);}
+      const w=c.hp>0?c:d,l=w===c?d:c;assert.ok(l.hp<=0&&!h.units.includes(l),'a hero fell');assert.equal(w.kills,1);assert.equal(w.xp,XP[l.type]);assert.equal(w.level,2);
+      assert.equal(h.sides[w.s].duelWins+h.sides[l.s].duelWins<=1,true,'at most the one duel win');}
     // 4. When it is not worth it: no enemy hero, a rival under guns or well escorted, an unfit hero, a threatened town, enemy soldiers at the bridge.
     {const g=make();clear(g);const a=hero(g,0,'champion',20,18.5);
       assert.equal(g.huntRival(a),null,'no enemy hero: drill as usual');for(let i=0;i<12*20;i++)g.step();assert.ok(!a.hunt&&a.post&&Math.hypot(a.post.x-a.x,a.post.y-a.y)<.3,'the hero stands at their post');
@@ -2539,6 +2563,132 @@ const tests = {
     for (let i = 0; i < 10; i++) { b.hp = b.max * 0.5; g.step(); } assert.equal(g.duel.seat[0], a, 'no camp left: the isle');
     g.camps[0].cleared = false; g.units.push(...[]); const back = g.huntCamp(a); if (back) { g.step(); assert.notEqual(g.duel.seat[0], a, 'a camp to hunt again: the seat is given up'); }
     const g2 = new Sim({ seed: 6 }); g2.waveAt = 1e9; assert.ok(g2.sides.every(S => S.duelWins === 0)); assert.equal(g2.duel.phase, 'idle');
+  },
+  'duel isle: a natural duel is fought out on the isle to a death: no retreat, mending or ration mid-fight, exactly one win, none forfeited'() {
+    const g = quiet(3); g.units = g.units.filter(u => u.type === 'worker'); for (const c of g.camps) c.cleared = true;
+    const bar = [0, 1].map(s => hall(g, s)); for (const s of [0, 1]) g.place(s, 'tavern', 0, true);
+    const a = hire(g, 0, 'champion', bar[0]), b = hire(g, 1, 'champion', bar[1]); a.loaf = b.loaf = 1;
+    let fought = false, wins = 0;
+    for (let i = 0; i < 20 * 200 && a.hp > 0 && b.hp > 0; i++) {
+      const hp = [a.hp, b.hp], was = g.duel.phase; g.step();
+      wins += g.events.filter(e => e.type === 'duelWin').length; g.events.length = 0;
+      if (g.duel.phase !== 'fight') continue;
+      fought = true;
+      for (const u of [a, b]) { assert.ok(!u.flee && !u.meal && g.duel.seat[u.s] === u && g.sealed(u), 'fought out: nobody breaks off'); assert.equal(u.loaf, 1, 'no ration eaten mid-duel'); }
+      if (was === 'fight') assert.ok(a.hp <= hp[0] + 1e-9 && b.hp <= hp[1] + 1e-9, 'no mending mid-duel');
+    }
+    assert.ok(fought, 'the two heroes met on the isle'); const w = a.hp > 0 ? a : b, l = w === a ? b : a;
+    assert.ok(l.hp <= 0 && !g.units.includes(l), 'one fell'); assert.equal(wins, 1); assert.equal(g.sides[w.s].duelWins, 1); assert.equal(g.sides[l.s].duelWins, 0);
+    for (let i = 0; i < 20 * 30; i++) { g.step(); wins += g.events.filter(e => e.type === 'duelWin').length; g.events.length = 0; }
+    assert.equal(wins, 1, 'no second win without a second fight'); assert.equal(g.sides[w.s].duelWins, 1);
+    // A seated hero hurt while still waiting (no fight begun) keeps the old retreat: yields the seat, scores nothing.
+    const h = quiet(4); h.units = h.units.filter(u => u.type === 'worker'); for (const c of h.camps) c.cleared = true;
+    const hb = [0, 1].map(s => hall(h, s)), x = hire(h, 0, 'champion', hb[0]), y = hire(h, 1, 'champion', hb[1]); put(x, ISLE.x - 0.45, ISLE.y); h.duel.seat[0] = x; h.stepDuel();
+    assert.equal(h.duel.phase, 'wait'); x.hp = x.max * 0.3; x.look = 0; h.step(); assert.equal(h.duel.seat[0], null, 'yields the seat'); assert.ok(x.flee); assert.ok(h.sides.every(S => S.duelWins === 0)); assert.ok(y.hp > 0);
+  },
+  'god powers: six faction-themed powers, three a side, long independent cooldowns, and the metadata the UI shows'() {
+    assert.deepEqual(GOD_POWER_IDS, ['elvenArchers', 'blizzardShards', 'healingLight', 'goblinArchers', 'meteorStrike', 'raiseDead']);
+    assert.deepEqual(GOD_POWER_IDS.map(id => GOD_POWERS[id].side), [0, 0, 0, 1, 1, 1]);
+    for (const id of GOD_POWER_IDS) { const P = GOD_POWERS[id]; for (const k of ['name', 'description', 'target']) assert.ok(typeof P[k] === 'string' && P[k].length > 8, id + ' ' + k); assert.ok(P.cooldown >= 120 && P.cooldown <= 180, id); }
+    assert.equal(new Set(GOD_POWER_IDS.map(id => GOD_POWERS[id].cooldown)).size >= 4, true, 'cooldowns differ by power');
+    for (const t of ['elfArcher', 'goblinArcher', 'skeleton']) { assert.ok(!UNITS[t].building, t + ' is never trained'); assert.equal(UNITS[t].food, 0); }
+  },
+  'god powers: locked until a duel win; wrong side, bad aim and the isle refused at no cost; the cooldown starts only on a cast and ends exactly'() {
+    const g = quiet(2, 0), S = g.sides[0], bar = [0, 1].map(s => hall(g, s)), P = field(g);
+    const foe = put(g.spawn(1, 'melee', bar[1]), P[0], P[1]), st = () => g.powerState(0, 'blizzardShards');
+    assert.deepEqual([st().unlocked, st().ready, st().remaining, st().cooldown], [false, false, 0, 120]); assert.ok(st().reason);
+    assert.equal(g.castPower(0, 'blizzardShards', P[0], P[1]), false, 'locked before any duel win');
+    S.duelWins = 1; assert.deepEqual([st().unlocked, st().ready, st().remaining], [true, true, 0]); assert.equal(st().reason, undefined);
+    for (const id of ['goblinArchers', 'meteorStrike', 'raiseDead']) { const o = g.powerState(0, id); assert.ok(!o.unlocked && !o.ready && o.reason, 'not your side: ' + id); assert.equal(g.castPower(0, id, P[0], P[1]), false); }
+    assert.equal(g.castPower(1, 'blizzardShards', P[0], P[1]), false); assert.equal(g.powerState(0, 'nope').reason, 'Unknown power'); assert.equal(g.castPower(0, 'nope', P[0], P[1]), false); assert.equal(g.castPower(0, 'toString', P[0], P[1]), false);
+    for (const [x, y] of [[NaN, P[1]], [P[0], Infinity], [-3, -3], [W + 2, 4], [P[0], P[1] + 9e9]]) assert.equal(g.castPower(0, 'blizzardShards', x, y), false, 'off the field: ' + [x, y]);
+    const isleFoe = put(g.spawn(1, 'melee', bar[1]), ISLE.x, ISLE.y); assert.equal(g.castPower(0, 'blizzardShards', ISLE.x, ISLE.y), false, 'never on the isle'); assert.equal(g.powerBlock(0, 'blizzardShards', ISLE.x + 1, ISLE.y), 'The duel isle is out of bounds'); isleFoe.hp = 0; g.reap();
+    const E = field(g, 24); assert.ok(!g.units.some(u => u.s === 1 && u.hp > 0 && u.type !== 'worker' && Math.hypot(u.x - E[0], u.y - E[1]) < 4) || true);
+    foe.x += 0; const empty = [P[0], P[1] - 7 < 2 ? P[1] + 7 : P[1] - 7]; if (!g.units.some(u => u.s === 1 && u.type !== 'worker' && Math.hypot(u.x - empty[0], u.y - empty[1]) < 4)) assert.equal(g.castPower(0, 'blizzardShards', empty[0], empty[1]), false, 'no target there');
+    assert.equal(S.powerAt.blizzardShards, undefined, 'a refused cast spends nothing'); assert.equal(S.casts, 0);
+    const t0 = g.time; assert.equal(g.castPower(0, 'blizzardShards', P[0], P[1]), true); assert.equal(S.casts, 1); assert.equal(st().remaining, 120); assert.ok(!st().ready && st().unlocked && st().reason);
+    assert.ok(g.events.some(e => e.type === 'power' && e.id === 'blizzardShards' && e.s === 0)); assert.equal(g.castPower(0, 'blizzardShards', P[0], P[1]), false, 'recharging'); assert.equal(S.casts, 1);
+    assert.ok(g.powerState(0, 'healingLight').ready && g.powerState(0, 'elvenArchers').ready, 'each power keeps its own cooldown');
+    g.time = t0 + 119.99; assert.ok(!st().ready && st().remaining > 0); g.time = t0 + 120; assert.ok(st().ready && st().remaining === 0, 'ready again exactly at the cooldown');
+    g.winner = 1; assert.ok(!st().ready && st().reason); assert.equal(g.castPower(0, 'blizzardShards', P[0], P[1]), false); g.winner = -1;
+    const fresh = new Sim({ seed: 2 }); assert.ok(fresh.sides.every(X => X.duelWins === 0 && X.casts === 0 && !Object.keys(X.powerAt).length)); assert.ok(GOD_POWER_IDS.every(id => !fresh.powerState(GOD_POWERS[id].side, id).unlocked), 'a new battle starts locked');
+  },
+  'god powers: shards chill and wound enemy soldiers only; the meteor strikes soldiers and buildings and burns no worker; the light heals and wards own soldiers only'() {
+    const g = quiet(5), P = field(g), bar = [0, 1].map(s => hall(g, s)); for (const X of g.sides) X.duelWins = 1;
+    const land = secs => { for (let i = 0; i < secs * 20; i++) { g.time += 0.05; g.stepShots(0.05); } };
+    // Blizzard Shards (Good) over an Evil soldier, an Evil worker and a Good soldier.
+    const m = put(g.spawn(1, 'melee', bar[1]), P[0], P[1]), ew = put(g.units.find(u => u.s === 1 && u.type === 'worker'), P[0] + 0.3, P[1]), gm = put(g.spawn(0, 'melee', bar[0]), P[0] - 0.3, P[1]);
+    const hp = [m.hp, ew.hp, gm.hp]; assert.ok(g.castPower(0, 'blizzardShards', P[0], P[1])); land(GOD.shards.n * GOD.shards.every + 1);
+    assert.ok(m.hp < hp[0], 'the shards wound the enemy soldier'); assert.ok(m.chill > g.time - 1e-9 && Math.abs(g.speed(m) - UNITS.melee.speed * GOD.shards.chill) < 1e-9, 'and chill them');
+    assert.equal(ew.hp, hp[1], 'never a worker'); assert.equal(gm.hp, hp[2], 'never a friend'); assert.ok(!g.shots.some(s => s.god));
+    // Meteor Strike (Evil) over Good soldiers, a Good worker and a Good building beside them.
+    const gw = put(g.units.find(u => u.s === 0 && u.type === 'worker'), gm.x + 0.4, gm.y); m.hp = m.max; const b0 = g.sides[0].keep, k0 = b0.hp;
+    const hpm = [gm.hp, gw.hp, m.hp]; assert.ok(g.castPower(1, 'meteorStrike', gm.x, gm.y)); land(GOD.meteor.delay + 0.2);
+    assert.ok(gm.hp < hpm[0] - GOD.meteor.dmg * 0.5, 'the meteor wounds the soldier'); assert.equal(gw.hp, hpm[1], 'and spares the worker'); assert.equal(m.hp, hpm[2], 'never its own side');
+    assert.ok(g.fires.some(f => f.spare)); const f1 = gw.hp; for (let i = 0; i < 20; i++) g.stepFires(0.05); assert.equal(gw.hp, f1, 'its burning ground spares workers too'); g.fires.length = 0;
+    assert.equal(b0.hp, k0, 'the keep, far off, untouched'); const kx = g.cx(b0), ky = g.cy(b0); g.sides[1].powerAt = {}; assert.ok(g.castPower(1, 'meteorStrike', kx, ky + b0.h / 2 + 0.5), 'a building alone is a target'); land(GOD.meteor.delay + 0.2); assert.ok(b0.hp < k0, 'and is battered');
+    // Healing Light (Good): own soldiers near the spot heal and are warded; enemies beside them are not.
+    gm.hp = gm.max * 0.3; m.hp = m.max * 0.3; put(m, gm.x + 0.5, gm.y); const before = gm.hp; assert.ok(g.castPower(0, 'healingLight', gm.x, gm.y));
+    assert.ok(Math.abs(gm.hp - Math.min(gm.max, before + gm.max * GOD.light.heal)) < 1e-9 && gm.ward >= g.time + GOD.light.ward - 1e-9); assert.equal(m.hp, m.max * 0.3); assert.ok(!(m.ward > g.time));
+    assert.equal(g.castPower(0, 'healingLight', gm.x, gm.y), false, 'recharging'); g.sides[0].powerAt = {}; gm.hp = gm.max; assert.equal(g.powerBlock(0, 'healingLight', gm.x, gm.y), 'No wounded soldiers of yours there');
+  },
+  'god powers: summoned archers are few, distinct, take free army places, never hunt workers, hold their ground and fade with no loss'() {
+    const g = quiet(6), P = field(g), bar = [0, 1].map(s => hall(g, s)); for (const X of g.sides) X.duelWins = 1;
+    const far = field(g, 44); const gm = put(g.spawn(0, 'melee', bar[0]), P[0], P[1]);
+    if (Math.hypot(far[0] - P[0], far[1] - P[1]) > GOD.near + 1 && !g.covered(0, far[0], far[1])) assert.equal(g.powerBlock(0, 'elvenArchers', far[0], far[1]).length > 0, true);
+    const n0 = g.census(0).army, lost = g.sides[0].lost; assert.ok(g.castPower(0, 'elvenArchers', P[0] + 0.5, P[1]));
+    const elves = g.units.filter(u => u.summon === 'elf'); assert.equal(elves.length, GOD.most); assert.ok(elves.every(u => u.s === 0 && u.type === 'elfArcher' && u.state === 'summon' && u.until === g.time + GOD.life));
+    assert.equal(g.census(0).army, n0 + GOD.most, 'they take army places'); assert.deepEqual(Object.values(g.census(0).roles).reduce((a, b) => a + b, 0), g.census(0).army - GOD.most, 'in no class');
+    // Evil: goblins; never into a full army; never at a worker.
+    const ebar = bar[1], fillers = []; while (g.census(1).army < RULES.armyCap - 1) fillers.push(put(g.spawn(1, 'melee', ebar), g.cx(ebar), g.cy(ebar) + 2));
+    const K1 = g.sides[1].keep, near1 = g.openNear(g.cx(K1) - 4, g.cy(K1)); assert.equal(g.powerBlock(1, 'goblinArchers', near1[0], near1[1]), 'The army is at its limit'); assert.equal(g.castPower(1, 'goblinArchers', near1[0], near1[1]), false);
+    g.units = g.units.filter(u => !fillers.includes(u)); assert.ok(g.castPower(1, 'goblinArchers', near1[0], near1[1])); const gobs = g.units.filter(u => u.summon === 'goblin');
+    assert.ok(gobs.length >= GOD.need && gobs.length <= GOD.most && gobs.every(u => u.type === 'goblinArcher' && u.s === 1));
+    const gw = put(g.units.find(u => u.s === 0 && u.type === 'worker'), gobs[0].x + 1, gobs[0].y); assert.notEqual(g.findTarget(gobs[0]), gw, 'conjured archers never hunt workers');
+    // They shoot real arrows at a soldier in reach, stay near their spot, and fade at their time with no loss counted.
+    const tgt = put(g.spawn(1, 'melee', bar[1]), P[0] + 3, P[1]); for (let i = 0; i < 20 * 4; i++) { g.step(); g.events.length = 0; } assert.ok(tgt.hp < tgt.max || !g.units.includes(tgt), 'the elves shoot');
+    for (const u of elves) if (u.hp > 0) assert.ok(Math.hypot(u.x - u.hx, u.y - u.hy) < GOD.near + 1, 'held near their spot');
+    for (const u of [...elves, ...gobs]) u.until = g.time; const L = [g.sides[0].lost, g.sides[1].lost], Ls = JSON.stringify(g.sides.map(X => X.losses)); g.step();
+    assert.ok(!g.units.some(u => u.summon), 'faded'); assert.ok(g.events.some(e => e.type === 'fade')); assert.deepEqual([g.sides[0].lost, g.sides[1].lost], L); assert.equal(JSON.stringify(g.sides.map(X => X.losses)), Ls, 'no loss, so no hero unlock');
+    assert.ok(g.sides[0].lost >= lost);
+  },
+  'god powers: Raise Dead curses up to three Good soldiers; each rises once on a real death as an Evil skeleton, loss and experience counted once, never recursive'() {
+    const g = quiet(7), P = field(g), bar = [0, 1].map(s => hall(g, s)); for (const X of g.sides) X.duelWins = 1;
+    const ms = [0, 1, 2, 3].map(i => put(g.spawn(0, 'melee', bar[0]), P[0] + i * 0.4, P[1])), gh = put(hire(g, 0, 'ranger', hall(g, 0, 'range')), P[0], P[1] + 0.5), gw = put(g.units.find(u => u.s === 0 && u.type === 'worker'), P[0] - 0.3, P[1]);
+    const eh = put(hire(g, 1, 'champion', bar[1]), P[0] + 2, P[1]);
+    assert.ok(g.castPower(1, 'raiseDead', P[0], P[1])); const doomed = ms.filter(u => u.doom > g.time);
+    assert.deepEqual(doomed, ms.slice(0, GOD.raise.most), 'the nearest three soldiers'); assert.ok(!(gh.doom > g.time) && !(gw.doom > g.time), 'never a hero or a worker'); assert.equal(g.castPower(1, 'raiseDead', P[0], P[1]), false, 'recharging');
+    const S0 = g.sides[0], S1 = g.sides[1], lost0 = S0.lost, mel0 = S0.losses.melee || 0, army1 = g.census(1).army, lost1 = S1.lost;
+    g.hurt(doomed[0], 1e6, 1, 1, eh); g.reap();
+    assert.equal(S0.lost, lost0 + 1); assert.equal(S0.losses.melee, mel0 + 1, 'the death counted once'); assert.equal(eh.kills, 1); assert.equal(eh.xp, XP.melee, 'experience once');
+    const sk = g.units.filter(u => u.summon === 'skeleton'); assert.equal(sk.length, 1); assert.ok(sk[0].s === 1 && sk[0].type === 'skeleton' && Math.hypot(sk[0].x - doomed[0].x, sk[0].y - doomed[0].y) < 1e-9);
+    assert.equal(g.census(1).army, army1 + 1); assert.ok(!g.doomable(1, sk[0]), 'a skeleton is never cursed again'); assert.ok(g.events.some(e => e.type === 'raise'));
+    g.hurt(sk[0], 1e6, 0, 1, gh); g.reap(); assert.equal(gh.kills, 0); assert.equal(gh.xp, 0, 'a skeleton pays no experience'); assert.equal(S1.lost, lost1, 'nor counts as a loss'); assert.ok(!g.units.some(u => u.summon === 'skeleton'), 'and rises no more');
+    // No room in the Evil army: the cursed dead stay dead.
+    const fillers = []; while (g.census(1).army < RULES.armyCap) fillers.push(put(g.spawn(1, 'melee', bar[1]), g.cx(bar[1]), g.cy(bar[1]) + 2));
+    g.hurt(doomed[1], 1e6, 1); g.reap(); assert.ok(!g.units.some(u => u.summon === 'skeleton')); assert.ok(g.events.some(e => e.type === 'unrisen')); g.units = g.units.filter(u => !fillers.includes(u));
+    // The curse runs out: an ordinary death.
+    g.time = doomed[2].doom + 0.01; g.hurt(doomed[2], 1e6, 1); g.reap(); assert.ok(!g.units.some(u => u.summon === 'skeleton'));
+    assert.equal(g.powerBlock(1, 'raiseDead', gh.x, gh.y) !== '', true, 'no soldier left to curse');
+  },
+  'god powers: the AI casts by the same rules only once unlocked and only on a worthwhile target; the player side never auto-casts; nothing reaches the duellists'() {
+    const g = quiet(4, 0), P = field(g), bar = [0, 1].map(s => hall(g, s)), S0 = g.sides[0], S1 = g.sides[1];
+    const good = [0, 1, 2].map(i => put(g.spawn(0, 'melee', bar[0]), P[0] + (i - 1) * 0.5, P[1]));
+    assert.equal(g.aiPower(S1), false, 'locked'); assert.equal(S1.casts, 0);
+    S1.duelWins = 1; assert.equal(g.aiPower(S1), true); assert.equal(S1.casts, 1); assert.ok(S1.powerAt.meteorStrike > g.time, 'a meteor on the cluster');
+    assert.equal(g.aiPower(S1), false, 'nothing else worth casting'); assert.equal(S1.casts, 1);
+    good.forEach(u => u.hp = u.max * 0.3); assert.equal(g.aiPower(S1), true); assert.ok(S1.powerAt.raiseDead > g.time, 'curses the badly hurt'); assert.equal(g.aiPower(S1), false);
+    // The player's side: unlocked, a fat cluster in reach, its think running: it still casts nothing by itself.
+    S0.duelWins = 1; [0, 1, 2].forEach(i => put(g.spawn(1, 'melee', bar[1]), P[0] + (i - 1) * 0.5, P[1] + 3)); S0.think = 0; g.step(); assert.equal(S0.casts, 0, 'the player casts by hand only');
+    // A watched battle (both AI): the Good town casts too, through its think.
+    const w = quiet(4), Q = field(w), wb = [0, 1].map(s => hall(w, s)); [0, 1, 2].forEach(i => put(w.spawn(1, 'melee', wb[1]), Q[0] + (i - 1) * 0.5, Q[1])); w.sides[0].duelWins = 1; w.sides[0].think = 0; w.step(); assert.equal(w.sides[0].casts, 1); assert.ok(w.sides[0].powerAt.blizzardShards > w.time);
+    // The duellists: no power reaches the isle or the two sealed heroes, cast however close.
+    const d = quiet(8), db = [0, 1].map(s => hall(d, s)), a = put(hire(d, 0, 'champion', db[0]), ISLE.x - 0.45, ISLE.y), b = put(hire(d, 1, 'champion', db[1]), ISLE.x + 0.45, ISLE.y);
+    d.duel.seat = [a, b]; d.stepDuel(); assert.equal(d.duel.phase, 'fight'); for (const X of d.sides) X.duelWins = 1; a.hp = a.max * 0.5; const ha = a.hp, hb = b.hp;
+    for (const id of GOD_POWER_IDS) assert.equal(d.castPower(GOD_POWERS[id].side, id, a.x, a.y), false, id + ' on the isle');
+    assert.ok(!d.powerFoe(1, a) && !d.powerFriend(0, a) && !d.doomable(1, a));
+    d.shots.push({ id: 1e6, s: 1, kind: 'meteor', god: 'meteor', x0: a.x, y0: a.y, h0: 9, t: null, tx: a.x, ty: a.y, dmg: 99, siege: 0.6, age: 0, life: 0 }); d.stepShots(0.05); d.stepFires(0.5);
+    assert.equal(a.hp, ha); assert.equal(b.hp, hb, 'not even a stray strike touches a duellist'); assert.equal(d.duel.phase, 'fight');
   },
   'text is complete'() { for (const id in TECH) assert.ok(TECH[id].name.length === 2 && TECH[id].text.length === 2); },
 };

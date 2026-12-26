@@ -39,7 +39,11 @@ export const UNITS = {
   archmage: {hp:140,dmg:18,cd:2.5,range:6,speed:1.7,sight:8,gold:120,wood:35,time:21,food:3,grain:15,gems:4,r:.36,siege:.8,building:'academy'},
   bandit: {hp:60,dmg:7,cd:1.15,range:.5,speed:1.8,sight:5,r:.30},
   troll: {hp:155,dmg:15,cd:1.7,range:.7,speed:1.35,sight:5,r:.46},
-
+  // Conjured by god powers (GOD_POWERS): never trained (no building), no food, no price. They live a while and then
+  // fade; their deaths count as no loss, kill or experience.
+  elfArcher: {hp:48,dmg:9,cd:1.2,range:5,speed:2.1,sight:7.5,food:0,r:.29,siege:.35},
+  goblinArcher: {hp:44,dmg:9,cd:1.1,range:4.6,speed:2.2,sight:7,food:0,r:.27,siege:.35},
+  skeleton: {hp:52,dmg:8,cd:1.1,range:.45,speed:1.7,sight:6,food:0,r:.30,siege:.4},
 };
 export const HEROES = {
   champion:{class:'melee',losses:5,names:['Vanguard','Dreadlord'],ability:'Cleave, healing aura and a signature shockwave'},
@@ -62,6 +66,34 @@ export const SPELLS = {
     ranger: { every: 12, reach: 6, len: 6.5, width: 0.55, most: 4, k: 1 }, // a lance through the target: up to `most` foes on the line
     archmage: { every: 18, reach: 7, r: 1.8, dmg: 32 },   // a strike from the sky; leaves burning ground
   },
+};
+// God powers: each side's three, unlocked for good once the side has won one sanctioned 1v1 on the duel isle
+// (duelWins >= 1). The player selects one and taps the battlefield (Sim.castPower); the AI uses the same call and rules.
+// Each has its own cooldown in sim seconds, started only by a successful cast. `target` says what a valid point is.
+// Nothing is ever cast on or near the duel isle (GOD.isleClear), and no power touches workers, children or animals.
+export const GOD_POWERS = {
+  elvenArchers: { side: 0, name: 'Summon Elven Archers', cooldown: 150, target: 'Open ground near your keep or your own soldiers, away from the duel isle',
+    description: 'Up to three elven archers step out of the light where you point and shoot nearby enemies for 50 seconds, then fade. They take free places in the army (at least two needed) and count as no loss when they fall.' },
+  blizzardShards: { side: 0, name: 'Blizzard Shards', cooldown: 120, target: 'A point with enemy soldiers or heroes near it, away from the duel isle',
+    description: 'Seven shards of ice fall around the spot over three seconds. Each wounds the enemy soldiers and heroes it lands beside and chills them to 60% speed for 4 seconds. Buildings and workers are spared.' },
+  healingLight: { side: 0, name: 'Healing Light', cooldown: 135, target: 'A point with your own wounded soldiers or heroes near it, away from the duel isle',
+    description: 'A column of light restores 45% health to your soldiers and heroes near the spot and wards them for 6 seconds.' },
+  goblinArchers: { side: 1, name: 'Summon Goblin Archers', cooldown: 150, target: 'Open ground near your keep or your own soldiers, away from the duel isle',
+    description: 'Up to three goblin archers scramble out of a smoking pit where you point and shoot nearby enemies for 50 seconds, then fade. They take free places in the army (at least two needed) and count as no loss when they fall.' },
+  meteorStrike: { side: 1, name: 'Meteor Strike', cooldown: 165, target: 'A point with enemy soldiers, heroes or buildings near it, away from the duel isle',
+    description: 'A burning meteor lands on the spot a moment later, wounding enemy soldiers and heroes and battering buildings around it, and leaves the ground burning. Workers are spared.' },
+  raiseDead: { side: 1, name: 'Raise Dead', cooldown: 180, target: 'A point with enemy Good soldiers near it (not heroes, musicians or workers), away from the duel isle',
+    description: 'Curses up to three Good soldiers near the spot for 40 seconds. A cursed soldier who dies rises once as a skeleton fighting for Evil for 40 seconds, while the Evil army has room. Needs a free place in the army.' },
+};
+export const GOD_POWER_IDS = Object.keys(GOD_POWERS);
+// The numbers behind GOD_POWERS. r: radius around the point. isleClear: no cast within this distance of the isle's middle.
+// Summons: up to `most`, needing `need` free army places, cast within `near` of an own soldier or `keepNear` of the keep.
+export const GOD = {
+  isleClear: 5.5, life: 50, most: 3, need: 2, near: 9, keepNear: 12,
+  shards: { r: 3, n: 7, every: 0.42, hit: 1.25, dmg: 26, chill: 0.6, chillFor: 4 },
+  light: { r: 3.5, heal: 0.45, ward: 6 },
+  meteor: { r: 2.4, dmg: 70, siege: 0.6, delay: 1.2, fire: 3 },
+  raise: { r: 3.5, most: 3, curse: 40, life: 40, alive: 4 },
 };
 // Heroes earn experience for the kills they make or help make. Levels are capped; each one adds a fixed share of base stats.
 // Musicians perform, never fight. A performance needs an eligible ally within `range`, winds up for `windup` seconds

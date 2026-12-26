@@ -73,6 +73,7 @@ export function drawUnit(p, u, x, y, z, dir, t, alpha = 1) {
     p.bend(troll?.31:.23,.61,0,-.4-(u.swing||0)*3).put('blob',0,-.14,0,.18,.34,.19,skin).put('blob',0,-.29,.04,.17,.15,.17,skin).box(0,-.22,.37,.12,.12,.72,'#684b31').put('blob',0,-.22,.71,.24,.24,.29,troll?'#8a6b4c':'#b9b0a2');
     p.flash=0;p.flat();return;
   }
+  if (u.summon) return drawConjured(p, u, x, y, z, dir, t);
   const type=u.type==='champion'?'melee':u.type==='ranger'?'ranged':u.type==='archmage'?'wizard':u.type;
   const hero=u.type==='champion'||u.type==='ranger'||u.type==='archmage';
   const s = u.s, T = TEAM[s], skin = SKIN[s], step = u.drill === 'march' ? 0 : u.id, walk = u.moving ? Math.sin(t * 11 + step) : 0;
@@ -303,6 +304,53 @@ export function drawUnit(p, u, x, y, z, dir, t, alpha = 1) {
     p.flat().box(0,.73,-.14,width+.05,.13,.28,cape);
     p.bend(0,.77,-.19,flutter).box(0,-.24,-.05,width,.52,.09,cape).box(-width*.25,-.51,-.05,width*.46,.16,.09,cape,0,0,.06).box(width*.25,-.51,-.05,width*.46,.16,.09,cape,0,0,-.06).box(-width*.25,-.56,-.1,width*.42,.045,.035,hem).box(width*.25,-.56,-.1,width*.42,.045,.035,hem);
     if(u.meal){p.flat();const lift=Math.max(0,Math.sin(t*2.6+u.id))*.22;p.box(-.3,.62+lift,.26,.15,.18,.15,'#9a6a3a').box(-.3,.73+lift,.26,.12,.05,.12,'#f6f1e2').box(-.4,.62+lift,.26,.05,.1,.05,'#9a6a3a');}
+  }
+  p.flash = 0; p.flat();
+}
+
+// Bodies called up by god powers (sim.conjure), each its own silhouette: a tall, slender elf with a longbow taller than
+// they are and a soft light at the feet; a squat, hunched goblin with huge ears and a crooked short bow; a bare skeleton
+// with a ribcage, a rusty blade and violet eye-lights. Their arrival and fading are drawn as effects (view.js).
+function drawConjured(p, u, x, y, z, dir, t) {
+  const walk = u.moving ? Math.sin(t * 11 + u.id) : 0, sw = u.swing > 0 ? Math.sin((1 - u.swing / 0.35) * Math.PI) : 0;
+  const legs = (c, boot, w = 0.13, h = 0.3) => { p.bend(-0.11, h, 0, walk * 0.7).box(0, -h / 2, 0, w, h, 0.16, c).box(0, -h + 0.05, 0.05, w + 0.02, 0.1, 0.26, boot); p.bend(0.11, h, 0, -walk * 0.7).box(0, -h / 2, 0, w, h, 0.16, c).box(0, -h + 0.05, 0.05, w + 0.02, 0.1, 0.26, boot); p.flat(); };
+  if (u.type === 'elfArcher') {
+    const skin = '#f3dcc0', cloak = '#2f8a6a', silver = '#dfe8ef', hair = '#f4e7a8';
+    p.at(x, y + (u.moving ? Math.abs(walk) * 0.04 : Math.sin(t * 2 + u.id) * 0.015), z, dir, 1.12);
+    legs('#5f7f6a', '#3a4a3a', 0.11, 0.36);
+    p.box(0, 0.56, 0, 0.3, 0.42, 0.22, cloak).box(0, 0.42, 0.01, 0.32, 0.05, 0.24, silver).box(0, 0.6, 0.12, 0.08, 0.3, 0.02, silver);
+    p.box(0, 0.92, 0.02, 0.24, 0.26, 0.24, skin).box(0, 1.04, -0.04, 0.27, 0.1, 0.3, hair).box(0, 0.88, -0.13, 0.24, 0.32, 0.08, hair);
+    p.put('cone', -0.17, 0.97, 0, 0.05, 0.2, 0.05, skin, 0, 0, 1.2).put('cone', 0.17, 0.97, 0, 0.05, 0.2, 0.05, skin, 0, 0, -1.2); // long ears
+    p.box(0, 1.06, 0.13, 0.2, 0.03, 0.03, silver).glow(0, 1.07, 0.15, 0.05, 0.04, 0.02, '#9ff2ff');
+    p.bend(0, 0.74, -0.14, 0.08 + Math.abs(walk) * 0.06).box(0, -0.3, -0.03, 0.34, 0.66, 0.06, '#24684f').box(0, -0.62, -0.05, 0.34, 0.04, 0.04, silver); // a long cloak
+    p.bend(-0.22, 0.72, 0, -1.45).box(0, -0.13, 0.03, 0.1, 0.3, 0.12, cloak).box(0, -0.3, 0.02, 0.06, 1.15, 0.06, '#e8d9a8').box(0, -0.3, 0.6, 0.07, 0.07, 0.07, silver).box(0, -0.3, -0.56, 0.07, 0.07, 0.07, silver).box(0.04, -0.22, 0.02, 0.015, 0.015, 1.1, '#ffffff'); // a longbow taller than its archer
+    p.bend(0.22, 0.72, 0, -1.3 + sw * 0.8).box(0, -0.13, 0.03, 0.1, 0.3, 0.12, cloak);
+    p.flat().glow(0, 0.03, 0, 0.55, 0.02, 0.55, '#bff7d0');
+  } else if (u.type === 'goblinArcher') {
+    const skin = '#7fae3a', rag = '#6a3a24', hood = '#3a2a22';
+    p.at(x, y + (u.moving ? Math.abs(walk) * 0.06 : 0), z, dir, 0.86, 0.32); // small and hunched forward
+    legs('#4a3a26', '#2b2120', 0.14, 0.24);
+    p.put('blob', 0, 0.48, 0, 0.46, 0.4, 0.36, rag).box(0, 0.34, 0.01, 0.46, 0.06, 0.36, '#2b2430').box(0.12, 0.44, 0.19, 0.08, 0.08, 0.03, '#c9a040');
+    p.put('blob', 0, 0.82, 0.08, 0.36, 0.3, 0.34, skin).box(0, 0.8, 0.26, 0.08, 0.12, 0.08, '#6c9530').box(0, 0.72, 0.24, 0.16, 0.03, 0.03, '#efe6cf');
+    p.put('cone', -0.26, 0.86, 0.06, 0.1, 0.34, 0.06, skin, 0, 0, 1.4).put('cone', 0.26, 0.86, 0.06, 0.1, 0.34, 0.06, skin, 0, 0, -1.4); // huge ears
+    p.glow(-0.08, 0.86, 0.25, 0.05, 0.04, 0.02, '#ffd21a').glow(0.08, 0.86, 0.25, 0.05, 0.04, 0.02, '#ffd21a');
+    p.box(0, 0.98, -0.02, 0.36, 0.12, 0.34, hood).put('pyr', 0, 1.08, -0.1, 0.22, 0.24, 0.22, hood, -0.5);
+    p.box(0.16, 0.56, -0.22, 0.14, 0.32, 0.12, '#4a2f22').box(0.16, 0.78, -0.22, 0.12, 0.08, 0.1, '#d8cfae'); // a quiver of bone-fletched arrows
+    p.bend(-0.24, 0.58, 0, -1.4).box(0, -0.1, 0.03, 0.12, 0.24, 0.13, skin).box(0, -0.24, 0.02, 0.07, 0.62, 0.07, '#4c3023', 0.25).box(0.04, -0.2, 0.02, 0.015, 0.015, 0.6, '#b9b0a0');
+    p.bend(0.24, 0.58, 0, -1.2 + sw * 0.8).box(0, -0.1, 0.03, 0.12, 0.24, 0.13, skin);
+    p.flat().put('blob', 0, 0.03, 0, 0.5, 0.03, 0.5, '#3a3020');
+  } else { // skeleton
+    const bone = '#e3dcc4', dark = '#8f8670';
+    p.at(x, y + (u.moving ? Math.abs(walk) * 0.04 : 0), z, dir, 1.05, Math.sin(t * 3 + u.id) * 0.04);
+    legs(bone, dark, 0.07, 0.32);
+    p.box(0, 0.36, 0, 0.26, 0.07, 0.14, bone).box(0, 0.5, 0, 0.06, 0.24, 0.06, bone);
+    for (let i = 0; i < 3; i++) p.box(0, 0.5 + i * 0.08, 0.02, 0.3 - i * 0.02, 0.035, 0.2, bone); // ribs
+    p.box(0, 0.74, 0, 0.36, 0.05, 0.14, bone).box(-0.05, 0.48, 0.14, 0.18, 0.2, 0.03, '#6a1f24', 0, 0, 0.2); // shoulders, a rag of the old colours
+    p.box(0, 0.92, 0.02, 0.26, 0.24, 0.26, bone).box(0, 0.82, 0.08, 0.2, 0.06, 0.16, dark);
+    p.glow(-0.06, 0.94, 0.15, 0.05, 0.05, 0.02, '#c040ff').glow(0.06, 0.94, 0.15, 0.05, 0.05, 0.02, '#c040ff');
+    p.bend(-0.22, 0.72, 0, -0.5).box(0, -0.16, 0.02, 0.06, 0.32, 0.06, bone);
+    p.bend(0.22, 0.72, 0, -0.9 - sw * 1.6).box(0, -0.16, 0.02, 0.06, 0.32, 0.06, bone).box(0, -0.32, 0.3, 0.06, 0.08, 0.6, '#8a5a3a').box(0, -0.32, 0.02, 0.2, 0.05, 0.05, dark);
+    p.flat().glow(0, 0.03, 0, 0.45, 0.02, 0.45, '#5a2a7a');
   }
   p.flash = 0; p.flat();
 }

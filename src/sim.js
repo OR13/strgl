@@ -1,5 +1,5 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES } from './data.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES, GOD_POWERS, GOD_POWER_IDS, GOD } from './data.js';
 import { W, H, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, riverHalf, ISLE } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
@@ -50,6 +50,7 @@ export class Sim {
     this.sides = [0, 1].map(s => ({
       s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
       food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, recruited: 0, built: new Set(), razed: 0, spellAt: 0, think: 0.3 * s, picks: 0, duelWins: 0, // duelWins: rival heroes slain alone on the duel isle
+      powerAt: {}, casts: 0, // powerAt: when each god power (GOD_POWERS) is ready again, in sim seconds; casts: successful casts
 
       econ: { baked: 0, served: 0, eaten: 0, picked: 0, fruit: 0, trades: 0, made: 0, used: 0, lost: 0, caught: 0, landed: 0, fishFood: 0, fishLost: 0 }, trade: null, tradeAt: 0, ups: {}, // ups: levels bought of each local upgrade (UPGRADES) // trade: the one open barter order // the staffed buildings' ledger: what was made, delivered and lost on the way
       mine: { id: -1 - s, x: this.layout.mine[s][0], y: this.layout.mine[s][1], w: 2, h: 2 }, court: this.layout.court[s],
@@ -448,7 +449,8 @@ export class Sim {
   census(s) {
     let food = 0, cap = 0, army = 0, town = 0, workers = 0; const roles = {}, cottage = this.upLevel(s, 'farm') * UPGRADES.farm.k; for (const t of SOLDIERS) roles[t] = 0;
     const count = type => { if (type === 'worker') workers++; else if (!HEROES[type]) { army++; roles[type]++; } };
-    for (const u of this.units) if (u.s === s && u.hp > 0) { food += UNITS[u.type].food; count(u.type); if (u.type === 'worker' && u.state !== 'march') town++; }
+    for (const u of this.units) if (u.s === s && u.hp > 0) { if (u.summon) { army++; continue; } // a conjured body (god power) holds a place in the army, in no class, eating nothing
+      food += UNITS[u.type].food; count(u.type); if (u.type === 'worker' && u.state !== 'march') town++; }
     for (const b of this.buildings) if (b.s === s && b.hp > 0) { if (b.done) cap += BUILDINGS[b.type].food + (b.type === 'farm' ? cottage : 0); if (b.train) { food += UNITS[b.train].food; count(b.train); } if (b.next) { food += UNITS[b.next].food; count(b.next); } } // b.next: a paid, queued hero
     return { food, cap, army, town, workers, roles };
   }
@@ -534,7 +536,7 @@ export class Sim {
     this.time += dt;
     for (const S of this.sides) {
       S.grain += dt * this.buildings.filter(b=>b.s===S.s && b.type==='farm' && b.done && b.hp>0).length * (this.active(S.s,'t1') ? 1.5 : 1.2);
-      if ((S.think -= dt) <= 0) { S.think = 0.6; this.runTown(S); if (S.s !== this.human) { this.aiTech(S.s); this.aiTrade(S); } this.autoTrade(S); } // the market sells surplus for both towns
+      if ((S.think -= dt) <= 0) { S.think = 0.6; this.runTown(S); if (S.s !== this.human) { this.aiTech(S.s); this.aiTrade(S); this.aiPower(S); } this.autoTrade(S); } // the player's side casts god powers only by the player's hand // the market sells surplus for both towns
       if (this.active(S.s,'c2') && this.time >= S.spellAt) { S.spellAt = this.time + 20; this.capstoneSpell(S.s); }
     }
     if (this.time >= this.waveAt) this.launchWave();
@@ -691,11 +693,12 @@ export class Sim {
     u.cd -= dt;
     if(u.s===2) return this.stepCreep(u,dt);
     if (u.type === 'worker') return this.stepWorker(u, dt);
-    const max=this.maxHp(u.s,u.type)*this.heroK(u,'hp'); if(max!==u.max){u.hp*=max/u.max;u.max=max;}
+    if (u.summon && this.time >= u.until) { u.hp = 0; u.faded = true; return; } // a conjured body's time is up: it fades (reap)
+    if (!u.summon) { const max=this.maxHp(u.s,u.type)*this.heroK(u,'hp'); if(max!==u.max){u.hp*=max/u.max;u.max=max;} }
 
-    const S = this.sides[u.s], foe = this.sides[1 - u.s];
+    const S = this.sides[u.s], foe = this.sides[1 - u.s], fight = this.duelFight(u);
     const loaf = this.loafHeal(u.s);
-    if (u.loaf && u.hp <= u.max - loaf) { u.loaf = 0; u.hp += loaf; S.econ.eaten++; this.emit('loaf', { s: u.s, x: u.x, y: u.y }); } // the ration, eaten once it is worth a whole loaf
+    if (u.loaf && !fight && u.hp <= u.max - loaf) { u.loaf = 0; u.hp += loaf; S.econ.eaten++; this.emit('loaf', { s: u.s, x: u.x, y: u.y }); } // the ration, eaten once it is worth a whole loaf
     if(u.type==='champion') for(const a of this.units) if(a.s===u.s&&a!==u&&a.hp>0&&Math.hypot(a.x-u.x,a.y-u.y)<3.4&&!this.apart(u,a)) a.hp=Math.min(a.max,a.hp+2*dt);
     if(HEROES[u.type]) this.heroSignature(u);
     u.anchor = false; u.drill = null; if (u.meal && (u.state !== 'guard' || u.meal.at.hp <= 0)) u.meal = null;
@@ -706,11 +709,13 @@ export class Sim {
       if (u.lx == null || Math.hypot(u.x - u.lx, u.y - u.ly) > 0.35) { u.lx = u.x; u.ly = u.y; u.still = 0; } else u.still = (u.still || 0) + 0.3;
       u.lost = this.regionAt(u.x, u.y) !== this.mainRegion;
       if (HEROES[u.type] && u.state === 'guard') { // out after a rival and badly hurt: break off and go home to recover
-        if (u.hunt && u.hp < u.max * 0.4) { u.rest = u.flee = true; u.hunt = null; }
-        else if (this.duel.seat[u.s] === u && u.hp < u.max * 0.4) { u.rest = u.flee = true; this.unseat(u); } // losing on the isle: yield the seat and walk home; the seal holds the rival back
+        if (fight) { u.flee = false; u.hunt = null; } // a sanctioned 1v1 on the isle is fought out: nobody breaks off, it ends in a death
+        else if (u.hunt && u.hp < u.max * 0.4) { u.rest = u.flee = true; u.hunt = null; }
+        else if (this.duel.seat[u.s] === u && u.hp < u.max * 0.4) { u.rest = u.flee = true; this.unseat(u); } // hurt while holding the seat, no fight begun: give it up and walk home
         else if (u.flee && (u.hp >= u.max * 0.9 || Math.hypot(u.x - this.cx(S.keep), u.y - this.cy(S.keep)) < 13)) u.flee = false;
       }
       u.target = this.findTarget(u);
+      if (u.summon && u.target && Math.hypot(this.cx(u.target) - u.hx, this.cy(u.target) - u.hy) > GOD.near) u.target = null; // conjured: never led far from where they were called
     }
     if (u.lost && this.rescue(u, dt)) return;
     if (u.target && u.target.hp <= 0) u.target = this.findTarget(u);
@@ -740,20 +745,21 @@ export class Sim {
         return;
       }
       const queued = s && s.rank > 0 && Math.hypot(this.cx(t) + s.ox - u.x, this.cy(t) + s.oy - u.y) < 0.4;
-      if (u.still > 1.5 && !queued) { // going nowhere: give this target up for a while and look again
+      if (u.still > 1.5 && !queued && !fight) { // going nowhere: give this target up for a while and look again (never the rival in a 1v1)
         this.giveUp(u, t, 5); u.slot = null; u.still = 0; u.target = this.findTarget(u);
         return;
       }
       if (s) this.toSlot(u, t, dt); else this.approach(u, t, dt);
       return;
     }
+    if (u.summon) { u.still = 0; if (Math.hypot(u.hx - u.x, u.hy - u.y) > 0.6) this.approach(u, { x: u.hx, y: u.hy, r: 0 }, dt); return; } // conjured: hold the spot they were called to
     if (u.state === 'guard') {
       u.still = 0; // standing in the ranks is not being stuck: a raid must be answered at once
-      if (u.hp < u.max) u.hp = Math.min(u.max, u.hp + dt * 1.5);
+      if (u.hp < u.max && !fight) u.hp = Math.min(u.max, u.hp + dt * 1.5); // no mending at rest mid-duel
       if (HEROES[u.type]) { // between waves a healthy hero hunts the nearest neutral camp on their own bank
         if (u.hp < u.max * 0.4) u.rest = true; else if (u.hp >= u.max * 0.9) u.rest = false;
         const D = this.duel, seated = D.seat[u.s] === u;
-        if (seated && D.phase === 'fight' && u.isled) { u.hunt = null; const o = D.seat[1 - u.s]; if (o) this.approach(u, o, dt); return; } // a 1v1 is fought out: no meal, no camp, no retreat
+        if (fight) { u.hunt = null; const o = D.seat[1 - u.s]; if (o) { u.target = o; this.approach(u, o, dt); } return; } // a 1v1 is fought out: no meal, no camp, no retreat
         if (!u.target && this.heroMeal(u, dt)) { if (seated) this.unseat(u); return; }
         const c = !u.rest && this.huntCamp(u);
         if (c) { if (seated) this.unseat(u); u.hunt = null; if (Math.hypot(c.x - u.x, c.y - u.y) > 1.5) this.approach(u, { x: c.x, y: c.y, r: 0 }, dt); return; }
@@ -775,7 +781,7 @@ export class Sim {
     this.walk(u, this.fieldTo({ x: p[0], y: p[1] }), dt, true);
   }
   // ---------- musicians ----------
-  speed(u) { return UNITS[u.type].speed * (u.haste > this.time ? MUSIC.haste : 1); } // a drummer's beat quickens the step
+  speed(u) { return UNITS[u.type].speed * (u.haste > this.time ? MUSIC.haste : 1) * (u.chill > this.time ? GOD.shards.chill : 1); } // a drummer's beat quickens the step; blizzard shards chill it
   // Who a musician can serve right now: nearby nonhero soldiers of its own side (never workers, heroes, musicians or
   // anyone else's units) not served in the last few seconds. The bard picks the most wounded; the drummer, the nearest
   // marchers. Ties go to the lower id, so a seed always plays out the same.
@@ -949,6 +955,10 @@ export class Sim {
   onIsle(u) { return inside(u.x | 0, u.y | 0) && this.map.isle[idx(u.x | 0, u.y | 0)] === 1; }
   sealed(u) { return !!u && (u.s === GOOD || u.s === EVIL) && this.duel.seat[u.s] === u && !!u.isled; }
   apart(a, b) { const sa = this.sealed(a), sb = this.sealed(b); return sa !== sb || (sa && this.duel.phase !== 'fight'); } // a and b may not touch
+  duelFight(u) { return this.duel.phase === 'fight' && this.sealed(u); } // in a sanctioned 1v1 right now: fought to a death, no retreat or mending
+  // u and e hold the two seats and are not both on the islet yet: they keep their fight for the isle and do not seek each
+  // other out on the way (anyone else may still strike either of them there).
+  isleBound(u, e) { const D = this.duel; return !!u && !!e && (u.s === GOOD || u.s === EVIL) && e.s === 1 - u.s && D.seat[u.s] === u && D.seat[e.s] === e && !(u.isled && e.isled); }
   // Where a hero with no camp to hunt stands to wait: their side's seat, if free and they are fit, a rival hero is at home
   // to answer (one away with a wave cannot), and their own town is not under attack when they set out. Null otherwise.
   isleSpot(u) {
@@ -1005,10 +1015,12 @@ export class Sim {
   // Neutral creeps are a hero's business: other soldiers pass them by, and a resting hero leaves them alone.
   findTarget(u, not = null) {
     const sight = UNITS[u.type].sight, K = this.sides[u.s].keep, hero = !!HEROES[u.type];
-    const skip = this.time < (u.avoidUntil || 0) ? u.avoid : null, skip2 = this.time < (u.avoid2Until || 0) ? u.avoid2 : null;
+    const fight = this.duelFight(u), skip = !fight && this.time < (u.avoidUntil || 0) ? u.avoid : null, skip2 = !fight && this.time < (u.avoid2Until || 0) ? u.avoid2 : null;
     const off = !hero || u.rest || this.mealDue(u); // wounded, or on the way to supper: camps can wait
     let best = null, bd = 1e9;
     for (const e of this.units) if (e.s !== u.s && e.hp > 0 && e !== not && e !== skip && e !== skip2 && !this.apart(u, e)) {
+      if (u.summon && e.type === 'worker') continue; // conjured fighters fight soldiers, never workers
+      if (hero && this.isleBound(u, e)) continue; // the seated rival is met on the isle, not on the stones
       const d = this.dist(u, e);
       if (e.s === 2 && (off || (u.state !== 'guard' && d > 2.5))) continue;
       if (hero && u.state === 'guard' && e.s !== 2) { // out hunting a rival: fight for the town only when breaking off, and never follow anyone under the enemy's guns
@@ -1021,7 +1033,7 @@ export class Sim {
       const score = d + (e.type === 'worker' ? 2.5 : 0);
       if (d < reach && score < bd) { bd = score; best = e; }
     }
-    if (best && (bd < 4 || u.state === 'guard')) return best;
+    if (best && (bd < 4 || u.state === 'guard' || u.summon)) return best;
     if (this.duel.truce || this.sealed(u)) return best; // the isle truce: no one lays a hand on a building
     for (const b of this.buildings) if (b.s !== u.s && b.hp > 0 && b !== not && b !== skip && b !== skip2) {
       const d = this.dist(u, b) + (b.type === 'tower' ? 0.5 : 1.5);
@@ -1054,7 +1066,7 @@ export class Sim {
     const d = this.dmg(u) * (u.type==='pike' && t.type==='heavy' ? 2 : 1), from = { s: u.s, x: u.x, y: u.y, h: 0.9, siege, src: u };
     const bolt = u.bolt && u.type === 'ranged' && !t.w && (t.s === GOOD || t.s === EVIL); // a heavy bolt is spent on an enemy soldier only
     if (bolt) { u.bolt = 0; this.sides[u.s].econ.used++; }
-    if (u.type === 'ranged'||u.type==='ranger') { this.shoot(from,t,bolt?d*JOBS.range.bolt:d,bolt?'bolt':'arrow',.28);if(u.type==='ranger')for(const a of this.units.filter(a=>a!==t&&a.s!==u.s&&a.hp>0&&this.dist(u,a)<6&&!this.apart(u,a)).slice(0,2))this.shoot(from,a,d*.65,'arrow',.28); }
+    if (u.type === 'ranged'||u.type==='ranger'||u.type==='elfArcher'||u.type==='goblinArcher') { this.shoot(from,t,bolt?d*JOBS.range.bolt:d,bolt?'bolt':'arrow',.28);if(u.type==='ranger')for(const a of this.units.filter(a=>a!==t&&a.s!==u.s&&a.hp>0&&this.dist(u,a)<6&&!this.apart(u,a)).slice(0,2))this.shoot(from,a,d*.65,'arrow',.28); }
     else if (u.type === 'caster') { const p = this.shoot(from,t,d,'smite',.3); if (u.s === EVIL) p.drain = u; } // a necromancer's bolt steals what it deals
     else if (u.type === 'wizard'||u.type==='archmage') this.shoot(from,t,d,'fireball',.55);
     else {
@@ -1084,7 +1096,8 @@ export class Sim {
         const marks = this.rider(p.s, p.tx, p.ty, r + 0.6, hit, p.hero); // radiant bolts ward allies in the light; hexes curse those struck
         this.emit('boom', { x: p.tx, y: p.ty, r, s: p.s, marks });
         if (up) this.fires.push({ x: p.tx, y: p.ty, r: 1.1, s: p.s, left: 2.4, hero: p.hero });
-      } else if (p.kind === 'meteor' && p.sig) this.sigStrike(p);
+      } else if (p.god) this.powerLand(p);
+      else if (p.kind === 'meteor' && p.sig) this.sigStrike(p);
       else if (p.kind === 'meteor') {
         this.blast(p.tx, p.ty, 1.8, p.dmg, p.s, null, 0.6, p.hero);
         this.emit('boom', { x: p.tx, y: p.ty, r: 2.6, big: true, s: p.s });
@@ -1094,7 +1107,7 @@ export class Sim {
     this.shots = this.shots.filter(p => !p.dead);
   }
   stepFires(dt) {
-    for (const f of this.fires) { f.left -= dt; for (const u of this.units) if (u.s !== f.s && u.hp > 0 && !(u.s === 2 && f.calm) && Math.hypot(u.x - f.x, u.y - f.y) < f.r) this.hurt(u,4*dt,f.s,1,f.hero); } // calm: a signature's ground that was not aimed at a camp
+    for (const f of this.fires) { f.left -= dt; for (const u of this.units) if (u.s !== f.s && u.hp > 0 && !(u.s === 2 && f.calm) && !(f.spare && u.type === 'worker') && Math.hypot(u.x - f.x, u.y - f.y) < f.r) this.hurt(u,4*dt,f.s,1,f.hero); } // calm: a signature's ground that was not aimed at a camp; spare: a god power's, which burns no worker
     this.fires = this.fires.filter(f => f.left > 0);
   }
   blast(x, y, r, dmg, s, skip, siege = 1, hero = false) { // returns the units it really wounded
@@ -1127,9 +1140,9 @@ export class Sim {
   // nearest enemy soldier in reach, never at a creep. Buildings are never a signature's target.
   sigTarget(u, reach) {
     const t = u.target;
-    if (t && !t.w && t.hp > 0 && t.s !== u.s && this.dist(u, t) <= reach && !this.apart(u, t)) return t;
+    if (t && !t.w && t.hp > 0 && t.s !== u.s && this.dist(u, t) <= reach && !this.apart(u, t) && !this.isleBound(u, t)) return t;
     let best = null, bd = reach;
-    for (const a of this.units) if (a.s !== u.s && a.s !== 2 && a.hp > 0 && !this.apart(u, a)) { const d = this.dist(u, a); if (d <= bd) { bd = d; best = a; } }
+    for (const a of this.units) if (a.s !== u.s && a.s !== 2 && a.hp > 0 && !this.apart(u, a) && !this.isleBound(u, a)) { const d = this.dist(u, a); if (d <= bd) { bd = d; best = a; } }
     return best;
   }
   // One signature ability per hero (SPELLS.sig). The same damage on both sides; Good's rider wards allies, Evil's curses
@@ -1182,6 +1195,159 @@ export class Sim {
       this.shots.push({ id: this.nextId++, s, kind: 'meteor', x0: x + 5, y0: y - 3, h0: 13, t: null, tx: x, ty: y, dmg: 34, siege: 0.6, age: -i * 0.3, life: 1 });
     }
     this.emit('meteors', {});
+  }
+  // ---------- god powers (GOD_POWERS, GOD) ----------
+  // Earned, not bought: a side's three powers unlock for good with its first sanctioned duel win (duelWins), each on its
+  // own cooldown in sim seconds that only a successful cast starts. The player casts through castPower for their own side
+  // only; the AI towns use the same call (aiPower). No power reaches the duel isle, a worker, a creep or an animal.
+  nearIsle(x, y) { return Math.hypot(x - ISLE.x, y - ISLE.y) < GOD.isleClear; }
+  powerFoe(s, a) { return a.s === 1 - s && a.hp > 0 && !a.gone && a.type !== 'worker' && !this.sealed(a) && !this.onIsle(a); } // an enemy soldier or hero a power may strike
+  powerFriend(s, a) { return a.s === s && a.hp > 0 && !a.gone && a.type !== 'worker' && !this.sealed(a) && !this.onIsle(a); } // an own soldier or hero a power may help
+  // Who Raise Dead may curse: a living Good soldier (not a hero, musician, worker or conjured body), not cursed already.
+  doomable(s, a) { return s === EVIL && a.s === GOOD && a.hp > 0 && !a.gone && !a.summon && SOLDIERS.includes(a.type) && a.type !== 'bard' && !this.sealed(a) && !this.onIsle(a) && !(a.doom > this.time); }
+  armyRoom(s) { return Math.max(0, R.armyCap - this.census(s).army); }
+  // { unlocked, ready, remaining, cooldown, reason? } for side s and power id.
+  powerState(s, id) {
+    const P = Object.hasOwn(GOD_POWERS, id) ? GOD_POWERS[id] : null, S = (s === GOOD || s === EVIL) ? this.sides[s] : null;
+    if (!P) return { unlocked: false, ready: false, remaining: 0, cooldown: 0, reason: 'Unknown power' };
+    const remaining = S ? Math.max(0, (S.powerAt[id] || 0) - this.time) : 0, st = { unlocked: false, ready: false, remaining, cooldown: P.cooldown };
+    if (!S || P.side !== s) return { ...st, reason: 'Not your side\'s power' };
+    st.unlocked = S.duelWins >= 1;
+    if (!st.unlocked) return { ...st, reason: 'Win a duel on the isle to unlock' };
+    if (this.winner >= 0) return { ...st, reason: 'The battle is over' };
+    if (remaining > 0) return { ...st, reason: 'Recharging' };
+    st.ready = true; return st;
+  }
+  // Why side s cannot cast id at (x, y) right now, or '' when it can.
+  powerBlock(s, id, x, y) { const st = this.powerState(s, id); return !st.ready ? st.reason || 'Not ready' : this.powerAim(s, id, x, y).why || ''; }
+  // The one way any power is cast. Refused (false, nothing spent) unless ready and aimed at a valid point.
+  castPower(s, id, x, y) {
+    if (!this.powerState(s, id).ready) return false;
+    const aim = this.powerAim(s, id, x, y); if (!aim.go) return false;
+    const S = this.sides[s], out = aim.go() || {};
+    S.powerAt[id] = this.time + GOD_POWERS[id].cooldown; S.casts++;
+    this.emit('power', { s, id, x, y, ...out });
+    return true;
+  }
+  // Checks a point for a power: { why } when it is no good, { go } to carry the cast out.
+  powerAim(s, id, x, y) {
+    if (!Number.isFinite(x) || !Number.isFinite(y) || !inside(x | 0, y | 0)) return { why: 'Off the battlefield' };
+    if (this.nearIsle(x, y)) return { why: 'The duel isle is out of bounds' };
+    const foes = this.units.filter(a => this.powerFoe(s, a)), near = (a, r) => Math.hypot(a.x - x, a.y - y) < r + a.r;
+    switch (id) {
+      case 'elvenArchers': case 'goblinArchers': {
+        if (!this.open(x | 0, y | 0) || this.regionAt(x, y) !== this.mainRegion) return { why: 'No open ground there' };
+        const K = this.sides[s].keep, home = !!K && K.hp > 0 && Math.hypot(this.cx(K) - x, this.cy(K) - y) < GOD.keepNear;
+        if (!home && !this.units.some(a => this.powerFriend(s, a) && Math.hypot(a.x - x, a.y - y) < GOD.near)) return { why: 'Too far from your keep and soldiers' };
+        const n = Math.min(GOD.most, this.armyRoom(s)); if (n < GOD.need) return { why: 'The army is at its limit' };
+        return { go: () => {
+          const type = s ? 'goblinArcher' : 'elfArcher', kind = s ? 'goblin' : 'elf', spots = [];
+          for (let i = 0; i < n; i++) {
+            const a = i * 2.094 + (s ? 0.5 : 0), q = i ? 0.75 : 0; let px = x + Math.cos(a) * q, py = y + Math.sin(a) * q;
+            if (!this.open(px | 0, py | 0)) { px = x; py = y; }
+            const u = this.conjure(s, type, px, py, GOD.life, kind); spots.push([u.x, u.y]);
+          }
+          return { n, spots };
+        } };
+      }
+      case 'blizzardShards': {
+        if (!foes.some(a => near(a, GOD.shards.r))) return { why: 'No enemy soldiers there' };
+        return { go: () => {
+          const C = GOD.shards; // a golden-angle spiral over the spot: no dice, the same every time
+          for (let i = 0; i < C.n; i++) {
+            const a = i * 2.39996, q = C.r * 0.85 * Math.sqrt((i + 0.5) / C.n), tx = x + Math.cos(a) * q, ty = y + Math.sin(a) * q;
+            this.shots.push({ id: this.nextId++, s, kind: 'shard', god: 'shard', x0: tx + 1.4, y0: ty - 1, h0: 8, t: null, tx, ty, dmg: C.dmg, siege: 0, age: -i * C.every, life: 0.45 });
+          }
+          return { r: C.r };
+        } };
+      }
+      case 'healingLight': {
+        const list = this.units.filter(a => this.powerFriend(s, a) && near(a, GOD.light.r));
+        if (!list.some(a => a.hp < a.max - 1)) return { why: 'No wounded soldiers of yours there' };
+        return { go: () => {
+          const spots = [];
+          for (const a of list) { a.hp = Math.min(a.max, a.hp + a.max * GOD.light.heal); a.ward = Math.max(a.ward || 0, this.time + GOD.light.ward); spots.push([a.x, a.y]); }
+          return { r: GOD.light.r, spots };
+        } };
+      }
+      case 'meteorStrike': {
+        const C = GOD.meteor, blds = this.duel.truce ? [] : this.buildings.filter(b => b.s === 1 - s && b.hp > 0 && this.dist({ x, y, r: 0 }, b) < C.r * 0.7);
+        if (!foes.some(a => near(a, C.r)) && !blds.length) return { why: 'No enemy soldiers or buildings there' };
+        return { go: () => {
+          this.shots.push({ id: this.nextId++, s, kind: 'meteor', god: 'meteor', x0: x + 5, y0: y - 3, h0: 14, t: null, tx: x, ty: y, dmg: C.dmg, siege: C.siege, age: 0, life: C.delay });
+          return { r: C.r };
+        } };
+      }
+      case 'raiseDead': {
+        const C = GOD.raise, d = a => Math.hypot(a.x - x, a.y - y);
+        const list = this.units.filter(a => this.doomable(s, a) && near(a, C.r)).sort((a, b) => d(a) - d(b) || a.id - b.id).slice(0, C.most);
+        if (!list.length) return { why: 'No Good soldiers to curse there' };
+        if (this.armyRoom(s) < 1) return { why: 'The army is at its limit' };
+        return { go: () => { for (const a of list) { a.doom = this.time + C.curse; a.doomBy = s; } return { r: C.r, spots: list.map(a => [a.x, a.y]) }; } };
+      }
+    }
+    return { why: 'Unknown power' };
+  }
+  // A power's shard or meteor lands: it wounds enemy soldiers and heroes only (never a worker, creep or the sealed isle).
+  powerLand(p) {
+    const s = p.s, hits = [];
+    if (p.god === 'shard') {
+      const C = GOD.shards;
+      for (const a of this.units) if (this.powerFoe(s, a) && Math.hypot(a.x - p.tx, a.y - p.ty) < C.hit + a.r && this.hurt(a, p.dmg, s, 0, false) > 0) { a.chill = Math.max(a.chill || 0, this.time + C.chillFor); hits.push([a.x, a.y]); }
+      this.emit('shard', { s, x: p.tx, y: p.ty, r: C.hit, hits });
+      return;
+    }
+    const C = GOD.meteor;
+    for (const a of this.units) if (this.powerFoe(s, a) && Math.hypot(a.x - p.tx, a.y - p.ty) < C.r + a.r && this.hurt(a, p.dmg, s, 1, false) > 0) hits.push([a.x, a.y]);
+    for (const b of this.buildings) if (b.s === 1 - s && b.hp > 0 && this.dist({ x: p.tx, y: p.ty, r: 0 }, b) < C.r * 0.7) this.hurt(b, p.dmg, s, C.siege, false);
+    this.emit('boom', { x: p.tx, y: p.ty, r: C.r + 0.6, big: true, s, god: true });
+    this.fires.push({ x: p.tx, y: p.ty, r: 1.4, s, left: C.fire, spare: true });
+  }
+  // A body a power calls up: no building, no price, no class; it holds the spot it was called to and fades at `life`.
+  conjure(s, type, x, y, life, kind) {
+    const d = UNITS[type], id = this.nextId++;
+    const u = { id, s, type, x, y, px: x, py: y, r: d.r, hp: d.hp, max: d.hp, cd: 0.4, dir: s ? -1.57 : 1.57, jit: ((id * 7) % 5 - 2) * 0.08, jit2: ((id * 3) % 5 - 2) * 0.08,
+      look: 0, target: null, moving: 0, swing: 0, flash: 0, state: 'summon', summon: kind, until: this.time + life, hx: x, hy: y, lane: 1, step: 0, carry: 0, kind: null, timer: 0, born: this.time };
+    this.units.push(u);
+    return u;
+  }
+  // A soldier cursed by Raise Dead has died for real (its loss and experience already counted once in reap): one skeleton
+  // rises for the curser while that army has room and fewer than GOD.raise.alive skeletons stand. Never on the isle.
+  rise(u) {
+    const s = u.doomBy ?? EVIL; u.doom = 0;
+    if (this.winner >= 0 || this.nearIsle(u.x, u.y) || this.armyRoom(s) < 1 || this.units.filter(a => a.s === s && a.summon === 'skeleton' && a.hp > 0).length >= GOD.raise.alive) { this.emit('unrisen', { s, x: u.x, y: u.y }); return null; }
+    const k = this.conjure(s, 'skeleton', u.x, u.y, GOD.raise.life, 'skeleton'); k.risen = u.type;
+    this.emit('raise', { s, unit: u.type, x: u.x, y: u.y });
+    return k;
+  }
+  // An AI town with a power ready casts at most one per think, only where it pays: three or more enemies under shards or a
+  // meteor, three or more badly hurt friends under the light, two or more hurt Good soldiers to curse, archers to answer
+  // raiders in the town or to stand by own soldiers who are outnumbered. The same castPower, rules and cooldowns.
+  aiPower(S) {
+    const s = S.s; if (this.winner >= 0 || !(S.duelWins >= 1)) return false;
+    for (const id of GOD_POWER_IDS) if (GOD_POWERS[id].side === s && this.powerState(s, id).ready) { const p = this.aiAim(s, id); if (p && this.castPower(s, id, p[0], p[1])) return true; }
+    return false;
+  }
+  aiAim(s, id) {
+    const foes = this.units.filter(a => this.powerFoe(s, a)), mine = this.units.filter(a => this.powerFriend(s, a));
+    const around = (list, x, y, r, f) => { let n = 0; for (const a of list) if (Math.hypot(a.x - x, a.y - y) < r && (!f || f(a))) n++; return n; };
+    const pick = (list, score, min) => { let b = null, bs = 0; for (const a of list) { const v = score(a); if (v >= min && (!b || v > bs)) { b = a; bs = v; } } return b; };
+    const at = a => a && !this.nearIsle(a.x, a.y) ? [a.x, a.y] : null;
+    if (id === 'blizzardShards') return at(pick(foes, a => around(foes, a.x, a.y, GOD.shards.r), 3));
+    if (id === 'meteorStrike') return at(pick(foes, a => around(foes, a.x, a.y, GOD.meteor.r), 3));
+    if (id === 'healingLight') { const low = a => a.hp < a.max * 0.6; return at(pick(mine.filter(low), a => around(mine, a.x, a.y, GOD.light.r, low), 3)); }
+    if (id === 'raiseDead') { const list = this.units.filter(a => this.doomable(s, a) && a.hp < a.max * 0.6); return at(pick(list, a => around(list, a.x, a.y, GOD.raise.r), 2)); }
+    const K = this.sides[s].keep, kx = this.cx(K), ky = this.cy(K), raiders = foes.filter(a => Math.hypot(a.x - kx, a.y - ky) < 15);
+    if (raiders.length >= 2) { const r = raiders.reduce((m, a) => Math.hypot(a.x - kx, a.y - ky) < Math.hypot(m.x - kx, m.y - ky) ? a : m), d = Math.hypot(r.x - kx, r.y - ky) || 1; return this.openNear(kx + (r.x - kx) / d * 4, ky + (r.y - ky) / d * 4); }
+    return at(pick(mine.filter(a => !a.summon), a => around(foes, a.x, a.y, 6) - around(mine, a.x, a.y, 6), 1));
+  }
+  openNear(x, y) { // the middle of the nearest open, reachable cell within three of (x, y), or null
+    let best = null, bd = 9;
+    for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) {
+      const cx = (x | 0) + i, cy = (y | 0) + j; if (!this.open(cx, cy) || this.regionAt(cx + 0.5, cy + 0.5) !== this.mainRegion) continue;
+      const d = Math.hypot(cx + 0.5 - x, cy + 0.5 - y); if (d < bd) { bd = d; best = [cx + 0.5, cy + 0.5]; }
+    }
+    return best;
   }
   // hero: the blow came from a hero (weapon, spell, blast or the fire it left). Nothing else can wound a neutral creep.
   // Returns the damage really dealt (0 when refused), so a drain can take no more than that.
@@ -1705,6 +1871,7 @@ export class Sim {
     for (let guard = 0; dead.length && guard < 4; guard++) { // corpse explosions may chain
       for (const u of dead) {
         u.gone = true; this.social.died(u); this.pets.died(u);
+        if (u.summon) { this.emit(u.faded ? 'fade' : 'death', { s: u.s, unit: u.type, kind: u.summon, x: u.x, y: u.y }); continue; } // conjured: no loss, kill, experience or rising
         if ((u.s === GOOD || u.s === EVIL) && this.duel.seat[u.s] === u) this.duelDeath(u); // before the seat is freed: was it the 1v1's kill?
         if (u.cargo) this.dropCargo(u); // a staffed worker cut down on the way: what they carried is lost, and counted
         if (u.loaf) { u.loaf = 0; this.sides[u.s].econ.lost++; } // a ration that fell with its soldier
@@ -1721,6 +1888,7 @@ export class Sim {
           else if (this.time - at <= HERO_LEVELS.window) { h.assists++; this.gainXp(h, (XP[u.type] || 0) * HERO_LEVELS.assist); }
         }
         this.emit('death', { s: u.s, unit: u.type, x: u.x, y: u.y });
+        if (u.doom > this.time) this.rise(u); // Raise Dead: a cursed soldier's one real death raises one skeleton
       }
       this.units = this.units.filter(u => !u.gone);
       dead = this.units.filter(u => u.hp <= 0);

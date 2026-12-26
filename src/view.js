@@ -456,6 +456,24 @@ export class View {
     }
     this.fx = this.fx.filter(f => f.age < f.life);
   }
+  // A god power's cast (sim.castPower): each of the six its own look. Shards and the meteor land later as shots.
+  godPower(e) {
+    const P = FX[e.s] || FX[1], r = e.r || 1.5;
+    switch (e.id) {
+      case 'elvenArchers': for (const [x, y] of e.spots || []) { this.pillar(x, y, '#dff8e6', '#ffffff', 0.9, { w: 0.45, h: 4 }); this.burst(10, x, 0.2, y, 1.2, { c: '#bff7d0', k: 'glow', g: -2, life: 0.9, size: 0.08 }); }
+        this.ring(e.x, e.y, 0.2, 1.6, '#bff7d0', 0.8); this.light(e.x, 2, e.y, '#dff8e6', 30, 0.8); break;
+      case 'goblinArchers': for (const [x, y] of e.spots || []) { this.burst(14, x, 0.1, y, 1.8, { c: '#4a3a26', g: 5, life: 0.7, size: 0.15 }); this.burst(6, x, 0.4, y, 1, { c: '#3a3646', g: -0.8, life: 1.4, size: 0.3 }); this.burst(5, x, 0.3, y, 1.2, { c: '#ffd21a', k: 'glow', life: 0.4, size: 0.06 }); }
+        this.ring(e.x, e.y, 0.2, 1.4, '#7fae3a', 0.6, { spin: -2 }); break;
+      case 'blizzardShards': this.ring(e.x, e.y, r + 0.4, r, '#bfe9ff', 3, { spin: 0.8 }); for (let i = 0; i < 24; i++) this.bit({ x: e.x + (Math.random() - 0.5) * r * 2, y: 3 + Math.random() * 2, z: e.y + (Math.random() - 0.5) * r * 2, vy: -1.5, vx: -0.6, life: 2.2, c: '#f2fbff', size: 0.06, wind: true }); this.light(e.x, 3, e.y, '#bfe9ff', 20, 2.5); break;
+      case 'healingLight': this.pillar(e.x, e.y, FX[0].main, FX[0].core, 1.1, { w: r * 0.9, h: 7 }); this.ring(e.x, e.y, 0.3, r, FX[0].alt, 0.9);
+        for (const [x, y] of (e.spots || []).slice(0, 12)) { this.burst(6, x, 0.3, y, 0.8, { c: '#fff0a0', k: 'glow', g: -3, life: 0.9, size: 0.08 }); this.ring(x, y, 0.15, 0.5, FX[0].alt, 0.6, { y: 0.1 }); }
+        this.light(e.x, 3, e.y, '#fff2b0', 70, 1.1); break;
+      case 'meteorStrike': this.ring(e.x, e.y, r + 0.8, r, P.alt, 1.2, { spin: -1.4 }); this.ring(e.x, e.y, 0.4, r * 0.5, '#ff7a30', 1.2, { spin: 2 }); break; // the mark where it will fall
+      case 'raiseDead': this.ring(e.x, e.y, 0.3, r, FX[1].deep, 1, { spin: -2 }); this.burst(16, e.x, 0.1, e.y, 2, { c: '#2a1a30', g: -0.6, life: 1.6, size: 0.3 });
+        for (const [x, y] of (e.spots || []).slice(0, 6)) this.beam(e.x, e.y, x, y, FX[1].main, FX[1].alt, 0.6, { w: 0.14, y: 0.6 });
+        this.light(e.x, 1, e.y, '#8030c0', 30, 0.8); break;
+    }
+  }
   // A hero's signature (sim.heroSignature): distinct for each class and each side, never a screen-wide strobe.
   signature(e) {
     const P = FX[e.s]; if (!P) return;
@@ -512,6 +530,12 @@ export class View {
         for (let i = 0; i < 5; i++) { const lf = 0.35 + i * 0.05; this.bit({ x: e.x, y: 1, z: e.y, vx: (e.tx - e.x) / lf, vz: (e.ty - e.y) / lf, vy: 0.3, life: lf, c: i % 2 ? FX[1].alt : FX[1].main, k: 'glow', size: 0.08 }); }
         break;
       case 'sig': hot(3); this.signature(e); break;
+      case 'power': hot(4); this.godPower(e); break;
+      case 'shard': hot(1); this.burst(10, e.x, 0.3, e.y, 2.4, { c: '#dff6ff', k: 'glow', g: 6, life: 0.45, size: 0.09 }); this.burst(5, e.x, 0.2, e.y, 1.2, { c: '#8fd0ff', life: 0.7, size: 0.12 }); this.ring(e.x, e.y, 0.1, e.r, '#bfe9ff', 0.4); this.light(e.x, 1, e.y, '#bfe9ff', 14, 0.3);
+        for (const [x, y] of e.hits.slice(0, 6)) this.burst(4, x, 0.6, y, 0.8, { c: '#9fdcff', k: 'glow', g: -1, life: 0.6, size: 0.07 }); break; // an ice shard bursts; the chilled steam a little
+      case 'raise': hot(2); this.pillar(e.x, e.y, FX[1].deep, FX[1].alt, 0.7, { w: 0.5, h: 2.6 }); this.burst(14, e.x, 0.1, e.y, 1.6, { c: '#5a4a3a', g: 3, life: 0.8, size: 0.13 }); this.burst(8, e.x, 0.4, e.y, 1, { c: '#c040ff', k: 'glow', g: -2, life: 0.8, size: 0.08 }); this.light(e.x, 1, e.y, '#a040ff', 18, 0.6); break; // the cursed dead claw out of the ground
+      case 'unrisen': this.burst(6, e.x, 0.4, e.y, 0.8, { c: '#6a5a7a', g: -1, life: 0.7, size: 0.1 }); break;
+      case 'fade': this.burst(10, e.x, 0.6, e.y, 0.9, { c: e.kind === 'elf' ? '#dff8e6' : e.kind === 'goblin' ? '#6a5a40' : '#c8bfa8', k: e.kind === 'elf' ? 'glow' : 'flat', g: e.kind === 'elf' ? -2 : -0.5, life: 0.9, size: 0.1 }); break; // a conjured body's time is up
       case 'rise': this.burst(14, e.x, 0.3, e.y, 1.5, { c: '#ffe67a', k: 'glow', g: -3, life: 0.9 }); this.light(e.x, 1.4, e.y, '#ffe67a', 24, 0.7); break;
       case 'grace': for (const [x, y] of e.spots) for (let i = 0; i < 8; i++) this.bit({ x: x + (Math.random() - 0.5) * 0.3, y: 5 - i * 0.6, z: y, vy: -1, life: 0.9, c: i % 3 ? '#fff0a0' : FX[0].alt, k: 'glow', size: 0.16 });
         for (const [x, y] of e.spots.slice(0, 8)) this.pillar(x, y, FX[0].main, FX[0].core, 0.8, { w: 0.35, h: 4.5 });
@@ -658,6 +682,8 @@ export class View {
       if (u.hp < u.max * 0.995 || ['champion','ranger','archmage'].includes(u.type)) this.bar(x, y + (['champion','ranger','archmage'].includes(u.type) ? u.type === 'archmage' ? 1.98 : 1.7 : u.type === 'heavy' ? 2.2 : 1.65), z, u.type === 'champion' ? 1.4 : 0.8, u.hp / u.max, u.s);
       if (u.ward > sim.time) { const k = Math.min(1, (u.ward - sim.time) / 0.5); p.at(x, y + 0.07, z); for (let i = 0; i < 6; i++) { const a = t * 1.4 + i * 1.0472; p.put('glow', Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42, 0.16 * k, 0.04, 0.05, i & 1 ? FX[0].main : FX[0].alt, 0, -a - 1.5708, 0); } } // a Good ward: a slow gold and blue circle at the feet
       if (u.curse > sim.time) { const h = y + (u.type === 'heavy' ? 1.85 : u.type === 'archmage' ? 1.5 : 1.3), k = Math.min(1, (u.curse - sim.time) / 0.5); p.at(x, h, z); for (let i = 0; i < 3; i++) { const a = -t * 2.2 + i * 2.0944; p.put('glow', Math.cos(a) * 0.24, Math.sin(t * 3 + i) * 0.04, Math.sin(a) * 0.24, 0.07 * k, 0.07 * k, 0.07 * k, i ? FX[1].main : FX[1].core); } } // an Evil curse: motes circling the head
+      if (u.doom > sim.time) { p.at(x, y + (u.type === 'heavy' ? 2.05 : 1.5), z, t * 0.8); p.box(0, Math.sin(t * 2 + u.id) * 0.04, 0, 0.16, 0.14, 0.14, '#e3dcc4').glow(-0.04, Math.sin(t * 2 + u.id) * 0.04, 0.07, 0.035, 0.035, 0.02, '#c040ff').glow(0.04, Math.sin(t * 2 + u.id) * 0.04, 0.07, 0.035, 0.035, 0.02, '#c040ff'); } // Raise Dead: a little bone skull hangs over the cursed
+      if (u.chill > sim.time && Math.random() < dt * 6) this.bit({ x: x + (Math.random() - 0.5) * 0.5, y: 0.3 + Math.random() * 0.8, z, vy: 0.3, life: 0.6, c: '#dff6ff', k: 'glow', size: 0.05 }); // chilled by blizzard shards
       if (u.level) for (let k = 0; k < u.level; k++) p.at(x, y + (u.type === 'archmage' ? 2.25 : 1.97), z, 0, 1, -PITCH).put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0, 0.14, 0.14, 0.02, '#0b0a12').put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0.03, 0.09, 0.09, 0.02, '#fcc84a'); // one pip per hero level
       if (u.social || u.friend || u.grief || u.blood) this.social(u, x, y, z, dt);
       if (['champion','ranger','archmage'].includes(u.type)) lamps.push({ x, y: 2.6, z: z + 1, c: u.s ? '#ff5a24' : '#fff0b0', power: 3 + night * 6 });
@@ -665,12 +691,13 @@ export class View {
     // Projectiles
     for (const s of sim.shots) {
       const age = s.age + alpha * RULES.tick; if (age < 0) continue;
-      const k = Math.min(1, age / s.life), x = lerp(s.x0, s.tx, k), z = lerp(s.y0, s.ty, k), arc = s.kind === 'meteor' ? 0 : s.kind === 'fireball' ? (s.s === GOOD ? 0.45 : 1.5) : 0.7, y = lerp(s.h0, s.kind === 'meteor' ? 0 : 0.7, k) + Math.sin(k * Math.PI) * arc;
+      const k = Math.min(1, age / s.life), x = lerp(s.x0, s.tx, k), z = lerp(s.y0, s.ty, k), fall = s.kind === 'meteor' || s.kind === 'shard', arc = fall ? 0 : s.kind === 'fireball' ? (s.s === GOOD ? 0.45 : 1.5) : 0.7, y = lerp(s.h0, fall ? 0 : 0.7, k) + Math.sin(k * Math.PI) * arc;
       const ry = Math.atan2(s.tx - s.x0, s.ty - s.y0), len = Math.hypot(s.tx - s.x0, s.ty - s.y0) || 1, rx = -Math.atan2(0.7 - s.h0 + Math.cos(k * Math.PI) * Math.PI * arc, len);
       p.at(x, y, z, ry, 1, rx);
       if (s.kind === 'arrow') p.put('flat', 0, 0, 0, 0.06, 0.06, 0.55, '#e6cb95').put('flat', 0, 0, 0.28, 0.1, 0.1, 0.12, '#f6f4ea');
       else if (s.kind === 'bolt') p.put('flat', 0, 0, 0, 0.1, 0.1, 0.5, '#3a2c28').glow(0, 0, 0.26, 0.12, 0.12, 0.14, '#ff5a2a').glow(0, 0, -0.35, 0.06, 0.06, 0.5, '#a0321e'); // a wright's heavy bolt, with its short dark-red trail
       else if (s.kind === 'spear') p.put('flat', 0, 0, 0, 0.08, 0.08, 0.85, '#ab7e4c').put('flat', 0, 0, 0.45, 0.12, 0.12, 0.18, '#d2d3d8');
+      else if (s.kind === 'shard') { p.put('cone', 0, 0, 0, 0.16, 0.7, 0.16, '#dff6ff', Math.PI / 2).glow(0, 0, -0.2, 0.1, 0.1, 0.5, '#8fd0ff'); lamps.push({ x, y, z, c: '#bfe9ff', power: 6 }); } // a falling ice shard
       else if (s.kind === 'smite') { if (s.s === GOOD) p.glow(0, 0, 0, 0.12, 0.12, 0.42, '#fff8dc').glow(0, 0, -0.1, 0.2, 0.2, 0.14, '#ffd75a'); else p.glow(0, 0, 0, 0.18, 0.18, 0.18, FX[1].main).glow(0, 0, 0, 0.09, 0.09, 0.09, FX[1].core); }
       else {
         const P = FX[s.s] || FX[1], good = s.s === GOOD, b = s.kind === 'meteor' ? 0.7 : 0.3;

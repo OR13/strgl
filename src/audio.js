@@ -95,6 +95,13 @@ const FX = {
   thump: [300, k => { tone(92 * k, 0.26, { type: 'sine', to: 48, v: 0.42 }); hiss(0.09, 1300, 0.14, 'bandpass'); }], // a low membrane thump and rattle
   radiant: [250, k => { tone(660 * k, 0.22, { type: 'triangle', to: 1320 * k, v: 0.12 }); tone(990 * k, 0.3, { type: 'sine', to: 1480 * k, v: 0.08, at: 0.05 }); }], // a hero's radiant signature: a rising chime
   hex: [250, k => { tone(150 * k, 0.32, { type: 'sawtooth', to: 70, v: 0.16 }); tone(157 * k, 0.32, { type: 'sawtooth', to: 66, v: 0.1 }); hiss(0.2, 700, 0.18, 'bandpass'); }], // a shadow signature: a low, detuned growl
+  // God powers, keyed by GOD_POWERS id so a 'power' event can play(e.id): each its own original cue.
+  elvenArchers: [400, () => [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.3, { type: 'triangle', v: 0.1, at: i * 0.06 }))], // a bright harp-like rise
+  blizzardShards: [400, () => { hiss(1.2, 5200, 0.22, 'highpass'); [1760, 2093, 1568].forEach((f, i) => tone(f, 0.18, { type: 'sine', v: 0.06, at: 0.1 + i * 0.13 })); }], // wind and glassy tinkles
+  healingLight: [400, () => { tone(523, 0.9, { type: 'sine', to: 784, v: 0.12 }); tone(659, 0.9, { type: 'sine', to: 988, v: 0.08, at: 0.08 }); }], // a warm swelling chord
+  goblinArchers: [400, () => { tone(196, 0.12, { type: 'square', to: 147, v: 0.12 }); tone(233, 0.12, { type: 'square', to: 175, v: 0.1, at: 0.12 }); hiss(0.25, 900, 0.2, 'bandpass'); }], // a scuffle and a cackle
+  meteorStrike: [400, () => { tone(880, 1.1, { type: 'sawtooth', to: 90, v: 0.08 }); hiss(1.1, 1400, 0.18, 'bandpass'); }], // the falling whistle (the landing booms)
+  raiseDead: [400, () => { tone(98, 1.2, { type: 'sawtooth', to: 62, v: 0.14 }); tone(104, 1.2, { type: 'sawtooth', to: 58, v: 0.1 }); hiss(0.8, 400, 0.2); }], // a low grinding moan
   no: [100, () => tone(130, 0.12, { v: 0.15 })],
   win: [0, () => [392, 392, 523, 659, 784, 1046].forEach((f, i) => tone(f, 0.3, { v: 0.16, at: i * 0.15 }))],
   lose: [0, () => [392, 349, 311, 233].forEach((f, i) => tone(f, 0.45, { type: 'sawtooth', v: 0.13, at: i * 0.28 }))],
