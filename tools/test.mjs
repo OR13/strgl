@@ -2949,8 +2949,22 @@ const tests = {
     for(let seed=1;seed<=10;seed++){
       const g=new Sim({seed}),calls=record(g),anchors=calls.filter(c=>c[0]==='at'),pieces=calls.length-anchors.length;
       assert.deepEqual(record(g),calls,'shore placement is deterministic per seed');
-      // Covers a much larger river and four island backwaters than the old 84-wide test;
-      // these bounds are well below the former 104–117 anchors and 548–630 pieces.
+      // Includes the new undergrowth rooted behind existing reed beds, still
+      // below the old 104–117 anchors and 548–630 pieces.
+      const leafColors=[new Set(['#3c652e','#537f37','#6b9840','#7b9c48']),new Set(['#494a34','#5e633c','#727348','#82734c'])];
+      const undergrowth=[[],[]];let active=null;
+      for(const c of calls){
+        if(c[0]==='at'){active=c;continue;}
+        if(c[0]!=='box'||!active)continue;
+        const s=leafColors[0].has(c[7])?0:leafColors[1].has(c[7])?1:-1;
+        if(s<0)continue;
+        const [,x,,z]=active,d=shoreDist(x,z);
+        assert(d>=.18&&d<=1.68&&g.map.cells[idx(x|0,z|0)]===OPEN,'broadleaf undergrowth roots on actual dry bank');
+        assert(undergrowth.flat().every(a=>Math.hypot(a[0]-x,a[1]-z)>=.50-1e-7),'understory grows in separate clusters');
+        undergrowth[s].push([x,z]);active=null;
+      }
+      const more=undergrowth[0].length+undergrowth[1].length;
+      assert(more>=10&&more<=44&&undergrowth.every(a=>a.length>=2),'substantial faction-specific bank undergrowth, bounded and diverse');
       assert.ok(anchors.length>=30&&anchors.length<=80, `seed ${seed}: ${anchors.length} shore sites`);
       assert.ok(pieces>=180&&pieces<=460,`seed ${seed}: ${pieces} pieces within budget`);
       const rows=[new Set(),new Set()];

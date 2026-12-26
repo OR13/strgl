@@ -2,7 +2,7 @@
 // Every clump follows the seeded river edge and the carved bank beneath it, with
 // clean gaps at lanes and bridges: along both outer banks, round the island's rim and
 // round its backwaters. Purely visual and deterministic on its own stream.
-import { W, H, rng, distToLane, riverX, bankHalf, isleHalf, standEdge, CAMPS, ISLE, ROCK, WATER, idx, POOLS, poolDist, shoreDist, TY } from './map.js';
+import { W, H, rng, distToLane, riverX, bankHalf, isleHalf, standEdge, CAMPS, ISLE, ROCK, WATER, OPEN, idx, POOLS, poolDist, shoreDist, TY } from './map.js';
 
 import { riverbedY } from './ground.js';
 
@@ -32,7 +32,7 @@ export function shoreProfile(z,key,seed){
 }
 
 export function shore(p,map,elevation=bankY) {
-  const r = rng(map.seed + 4177), T = map.terrain;
+  const r = rng(map.seed + 4177), T = map.terrain, reedBeds=[];
   // Camps and trails use a footprint margin; established road/deck clearance is unchanged.
   const clear = (x, y, pad) => {
     if (x < 0.5 || y < 0.5 || x > W - 0.5 || y > H - 0.5) return false;
@@ -50,7 +50,7 @@ export function shore(p,map,elevation=bankY) {
   };
 
   // One clump at (x, z), its land side toward `out` (+1 or -1 in x), on the bank's carved slope.
-  const clump = (x, z, out, evil, type, sd, along) => {
+  const clump = (x, z, out, evil, type, sd, along, pond=false) => {
     const pad = type === 1 ? 0.5 : 0.38;
     if (!clear(x, z, pad)) return;
     if (map.cells[idx(x | 0, z | 0)] === WATER && shoreDist(x, z) < -0.2) return;
@@ -62,6 +62,7 @@ export function shore(p,map,elevation=bankY) {
       p.box(dx, gy(dx, dz) + h / 2 - sink, dz, w, h, d, c);
 
     if (type === 0) { // dense rushes rising from one shared, irregular wet root
+      reedBeds.push({x,z,out,evil,along,pond});
       const S = SILT[evil];
       lay(0, 0, 0.3 + r() * 0.2, 0.07, 0.46 + r() * 0.24, pick(r, S.mud), 0.045);
       const cattail=!evil&&r()<.72,n=3+((r()*5)|0), a=pick(r,REED[evil]), b=pick(r,REED[evil]);
@@ -160,7 +161,48 @@ export function shore(p,map,elevation=bankY) {
       if (shoreDist(px, pz) < 0.05) continue; // that edge lies on the inlet's other side, or in the river
       const ex = Math.cos(a), evil = px > riverX(pz) ? 1 : 0;
       const along = () => px; // a pond's silt bar keeps to its own spot
-      clump(px, pz, ex >= 0 ? 1 : -1, evil, r() < 0.7 ? 0 : 1, sd, along);
+      clump(px, pz, ex >= 0 ? 1 : -1, evil, r() < 0.7 ? 0 : 1, sd, along, true);
+    }
+  }
+
+  // Wetland succession behind the existing rush beds. A separate stream keeps
+  // every original rock, reed and silt deposit stable. Clumps spread inland at
+  // different angles, rather than tracing a second parallel line on the bank.
+  const q=rng(map.seed+56311), planted=[];
+  const green=['#3c652e','#537f37','#6b9840','#7b9c48'], sick=['#494a34','#5e633c','#727348','#82734c'];
+  for(const bed of reedBeds){
+    const {x,z,out,evil,along,pond}=bed,plants=2+((q()*3)|0),palette=evil?sick:green;
+    for(let j=0;j<plants&&planted.length<44;j++){
+      const pz=z+(q()-.5)*2.55,sd=.36+q()*1.18;
+      // Existing shoreline coordinates also cover ponds; for them, use the
+      // sampled bank-facing vector rather than an unrelated river cross-section.
+      const px=pond?x+out*(.28+q()*.72):along(pz,sd)+(q()-.5)*.28;
+      const d=shoreDist(px,pz);
+      if(d<.18||d>1.68||!clear(px,pz,.52)||map.cells[idx(px|0,pz|0)]!==OPEN)continue;
+      if(planted.some(a=>Math.hypot(a[0]-px,a[1]-pz)<.50)||
+        reedBeds.some(a=>Math.hypot(a.x-px,a.z-pz)<.30))continue;
+      planted.push([px,pz]);const base=elevation(px,pz);
+      p.at(px,base,pz);
+      const herb=q(),leaves=4+((q()*3)|0),scale=.70+q()*.42;
+      // Broad, low riparian foliage underneath the narrow cattail silhouettes.
+      // Each root is sunk into its own sampled ground, and leaves lean outward
+      // like a fern or iris instead of floating at the original clump centre.
+      const orient=q()*6.283;
+      for(let k=0;k<leaves;k++){
+        const a=orient+k*6.283/leaves+(q()-.5)*.45,reach=(.19+q()*.16)*scale,h=(.20+q()*.30)*scale;
+        const dx=Math.cos(a)*reach,dz=Math.sin(a)*reach;
+        const root=elevation(px+dx*.22,pz+dz*.22)-base-.025;
+        p.box(dx*.56,root+h*.42,dz*.56,.075+q()*.035,h,.075,palette[k%palette.length],
+          0,-a,-Math.atan2(reach,h));
+        if(herb<.42&&k<3)p.put('blob',dx,root+h*.66,dz,.17*scale,.07,.12*scale,palette[(k+1)%palette.length],.15,-a,.13);
+      }
+      // Occasionally a taller flowering flag iris; on the blighted side the
+      // corresponding seed pod is a dull ochre/brown rather than bright grass.
+      if(herb>.68){
+        const h=(.55+q()*.26)*scale;
+        p.box(0,h*.5-.028,0,.047,h,.047,palette[1],.05,0,-.12);
+        p.put('blob',.025,h-.025,0,.145,.10,.13,evil?'#96744c':herb>.86?'#d6c477':'#9e8ac0');
+      }
     }
   }
 }
