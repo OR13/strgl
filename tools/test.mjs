@@ -10,7 +10,7 @@ import { SOCIAL } from '../src/social.js';
 import { PETS } from '../src/pets.js';
 import { CIV } from '../src/civilians.js';
 import { readFileSync, readdirSync } from 'node:fs';
-import { GOD_POWERS, GOD_POWER_IDS, GOD } from '../src/data.js';
+import { GOD_POWERS, GOD_POWER_IDS, GOD, HOMES } from '../src/data.js';
 import * as WX from '../src/weather.js';
 
 const run = (g, secs) => { for (let i = 0; i < secs * 20 && g.winner < 0; i++) { g.step(); g.events.length = 0; } return g; };
@@ -3124,6 +3124,110 @@ const tests = {
     assert.ok(!d.powerFoe(1, a) && !d.powerFriend(0, a) && !d.doomable(1, a));
     d.shots.push({ id: 1e6, s: 1, kind: 'meteor', god: 'meteor', x0: a.x, y0: a.y, h0: 9, t: null, tx: a.x, ty: a.y, dmg: 99, siege: 0.6, age: 0, life: 0 }); d.stepShots(0.05); d.stepFires(0.5);
     assert.equal(a.hp, ha); assert.equal(b.hp, hb, 'not even a stray strike touches a duellist'); assert.equal(d.duel.phase, 'fight');
+  },
+  'small homes: off every reserved plot, doorstep, street, road, forecourt and mine; every door still reachable'() {
+    const cheb = (x, y, r) => Math.max(r.x - x, x - (r.x + r.w - 1), r.y - y, y - (r.y + r.h - 1), 0); // cells between a cell and a rectangle
+    for (const seed of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      const g = quiet(seed), L = g.layout, made = [[], []];
+      for (const s of [0, 1]) {
+        for (const t of TOWN_LOTS) g.place(s, t, 0, true); // a grown town: every hall and trade standing
+        const S = g.sides[s];
+        for (let k = 0; k < HOMES.most; k++) { S.gold = S.wood = 1e4; const b = g.buildHome(s); if (!b) break; Object.assign(b, { done: true, progress: 1, hp: b.max }); made[s].push(b); }
+        assert.ok(made[s].length >= 2, `side ${s} found room for only ${made[s].length} homes, seed ${seed}`);
+      }
+      const rects = [], court = new Set(L.court.flatMap(C => [...courtCells(C)])), streets = new Set(L.streets);
+      for (const s of [0, 1]) for (const [t, pts] of Object.entries(L.plots[s])) for (const [x, y] of pts) rects.push({ t, x, y, w: BUILDINGS[t].w, h: BUILDINGS[t].h });
+      for (const s of [0, 1]) for (const b of made[s]) {
+        const c = idx(b.x, b.y), at = `home ${b.x},${b.y} of side ${s}, seed ${seed}:`;
+        assert.ok(s ? b.x >= W - TOWN.edge : b.x < TOWN.edge, at + ' outside its own town');
+        for (const r of rects) {
+          assert.ok(cheb(b.x, b.y, r) >= 2, `${at} on or against the ${r.t} plot`);
+          const d = g.door({ type: r.t, x: r.x, y: r.y, w: r.w, h: r.h }), dx = Math.floor(d.x), dy = Math.floor(d.y);
+          assert.ok(!(b.y >= dy && b.y <= dy + 2 && b.x >= Math.min(r.x, dx) - 1 && b.x <= Math.max(r.x + r.w, dx + 1)), `${at} on the ${r.t} doorstep`);
+        }
+        for (const S of g.sides) for (const m of [S.mine, S.gemMine, S.stoneMine]) assert.ok(cheb(b.x, b.y, m) >= 3, at + ' at a mine mouth');
+        assert.ok(!streets.has(c) && !g.square[c] && g.streetParent[c] < 0, at + ' on a street');
+        for (const k of court) assert.ok(Math.max(Math.abs(k % W - b.x), Math.abs(((k / W) | 0) - b.y)) >= 2, at + ' on or against the forecourt');
+        assert.ok(distToLane(b.x + 0.5, b.y + 0.5) >= 2.6 && g.map.cells[c] === OPEN && !g.map.bridge[c] && !g.map.isle[c], at + ' on a road, the river or rough ground');
+        assert.ok(g.open(b.x, b.y + 1), at + ' its own door is blocked');
+        for (const o of made[s]) if (o !== b) assert.ok(Math.max(Math.abs(o.x - b.x), Math.abs(o.y - b.y)) >= 2, at + ' wall to wall with another home');
+      }
+      // Then every remaining plot of both towns goes up too: every door, rear, home door and mine mouth is still on the main ground.
+      for (const s of [0, 1]) for (const t in PLOTS) PLOTS[t].forEach((_, i) => { if (!g.buildings.some(b => b.s === s && b.type === t && b.slot === i)) assert.ok(g.place(s, t, i, true), `${t} ${i} could still be raised, seed ${seed}`); });
+      const R = g.region(), f = g.fieldTo(g.sides[0].keep);
+      const reach = (x, y, what) => { assert.ok(g.open(x, y), `${what} blocked, seed ${seed}`); assert.equal(R[idx(x, y)], g.mainRegion, `${what} cut off, seed ${seed}`); assert.ok(f[idx(x, y)] < 1e9, `${what} unreachable, seed ${seed}`); };
+      for (const b of g.buildings) { const d = g.door(b); reach(d.x | 0, d.y | 0, `${b.type} door`); if (b.type !== 'home') reach(b.x + (b.w >> 1), b.y - 1, `${b.type} rear`); }
+      for (const S of g.sides) reach(S.mine.x, S.mine.y + 2, 'mine mouth');
+    }
+  },
+  'small homes: paid once in full, raised only by a worker\'s hands, and never a bed or an army place'() {
+    for (const s of [0, 1]) {
+      const g = quiet(3), S = g.sides[s];
+      for (const t of ['barracks', 'range', 'tavern', 'forge', 'mill', 'temple']) g.place(s, t, 0, true);
+      const caps = JSON.stringify([RULES.armyCap, ARMY_CAPS, WORKFORCE]), head0 = g.census(s), room0 = g.armyRoom(s), wcap0 = g.workerCap(s);
+      Object.assign(S, { gold: 500, wood: 400, grain: 50, gems: 3, stone: 20 });
+      const r0 = RESOURCES.map(k => S[k]), b = g.buildHome(s);
+      assert.ok(b && b.type === 'home' && b.s === s && !b.done && b.progress === 0 && b.w === 1 && b.h === 1, 'a home site opens');
+      RESOURCES.forEach((k, i) => assert.equal(r0[i] - S[k], HOMES[k] || 0, 'the home\'s price in ' + k));
+      assert.equal(g.block[idx(b.x, b.y)], b.id);
+      // Short of the price: refused, nothing paid, no site.
+      S.gold = HOMES.gold - 1; const n0 = g.buildings.length, r1 = RESOURCES.map(k => S[k]);
+      assert.equal(g.buildHome(s), null); assert.equal(g.buildings.length, n0); assert.deepEqual(RESOURCES.map(k => S[k]), r1, 'a refused home costs nothing');
+      S.gold = 500;
+      // Nobody at work on it: it does not rise.
+      for (const u of g.units) if (u.site === b) { u.state = 'gather'; u.site = null; }
+      run(g, 15); assert.equal(b.done, false); assert.equal(b.progress, 0, 'a home raises itself');
+      const w = g.units.find(u => u.s === s && u.type === 'worker' && u.hp > 0); Object.assign(w, { state: 'build', site: b, carry: 0 });
+      for (let i = 0; i < 90 * 20 && !b.done; i++) { g.step(); g.events.length = 0; if (b.progress > 0 && !b.done) assert.ok(w.state === 'build' && w.site === b, 'only its builder raises it'); }
+      assert.ok(b.done && b.hp > 0, 'a worker raises the home');
+      const head = g.census(s);
+      assert.equal(head.cap, head0.cap, 'a home gives no beds'); assert.equal(g.armyRoom(s), room0, 'a home gives no army place'); assert.equal(g.workerCap(s), wcap0, 'a home hires no hand');
+      assert.equal(JSON.stringify([RULES.armyCap, ARMY_CAPS, WORKFORCE]), caps, 'caps untouched');
+      assert.equal(g.offers('home').length, 0, 'no menu to maintain');
+      b.hp = 0; g.reap(); assert.ok(!g.buildings.includes(b) && g.open(b.x, b.y), 'a razed home leaves its ground');
+    }
+  },
+  'small homes: both towns raise a few, one at a time as they grow, through their own workers'() {
+    for (const seed of [2, 6]) {
+      const g = new Sim({ seed }); g.waveAt = 1e9;
+      const seen = [new Set(), new Set()], last = [-1e9, -1e9], prog = new Map();
+      for (let i = 0; i < 480 * 20 && g.winner < 0; i++) {
+        if (i % 20 === 0) for (const S of g.sides) { S.gold = Math.max(S.gold, 700); S.wood = Math.max(S.wood, 600); } // a prosperous town
+        g.step(); g.events.length = 0;
+        for (const s of [0, 1]) {
+          const homes = g.buildings.filter(b => b.s === s && b.type === 'home');
+          assert.ok(homes.length <= HOMES.most, 'more homes than HOMES.most');
+          assert.ok(homes.filter(b => !b.done).length <= 1, 'two home sites at once');
+          for (const b of homes) {
+            if (!seen[s].has(b.id)) {
+              assert.ok(g.time - last[s] >= HOMES.gap - 1e-6, `homes ordered ${(g.time - last[s]).toFixed(1)}s apart, seed ${seed}`);
+              assert.ok(homes.length <= g.homeAllowance(s), 'a home beyond what the town\'s growth allows');
+              assert.ok(!g.buildings.some(o => o.s === s && !o.done && o !== b), 'a home ordered beside another open site');
+              assert.ok(g.time > 20, 'a home at the very start');
+              seen[s].add(b.id); last[s] = g.time;
+            }
+            if (b.progress > (prog.get(b.id) ?? 0) + 1e-9) assert.ok(g.units.some(u => u.state === 'build' && u.site === b && u.hp > 0), 'a home rose with nobody at work on it');
+            prog.set(b.id, b.progress);
+          }
+        }
+      }
+      for (const s of [0, 1]) { const n = g.buildings.filter(b => b.s === s && b.type === 'home' && b.done).length; assert.ok(n >= 2, `side ${s} raised ${n} homes, seed ${seed}`); }
+    }
+  },
+  async 'small homes: seeded and repeatable, a stone cottage for Good and a round hide hut for Evil'() {
+    const { drawBuilding } = await import('../src/models.js');
+    const draw = (s, look) => {
+      const calls = [], p = { flash: 0 }; for (const k of ['at', 'span', 'bend', 'flat']) p[k] = () => p;
+      p.put = (k, ...a) => { calls.push(k + ':' + a[6]); return p; }; p.box = (...a) => p.put('box', ...a); p.glow = (...a) => p.put('glow', ...a);
+      drawBuilding(p, { id: 1, s, type: 'home', x: 10, y: 10, w: 1, h: 1, hp: 1, max: 1, done: true, progress: 1, flash: 0, look }, 0, 0); return calls;
+    };
+    const good = [], evil = []; for (let look = 0; look < 64; look++) { good.push(draw(0, look)); evil.push(draw(1, look)); }
+    assert.ok(good.every(c => c.includes('box:#857c70') && !c.some(k => k.startsWith('drum:'))), 'a cottage: a chimney, square walls');
+    assert.ok(evil.every(c => c.some(k => k.startsWith('drum:')) && c.includes('cone:#e3d9b8') && !c.includes('box:#857c70')), 'a hut: round hide walls, bone stakes, no chimney');
+    assert.ok(new Set(good.map(c => c.join())).size >= 6 && new Set(evil.map(c => c.join())).size >= 6, 'seeded variants');
+    const town = seed => { const g = quiet(seed); for (const s of [0, 1]) { for (const t of TOWN_LOTS) g.place(s, t, 0, true); g.sides[s].gold = g.sides[s].wood = 1e4; g.buildHome(s); g.buildHome(s); } return g.buildings.filter(b => b.type === 'home').map(b => [b.s, b.x, b.y, b.look]); };
+    const a = town(5); assert.ok(a.filter(h => h[0] === 0).length === 2 && a.filter(h => h[0] === 1).length === 2, 'two homes a side: ' + JSON.stringify(a));
+    assert.deepEqual(town(5), a, 'the same seed, the same homes'); assert.notDeepEqual(town(6), a, 'another seed, other homes');
   },
   'text is complete'() { for (const id in TECH) assert.ok(TECH[id].name.length === 2 && TECH[id].text.length === 2); },
 };

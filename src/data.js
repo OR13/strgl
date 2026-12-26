@@ -154,7 +154,15 @@ export const MARKET = { keep: { gold: 320, wood: 240, grain: 90, gems: 6, stone:
 // A town has at most one of each building, standing or under construction. Farms and towers are the only exceptions.
 // A unique building that has been destroyed may be built again.
 export const REPEATABLE = ['farm', 'tower'];
-export const unique = type => !REPEATABLE.includes(type);
+export const unique = type => !REPEATABLE.includes(type) && type !== 'home'; // small homes (HOMES) repeat too, up to HOMES.most
+// Small homes: as a town grows, a few cottages (Good) or hide huts (Evil) fill genuine gaps beside its halls and worn
+// streets. Not a hall: no plot in the town plan, no menu, no upgrade, and no beds (food 0), so neither the population
+// cap nor the army cap moves. The town orders one only from a surplus (`spare` left after paying), with no other site
+// open, nothing being saved for and no muster; workers raise it like any site, and it can be battered and razed like
+// any building. `every`: one home allowed per this many finished halls and farms beyond the opening keep and farm, up
+// to `most`; `gap`: seconds after one is ordered before the next may be. Where one stands is chosen when it is ordered
+// (Sim.homeSite), from the town as it actually stands: never on a reserved plot, street, road, doorstep or mine mouth.
+export const HOMES = { w: 1, h: 1, hp: 180, gold: 30, wood: 40, time: 8, food: 0, most: 5, every: 2, gap: 35, spare: { gold: 170, wood: 130 } };
 export const BUILDINGS = {
   keep: {w:3,h:3,hp:2300,gold:0,wood:0,time:1,food:12},
   farm: {w:2,h:2,hp:260,gold:40,wood:40,time:9,food:7},
@@ -181,8 +189,8 @@ export const BUILDINGS = {
 const unitNames = {worker:'Worker',melee:'Swordsman',pike:'Pikeman',ranged:'Archer',caster:'Cleric',wizard:'Wizard',heavy:'Cavalry',bard:'Bard'};
 const buildingNames = {bakery:'Bakery',orchard:'Orchard',market:'Market',fishery:"Fisherman's house",farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',lodge:'Hunting lodge',tower:'Watchtower',musichall:"Minstrels' hall"};
 export const FACTIONS = [
- {id:'good',name:'Good',color:'#3f7fe0',units:{...unitNames,worker:'Peasant',champion:HEROES.champion.names[0],ranger:HEROES.ranger.names[0],archmage:HEROES.archmage.names[0]},buildings:{...buildingNames,keep:'Castle'}},
- {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',caster:'Necromancer',wizard:'Warlock',bard:'Drummer',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',temple:'Dark chapel',academy:'Warlock tower',tavern:'Mead hall',lodge:'Hunting den',musichall:'War drum lodge',bakery:'Black oven',orchard:'Fungus cellar',market:'Black market',fishery:'Eel shack'}},
+ {id:'good',name:'Good',color:'#3f7fe0',units:{...unitNames,worker:'Peasant',champion:HEROES.champion.names[0],ranger:HEROES.ranger.names[0],archmage:HEROES.archmage.names[0]},buildings:{...buildingNames,keep:'Castle',home:'Cottage'}},
+ {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',caster:'Necromancer',wizard:'Warlock',bard:'Drummer',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',temple:'Dark chapel',academy:'Warlock tower',tavern:'Mead hall',lodge:'Hunting den',musichall:'War drum lodge',bakery:'Black oven',orchard:'Fungus cellar',market:'Black market',fishery:'Eel shack',home:'Hide hut'}},
 ];
 // Coordinates in a wide, original graph. Edges are derived from req, not decorative. A req entry that is a list is met
 // by any one of its members. `at` is the building where the upgrade is bought (its radial menu); `building` is the one it

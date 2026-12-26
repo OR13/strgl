@@ -1,6 +1,6 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES, GOD_POWERS, GOD_POWER_IDS, GOD } from './data.js';
-import { W, H, MID, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, bankHalf, ISLE, courtCells } from './map.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES, GOD_POWERS, GOD_POWER_IDS, GOD, HOMES } from './data.js';
+import { W, H, MID, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, bankHalf, ISLE, courtCells, TOWN } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
 import { Pets } from './pets.js';
@@ -26,7 +26,9 @@ export const PAVE = { secs: 3, beat: 0.6, keep: 3, giveUp: 25, rest: 12, stone: 
 // stoneWant: stock below which a town with streets waiting sends a quarryman; stonePlenty: stock at which quarrymen go
 // back to gold and wood. gemsLow: a spare hand mines gems while the stock is below this.
 export const MINING = { gold: { work: 1.6, load: 17 }, gems: { work: 3, load: 1.25, least: 1, most: 2 }, stone: { work: 2.4, load: 11, least: 10, most: 14 }, stoneWant: 8, stonePlenty: 30, gemsLow: 6 };
-const STREETLESS = new Set(['keep', 'farm', 'lodge', 'tower']); // towers stand out on the roads, farms and the lodge at the forest edge
+const STREETLESS = new Set(['keep', 'farm', 'lodge', 'tower', 'home']); // towers stand out on the roads, farms and the lodge at the forest edge; homes front a street already there
+// A building's numbers: a hall's or trade's from BUILDINGS, a small home's from HOMES (not a hall, so not in BUILDINGS).
+export const SPEC = type => BUILDINGS[type] || (type === 'home' ? HOMES : null);
 // The town's halls and trades: every one has a lot fronting the streets. Lots of one footprint are interchangeable, and a
 // purchased hall takes the free one nearest the drill square (see claimLot).
 export const TOWN_LOTS = ['barracks', 'range', 'stable', 'tavern', 'fishery', 'pikehall', 'mill', 'bakery', 'orchard', 'temple', 'academy', 'forge', 'armory', 'guild', 'market', 'musichall'];
@@ -115,7 +117,7 @@ export class Sim {
   // ---------- stats ----------
   // Research effects are gated by completed infrastructure.
   maxHp(s,type) { return UNITS[type].hp * (s===GOOD && ['melee','pike','heavy'].includes(type) ? 1.1 : 1) * (type !== 'worker' && this.active(s,'a2') ? 1.35 : 1) * (type !== 'worker' ? this.upK(s,'armory') : 1); }
-  buildingHp(s,type) { return BUILDINGS[type].hp * (this.active(s,'t3') ? 1.5 : 1); }
+  buildingHp(s,type) { return SPEC(type).hp * (this.active(s,'t3') ? 1.5 : 1); }
   dmg(u) {
     let d=UNITS[u.type].dmg*this.heroK(u,'dmg')*this.edgeK(u.s,u.type);
     if (this.active(u.s,'a1') && ['melee','pike','heavy'].includes(u.type)) d*=1.4;
@@ -240,7 +242,7 @@ export class Sim {
     if (t.w) { const dx = Math.max(t.x - u.x, 0, u.x - t.x - t.w), dy = Math.max(t.y - u.y, 0, u.y - t.y - t.h); return Math.hypot(dx, dy) - u.r; }
     return Math.hypot(t.x - u.x, t.y - u.y) - u.r - t.r;
   }
-  door(b) { const offset = BUILDINGS[b.type].door; if (offset) return { x: b.x + offset[0], y: b.y + offset[1], r: 0 }; return { x: b.x + b.w / 2, y: b.y + b.h + 0.5, r: 0 }; } // every building's door is in its south wall; this is the ground just outside it
+  door(b) { const offset = SPEC(b.type).door; if (offset) return { x: b.x + offset[0], y: b.y + offset[1], r: 0 }; return { x: b.x + b.w / 2, y: b.y + b.h + 0.5, r: 0 }; } // every building's door is in its south wall; this is the ground just outside it
   cx(t) { return t.w ? t.x + t.w / 2 : t.x; }
   cy(t) { return t.h ? t.y + t.h / 2 : t.y; }
   open(x, y) { if (!inside(x, y)) return false; const i = idx(x, y); return this.map.cells[i] === OPEN && !this.block[i]; }
@@ -468,7 +470,7 @@ export class Sim {
     const count = type => { if (type === 'worker') workers++; else if (!HEROES[type]) { army++; roles[type]++; } };
     for (const u of this.units) if (u.s === s && u.hp > 0) { if (u.summon) { army++; continue; } // a conjured body (god power) holds a place in the army, in no class, eating nothing
       food += UNITS[u.type].food; count(u.type); if (u.type === 'worker' && u.state !== 'march') town++; }
-    for (const b of this.buildings) if (b.s === s && b.hp > 0) { if (b.done) cap += BUILDINGS[b.type].food + (b.type === 'farm' ? cottage : 0); if (b.train) { food += UNITS[b.train].food; count(b.train); } if (b.next) { food += UNITS[b.next].food; count(b.next); } } // b.next: a paid, queued hero
+    for (const b of this.buildings) if (b.s === s && b.hp > 0) { if (b.done) cap += SPEC(b.type).food + (b.type === 'farm' ? cottage : 0); if (b.train) { food += UNITS[b.train].food; count(b.train); } if (b.next) { food += UNITS[b.next].food; count(b.next); } } // b.next: a paid, queued hero
     return { food, cap, army, town, workers, roles };
   }
   // The town's worker cap: the usual workforce and one more for each staffed building open for work.
@@ -571,13 +573,106 @@ export class Sim {
     return b;
   }
 
+  // ---------- small homes (HOMES) ----------
+  // Cells no home may ever take, for both towns, from this match's actual layout: every plot of every kind (built or not)
+  // with the ring of street round it, the door and the three cells before it, each mine with two cells round it, the
+  // forecourt and one cell round it, every planned street tile, the roads, the camps, the river, bridges and isle, and
+  // anything outside the town's own clearing (TOWN.edge from its own map edge).
+  homeBan() {
+    if (this.homeBanMask) return this.homeBanMask;
+    const ban = this.homeBanMask = new Uint8Array(W * H), M = this.map;
+    const mark = (x, y, w, h, r = 0) => { for (let j = -r; j < h + r; j++) for (let i = -r; i < w + r; i++) if (inside(x + i, y + j)) ban[idx(x + i, y + j)] = 1; };
+    for (const s of [0, 1]) for (const [t, pts] of Object.entries(this.layout.plots[s])) for (const [x, y] of pts) {
+      const d = BUILDINGS[t], o = this.door({ type: t, x, y, w: d.w, h: d.h }), dx = Math.floor(o.x), dy = Math.floor(o.y);
+      mark(x, y, d.w, d.h, 1); mark(Math.min(x, dx) - 1, dy, Math.max(d.w, dx - x + 1) + 2, 3);
+    }
+    for (const S of this.sides) for (const m of [S.mine, S.gemMine, S.stoneMine]) mark(m.x, m.y, m.w, m.h, 2);
+    for (const C of this.layout.court) for (const c of courtCells(C)) mark(c % W, (c / W) | 0, 1, 1, 1);
+    for (const c of this.layout.streets) ban[c] = 1;
+    for (let c = 0; c < W * H; c++) if (this.square[c] || this.streetParent[c] >= 0) ban[c] = 1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const c = idx(x, y);
+      if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1 || (x >= TOWN.edge && x < W - TOWN.edge) || M.lane[c] < 2.6 || M.bridge[c] || M.isle[c] || M.cells[c] === WATER) ban[c] = 1;
+      else if (CAMPS.some(k => Math.hypot(k.x - x - 0.5, k.y - y - 0.5) < 5)) ban[c] = 1;
+    }
+    return ban;
+  }
+  // Every cell walkable from side s's forecourt (4-way steps, so never through a corner) with every plot of both towns
+  // built, everything standing now, and the extra cell `also` blocked. Returns the count of cells reached.
+  homeReach(s, also = -1) {
+    const pm = this.plotMask(), C = this.sides[s].court, start = idx(Math.floor(C.face + C.dir * 0.5), Math.floor(C.axis));
+    const ok = c => c !== also && !pm[c] && !this.block[c] && this.map.cells[c] === OPEN, seen = new Uint8Array(W * H), q = [start]; seen[start] = 1;
+    for (let h = 0; h < q.length; h++) { const c = q[h], x = c % W; for (const n of [c - W, c + W, x > 0 ? c - 1 : -1, x < W - 1 ? c + 1 : -1]) if (n >= 0 && n < W * H && !seen[n] && ok(n)) { seen[n] = 1; q.push(n); } }
+    return { n: q.length, seen };
+  }
+  // Where side s's next home would stand, or null: a free cell off every reservation (homeBan), on undisturbed ground
+  // (no worn path or cobbles), clear all round of any building, whose door (the cell south of it, as for every
+  // building) is open, off every plot, and on or beside a planned street or a worn path, within three cells of one of
+  // the town's own finished halls or its keep. Nearest a hall's door first, a little varied by the match's seed; taken
+  // only if, with every plot built and the home standing, nothing walkable before is cut off.
+  homeSite(s) {
+    const ban = this.homeBan(), pm = this.plotMask(), seed = this.map.seed >>> 0;
+    const halls = this.buildings.filter(b => b.s === s && b.done && b.hp > 0 && b.type !== 'home' && b.type !== 'tower' && b.type !== 'farm');
+    if (!halls.length) return null;
+    const way = c => this.street[c] || this.streetPlan[c] || this.square[c] || this.streetParent[c] >= 0 || this.tread[c] || this.paved[c];
+    const cands = [];
+    for (let y = 1; y < H - 2; y++) for (let x = 1; x < W - 1; x++) {
+      const c = idx(x, y), d = c + W; if (ban[c] || pm[c] || !this.open(x, y) || this.tread[c] || this.paved[c]) continue;
+      if (!this.open(x, y + 1) || pm[d]) continue;
+      let free = true; for (let j = -1; j <= 1 && free; j++) for (let i = -1; i <= 1; i++) if (inside(x + i, y + j) && this.block[idx(x + i, y + j)]) { free = false; break; }
+      if (!free || !(way(d) || way(d - 1) || way(d + 1) || way(d + W))) continue;
+      let near = 1e9; for (const b of halls) {
+        const gx = Math.max(b.x - x, 0, x - (b.x + b.w - 1)), gy = Math.max(b.y - y, 0, y - (b.y + b.h - 1));
+        if (Math.max(gx, gy) > 3) continue; const o = this.door(b); near = Math.min(near, Math.hypot(o.x - x - 0.5, o.y - y - 0.5));
+      }
+      if (near > 1e8) continue;
+      const jit = ((Math.imul(seed ^ 0x9e3779b9, 31) ^ Math.imul(c + 1, 0x85ebca6b) ^ (s * 0x27d4eb2f)) >>> 0) / 4294967296;
+      cands.push({ x, y, c, v: near + (way(d) ? -1 : 0) + jit * 1.5 });
+    }
+    cands.sort((a, b) => a.v - b.v || a.c - b.c);
+    const before = this.homeReach(s);
+    for (const k of cands.slice(0, 24)) {
+      if (!before.seen[k.c] || !before.seen[k.c + W]) continue;
+      if (this.homeReach(s, k.c).n === before.n - 1) return { x: k.x, y: k.y };
+    }
+    return null;
+  }
+  // Homes a side may have standing (finished or rising) for the size of its town: one per HOMES.every finished halls and
+  // farms beyond the opening keep and farm, at most HOMES.most. Watchtowers and homes do not count.
+  homeAllowance(s) {
+    const n = this.buildings.filter(b => b.s === s && b.done && b.hp > 0 && b.type !== 'home' && b.type !== 'tower' && b.type !== 'keep').length - 1;
+    return clamp(Math.floor(n / HOMES.every), 0, HOMES.most);
+  }
+  // The town's own unhurried order for a home, both towns alike: only with no site of any kind open, nothing being saved
+  // for (S.wants), no muster, more than the minimum workforce at work, the allowance not yet reached, HOMES.gap seconds
+  // since the last one, and HOMES.spare still left over after paying. Returns the new site or null.
+  raiseHome(S) {
+    const s = S.s; if (this.winner >= 0 || S.muster || S.wants || this.time < (S.homeAt || 0)) return null;
+    const mine = this.buildings.filter(b => b.s === s && b.hp > 0);
+    if (mine.some(b => !b.done) || mine.filter(b => b.type === 'home').length >= this.homeAllowance(s)) return null;
+    if (this.units.filter(u => u.s === s && u.type === 'worker' && u.hp > 0 && u.state !== 'march').length <= WORKFORCE.min) return null;
+    if (S.gold - HOMES.gold < HOMES.spare.gold || S.wood - HOMES.wood < HOMES.spare.wood) return null;
+    const b = this.buildHome(s); if (!b) S.homeAt = this.time + 10; // no gap fits yet: look again in a while, not every round
+    return b;
+  }
+  // The one paid way to start a home: pays HOMES in full once and opens a site for workers to raise. Refused (no site,
+  // short of money, battle over): null, nothing paid.
+  buildHome(s, at = this.homeSite(s)) {
+    const S = this.sides[s]; if (!at || this.winner >= 0 || !canPay(S, HOMES)) return null;
+    pay(S, HOMES); S.homeAt = this.time + HOMES.gap;
+    const max = this.buildingHp(s, 'home'), look = (Math.imul((this.map.seed >>> 0) + 7, 0x9e3779b1) ^ Math.imul(idx(at.x, at.y) + 1, 0x85ebca6b) ^ s) >>> 0;
+    const b = { id: this.nextId++, s, type: 'home', slot: -1, x: at.x, y: at.y, w: 1, h: 1, hp: max * 0.1, max, done: false, progress: 0, train: null, timer: 0, cd: 0, flash: 0, alarm: -99, look };
+    this.block[idx(at.x, at.y)] = b.id; this.buildings.push(b); this.changed();
+    return b;
+  }
+
   // ---------- main loop ----------
   step(dt = R.tick) {
     if (this.winner >= 0) { this.time += dt; for (const u of this.units) { u.px = u.x; u.py = u.y; u.moving = 0; u.flash = 0; } for (const b of this.buildings) b.flash = 0; this.stepShots(dt); this.stepFires(dt); if (this.wild) this.wild.step(dt); return; }
     this.time += dt;
     for (const S of this.sides) {
       S.grain += dt * this.buildings.filter(b=>b.s===S.s && b.type==='farm' && b.done && b.hp>0).length * (this.active(S.s,'t1') ? 1.5 : 1.2);
-      if ((S.think -= dt) <= 0) { S.think = 0.6; this.runTown(S); if (S.s !== this.human) { this.aiTech(S.s); this.aiTrade(S); this.aiPower(S); } this.autoTrade(S); } // the player's side casts god powers only by the player's hand // the market sells surplus for both towns
+      if ((S.think -= dt) <= 0) { S.think = 0.6; this.runTown(S); if (S.s !== this.human) { this.aiTech(S.s); this.aiTrade(S); this.aiPower(S); } this.autoTrade(S); this.raiseHome(S); } // raiseHome: a small home from a surplus, both towns alike // the player's side casts god powers only by the player's hand // the market sells surplus for both towns
       if (this.active(S.s,'c2') && this.time >= S.spellAt) { S.spellAt = this.time + 20; this.capstoneSpell(S.s); }
     }
     if (this.time >= this.waveAt) this.launchWave();
@@ -656,14 +751,14 @@ export class Sim {
     if (count('tower') < (S.tech.has('t2') ? 6 : 2) && this.time > 40) want.push('tower');
     const type = want.find(t => this.canBuild(s, t)); // one of each: a type already standing or under way is never asked for again
     const later = type && guard && type !== 'farm' && !canPay(S, both(BUILDINGS[type])); // mustering: a site only from what the next soldier leaves over
-    if (type && workers.length && blds.filter(b => !b.done).length < 2 && (later || !this.build(s, type))) S.wants = BUILDINGS[type]; // save up
+    if (type && workers.length && blds.filter(b => !b.done && b.type !== 'home').length < 2 && (later || !this.build(s, type))) S.wants = BUILDINGS[type]; // save up
 
     // 2. Give idle hands something to do. The street crew is the lowest calling: for this round they count as a free
     // gatherer, so a site, a repair, a post or a hunt takes them first; untaken, they go back to their tile.
     const paver = workers.find(w => w.state === 'pave'); if (paver) paver.state = 'gather';
-    for (const b of blds) if (!b.done && !workers.some(w => w.state === 'build' && w.site === b)) {
+    for (const b of [...blds].sort((p, q) => (p.type === 'home') - (q.type === 'home'))) if (!b.done && !workers.some(w => w.state === 'build' && w.site === b)) { // halls before homes
       const w = workers.filter(w => w.state !== 'build' && w.state !== 'repair').sort((p, q) => (p.state === 'job') - (q.state === 'job') || this.dist(p, b) - this.dist(q, b))[0];
-      if (w) { if (w.state === 'job') this.release(w); w.state = 'build'; w.site = b; w.hunt = null; } // a staffed worker is taken only when nobody else is free
+      if (w && !(w.state === 'job' && b.type === 'home')) { if (w.state === 'job') this.release(w); w.state = 'build'; w.site = b; w.hunt = null; } // a staffed worker is taken only when nobody else is free
     }
     if (guard) for (const w of workers) if (w.state === 'repair' && !this.urgentRepair(w.site)) this.resumeGather(w); // mustering: only a keep below half is mended
     this.assignRepairs(S, workers, blds, !!guard);
@@ -1421,7 +1516,7 @@ export class Sim {
   assignRepairs(S, workers, buildings, urgent = false) {
     if (S.gold < REPAIR.startGold || S.wood < REPAIR.startWood) return;
     const damaged = buildings.filter(b=>b.s===S.s&&b.done&&b.hp>0&&b.hp<b.max-1&&(!urgent||this.urgentRepair(b)))
-      .sort((a,b)=>(a.type==='keep'?-2:0)+(a.hp/a.max)-(b.type==='keep'?-2:0)-(b.hp/b.max)||a.id-b.id);
+      .sort((a,b)=>(a.type==='keep'?-2:a.type==='home'?2:0)+(a.hp/a.max)-(b.type==='keep'?-2:b.type==='home'?2:0)-(b.hp/b.max)||a.id-b.id); // homes last
     let assigned = workers.filter(w=>w.state==='repair').length;
     const limit = Math.min(REPAIR.maxCrew,Math.max(0,workers.length-2-workers.filter(w=>w.state==='build').length));
     for (const b of damaged) {
@@ -1868,7 +1963,7 @@ export class Sim {
       if (!b || b.hp <= 0 || b.done) { u.state = u.kind ? 'gather' : 'idle'; u.site = null; return; }
       if (this.dist(u, b) > 0.35) return this.approach(u, b, dt);
       u.dir = Math.atan2(this.cx(b) - u.x, this.cy(b) - u.y);
-      const g = dt / BUILDINGS[b.type].time;
+      const g = dt / SPEC(b.type).time;
       b.progress += g; b.hp = Math.min(b.max, b.hp + b.max * 0.9 * g);
       if (u.cd <= 0) { u.cd = 0.7; u.swing = 0.35; this.emit('tap', { x: u.x, y: u.y }); }
       if (b.progress >= 1) { b.done = true; this.sides[b.s].built.add(b.type); this.planStreet(b); this.emit('built', { s: b.s, building: b.type, x: this.cx(b), y: this.cy(b) }); }
