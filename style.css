@@ -68,6 +68,7 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 #tip > p { margin: 3px 0; } #tip .build-note { color: #b9ad99; font-size: 16px; margin-top: 5px; } #tip .readonly { color: var(--team); filter: brightness(1.35); margin-top: 7px; }
 #research { margin-top: 7px; width: 100%; min-height: 44px; color: var(--gold); } #research:disabled { opacity: .5; cursor: default; }
 #heroes { border: 1px solid #605266; background: #201c27; padding: 8px; font-size: 17px; color: #cbbea1; }
+#heroes p { font-size: 15px; color: var(--dim); margin-bottom: 4px; }
 #heroes h3 { font: 400 20px/1 Jersey; color: #f4d88a; margin-bottom: 4px; }
 .hero { display: grid; grid-template-columns: 30px 1fr; gap: 1px 8px; padding: 5px 0; border-top: 1px solid #3a3342; } .hero canvas { width: 30px; height: 30px; grid-row: span 3; background: var(--deep); }
 .hero b { font-weight: 400; font-size: 20px; color: var(--text); } .hero span { color: var(--dim); font-size: 16px; } .hero em { font-style: normal; color: var(--gold); } .hero.live em { color: #9fe08a; }

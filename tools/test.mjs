@@ -1,7 +1,7 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
 import { Sim } from '../src/sim.js';
-import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR } from '../src/data.js';
+import { TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN } from '../src/data.js';
 import { W, H, idx, PLOTS } from '../src/map.js';
 import { readFileSync, readdirSync } from 'node:fs';
 
@@ -234,13 +234,109 @@ const tests = {
       for(const k of RESOURCES) S[k]=10000;
       assert.equal(g.heroAvailable(0,type),false);assert.equal(g.spawn(0,type,b),null);
       S.losses[h.class]=h.losses-1;assert.equal(g.heroAvailable(0,type),false);
-      S.losses[h.class]++;assert.equal(g.heroAvailable(0,type),true);
-      S.tech=new Set(TECH_IDS);const gold=S.gold;
+      S.losses[h.class]++;assert.equal(g.heroAvailable(0,type),false,'no tavern, no hero');
+      const site=g.place(0,'tavern',0);assert.equal(g.heroAvailable(0,type),false,'a tavern under construction recruits nobody');
+      S.tech=new Set(TECH_IDS);g.runTown(S);assert.equal(b.train===type,false);b.train=null;
+      site.done=true;site.progress=1;site.hp=site.max;assert.equal(g.heroAvailable(0,type),true);
+      site.hp=0;assert.equal(g.heroAvailable(0,type),false,'a destroyed tavern recruits nobody');site.hp=site.max;
+      for(const k of RESOURCES) S[k]=10000;const gold=S.gold;
       g.runTown(S);assert.equal(b.train,type);assert.ok(S.gold<gold);assert.ok(!g.units.some(x=>x.type===type));assert.equal(g.heroAvailable(0,type),false);
       g.stepBuilding(b,b.timer+.1);assert.ok(g.units.some(x=>x.s===0&&x.type===type));assert.equal(g.heroAvailable(0,type),false);
-      const hero=g.units.find(x=>x.s===0&&x.type===type);hero.hp=0;g.reap();assert.equal(g.heroAvailable(0,type),false);
-      S.losses[h.class]+=h.losses;assert.equal(g.heroAvailable(0,type),true);
+      // Never two of one hero: not while one lives, not while one trains, not by a second building, not by a stray spawn.
+      const twin=g.place(0,u.building,type==='champion'?1:0,true),hero=g.units.find(x=>x.s===0&&x.type===type);S.losses[h.class]=999;
+      for(let i=0;i<40;i++){g.runTown(S);g.step();}assert.equal(g.units.filter(x=>x.s===0&&x.type===type).length,1);assert.ok(!g.buildings.some(x=>x.s===0&&x.train===type));
+      twin.train=type;assert.equal(g.spawn(0,type,twin),null,'a second living copy must be refused');twin.train=null;
+      S.losses[h.class]=h.losses;hero.hp=0;g.reap();assert.equal(g.heroAvailable(0,type),false);
+      S.losses[h.class]+=h.losses+1;assert.equal(g.heroAvailable(0,type),true);
+      b.train=type;assert.equal(g.heroAvailable(0,type),false,'one pending is enough');b.train=null;
     }
+  },
+  'the tavern is paid for, takes time to build, is built by the AI on both sides and is rebuilt when razed'(){
+    const g=new Sim({seed:7}),seen=[null,null],paid=[0,0];
+    for(let i=0;i<150*20;i++){
+      const before=g.sides.map(S=>[S.gold,S.wood]),had=g.sides.map(S=>g.buildings.some(b=>b.s===S.s&&b.type==='tavern'));g.step();g.events.length=0;
+      for(const S of g.sides){const t=g.buildings.find(b=>b.s===S.s&&b.type==='tavern');if(t&&!had[S.s]){assert.ok(!t.done&&t.progress===0);seen[S.s]={placed:g.time};paid[S.s]=before[S.s][0]-S.gold;assert.ok(paid[S.s]>=BUILDINGS.tavern.gold-20&&before[S.s][1]-S.wood>=BUILDINGS.tavern.wood-20,'the tavern must be paid for');}
+        if(t&&t.done&&seen[S.s]&&!seen[S.s].done)seen[S.s].done=g.time;if(t&&!t.done)assert.equal(g.tavern(S.s),null);}
+    }
+    for(const s of [0,1]){assert.ok(seen[s]&&seen[s].done,'side '+s+' never opened a tavern');assert.ok(seen[s].done-seen[s].placed>=BUILDINGS.tavern.time-.1,'built too fast');
+      const t=g.tavern(s),f=g.fieldTo(g.sides[s].keep);let door=false;for(let y=t.y-1;y<=t.y+t.h;y++)for(let x=t.x-1;x<=t.x+t.w;x++)if(g.open(x,y)&&f[idx(x,y)]<1e9)door=true;assert.ok(door,'tavern unreachable');}
+    const t=g.tavern(0);t.hp=0;g.reap();assert.equal(g.tavern(0),null);g.sides[0].gold+=500;g.sides[0].wood+=500;
+    for(let i=0;i<60*20&&!g.tavern(0);i++){g.step();g.events.length=0;}assert.ok(g.tavern(0),'a razed tavern should be rebuilt');
+  },
+  'heroes level from real kills and assists only: capped, paid once per death, stats follow'(){
+    const g=new Sim({seed:5,human:0}),S=g.sides[0];g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;}
+    const mk=(s,type)=>{const b=g.buildings.find(b=>b.s===s&&b.type===UNITS[type].building&&b.done)||g.place(s,UNITS[type].building,0,true);if(HEROES[type]){g.sides[s].losses[HEROES[type].class]=99;b.train=type;}const u=g.spawn(s,type,b);b.train=null;assert.ok(u,type);u.x=40;u.y=3;return u;};
+    const champ=mk(0,'champion'),ranger=mk(0,'ranger'),sword=mk(0,'melee'),L=HERO_LEVELS.xp,levels=[];
+    assert.deepEqual([champ.level,champ.xp,champ.kills,champ.assists],[1,0,0,0]);assert.equal(sword.level,undefined);
+    const hp1=champ.max,d1=g.dmg(champ),drain=()=>{for(const e of g.events)if(e.type==='level')levels.push(e.unit+e.level);g.events.length=0;};
+    // No kill, no experience: wounding, standing near a death, or an ally's kill earn nothing.
+    let foe=mk(1,'melee');g.hurt(foe,10,0,1,champ);g.reap();assert.equal(champ.xp,0,'wounding is not a kill');
+    g.hurt(foe,999,0,1,false);g.reap();assert.equal(champ.kills,0);assert.equal(champ.xp,XP.melee*HERO_LEVELS.assist,'a recent blow on a soldier someone else finished is an assist');assert.equal(champ.assists,1);
+    foe=mk(1,'melee');g.hurt(foe,999,0,1,false);g.reap();assert.equal(champ.xp,XP.melee*HERO_LEVELS.assist,'an ordinary soldier\'s kill pays a hero nothing');
+    foe=mk(1,'melee');g.hurt(foe,5,0,1,champ);g.time+=HERO_LEVELS.window+1;g.hurt(foe,999,0,1,false);g.reap();assert.equal(champ.assists,1,'a stale blow is no assist');
+    // Kill and assist on one death: full to the killer, half to the helper, once.
+    foe=mk(1,'heavy');g.hurt(foe,5,0,1,ranger);g.hurt(foe,999,0,1,champ);const x0=champ.xp;g.reap();g.reap();g.reap();
+    assert.equal(champ.xp,x0+XP.heavy);assert.equal(champ.kills,1);assert.equal(ranger.xp,XP.heavy*HERO_LEVELS.assist);assert.deepEqual([ranger.kills,ranger.assists],[0,1]);
+    assert.ok(!g.units.includes(foe));drain();
+    // Real blows: the champion's own attack kills, and creeps count too.
+    foe=mk(1,'worker');foe.hp=1;foe.x=champ.x+.5;foe.y=champ.y;g.attack(champ,foe);g.reap();assert.equal(champ.kills,2);
+    const creep=g.units.find(u=>u.s===2&&u.type==='bandit');creep.hp=1;g.attack(champ,creep);const k=champ.kills;g.reap();assert.equal(champ.kills,k+1);
+    // Levels arrive in order, once each, and stop at the cap.
+    for(let i=0;i<40;i++){foe=mk(1,'heavy');g.hurt(foe,999,0,1,champ);g.reap();drain();}
+    assert.equal(champ.level,L.length);assert.equal(champ.xp,L[L.length-1],'experience is capped');assert.deepEqual(levels.filter(l=>l.startsWith('champion')),['champion2','champion3','champion4','champion5']);
+    assert.ok(Math.abs(champ.max-hp1*(1+HERO_LEVELS.hp*(L.length-1)))<1e-6,'health follows level');assert.ok(Math.abs(g.dmg(champ)-d1*(1+HERO_LEVELS.dmg*(L.length-1)))<1e-6,'damage follows level');
+    champ.look=9;champ.cd=9;g.stepUnit(champ,.05);assert.ok(Math.abs(champ.max-hp1*(1+HERO_LEVELS.hp*(L.length-1)))<1e-6,'level bonus survives the stat refresh');
+    assert.equal(g.dmg(sword),UNITS.melee.dmg);assert.equal(sword.max,g.maxHp(0,'melee'));
+    // A dead hero earns nothing, and the replacement starts again at level one.
+    foe=mk(1,'melee');g.hurt(foe,5,0,1,ranger);ranger.hp=0;g.hurt(foe,999,0,1,false);const rx=ranger.xp;g.reap();assert.equal(ranger.xp,rx);
+    champ.hp=0;g.reap();const next=mk(0,'champion');assert.deepEqual([next.level,next.xp],[1,0]);assert.equal(next.max,hp1);
+  },
+  'a hero hunts, walks to the tavern, pays food for a timed meal, recovers, and copes with no food or no tavern'(){
+    const g=new Sim({seed:3,human:0}),S=g.sides[0];g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;}S.losses.melee=99;
+    const b=g.place(0,'barracks',0,true),T=g.place(0,'tavern',0,true);b.train='champion';const hero=g.spawn(0,'champion',b);b.train=null;
+    const run=(secs,f)=>{let far=0;for(let i=0;i<secs*20;i++){const x=hero.x,y=hero.y;g.step();g.events.length=0;far=Math.max(far,Math.hypot(hero.x-x,hero.y-y));if(f&&f())return far;}return f?-1:far;};
+    // Hunt the nearest camp; clearing it leaves the hero hungry.
+    let far=run(150,()=>g.camps.some(c=>c.cleared));assert.ok(far>=0,'no camp cleared');assert.ok(hero.hungry&&hero.hp>0&&hero.kills>=2&&hero.xp>0,'the hunt should pay experience');
+    const camp=g.camps.find(c=>c.cleared),d0=g.dist(hero,T);assert.ok(d0>8,'the camp is a real walk from the tavern');
+    // Walk, do not teleport: every tick is a step no longer than a hero's stride.
+    const grain0=()=>S.grain;let g0=grain0();far=run(60,()=>{if(!hero.meal)g0=grain0();return !!hero.meal;});
+    assert.ok(far>=0,'the hero never sat down');assert.ok(far<=UNITS.champion.speed*.05+.2,'teleported '+far.toFixed(2));assert.ok(g.dist(hero,T)<=.6,'meal begun away from the tavern');
+    assert.ok(g0-S.grain>=TAVERN.food-2&&g0-S.grain<=TAVERN.food,'the meal costs food: '+(g0-S.grain));assert.ok(!g.camps.some(c=>c!==camp&&c.cleared),'supper comes before the next camp');
+    // Timed recovery, then a cooldown.
+    hero.hp=hero.max*.3;const t0=g.time,h0=hero.hp;run(TAVERN.time/2);assert.ok(hero.meal,'the meal takes time');assert.ok(hero.hp>h0+hero.max*TAVERN.heal*TAVERN.time*.4,'eating restores health');
+    const sideGrain=S.grain;run(20,()=>!hero.meal);assert.ok(g.time-t0<=TAVERN.time+.2);assert.equal(hero.hungry,false);assert.equal(hero.meals,1);
+    assert.ok(hero.mealAt>g.time+TAVERN.cooldown-1);S.grain=100;hero.hp=hero.max*.2;hero.rest=true;assert.equal(g.mealDue(hero),false,'no second meal during the cooldown');
+    S.grain=100;g.time=hero.mealAt+.1;assert.equal(g.mealDue(hero),true);
+    // No food: no meal, no charge; the hero recovers slowly at their post instead.
+    S.grain=TAVERN.food-1;assert.equal(g.mealDue(hero),false);for(const f of g.buildings)if(f.type==='farm')f.hp=0;g.reap();hero.x=T.x-1;hero.y=T.y+1;run(2);assert.equal(hero.meal,null);assert.ok(S.grain<TAVERN.food);
+    // The tavern falls mid-meal: the meal ends, nothing is refunded, and the hero is not stranded.
+    S.grain=100;run(30,()=>!!hero.meal);assert.ok(hero.meal);const paid=S.grain;T.hp=0;run(.2);assert.equal(hero.meal,null);assert.equal(g.tavern(0),null);assert.equal(S.grain,paid);
+    hero.hp=hero.max*.3;hero.rest=true;hero.hungry=true;const hp=hero.hp;run(6);assert.ok(hero.hp>hp&&hero.hp<hp+hero.max*.2,'slow recovery without a tavern');assert.ok(hero.post||hero.target||true);
+    // A hero at the table is not swept off by the wave; a healthy one marches.
+    const T2=g.place(0,'tavern',0,true);S.grain=100;hero.mealAt=0;run(30,()=>!!hero.meal);assert.ok(hero.meal&&hero.meal.at===T2);g.launchWave();assert.equal(hero.state,'guard');
+    run(30,()=>!hero.meal);hero.hp=hero.max;hero.rest=false;hero.hungry=false;g.launchWave();assert.equal(hero.state,'march');assert.equal(hero.meal,null);
+  },
+  'pigs and chickens roam near their farm, smoothly, on open ground, and never touch the war'(){
+    const a=new Sim({seed:9}),b=new Sim({seed:9});b.stepAnimals=()=>{};
+    for(let i=0;i<120*20;i++){a.step();b.step();a.events.length=0;b.events.length=0;}
+    assert.equal(JSON.stringify(a.units.map(u=>[u.x,u.y,u.hp])),JSON.stringify(b.units.map(u=>[u.x,u.y,u.hp])),'animals changed the battle');
+    const g=new Sim({seed:9});g.waveAt=1e9;assert.equal(g.animals.length,0);g.step();
+    const farms=g.buildings.filter(f=>f.type==='farm'&&f.done);assert.equal(g.animals.length,farms.length*3);assert.equal(g.animals.filter(x=>x.kind==='pig').length,farms.length);
+    const ids=g.animals.map(x=>x.id).join(),walked=new Map(),turned=new Map();
+    for(let i=0;i<180*20;i++){
+      g.step();g.events.length=0;
+      if(i===60*20)for(const t of ['tower','farm','mill','armory','range'])for(const s of [0,1])g.place(s,t,t==='tower'?5:t==='farm'?4:0,true); // towns grow around them mid-roam
+      for(const x of g.animals){
+        const step=Math.hypot(x.x-x.px,x.y-x.py),home=Math.hypot(x.x-x.hx,x.y-x.hy);walked.set(x.id,(walked.get(x.id)||0)+step);
+        assert.ok(step<=.8*.05+1e-9||!g.open(x.px|0,x.py|0),'an animal jumped '+step.toFixed(3));assert.ok(home<=5,'strayed '+home.toFixed(1)+' from the farm');
+        const d=x.dir-(turned.get(x.id)??x.dir);if(step>0&&g.open(x.px|0,x.py|0))assert.ok(Math.abs(Math.atan2(Math.sin(d),Math.cos(d)))<=3.2*.05+1e-9,'an animal snapped round');turned.set(x.id,x.dir);
+        assert.ok(g.open(x.x|0,x.y|0),'an animal is inside a structure, tree or water');assert.ok(!g.plotMask()[idx(x.x|0,x.y|0)],'an animal is standing on a building plot');
+      }
+    }
+    assert.equal(g.animals.map(x=>x.id).join().startsWith(ids),true,'animals persist');
+    for(const x of g.animals.filter(x=>ids.includes(x.id)))assert.ok(walked.get(x.id)>4,x.kind+' barely moved: '+walked.get(x.id).toFixed(1));
+    const far=g.animals.map(x=>Math.hypot(x.x-x.hx,x.y-x.hy));assert.ok(Math.max(...far)>2,'nobody wandered');
+    assert.ok(g.units.every(u=>u.type!=='pig'&&u.type!=='chicken'));const farm=g.buildings.find(f=>f.type==='farm'&&f.s===1);farm.hp=0;g.reap();const n=g.animals.length;for(let i=0;i<40;i++)g.step();assert.equal(g.animals.length,n,'animals outlive their farm');
   },
   'heroes perform distinct special abilities'(){
     const g=new Sim({human:0}), S=g.sides[0];

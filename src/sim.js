@@ -1,5 +1,5 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR } from './data.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN } from './data.js';
 import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
@@ -16,6 +16,7 @@ export class Sim {
     this.units = []; this.buildings = []; this.shots = []; this.fires = []; this.events = [];
     this.block = new Int32Array(W * H);             // building id per cell
     this.wood = new Map();                          // lumber left per tree cell
+    this.animals = []; this.arand = rng(seed * 31 + 977); // farm animals wander on their own dice, so they never change a battle
     this.fields = new Map(); this.waveAt = R.waveFirst; this.waveNo = 0;
     this.map.cells.forEach((c, i) => { if (c === TREE) this.wood.set(i, 70); });
     this.sides = [0, 1].map(s => ({
@@ -39,7 +40,16 @@ export class Sim {
     const d=UNITS[c.type],x=c.x+(i-1)*.75,y=c.y+(i%2)*.65;
     this.units.push({id:this.nextId++,s:2,type:c.type,x,y,px:x,py:y,hp:d.hp,max:d.hp,r:d.r,cd:this.rand(),dir:0,look:0,jit:0,jit2:0,camp:c,hx:x,hy:y,moving:0,swing:0,flash:0,state:'camp',born:this.time});
   }
-  heroAvailable(s,type){const S=this.sides[s],h=HEROES[type];return !!h&&(S.losses[h.class]||0)>=h.losses*((S.heroRecruitments[type]||0)+1)&&!this.units.some(u=>u.s===s&&u.type===type&&u.hp>0)&&!this.buildings.some(b=>b.s===s&&b.train===type);}
+  tavern(s){return this.buildings.find(b=>b.s===s&&b.type==='tavern'&&b.done&&b.hp>0)||null;}
+  heroBusy(s,type){return this.units.some(u=>u.s===s&&u.type===type&&u.hp>0)||this.buildings.some(b=>b.s===s&&b.train===type);} // living or in training: never two at once
+  // A hero is recruited only through an operational tavern, after enough of their class have fallen, one at a time.
+  heroAvailable(s,type){const S=this.sides[s],h=HEROES[type];return !!h&&!!this.tavern(s)&&(S.losses[h.class]||0)>=h.losses*((S.heroRecruitments[type]||0)+1)&&!this.heroBusy(s,type);}
+  heroK(u,k){return 1+HERO_LEVELS[k]*((u.level||1)-1);}
+  gainXp(h,n){
+    if(!h||h.hp<=0||!HEROES[h.type]||n<=0)return;
+    const L=HERO_LEVELS.xp;h.xp=Math.min(L[L.length-1],h.xp+n);
+    while(h.level<L.length&&h.xp>=L[h.level]){h.level++;const max=this.maxHp(h.s,h.type)*this.heroK(h,'hp');h.hp+=max-h.max;h.max=max;this.emit('level',{s:h.s,unit:h.type,level:h.level,x:h.x,y:h.y});}
+  }
 
   emit(type, data) { if (this.events.length < 400) this.events.push({ type, ...data }); }
   has(s, t) { return this.sides[s].tech.has(t); }
@@ -52,7 +62,7 @@ export class Sim {
   maxHp(s,type) { return UNITS[type].hp * (s===GOOD && ['melee','pike','heavy'].includes(type) ? 1.1 : 1) * (type !== 'worker' && this.active(s,'a2') ? 1.35 : 1); }
   buildingHp(s,type) { return BUILDINGS[type].hp * (this.active(s,'t3') ? 1.5 : 1); }
   dmg(u) {
-    let d=UNITS[u.type].dmg;
+    let d=UNITS[u.type].dmg*this.heroK(u,'dmg');
     if (this.active(u.s,'a1') && ['melee','pike','heavy'].includes(u.type)) d*=1.4;
     if (this.active(u.s,'h3') && u.type==='ranged') d*=1.3;
     return d;
@@ -264,7 +274,7 @@ export class Sim {
   // ---------- creation ----------
   spawn(s, type, from) {
     if (!from.done || from.type !== UNITS[type].building) return null;
-    if(HEROES[type] && (from.train!==type || (this.sides[s].losses[HEROES[type].class]||0)<HEROES[type].losses)) return null;
+    if(HEROES[type] && (from.train!==type || (this.sides[s].losses[HEROES[type].class]||0)<HEROES[type].losses || this.units.some(u=>u.s===s&&u.type===type&&u.hp>0))) return null;
     const m = this.maxHp(s, type), a = this.rand() * 6.28;
     let x = this.cx(from), y = this.cy(from);
     if (from.w) for (let i = 0, d = Math.max(from.w, from.h) / 2 + 0.6; i < 24; i++) {
@@ -274,6 +284,7 @@ export class Sim {
     const u = { id: this.nextId++, s, type, x, y, px: x, py: y, r: UNITS[type].r, hp: m, max: m, cd: this.rand(), dir: s ? -1.57 : 1.57,
       jit: (this.rand() - 0.5) * 0.5, jit2: (this.rand() - 0.5) * 0.5, look: this.rand() * 0.3, target: null, moving: 0, swing: 0, flash: 0,
       state: type === 'worker' ? 'idle' : 'guard', lane: 1, step: 0, carry: 0, kind: null, timer: 0, born: this.time };
+    if (HEROES[type]) { u.level = 1; u.xp = 0; u.kills = 0; u.assists = 0; }
     this.units.push(u);
     return u;
   }
@@ -306,13 +317,13 @@ export class Sim {
     this.separate();
     for (const b of this.buildings) if (b.hp > 0) this.stepBuilding(b, dt);
     this.stepShots(dt); this.stepFires(dt);
-    this.reap();
+    this.reap(); this.stepAnimals(dt);
   }
 
   launchWave() {
     this.waveAt += R.waveEvery; this.waveNo++;
     for (const S of this.sides) {
-      const army = this.units.filter(u => u.s === S.s && u.state === 'guard');
+      const army = this.units.filter(u => u.s === S.s && u.state === 'guard' && !this.mealDue(u)); // a hero at, or bound for, the tavern joins the next wave
       if (!army.length) continue;
       const lane = (this.rand() * 3) | 0;
       const L = LANES[lane], wp = k => L[S.s ? L.length - 1 - k : k], gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -338,6 +349,7 @@ export class Sim {
     if (!count('barracks')) want.push('barracks');
     if ((S.cap - S.food < 3 || S.grain < 12) && count('farm') < Math.min(5,PLOTS.farm.length)) want.push('farm');
     for (const id of S.tech) { const type=TECH[id].building; if(type && !count(type) && !want.includes(type)) want.push(type); }
+    if (!count('tavern') && this.time > 75) want.push('tavern');
     if (count('tower') < (S.tech.has('t2') ? 6 : 2) && this.time > 40) want.push('tower');
     if (count('barracks') === 1 && this.time > 110) want.push('barracks');
     if (want.length && workers.length && blds.filter(b => !b.done).length < 2) {
@@ -409,12 +421,12 @@ export class Sim {
     u.cd -= dt;
     if(u.s===2) return this.stepCreep(u,dt);
     if (u.type === 'worker') return this.stepWorker(u, dt);
-    const max=this.maxHp(u.s,u.type); if(max!==u.max){u.hp*=max/u.max;u.max=max;}
+    const max=this.maxHp(u.s,u.type)*this.heroK(u,'hp'); if(max!==u.max){u.hp*=max/u.max;u.max=max;}
 
     const S = this.sides[u.s], foe = this.sides[1 - u.s];
     if(u.type==='champion') for(const a of this.units) if(a.s===u.s&&a!==u&&a.hp>0&&Math.hypot(a.x-u.x,a.y-u.y)<3.4) a.hp=Math.min(a.max,a.hp+2*dt);
-    if(u.type==='archmage'&&this.time>=(u.specialAt||u.born+12)){const target=this.units.find(a=>a.s!==u.s&&a.hp>0&&Math.hypot(a.x-u.x,a.y-u.y)<7);if(target){u.specialAt=this.time+18;this.shots.push({id:this.nextId++,s:u.s,kind:'meteor',x0:target.x+3,y0:target.y-2,h0:9,t:null,tx:target.x,ty:target.y,dmg:32,siege:.6,age:0,life:1,hero:true});}}
-    u.anchor = false; u.drill = null;
+    if(u.type==='archmage'&&this.time>=(u.specialAt||u.born+12)){const target=this.units.find(a=>a.s!==u.s&&a.hp>0&&Math.hypot(a.x-u.x,a.y-u.y)<7);if(target){u.specialAt=this.time+18;this.shots.push({id:this.nextId++,s:u.s,kind:'meteor',x0:target.x+3,y0:target.y-2,h0:9,t:null,tx:target.x,ty:target.y,dmg:32*this.heroK(u,'dmg'),siege:.6,age:0,life:1,hero:u});}}
+    u.anchor = false; u.drill = null; if (u.meal && (u.state !== 'guard' || u.meal.at.hp <= 0)) u.meal = null;
     const look = (u.look -= dt) <= 0;
     if (look) {
       u.look = 0.3;
@@ -462,6 +474,7 @@ export class Sim {
       if (u.hp < u.max) u.hp = Math.min(u.max, u.hp + dt * 1.5);
       if (HEROES[u.type]) { // between waves a healthy hero hunts the nearest neutral camp on their own bank
         if (u.hp < u.max * 0.4) u.rest = true; else if (u.hp >= u.max * 0.9) u.rest = false;
+        if (!u.target && this.heroMeal(u, dt)) return;
         const c = !u.rest && this.huntCamp(u);
         if (c) { if (Math.hypot(c.x - u.x, c.y - u.y) > 1.5) this.approach(u, { x: c.x, y: c.y, r: 0 }, dt); return; }
       }
@@ -521,6 +534,25 @@ export class Sim {
       this.shots.push({ id: this.nextId++, s: u.s, kind: 'arrow', x0: u.x, y0: u.y, h0: 0.9, t: null, tx: b.x, ty: b.y, dmg: 0, siege: 0, age: 0, life: Math.max(0.3, len / 11), drill: true });
     } else if (far) this.emit('drill', { s: u.s, unit: u.type, x: u.x, y: u.y });
   }
+  // A wounded hero, or one back from clearing a camp, walks to the tavern, pays for a meal in food and sits down to
+  // it. No tavern, no food or a recent meal: they recover slowly at their post instead. Returns true while occupied.
+  mealDue(u) { return !!HEROES[u.type] && (!!u.meal || ((u.rest || u.hungry) && !!this.tavern(u.s) && this.time >= (u.mealAt || 0) && this.sides[u.s].grain >= TAVERN.food)); }
+  heroMeal(u, dt) {
+    const S = this.sides[u.s], T = this.tavern(u.s);
+    if (u.meal && u.meal.at !== T) u.meal = null; // the tavern fell with the hero at the table
+    // The table is the bench by the door, in front of the building; beside it if that ground is taken.
+    const front = T && { x: this.cx(T) - 0.45, y: T.y + T.h + 0.5, r: 0 }, seat = !T ? null : this.open(front.x | 0, front.y | 0) ? front : { x: T.x - 0.5, y: this.cy(T), r: 0 };
+    if (!u.meal) {
+      if (!this.mealDue(u)) return false;
+      if (Math.hypot(seat.x - u.x, seat.y - u.y) > 0.3) { this.approach(u, seat, dt); return true; }
+      S.grain -= TAVERN.food; u.meal = { at: T, left: TAVERN.time, sip: 0 }; this.emit('meal', { s: u.s, unit: u.type, x: u.x, y: u.y, first: true });
+    }
+    if (Math.hypot(seat.x - u.x, seat.y - u.y) > 0.5) { this.approach(u, seat, dt); return true; }
+    u.dir = 1.5708; u.meal.left -= dt; u.hp = Math.min(u.max, u.hp + u.max * TAVERN.heal * dt);
+    if ((u.meal.sip -= dt) <= 0) { u.meal.sip = 1.2; this.emit('meal', { s: u.s, unit: u.type, x: u.x, y: u.y }); }
+    if (u.meal.left <= 0) { u.meal = null; u.hungry = false; u.mealAt = this.time + TAVERN.cooldown; u.meals = (u.meals || 0) + 1; }
+    return true;
+  }
   huntCamp(u) {
     let best = null, bd = 1e9;
     for (const c of this.camps) if (!c.cleared && (c.x < W / 2) === !u.s && this.regionAt(c.x, c.y) === this.mainRegion) { const d = Math.hypot(c.x - u.x, c.y - u.y); if (d < bd) { bd = d; best = c; } }
@@ -544,10 +576,11 @@ export class Sim {
   findTarget(u, not = null) {
     const sight = UNITS[u.type].sight, K = this.sides[u.s].keep, hero = !!HEROES[u.type];
     const skip = this.time < (u.avoidUntil || 0) ? u.avoid : null;
+    const off = !hero || u.rest || this.mealDue(u); // wounded, or on the way to supper: camps can wait
     let best = null, bd = 1e9;
     for (const e of this.units) if (e.s !== u.s && e.hp > 0 && e !== not && e !== skip) {
       const d = this.dist(u, e);
-      if (e.s === 2 && (!hero || u.rest || (u.state !== 'guard' && d > 2.5))) continue;
+      if (e.s === 2 && (off || (u.state !== 'guard' && d > 2.5))) continue;
       if (d < sight && !this.reachable(u, e)) continue;
       // Guards answer any threat inside their own town.
       const reach = u.state === 'guard' && Math.hypot(e.x - this.cx(K), e.y - this.cy(K)) < 15 ? 22 : sight;
@@ -586,8 +619,8 @@ export class Sim {
     else if (u.type === 'caster') this.shoot(from,t,d,'smite',.3);
     else if (u.type === 'wizard'||u.type==='archmage') this.shoot(from,t,d,'fireball',.55);
     else {
-      this.hurt(t, d, u.s, UNITS[u.type].siege, !!HEROES[u.type]);
-      if(u.type==='champion')this.blast(this.cx(t),this.cy(t),1.4,d*.5,u.s,t,.5,true);
+      this.hurt(t, d, u.s, UNITS[u.type].siege, HEROES[u.type] ? u : false);
+      if(u.type==='champion')this.blast(this.cx(t),this.cy(t),1.4,d*.5,u.s,t,.5,u);
       this.emit('hit', { x: (u.x + this.cx(t)) / 2, y: (u.y + this.cy(t)) / 2, heavy: u.type === 'champion', wood: !!t.w });
 
     }
@@ -595,7 +628,7 @@ export class Sim {
   shoot(from, t, dmg, kind, time) {
     const d = Math.hypot(this.cx(t) - from.x, this.cy(t) - from.y);
     const life = Math.max(0.12, time * d / 4.5);
-    this.shots.push({ id: this.nextId++, s: from.s, kind, x0: from.x, y0: from.y, h0: from.h, t, tx: this.cx(t), ty: this.cy(t), dmg, siege: from.siege ?? 1, hero: !!(from.src && HEROES[from.src.type]), age: 0, life });
+    this.shots.push({ id: this.nextId++, s: from.s, kind, x0: from.x, y0: from.y, h0: from.h, t, tx: this.cx(t), ty: this.cy(t), dmg, siege: from.siege ?? 1, hero: from.src && HEROES[from.src.type] ? from.src : false, age: 0, life });
     this.emit('shoot', { kind, x: from.x, y: from.y });
   }
   stepShots(dt) {
@@ -651,6 +684,8 @@ export class Sim {
     }
     if(!t.w && t.s!==2 && this.active(t.s,'a2') && t.type!=='worker') dmg*=.9;
     t.hp -= dmg; t.flash = 0.12; t.by = s;
+    // Remember which hero struck, and when: the last blow is the kill, recent ones are assists.
+    if (!t.w) { t.last = hero && hero.id ? hero.id : 0; if (t.last) (t.hits ||= new Map()).set(hero.id, this.time); }
   }
 
   // Workers respond to actual damage, prioritize the keep and threatened buildings,
@@ -742,6 +777,48 @@ export class Sim {
     return best;
   }
 
+  // ---------- farm animals ----------
+  // Every finished farm keeps a pig and two chickens. They wander within a few steps of home, around buildings, trees
+  // and water, pausing to root and peck. They take no part in the war and nothing targets them.
+  plotMask() { // every cell a building may ever stand on, for both towns: animals keep off them
+    if (this.plots) return this.plots;
+    const m = this.plots = new Uint8Array(W * H);
+    for (const s of [0, 1]) for (const type in PLOTS) PLOTS[type].forEach((_, i) => { const [x, y] = this.plot(s, type, i), d = BUILDINGS[type]; for (let j = 0; j < d.h; j++) for (let k = 0; k < d.w; k++) m[idx(x + k, y + j)] = 1; });
+    return m;
+  }
+  stepAnimals(dt) {
+    const r = this.arand, M = this.plotMask(), clear = (x, y) => this.open(x | 0, y | 0) && !M[idx(x | 0, y | 0)], free = (x, y) => clear(x, y) && this.open((x + 0.3) | 0, y | 0) && this.open((x - 0.3) | 0, y | 0) && this.open(x | 0, (y + 0.3) | 0) && this.open(x | 0, (y - 0.3) | 0);
+    for (const b of this.buildings) if (b.type === 'farm' && b.done && !b.stock) {
+      b.stock = true;
+      for (const kind of ['pig', 'chicken', 'chicken']) {
+        const hx = this.cx(b), hy = this.cy(b); let x = hx, y = hy + 1.5;
+        for (let i = 0; i < 30; i++) { const a = r() * 6.283, d = 1.5 + r() * 2, ax = hx + Math.cos(a) * d, ay = hy + Math.sin(a) * d; if (free(ax, ay)) { x = ax; y = ay; break; } }
+        this.animals.push({ id: this.animals.length + 1, s: b.s, kind, hx, hy, x, y, px: x, py: y, dir: r() * 6.283, tx: null, ty: 0, wait: r() * 3, moving: 0, peck: 0 });
+      }
+    }
+    for (const a of this.animals) {
+      a.px = a.x; a.py = a.y; a.moving = 0;
+      if (!this.open(a.x | 0, a.y | 0)) { // something was built here: step off it, back toward home
+        const d = Math.hypot(a.hx - a.x, a.hy - a.y) || 1; let best = null, bd = 1e9;
+        for (let y = (a.y | 0) - 2; y <= (a.y | 0) + 2; y++) for (let x = (a.x | 0) - 2; x <= (a.x | 0) + 2; x++) if (this.open(x, y)) { const q = Math.hypot(x + 0.5 - a.x, y + 0.5 - a.y); if (q < bd) { bd = q; best = [x + 0.5, y + 0.5]; } }
+        if (best) { const v = Math.min(bd, dt); a.x += (best[0] - a.x) / bd * v; a.y += (best[1] - a.y) / bd * v; a.dir = Math.atan2(best[0] - a.x, best[1] - a.y); a.moving = 1; }
+        a.tx = null; continue;
+      }
+      if (a.wait > 0) { a.wait -= dt; a.peck = a.wait > 0 && a.wait < 1.6 ? 1 : 0; continue; }
+      if (a.tx == null) { // somewhere new, between about one and four steps from the farm
+        for (let i = 0; i < 4 && a.tx == null; i++) { const ang = r() * 6.283, d = 1.4 + r() * 2.8, x = a.hx + Math.cos(ang) * d, y = a.hy + Math.sin(ang) * d; if (free(x, y) && this.clearLine(a, x, y)) { a.tx = x; a.ty = y; } }
+        if (a.tx == null) { a.wait = 0.4; continue; }
+      }
+      const dx = a.tx - a.x, dy = a.ty - a.y, d = Math.hypot(dx, dy);
+      if (d < 0.12) { a.tx = null; a.wait = 1 + r() * (a.kind === 'pig' ? 5 : 3); continue; }
+      // Turn gradually and walk the way they face, so paths curve instead of snapping.
+      let turn = Math.atan2(dx, dy) - a.dir; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); a.dir += clamp(turn, -3.2 * dt, 3.2 * dt);
+      const v = Math.min(d, (a.kind === 'pig' ? 0.5 : 0.8) * dt * Math.max(0.25, Math.cos(turn))), nx = a.x + Math.sin(a.dir) * v, ny = a.y + Math.cos(a.dir) * v;
+      if (!clear(nx, ny)) { a.tx = null; a.wait = 0.3; continue; }
+      a.x = nx; a.y = ny; a.moving = 1;
+    }
+  }
+
   separate() {
     const U = this.units, n = U.length;
     for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) {
@@ -781,12 +858,17 @@ export class Sim {
           const S=this.sides[u.s];S.lost++;S.losses[u.type]=(S.losses[u.type]||0)+1;
           if(u.by===0||u.by===1)this.sides[u.by].kills++;
         }
+        if (u.hits && (u.by === 0 || u.by === 1)) for (const [id, at] of u.hits) { // each death pays its experience exactly once
+          const h = this.units.find(a => a.id === id && a.hp > 0 && a.s !== u.s); if (!h) continue;
+          if (id === u.last) { h.kills++; this.gainXp(h, XP[u.type] || 0); }
+          else if (this.time - at <= HERO_LEVELS.window) { h.assists++; this.gainXp(h, (XP[u.type] || 0) * HERO_LEVELS.assist); }
+        }
         this.emit('death', { s: u.s, unit: u.type, x: u.x, y: u.y });
       }
       this.units = this.units.filter(u => !u.gone);
       dead = this.units.filter(u => u.hp <= 0);
     }
-    for(const c of this.camps) if(!c.cleared&&!this.units.some(u=>u.s===2&&u.camp===c&&u.hp>0)){c.cleared=true;this.emit('campClear',{x:c.x,y:c.y});}
+    for(const c of this.camps) if(!c.cleared&&!this.units.some(u=>u.s===2&&u.camp===c&&u.hp>0)){c.cleared=true;this.emit('campClear',{x:c.x,y:c.y});for(const h of this.units)if(HEROES[h.type]&&h.hp>0&&Math.hypot(h.x-c.x,h.y-c.y)<9)h.hungry=true;}
     for (const b of this.buildings) if (b.hp <= 0) {
       b.gone = true;
       for (let j = 0; j < b.h; j++) for (let i = 0; i < b.w; i++) this.block[idx(b.x + i, b.y + j)] = 0;

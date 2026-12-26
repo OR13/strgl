@@ -182,7 +182,7 @@ async function suite(name, opts) {
         const missing = []; for (const s of [0, 1]) for (const type of types) if (!g.buildings.some(b => b.s === s && b.type === type && b.done)) missing.push(s + ':' + type);
         return { n: types.length, missing };
       });
-      assert.equal(built.n, 13); assert.deepEqual(built.missing, [], 'building types not placed'); await runs(2);
+      assert.equal(built.n, 14); assert.deepEqual(built.missing, [], 'building types not placed'); await runs(2);
       await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
       await bring(0); await shot('buildings'); await openKeep(0); await page.keyboard.press('Escape'); await closed('Escape'); // still pickable among the full town
       report = `neutral ${killed.type} died, keep repaired, ${built.n} building types drew on both sides`;

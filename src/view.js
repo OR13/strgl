@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree } from './models.js';
+import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal } from './models.js';
 import { W, H, TREE, idx, rng, distToLane, riverX, riverHalf, LANES } from './map.js';
 import { GOOD, RULES } from './data.js';
 
@@ -156,6 +156,8 @@ export class View {
       case 'razed': hot(8); this.shake = 0.35; this.burst(40, e.x, 0.8, e.y, 4.5, { c: '#7c7a8a', life: 1.2, size: 0.3 }); this.burst(20, e.x, 0.8, e.y, 3, { c: '#ff8a2a', k: 'glow', life: 0.8, size: 0.24 }); this.burst(16, e.x, 0.6, e.y, 1.5, { c: '#3a3646', g: -1.2, life: 2.2, size: 0.45 }); this.light(e.x, 2, e.y, '#ff8a40', 90, 0.8); break;
       case 'repair': this.burst(5,e.x,.6,e.y,1.5,{c:'#ffd184',life:.35,size:.075}); this.burst(3,e.x,.4,e.y,.9,{c:'#b89b71',life:.45,size:.09}); break;
       case 'built': this.burst(16, e.x, 0.3, e.y, 2.5, { c: '#e6cb95', life: 0.7, size: 0.16 }); break;
+      case 'meal': this.burst(e.first ? 9 : 3, e.x, 1.25, e.y, 1.1, { c: e.first ? '#fcc84a' : '#f6e7b0', life: 0.5, size: 0.07 }); break;
+      case 'level': hot(1); this.burst(18, e.x, 0.4, e.y, 2, { c: '#ffe67a', k: 'glow', g: -3, life: 1 }); this.light(e.x, 1.6, e.y, '#ffe67a', 30, 0.8); break;
       case 'thud': this.burst(3, e.x, 0.7, e.y, 1.2, { c: '#e3c877', life: 0.35, size: 0.08 }); break;
       case 'drill': for (let i = 0; i < 4; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.4, y: 1.3 + i * 0.12, z: e.y + 0.2, vy: 1.1, life: 0.6, c: e.unit === 'wizard' ? '#ff9a3a' : '#fff0a0', k: 'glow', size: 0.08 }); break;
       case 'chop': this.burst(2, e.x, 0.8, e.y, 1.5, { c: e.gold ? '#fcc84a' : '#cba56b', life: 0.4, size: 0.08 }); break;
@@ -195,6 +197,8 @@ export class View {
       const bx = b.x + b.w / 2, bz = b.y + b.h / 2, f = b.hp / b.max;
       if (b.done && f < 0.55 && Math.random() < dt * 14 * (1 - f)) { const o = { x: bx + (Math.random() - 0.5) * b.w * 0.7, y: 1 + Math.random(), z: bz + 0.3 }; this.bit({ ...o, vy: 1.4, life: 0.6, c: '#ff8a2a', k: 'glow', size: 0.2 }); this.bit({ ...o, vy: 1.1, life: 1.6, c: '#3a3646', size: 0.3 }); }
       if (b.done && b.type === 'farm' && Math.random() < dt * 1.2) this.bit({ x: bx + 0.5, y: 1.9, z: bz - 0.5, vy: 0.7, vx: 0.25, life: 1.8, c: '#a5a5b1', size: 0.16 });
+      if (b.done && b.type === 'tavern' && Math.random() < dt * 2.2) this.bit({ x: bx + 0.45, y: 2.2, z: bz - 0.5, vy: 0.75, vx: 0.2, life: 1.9, c: '#b3aeb8', size: 0.17 });
+      if (b.done && b.type === 'tavern' && night > 0.3) lamps.push({ x: bx - 0.3, y: 1, z: bz + 1.2, c: '#ffb860', power: 2 + night * 7 });
       if (b.done && f < 0.999) this.bar(bx, b.type === 'keep' ? 4.6 : b.type === 'tower' ? 3.5 : 2.6, bz, b.w * 0.8, f, b.s);
       if (b.type === 'keep' && this.cue && b.s === this.me) p.at(bx, 5.5 + Math.sin(t * 3) * 0.12, bz, t * 1.5).glow(0, 0, 0, 0.34, 0.34, 0.34, '#fcc84a'); // research is affordable
       if (b.type === 'keep') lamps.push({ x: bx, y: 2.2, z: bz + 2.4, c: b.s ? '#ff5a24' : '#ffc060', power: 5 + night * 22 });
@@ -203,12 +207,18 @@ export class View {
     for (const S of sim.sides) for (const b of sim.butts(S.s)) p.at(b.x, 0, b.y, S.s ? 0.9 : -0.9).box(0, 0.4, -0.12, 0.09, 0.8, 0.09, '#6b432a', 0.25).put('drum', 0, 0.72, 0, 0.72, 0.14, 0.72, '#d8c08a', Math.PI / 2).put('drum', 0, 0.72, 0.05, 0.46, 0.08, 0.46, S.s ? '#a33326' : '#2f5fa8', Math.PI / 2).put('drum', 0, 0.72, 0.08, 0.18, 0.06, 0.18, '#f6f1e2', Math.PI / 2);
     // Neutral camp remnants persist after the defenders are defeated.
     for(const c of sim.camps){p.at(c.x,0,c.y).box(0,.10,0,.72,.18,.72,'#514138').box(.65,.33,-.5,.76,.64,.65,'#69503a').put('pyr',.65,.86,-.5,.94,.48,.82,'#815740');if(!c.cleared)p.glow(0,.28,0,.23,.36,.23,'#ffad46');}
+    // Farm animals
+    for (const a of sim.animals) {
+      const x = lerp(a.px, a.x, alpha), z = lerp(a.py, a.y, alpha); let turn = a.dir - (a.face ??= a.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); a.face += turn * Math.min(1, dt * 8);
+      drawAnimal(p, a, x, 0, z, a.face, t);
+    }
     // Units
     for (const u of sim.units) {
       const x = lerp(u.px, u.x, alpha), z = lerp(u.py, u.y, alpha), i = idx(Math.max(0, Math.min(W - 1, x | 0)), Math.max(0, Math.min(H - 1, z | 0)));
       let turn = u.dir - (u.face ??= u.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); u.face += turn * Math.min(1, dt * 12);
       const y = sim.map.bridge[i] ? 0.14 : 0; drawUnit(p, u, x, y, z, u.face, t);
       if (u.hp < u.max * 0.995 || ['champion','ranger','archmage'].includes(u.type)) this.bar(x, y + (['champion','ranger','archmage'].includes(u.type) ? 2.5 : u.type === 'heavy' ? 2.2 : 1.65), z, u.type === 'champion' ? 1.4 : 0.8, u.hp / u.max, u.s);
+      if (u.level) for (let k = 0; k < u.level; k++) p.at(x, y + 2.82, z, 0, 1, -PITCH).put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0, 0.14, 0.14, 0.02, '#0b0a12').put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0.03, 0.09, 0.09, 0.02, '#fcc84a'); // one pip per hero level
       if (['champion','ranger','archmage'].includes(u.type)) lamps.push({ x, y: 2.6, z: z + 1, c: u.s ? '#ff5a24' : '#fff0b0', power: 3 + night * 6 });
     }
     // Projectiles

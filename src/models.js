@@ -150,7 +150,8 @@ export function drawUnit(p, u, x, y, z, dir, t) {
       break;
     }
   }
-  if(hero){p.flat().box(0,.57,-.28,.55,.77,.10,T.dark).box(0,.21,-.34,.55,.07,.04,s?'#b9b0a0':T.trim).glow(0,1.54,0,.38,.05,.08,'#f4d06b');}
+  if(hero){p.flat().box(0,.57,-.28,.55,.77,.10,T.dark).box(0,.21,-.34,.55,.07,.04,s?'#b9b0a0':T.trim).glow(0,1.54,0,.38,.05,.08,'#f4d06b');
+    if(u.meal){const lift=Math.max(0,Math.sin(t*2.6+u.id))*.22;p.box(-.3,.62+lift,.26,.15,.18,.15,'#9a6a3a').box(-.3,.73+lift,.26,.12,.05,.12,'#f6f1e2').box(-.4,.62+lift,.26,.05,.1,.05,'#9a6a3a');}}
   p.flash = 0; p.flat();
 }
 
@@ -189,15 +190,7 @@ export function drawBuilding(p, b, t, night) {
     }
     case 'farm': {
       p.box(0,.05,0,1.9,.08,1.9,s?'#3f2c26':'#8a6a3a');
-      for(let i=0;i<3;i++) {
-        const px=-.64+i*.55, mz=.65+.11*Math.sin(t*.35+b.id+i*2);
-        p.box(px,.18,mz,.38,.24,.26,'#be8179').box(px-.2,.2,mz,.16,.18,.18,'#e3a39a').box(px-.29,.17,mz,.09,.08,.13,'#bd7672');
-        for(const dx of [-.11,.11]) p.box(px+dx,.065,mz,.07,.13,.15,'#815951');
-      }
-      for(let i=0;i<3;i++){
-        const cx=-.74+i*.73, cz=.26+.1*Math.sin(t*.5+i+b.id);
-        p.put('blob',cx,.15,cz,.19,.22,.15,'#f6e9c6').box(cx,.28,cz+.06,.08,.1,.08,'#f6e9c6').box(cx,.34,cz+.06,.045,.07,.055,'#d94c37').box(cx,.27,cz+.115,.05,.04,.06,'#e2ae46');
-      }
+      p.box(.45,.14,.72,.7,.12,.24,BEAM[s]).box(.45,.2,.72,.6,.04,.16,'#c9a85a'); // feed trough; the animals themselves roam (drawAnimal)
       p.box(0, 0.5, -0.3, 1.45, 0.85, 1.0, WALL[s]).box(0, 0.88, -0.3, 1.5, 0.1, 1.05, BEAM[s]); door(-0.3, 0.2, 0.32, 0.5); window_(0.35, 0.5, 0.21);
       gable(0, 0.92, -0.3, 1.75, 0.85, 1.35, s ? '#7a5a34' : '#c9963e', s ? '#5c4228' : '#a87830'); p.box(0.5, 1.6, -0.5, 0.24, 0.6, 0.24, STONE2[s]);
       break;
@@ -311,6 +304,17 @@ export function drawBuilding(p, b, t, night) {
       }
       break;
     }
+    case 'tavern': { // timber-framed inn: hanging mug sign, barrels and a bench by the door
+      const roof = s ? ['#6e3a2a', '#54291f'] : ['#b5572f', '#8f4324'];
+      p.box(0, .06, 0, 1.95, .12, 1.95, s ? '#3f2c26' : '#8a6a3a').box(-.1, .62, -.2, 1.5, 1.1, 1.2, WALL[s]);
+      for (const i of [-.82, -.1, .62]) p.box(i, .62, .41, .1, 1.1, .06, BEAM[s]);
+      p.box(-.1, .95, .41, 1.5, .08, .06, BEAM[s]); gable(-.1, 1.15, -.2, 1.8, .8, 1.55, roof[0], roof[1]); p.box(.45, 1.8, -.5, .26, .7, .26, STONE2[s]);
+      door(-.45, .42, .4, .62); window_(.26, .68, .42, .3, .3);
+      p.box(.86, .8, .62, .07, 1.6, .07, WOOD).box(.86, 1.55, .8, .06, .06, .42, WOOD).box(.86, 1.25, .88, .36, .36, .06, TEAM[s].main).box(.86, 1.25, .92, .15, .2, .05, '#f2c84b').box(.96, 1.25, .92, .05, .1, .05, '#f2c84b');
+      p.put('drum', .5, .28, .78, .36, .44, .36, '#8a5a30').box(.5, .28, .78, .38, .05, .38, IRON).put('drum', .12, .2, .86, .3, .3, .3, '#7a4e2c', Math.PI / 2);
+      p.box(-.55, .2, .86, .7, .06, .2, WOOD).box(-.85, .1, .86, .06, .2, .18, WOOD).box(-.25, .1, .86, .06, .2, .18, WOOD);
+      break;
+    }
     case 'tower': {
       p.box(0, 0.1, 0, 1, 0.2, 1, STONE2[s]).put('drum', 0, 1.05, 0, 0.8, 1.9, 0.8, STONE[s]).put('drum', 0, 2.05, 0, 1.05, 0.3, 1.05, STONE2[s]); window_(0, 1.4, 0.4, 0.13, 0.3);
       if (!s) { for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) p.box(i * 0.33, 2.4, j * 0.33, 0.09, 0.5, 0.09, WOOD); p.put('cone', 0, 2.95, 0, 1.25, 0.75, 1.25, ROOF[0]); }
@@ -318,6 +322,21 @@ export function drawBuilding(p, b, t, night) {
     }
   }
   p.flash = 0;
+}
+
+// Farm animals: a pig and chickens that wander near each farm (sim.animals). Origin at their feet, facing +z.
+export function drawAnimal(p, a, x, y, z, dir, t) {
+  const go = a.moving ? Math.sin(t * 9 + a.id) : 0, dip = a.peck ? Math.max(0, Math.sin(t * (a.kind === 'pig' ? 3 : 9) + a.id)) : 0;
+  if (a.kind === 'pig') {
+    const c = a.s ? ['#8f6a62', '#a98078', '#6e4f49', '#5d423d'] : ['#be8179', '#e3a39a', '#bd7672', '#815951'];
+    p.at(x, y, z, dir, 1.15).box(0, .2, 0, .26, .24, .4, c[0]).box(0, .21 - dip * .07, .25, .2, .18, .16, c[1]).box(0, .18 - dip * .09, .35, .11, .08, .06, c[2]).box(-.07, .32 - dip * .05, .2, .05, .06, .05, c[2]).box(.07, .32 - dip * .05, .2, .05, .06, .05, c[2]).box(0, .26, -.22, .04, .04, .06, c[2]);
+    for (const [lx, lz, k] of [[-.09, .13, 1], [.09, .13, -1], [-.09, -.13, -1], [.09, -.13, 1]]) p.bend(lx, .1, lz, go * k * .6).box(0, -.04, 0, .07, .13, .07, c[3]);
+  } else {
+    const c = a.s ? '#5a4a44' : '#f6e9c6';
+    p.at(x, y + Math.abs(go) * .03, z, dir, 1.1).put('blob', 0, .16, 0, .17, .2, .22, c).box(0, .13, -.13, .08, .1, .08, c, -.5).box(0, .29 - dip * .13, .09 + dip * .05, .08, .1, .08, c).box(0, .36 - dip * .13, .09 + dip * .05, .04, .06, .06, '#d94c37').box(0, .28 - dip * .14, .16 + dip * .05, .04, .035, .06, '#e2ae46');
+    for (const lx of [-.04, .04]) p.bend(lx, .06, 0, go * (lx < 0 ? .7 : -.7)).box(0, -.03, 0, .025, .07, .025, '#e2ae46');
+  }
+  p.flat();
 }
 
 export function drawMine(p, m, s, t) {

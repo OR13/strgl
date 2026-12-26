@@ -1,6 +1,6 @@
 import { Sim } from './sim.js';
 import { View } from './view.js';
-import { TECH, TECH_IDS, HOTKEYS, FACTIONS, RULES, BUILDINGS, RESOURCES, LABELS, UNITS, HEROES } from './data.js';
+import { TECH, TECH_IDS, HOTKEYS, FACTIONS, RULES, BUILDINGS, RESOURCES, LABELS, UNITS, HEROES, HERO_LEVELS, TAVERN } from './data.js';
 import { W, H } from './map.js';
 import { icon } from './icons.js';
 import { play, wake, sound } from './audio.js';
@@ -101,11 +101,17 @@ function refresh() {
   const s = shown(), S = sim.sides[s];
   setText($('#rp-mode'), mine() ? 'Your town' : over ? 'Battle over' : me < 0 ? 'Spectating · view only' : 'Enemy town · view only');
   setText($('#pop'),`${S.food}/${S.cap} units`);
+  const L=HERO_LEVELS.xp, pct=v=>Math.round(v*100);
   for(const [id,h] of Object.entries(HEROES)){
-    const living=sim.units.some(u=>u.s===s&&u.type===id&&u.hp>0), training=sim.buildings.find(b=>b.s===s&&b.train===id), need=h.losses*((S.heroRecruitments[id]||0)+1), losses=S.losses[h.class]||0;
-    const label=living?'Deployed':training?'Training '+Math.ceil(training.timer)+'s':losses>=need?(sim.completed(s,UNITS[id].building)?'Awaiting resources':'Awaiting '+FACTIONS[s].buildings[UNITS[id].building]):losses+'/'+need+' '+(h.class==='melee'?'swordsmen':FACTIONS[s].units[h.class].toLowerCase()+'s')+' fallen';
+    const hero=sim.units.find(u=>u.s===s&&u.type===id&&u.hp>0), living=!!hero, training=sim.buildings.find(b=>b.s===s&&b.train===id), need=h.losses*((S.heroRecruitments[id]||0)+1), losses=S.losses[h.class]||0;
+    const top=hero&&hero.level>=L.length;
+    const label=living?`Deployed · level ${hero.level}${top?' (max)':` · ${Math.floor(hero.xp)}/${L[hero.level]} xp`} · ${hero.kills} kills, ${hero.assists} assists · ${hero.meal?'eating at the '+FACTIONS[s].buildings.tavern.toLowerCase():hero.state!=='guard'?'on campaign':hero.rest?'resting':'in town'}`
+      :training?'Training '+Math.ceil(training.timer)+'s':losses>=need?(!sim.tavern(s)?'Awaiting '+FACTIONS[s].buildings.tavern.toLowerCase():sim.completed(s,UNITS[id].building)?'Awaiting resources':'Awaiting '+FACTIONS[s].buildings[UNITS[id].building]):losses+'/'+need+' '+(h.class==='melee'?'swordsmen':FACTIONS[s].units[h.class].toLowerCase()+'s')+' fallen';
     const row=$('#hero-'+id); setText(row.lastChild,label); row.classList.toggle('live',living);
   }
+  const tav=sim.buildings.find(b=>b.s===s&&b.type==='tavern'&&b.hp>0), tn=FACTIONS[s].buildings.tavern;
+  setText($('#tavern-stat'),`${tn}: ${tav?(tav.done?`open · ${Math.round(tav.hp)}/${Math.round(tav.max)} hp`:Math.floor(tav.progress*100)+'% built'):`none standing · ${price(BUILDINGS.tavern)} · ${BUILDINGS.tavern.time}s, built automatically`}. Heroes are recruited only while it stands. A meal costs ${TAVERN.food} food, takes ${TAVERN.time}s, restores ${Math.round(TAVERN.heal*TAVERN.time*100)}% health; ${TAVERN.cooldown}s between meals.`);
+  setText($('#hero-rules'),`Kills earn experience, assists ${pct(HERO_LEVELS.assist)}%. Each level adds ${pct(HERO_LEVELS.hp)}% health and ${pct(HERO_LEVELS.dmg)}% damage, up to level ${L.length} (+${pct(HERO_LEVELS.hp*(L.length-1))}% / +${pct(HERO_LEVELS.dmg*(L.length-1))}%).`);
   let changed=false;
   for(const b of $$('.tech')){const st=sim.techState(s,b.dataset.id);if(b.dataset.st!==st){b.className='tech '+st;b.dataset.st=st;changed=true;} b.classList.toggle('selected',tipId===b.dataset.id);}
   for(const e of $$('.graph-edges line'))e.classList.toggle('active',e.dataset.from==='root'||sim.has(s,e.dataset.from));
@@ -115,7 +121,7 @@ function log(text, cls) {
   const li = document.createElement('li'); li.textContent = text; li.className = cls; $('#log').append(li); while ($('#log').children.length > 4) $('#log').firstChild.remove(); setTimeout(() => li.remove(), 7000);
 }
 // ---------- events from the simulation ----------
-const SOUND = { hit: 'hit', chop: null, shoot: 'shoot', boom: 'boom', slam: 'boom', heal: 'heal', razed: 'razed', built: 'built', wave: 'wave', grace: 'heal', rise: 'heal' };
+const SOUND = { hit: 'hit', chop: null, shoot: 'shoot', boom: 'boom', slam: 'boom', heal: 'heal', razed: 'razed', built: 'built', wave: 'wave', grace: 'heal', rise: 'heal', level: 'heal' };
 function drain() {
   for (const e of sim.events) {
     // One bad event must never abort the frame: neutral camps report s = 2, which has no FACTIONS entry.
@@ -130,6 +136,9 @@ function drain() {
       if (e.type === 'alarm' && e.s === me && sim.time - alarmed > 20 && (alarmed = sim.time)) log('Your town is under attack', 'u');
       if (e.type === 'spawn' && f && HEROES[e.unit]) log(f.units[e.unit] + ' joins the battle', cls);
       if (e.type === 'campClear') log('Neutral camp defeated', 'u');
+      if (e.type === 'level' && f) log(`${f.units[e.unit]} reaches level ${e.level}`, cls);
+      if (e.type === 'built' && f && e.building === 'tavern') log(`${n} opens a ${f.buildings.tavern.toLowerCase()}`, cls);
+      if (e.type === 'meal' && e.first && f) log(`${f.units[e.unit]} sits down at the ${f.buildings.tavern.toLowerCase()}`, cls);
       if (e.type === 'win' && f) finish(e);
     } catch (err) { console.error('strgl: event failed', e, err); }
   }

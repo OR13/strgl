@@ -1,29 +1,34 @@
 // Short, targeted real-browser check of town life: deterministic fixtures stepped by hand, rendered by the real view.
-// Needs Playwright on NODE_PATH. node tools/browser-townlife.mjs [port]   STRGL_SHOTS=dir saves screenshots.
+// Needs Playwright on NODE_PATH. node tools/browser-townlife.mjs [port | https://live.url/]   STRGL_SHOTS=dir saves screenshots.
+// One pass per viewport (desktop and Android phone), fixed seed.
 import { spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
 const { chromium } = createRequire(import.meta.url)('playwright');
-const port = process.argv[2] || '8192', url = `http://127.0.0.1:${port}/`;
-const server = spawn(process.execPath, [new URL('./serve.mjs', import.meta.url).pathname, port], { stdio: ['ignore', 'pipe', 'inherit'] });
-await new Promise(r => server.stdout.once('data', r));
+const arg = process.argv[2] || '8377', remote = /^https?:/.test(arg), base = remote ? arg : `http://127.0.0.1:${arg}/`, url = base + '?seed=5';
+const server = remote ? null : spawn(process.execPath, [new URL('./serve.mjs', import.meta.url).pathname, arg], { stdio: ['ignore', 'pipe', 'inherit'] });
+if (server) await new Promise(r => server.stdout.once('data', r));
 const shots = process.env.STRGL_SHOTS; if (shots) mkdirSync(shots, { recursive: true });
-let bad = 0, browser; const done = [];
-try {
-  browser = await chromium.launch({ channel: process.env.STRGL_CHROME_CHANNEL || 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
-  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage(), errors = [];
+const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+const SIZES = { desktop: { viewport: { width: 1440, height: 900 } }, android: { viewport: { width: 412, height: 915 }, deviceScaleFactor: 2.625, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36' } };
+let bad = 0, browser;
+
+async function suite(name, opts) {
+  const touch = !!opts.hasTouch, ctx = await browser.newContext(opts), page = await ctx.newPage(), errors = [], done = [], { width: VW, height: VH } = opts.viewport;
+  const press = sel => touch ? page.tap(sel) : page.click(sel);
+  try {
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => m.type() === 'error' && errors.push(m.text()));
-  const shot = async n => { await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); if (shots) await page.screenshot({ path: `${shots}/${n}.png` }); };
+  const shot = async n => { await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))); if (shots) await page.screenshot({ path: `${shots}/${name}-${n}.png` }); };
   const step = async (label, f) => { try { await f(); done.push(label); } catch (e) { e.message = `[${label}] ${e.message}`; throw e; } };
   // Advance the real match by hand, in whole ticks, until `until` holds (a function body over g = sim), at most `secs`.
   const advance = (secs, until = 'false') => page.evaluate(([secs, until]) => { const g = __strgl.sim, f = new Function('g', 'return ' + until); for (let i = 0; i < secs * 20; i++) { if (f(g)) return true; g.step(); } return f(g); }, [secs, until]);
-  const look = (x, y, zoom) => page.evaluate(([x, y, zoom]) => { const v = __strgl.view; v.auto = false; v.setZoom(zoom); v.aim(x, y, true); }, [x, y, zoom]);
-
+  const look = (x, y, zoom) => page.evaluate(([x, y, zoom]) => { const v = __strgl.view; v.auto = false; v.setZoom(zoom); v.aim(x, y, true); }, [x, y, zoom * (touch ? 1.75 : 1)]); // zoom is the view's height in tiles: a portrait phone needs more of it to show the same width
   await page.goto(url); await page.waitForFunction(() => globalThis.__strgl?.sim);
-  await page.click('#sides [data-side="0"]'); await page.waitForFunction(() => __strgl.sim.time > 0.2);
-  await page.click('#menu'); // pause the real loop: from here the match only moves when the fixture steps it
+  assert.equal(await page.evaluate(() => document.querySelector('script[src^="src/main.js"]').getAttribute('src')), 'src/main.js?v=' + VERSION, 'the page is not serving this version');
+  await press('#sides [data-side="0"]'); await page.waitForFunction(() => __strgl.sim.time > 0.2);
+  await press('#menu'); // pause the real loop: from here the match only moves when the fixture steps it
   await page.evaluate(() => { document.querySelector('#title').style.opacity = 0; document.querySelector('#title').style.pointerEvents = 'none'; });
 
   await step('formation drills are visible in the real town', async () => {
@@ -39,13 +44,36 @@ try {
     const inRanks = `g.sides[0].drill.phase==='PH'&&g.units.filter(u=>u.s===0&&u.state==='guard').every(u=>u.post&&Math.hypot(u.post.x-u.x,u.post.y-u.y)<.1)`;
     await look(16, 18.5, 12);
     assert.ok(await advance(40, inRanks.replace('PH', 'arms') + '&&g.sides[0].drill.tt>1.7&&g.sides[0].drill.tt<1.8&&g.time>14'), 'ranks never formed for arms practice');
+    if (touch) await look(await page.evaluate(() => { const us = __strgl.sim.units.filter(u => u.s === 0 && u.state === 'guard').slice(0, 3); return us.reduce((a, u) => a + u.x, 0) / 3; }) - 2, 18.5, 12); // a phone shows about nine tiles across: frame the ranks being checked
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
     const A = await page.evaluate(() => { const g = __strgl.sim, us = g.units.filter(u => u.s === 0 && u.state === 'guard'); return { swinging: us.filter(u => u.swing > 0).length, arrows: g.shots.filter(p => p.drill).length, ranks: new Set(us.map(u => u.post.rank)).size, pts: us.slice(0, 3).map(u => __strgl.view.screen(u.x, 0.8, u.y)) }; });
     assert.ok(A.ranks >= 6, 'classes should parade in separate ranks: ' + A.ranks); assert.ok(A.swinging >= 4, 'nobody was practising: ' + JSON.stringify(A));
-    for (const [x, y] of A.pts) assert.ok(x > 40 && x < 1400 && y > 60 && y < 860, 'the drill is off screen');
+    for (const [x, y] of A.pts) assert.ok(x > VW * 0.028 && x < VW * 0.972 && y > 60 && y < VH - 40, 'the drill is off screen: ' + JSON.stringify(A.pts));
     await shot('drill-arms');
     assert.ok(await advance(8, `g.shots.some(p=>p.drill&&p.age>p.life*.4)`), 'archers never loosed a practice volley'); await shot('drill-volley');
     assert.ok(await advance(12, `g.sides[0].drill.phase==='march'&&g.sides[0].drill.adv>1&&g.units.filter(u=>u.s===0&&u.state==='guard').every(u=>u.drill==='march'&&u.moving>0)`), 'the block never marched'); await shot('drill-march');
     await look(48, 18.5, 12); await shot('drill-evil');
+  });
+
+  await step('both town AIs pay for a tavern and their workers build it over time', async () => {
+    const T = await page.evaluate(async () => {
+      const { BUILDINGS } = await import('./src/data.js'), g = __strgl.sim, C = BUILDINGS.tavern, seen = [null, null], errs = []; g.waveAt = g.time + 900;
+      if (g.buildings.some(b => b.type === 'tavern')) return { errs: ['a tavern stood before the fixture watched it built'] };
+      for (let i = 0; i < 200 * 20 && !(g.tavern(0) && g.tavern(1)); i++) {
+        const before = g.sides.map(S => [S.gold, S.wood]), had = g.sides.map(S => g.buildings.some(b => b.s === S.s && b.type === 'tavern')); g.step();
+        for (const S of g.sides) { const t = g.buildings.find(b => b.s === S.s && b.type === 'tavern');
+          if (t && !had[S.s]) { seen[S.s] = { placed: g.time, gold: before[S.s][0] - S.gold, wood: before[S.s][1] - S.wood, fresh: !t.done && t.progress === 0 }; }
+          if (t && !t.done && g.tavern(S.s)) errs.push('an unfinished tavern counted as open');
+          if (t && !t.done && g.heroAvailable(S.s, 'champion')) errs.push('a hero was on offer before the tavern opened');
+          if (t && t.done && seen[S.s] && !seen[S.s].done) seen[S.s].done = g.time; }
+      }
+      const t = g.tavern(0); return { errs, seen, cost: [C.gold, C.wood, C.time], at: t && [t.x + 1, t.y + 1], time: g.time };
+    });
+    assert.deepEqual(T.errs, []);
+    for (const s of [0, 1]) { const S = T.seen[s]; assert.ok(S && S.done, `side ${s} never opened a tavern: ` + JSON.stringify(T)); assert.ok(S.fresh, 'the tavern appeared already built');
+      assert.ok(S.gold >= T.cost[0] - 20 && S.wood >= T.cost[1] - 20, 'the tavern must be paid for: ' + JSON.stringify(S)); assert.ok(S.done - S.placed >= T.cost[2] - 0.1, 'built too fast: ' + JSON.stringify(S)); }
+    await look(T.at[0], T.at[1] + 0.5, 9); await shot('tavern-built');
+    await page.evaluate(() => { const t = __strgl.sim.tavern(1); __strgl.view.aim(t.x + 1, t.y + 1.5, true); }); await shot('tavern-evil');
   });
 
   await step('the drilled wave leaves from its ranks and engages', async () => {
@@ -62,8 +90,96 @@ try {
     assert.ok(await page.evaluate(() => { const g = __strgl.sim; return g.units.some(u => u.s === 1 && u.hp < u.max) || g.buildings.some(b => b.s === 1 && b.hp < b.max); }), 'the wave dealt no damage');
   });
 
+  await step('farm animals roam near their farms', async () => {
+    const A = await page.evaluate(() => { const g = __strgl.sim, f = g.buildings.find(b => b.s === 0 && b.type === 'farm' && b.done); return { n: g.animals.length, farms: g.buildings.filter(b => b.type === 'farm' && b.done).length, x: f.x + 1, y: f.y + 1, at: g.animals.map(a => [a.x, a.y]) }; });
+    assert.equal(A.n, A.farms * 3, 'a pig and two chickens per farm');
+    await look(A.x + 2, A.y + 1, 9); await shot('animals-1');
+    const B = await page.evaluate(at => { const g = __strgl.sim; let jump = 0; for (let i = 0; i < 200; i++) { g.step(); for (const a of g.animals) jump = Math.max(jump, Math.hypot(a.x - a.px, a.y - a.py)); }
+      return { jump, moved: g.animals.filter((a, i) => at[i] && Math.hypot(a.x - at[i][0], a.y - at[i][1]) > 0.5).length, n: g.animals.length, far: Math.max(...g.animals.map(a => Math.hypot(a.x - a.hx, a.y - a.hy))), blocked: g.animals.filter(a => !g.open(a.x | 0, a.y | 0)).length }; }, A.at);
+    assert.ok(B.moved >= B.n / 3, 'animals stood still: ' + JSON.stringify(B)); assert.ok(B.jump <= 0.045, 'an animal jumped'); assert.ok(B.far <= 5 && B.blocked === 0, JSON.stringify(B));
+    await shot('animals-2');
+  });
+
+  let H;
+  await step('a hero hunts creeps, levels up, then walks to the tavern for a paid meal', async () => {
+    H = await page.evaluate(() => {
+      const g = __strgl.sim, S = g.sides[0]; g.waveAt = g.time + 900;
+      const T = g.tavern(0) || (() => { const t = g.buildings.find(b => b.s === 0 && b.type === 'tavern') || g.place(0, 'tavern', 0); t.done = true; t.progress = 1; t.hp = t.max; return t; })();
+      let hero = g.units.find(u => u.s === 0 && u.type === 'champion' && u.hp > 0);
+      if (!hero) { const b = g.buildings.find(b => b.s === 0 && b.type === 'barracks' && b.done), was = b.train, need = S.losses.melee; S.losses.melee = 99; b.train = 'champion'; hero = g.spawn(0, 'champion', b); b.train = was; S.losses.melee = need; }
+      hero.state = 'guard'; S.grain = Math.max(S.grain, 200);
+      const c = g.huntCamp(hero); for (const u of g.units) if (u.s === 2 && u.camp === c) u.hp = Math.min(u.hp, 30); // a weakened camp, so the hunt ends in a clear rather than a retreat
+      return { hero: hero.id, camp: c.id, cx: c.x, cy: c.y, tx: T.x + 1, ty: T.y + 1, copies: g.units.filter(u => u.s === 0 && u.type === 'champion').length };
+    });
+    assert.equal(H.copies, 1);
+    const U = await page.evaluate(H => { // never two of one hero: neither a second living one nor one in training beside it
+      const g = __strgl.sim, S = g.sides[0], b = g.buildings.find(b => b.s === 0 && b.type === 'barracks' && b.done), r = g.buildings.find(b => b.s === 0 && b.type === 'range' && b.done) || g.place(0, 'range', 0, true), keep = [S.losses.melee, S.losses.ranged, b.train, r.train];
+      S.losses.melee = 99; S.losses.ranged = 99; b.train = 'champion'; const second = g.spawn(0, 'champion', b); b.train = keep[2];
+      const out = { second: !!second, living: g.heroAvailable(0, 'champion'), busy: g.heroBusy(0, 'champion'), free: g.heroAvailable(0, 'ranger') || g.units.some(u => u.s === 0 && u.type === 'ranger') };
+      r.train = 'ranger'; out.pending = g.heroAvailable(0, 'ranger'); r.train = keep[3]; [S.losses.melee, S.losses.ranged] = keep;
+      out.copies = g.units.filter(u => u.s === 0 && u.type === 'champion' && u.hp > 0).length; return out; }, H);
+    assert.equal(U.second, false, 'a second living hero of one class was spawned'); assert.equal(U.living, false); assert.equal(U.busy, true); assert.equal(U.pending, false, 'a hero already in training was offered again'); assert.equal(U.copies, 1); assert.ok(U.free, 'a different hero class should still be available');
+    await look(H.cx, H.cy, 11);
+    assert.ok(await advance(60, `(h=>h&&h.target&&h.target.s===2&&g.dist(h,h.target)<=g.range(h)&&h.swing>0)(g.units.find(u=>u.id===${H.hero}))`), 'the hero never reached the camp'); await shot('hero-hunt');
+    const R = await page.evaluate(H => { // step by hand to the meal, watching every stride
+      const g = __strgl.sim, S = g.sides[0], hero = g.units.find(u => u.id === H.hero), ev = { level: [], meal: 0 }; g.events.length = 0; let jump = 0, grain = S.grain, cleared = -1, towers = 0;
+      for (let i = 0; i < 150 * 20 && !hero.meal && hero.hp > 0; i++) { const x = hero.x, y = hero.y; grain = S.grain; g.step(); jump = Math.max(jump, Math.hypot(hero.x - x, hero.y - y)); if (cleared < 0 && g.camps[H.camp].cleared) cleared = g.time;
+        for (const e of g.events) { if (e.type === 'level' && e.s === 0) ev.level.push(e.level); if (e.type === 'meal' && e.first) ev.meal++; } g.events.length = 0; }
+      return { meal: !!hero.meal, jump, paid: grain - S.grain, cleared, level: hero.level, xp: hero.xp, kills: hero.kills, ev, atTavern: hero.meal ? g.dist(hero, hero.meal.at) : -1, hp: hero.hp / hero.max };
+    }, H);
+    assert.ok(R.cleared > 0, 'the camp was never cleared'); assert.ok(R.kills >= 2 && R.level >= 2 && R.xp > 0, 'no experience from real kills: ' + JSON.stringify(R));
+    assert.deepEqual(R.ev.level, [...Array(R.level - 1)].map((_, i) => i + 2), 'each level is announced exactly once'); assert.equal(R.ev.meal, 1, 'one meal, announced once');
+    assert.ok(R.meal && R.atTavern <= 0.6, 'the hero never sat down at the tavern: ' + JSON.stringify(R)); assert.ok(R.jump < 0.3, 'the hero teleported ' + R.jump); assert.ok(R.paid > 15 && R.paid <= 20, 'the meal was not paid for in food: ' + R.paid);
+    await look(H.tx, H.ty + 0.5, 8); await advance(1.5); await shot('hero-meal');
+    const hp = R.hp; assert.ok(await advance(10, `!g.units.find(u=>u.id===${H.hero}).meal`), 'the meal never ended');
+    const E = await page.evaluate(H => { const g = __strgl.sim, h = g.units.find(u => u.id === H.hero); return { hp: h.hp / h.max, cool: h.mealAt - g.time, due: g.mealDue(h), meals: h.meals }; }, H);
+    assert.ok(E.hp > hp || E.hp >= 0.999, 'no recovery'); assert.ok(E.cool > 25 && !E.due && E.meals === 1, 'no cooldown: ' + JSON.stringify(E));
+  });
+
+  await step('towers and battle magic still cannot wound creeps', async () => {
+    const C = await page.evaluate(() => {
+      const g = __strgl.sim, c = g.camps.find(c => !c.cleared), creeps = g.units.filter(u => u.s === 2 && u.camp === c && u.hp > 0), hp = () => creeps.reduce((a, u) => a + u.hp, 0), full = hp();
+      const tower = g.buildings.find(b => b.s === 0 && b.type === 'tower' && b.done) || g.place(0, 'tower', 0, true), home = creeps.map(u => [u.x, u.y, u.hx, u.hy]);
+      creeps.forEach((u, i) => { u.x = u.hx = tower.x + 1.6 + i * 0.4; u.y = u.hy = tower.y + 0.5; }); const cc = { x: c.x, y: c.y }; c.x = tower.x + 2; c.y = tower.y + 0.5;
+      const heroes = g.units.filter(u => u.level && u.hp > 0), rest = heroes.map(u => u.rest); for (const h of heroes) { h.rest = true; h.cd = 99; h.specialAt = g.time + 99; } // heroes may wound creeps (a cleave did): they sit this one out
+      let aimed = 0; for (let i = 0; i < 80; i++) { g.step(); aimed += g.shots.filter(p => p.t && p.t.s === 2).length; } const afterTower = hp();
+      g.blast(creeps[0].x, creeps[0].y, 3, 60, 0); g.fires.push({ x: creeps[0].x, y: creeps[0].y, r: 3, s: 1, left: 1 }); g.shots.push({ id: g.nextId++, s: 1, kind: 'meteor', x0: creeps[0].x, y0: creeps[0].y, h0: 9, t: null, tx: creeps[0].x, ty: creeps[0].y, dmg: 34, siege: 0.6, age: 0, life: 0.1 });
+      for (let i = 0; i < 40; i++) g.step(); const afterMagic = hp();
+      creeps.forEach((u, i) => { [u.x, u.y, u.hx, u.hy] = home[i]; }); Object.assign(c, cc); heroes.forEach((h, i) => { h.rest = rest[i]; h.cd = 0; });
+      return { full, afterTower, afterMagic, aimed, n: creeps.length };
+    });
+    assert.ok(C.n > 0); assert.equal(C.afterTower, C.full, 'a tower wounded a creep'); assert.equal(C.aimed, 0, 'something shot at a creep'); assert.equal(C.afterMagic, C.full, 'spells or fire wounded a creep');
+  });
+
+  await step('research screen shows tavern and hero progress (one real tap on the castle)', async () => {
+    await page.evaluate(() => { const t = document.querySelector('#title'); t.style.opacity = ''; t.style.pointerEvents = ''; }); await press('#resume');
+    await page.evaluate(() => { const g = __strgl.sim, k = g.sides[0].keep, v = __strgl.view; v.auto = false; v.setZoom(21); v.aim(k.x + 1.5, k.y + 1.5, true); });
+    await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const pt = await page.evaluate(() => { const k = __strgl.sim.sides[0].keep; return __strgl.view.screen(k.x + 1.5, 1.6, k.y + 1.5); });
+    await (touch ? page.touchscreen.tap(...pt) : page.mouse.click(...pt)); await page.waitForFunction(() => __strgl.panel === 0, null, { timeout: 3000 });
+    await page.waitForFunction(() => /level \d/.test(document.querySelector('#hero-champion em').textContent));
+    const P = await page.evaluate(() => ({ tavern: document.querySelector('#tavern-stat').textContent, rules: document.querySelector('#hero-rules').textContent, champ: document.querySelector('#hero-champion em').textContent, ranger: document.querySelector('#hero-ranger em').textContent, rangerLive: __strgl.sim.units.some(u => u.s === 0 && u.type === 'ranger' && u.hp > 0),
+      fits: (r => r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight)(document.querySelector('.sheet').getBoundingClientRect()) }));
+    assert.match(P.tavern, /^Tavern: open · \d+\/\d+ hp\. Heroes are recruited only while it stands\. A meal costs 20 food, takes 6s, restores 48% health; 30s between meals\.$/);
+    assert.match(P.rules, /assists 50%.*12% health and 10% damage, up to level 5 \(\+48% \/ \+40%\)/); assert.match(P.champ, /^Deployed · level [2-5]( \(max\)| · \d+\/\d+ xp) · \d+ kills, \d+ assists · /); assert.match(P.ranger, P.rangerLive ? /^Deployed · level [1-5]( \(max\)| · \d+\/\d+ xp) · \d+ kills, \d+ assists · / : /fallen|Awaiting|Training/); // with a real tavern the town may have recruited its own ranger by now assert.ok(P.fits, 'research sheet leaves the viewport');
+    await shot('research-heroes');
+    // With the tavern gone the same screen says so, and no hero can be recruited.
+    await page.evaluate(() => { const g = __strgl.sim; g.sides[0].gold = 0; for (const b of g.buildings) if (b.s === 0 && b.type === 'tavern') b.hp = 0; });
+    const idle = await page.evaluate(async () => { const { HEROES } = await import('./src/data.js'), g = __strgl.sim, id = ['ranger', 'archmage'].find(t => !g.heroBusy(0, t)); if (id) g.sides[0].losses[HEROES[id].class] = 99; return id; }); // a hero class owed to the town, with nobody living or in training
+    assert.ok(idle, 'no hero class left to recruit');
+    await page.waitForFunction(id => /^Tavern: none standing/.test(document.querySelector('#tavern-stat').textContent) && /Awaiting tavern/.test(document.querySelector('#hero-' + id + ' em').textContent), idle, { timeout: 5000 });
+    assert.equal(await page.evaluate(id => __strgl.sim.heroAvailable(0, id), idle), false);
+    await page.keyboard.press('Escape');
+  });
+
   assert.deepEqual(errors, []);
-  console.log('ok   town life (desktop, real render): ' + done.length + ' scenarios'); for (const d of done) console.log('       - ' + d);
-} catch (e) { bad++; console.log(`FAIL town life\n     ${e.message}\n     passed: ${done.join(', ')}`); }
-finally { await browser?.close(); server.kill(); }
+  console.log(`ok   town life (${name} ${VW}x${VH}, real render, v${VERSION}${remote ? ', ' + base : ''}): ${done.length} scenarios`); for (const d of done) console.log('       - ' + d);
+  } catch (e) { bad++; console.log(`FAIL town life (${name})\n     ${e.message}\n     passed: ${done.join(', ')}`); }
+  finally { await ctx.close(); }
+}
+try {
+  browser = await chromium.launch({ channel: process.env.STRGL_CHROME_CHANNEL || 'chrome', args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] });
+  for (const [name, opts] of Object.entries(SIZES)) if (!process.env.STRGL_ONLY || process.env.STRGL_ONLY === name) await suite(name, opts);
+} catch (e) { bad++; console.log('FAIL town life\n     ' + e.message); }
+finally { await browser?.close(); server?.kill(); }
 process.exit(bad ? 1 : 0);

@@ -29,6 +29,11 @@ export const HEROES = {
   ranger:{class:'ranged',losses:4,names:['Pathfinder','Nightstalker'],ability:'Volley at up to three enemies'},
   archmage:{class:'wizard',losses:2,names:['Archmage','Doomcaller'],ability:'Large fireballs and periodic meteor strike'},
 };
+// Heroes earn experience for the kills they make or help make. Levels are capped; each one adds a fixed share of base stats.
+export const HERO_LEVELS = { xp: [0, 30, 80, 150, 240], hp: 0.12, dmg: 0.10, assist: 0.5, window: 8 };
+export const XP = { worker: 3, melee: 10, pike: 10, ranged: 10, caster: 12, wizard: 12, heavy: 18, champion: 45, ranger: 45, archmage: 45, bandit: 12, troll: 26 };
+// A meal at the tavern costs food, takes time, restores a share of health per second and cannot be repeated at once.
+export const TAVERN = { food: 20, time: 6, heal: 0.08, cooldown: 30 };
 export const BUILDINGS = {
   keep: {w:3,h:3,hp:2300,gold:0,wood:0,time:1,food:12},
   farm: {w:2,h:2,hp:260,gold:40,wood:40,time:9,food:7},
@@ -42,13 +47,14 @@ export const BUILDINGS = {
   forge: {w:2,h:2,hp:420,gold:70,wood:45,time:12,food:0},
   armory: {w:2,h:2,hp:440,gold:70,wood:55,time:12,food:0},
   guild: {w:2,h:2,hp:450,gold:85,wood:60,gems:1,time:14,food:0},
+  tavern: {w:2,h:2,hp:420,gold:80,wood:70,time:14,food:0},
   tower: {w:1,h:1,hp:420,gold:80,wood:60,time:12,food:0,dmg:13,cd:1.1,range:6.5},
 };
 const unitNames = {worker:'Worker',melee:'Swordsman',pike:'Pikeman',ranged:'Archer',caster:'Cleric',wizard:'Wizard',heavy:'Cavalry'};
-const buildingNames = {farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tower:'Watchtower'};
+const buildingNames = {farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',tower:'Watchtower'};
 export const FACTIONS = [
  {id:'good',name:'Good',color:'#3f7fe0',units:{...unitNames,worker:'Peasant',champion:HEROES.champion.names[0],ranger:HEROES.ranger.names[0],archmage:HEROES.archmage.names[0]},buildings:{...buildingNames,keep:'Castle'}},
- {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',temple:'Dark chapel'}},
+ {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',temple:'Dark chapel',tavern:'Mead hall'}},
 ];
 // Coordinates in a wide, original graph. Edges are derived from req, not decorative.
 const tech = (x,y,cost,req,name,text,building=null) => ({x,y,cost:{...cost,grain:Math.round((cost.gold||0)/9)},req,name:[name,name],text:[text,text],building});

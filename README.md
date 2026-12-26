@@ -16,6 +16,12 @@ Both sides display **food, gold, wood and gems**. Farms produce food and support
 - Chapel: clerics who heal; wizard tower: wizards with splash damage.
 - Mill, forge, armory, arcane guild: gathering, attack, armor and magic improvements. Destroying the building removes its associated effects. Workers walk to damaged friendly buildings and repair them by spending gold and wood. They prioritize the keep, return to gathering when done or short of materials, and cannot restore destroyed structures. Masonry speeds actual repair labor rather than restoring buildings for free.
 
+Soldiers waiting for the next wave drill on the road before their keep: one rank per class (pikes, swords, archers, clerics, wizards, cavalry), practising harmless attacks on a shared beat, shooting at straw butts, marching out and back as a block and mustering at the front before the wave leaves. A raid breaks the ranks at once.
+
+Every finished farm keeps a pig and two chickens that wander near it, around buildings and trees.
+
+Each town builds a tavern (mead hall) automatically, paid for and built by workers like any other building. Heroes are recruited only while it stands, one of each kind at a time. Heroes earn experience for kills (half for assists) and gain 12% health and 10% damage per level up to level 5. Between waves a hero hunts the neutral camps on their own bank, then walks to the tavern for a meal: 20 food, six seconds, 48% health, and half a minute before the next. A hero at the table sits out the wave. Without a tavern or food they recover slowly at their post.
+
 Each side can recruit three heroes automatically when enough soldiers of the associated class have fallen: five swordsmen for Vanguard/Dreadlord (cleave and healing aura), four archers for Pathfinder/Nightstalker (triple volley), two wizards for Archmage/Doomcaller (large fireballs and meteors). Heroes require a matching completed production building, resources, population room and training time. Replacements require another set of losses.
 
 Soldiers only attack what they can reach. Around a target each attacker claims its own position, so a wave surrounds a building or enemy instead of queueing on one spot; anyone who makes no progress gives that target up for a few seconds and picks another, and soldiers on the move file around comrades who are standing and fighting.

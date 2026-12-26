@@ -8,12 +8,12 @@
 <meta name="theme-color" content="#17141f">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/jersey-10.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=0.2.6">
+<link rel="stylesheet" href="style.css?v=0.2.7">
 <!-- Cache busting: every module in the graph is remapped to a versioned URL. Bump v= everywhere on each release (npm test checks it). -->
 <script type="importmap">{"imports":{
-"./src/sim.js":"./src/sim.js?v=0.2.6","./src/view.js":"./src/view.js?v=0.2.6","./src/data.js":"./src/data.js?v=0.2.6","./src/map.js":"./src/map.js?v=0.2.6",
-"./src/icons.js":"./src/icons.js?v=0.2.6","./src/audio.js":"./src/audio.js?v=0.2.6","./src/post.js":"./src/post.js?v=0.2.6","./src/models.js":"./src/models.js?v=0.2.6",
-"./vendor/three.module.js":"./vendor/three.module.js?v=0.2.6","./vendor/three.core.js":"./vendor/three.core.js?v=0.2.6"}}</script>
+"./src/sim.js":"./src/sim.js?v=0.2.7","./src/view.js":"./src/view.js?v=0.2.7","./src/data.js":"./src/data.js?v=0.2.7","./src/map.js":"./src/map.js?v=0.2.7",
+"./src/icons.js":"./src/icons.js?v=0.2.7","./src/audio.js":"./src/audio.js?v=0.2.7","./src/post.js":"./src/post.js?v=0.2.7","./src/models.js":"./src/models.js?v=0.2.7",
+"./vendor/three.module.js":"./vendor/three.module.js?v=0.2.7","./vendor/three.core.js":"./vendor/three.core.js?v=0.2.7"}}</script>
 </head>
 <body>
 <main id="game">
@@ -31,7 +31,7 @@
       <div id="tree"></div>
       <div class="rp-side">
         <div id="tip" aria-live="polite"></div>
-        <section id="heroes" aria-labelledby="heroes-title"><h3 id="heroes-title">Heroes of the fallen</h3><div id="hero-list"></div></section>
+        <section id="heroes" aria-labelledby="heroes-title"><h3 id="heroes-title">Heroes of the fallen</h3><p id="tavern-stat"></p><p id="hero-rules"></p><div id="hero-list"></div></section>
       </div>
     </div>
   </div>
@@ -56,6 +56,6 @@
   </div>
 </div>
 <noscript>strgl needs JavaScript and WebGL.</noscript>
-<script type="module" src="src/main.js?v=0.2.6"></script>
+<script type="module" src="src/main.js?v=0.2.7"></script>
 </body>
 </html>
