@@ -1,6 +1,6 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
 import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES, GOD_POWERS, GOD_POWER_IDS, GOD, HOMES } from './data.js';
-import { W, H, MID, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, bankHalf, ISLE, courtCells, TOWN } from './map.js';
+import { W, H, MID, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, bankHalf, ISLE, DUEL_STANDS, courtCells, TOWN } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
 import { Pets } from './pets.js';
@@ -12,6 +12,15 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const DRILL_ORDER = ['pike', 'melee', 'ranged', 'caster', 'bard', 'wizard', 'heavy'];
 const ANIMAL_BOUND = 4.2; // how far, in cells, a farm animal may ever roam from the middle of its home farm
 const SPACING = 0.72; // room one soldier needs in a fighting line
+// Defending the town (planDefense). every: seconds between a side's looks; reach: how far from a building under attack
+// soldiers answer the call; strike: how far past their own reach an enemy may stand and still count as at work on the
+// building; per, extra, most: defenders asked for each attacker, plus a few, at most; calm: seconds without an attacker
+// before the defenders are released to their drill, errand or wave.
+export const DEFEND = { every: 0.5, reach: 20, strike: 1.5, per: 2, extra: 1, most: 8, calm: 2.5 };
+// Watching a duel from the stands (planWatch). front: the front rank's distance from the stand's middle toward the
+// isle; gap: the space between files and between ranks; files: files each side of the middle one; ranks: the most a
+// stand lays out; spill: how far past the stand's own edge the rear ranks may stand when it is full.
+export const WATCH = { front: 2.2, gap: 0.92, files: 3, ranks: 9, spill: 2.6 };
 // Ground wears under real footsteps and grows back when left alone. res: wear cells per map cell. gain: wear per cell
 // walked. fade, bare: share and flat amount regrown each second. tread: wear at which a cell counts as path, then road.
 // pave: seconds of road-level traffic, net of quiet spells, after which a cell is laid with cobbles that stay for good.
@@ -677,7 +686,8 @@ export class Sim {
     }
     if (this.time >= this.waveAt) this.launchWave();
     for (const S of this.sides) this.planDrill(S, dt);
-    this.social.step(dt); this.stepDuel();
+    this.social.step(dt); this.stepDuel(); this.planWatch();
+    for (const S of this.sides) this.planDefense(S);
     // Alternate update order so neither side always strikes first.
     const n = this.units.length, flip = (this.time / R.tick | 0) & 1;
     for (let k = 0; k < n; k++) { const u = this.units[flip ? n - 1 - k : k]; u.px = u.x; u.py = u.y; if (u.hp > 0) this.stepUnit(u, dt); }
@@ -857,9 +867,10 @@ export class Sim {
       }
       u.target = this.findTarget(u);
       if (u.summon && u.target && Math.hypot(this.cx(u.target) - u.hx, this.cy(u.target) - u.hy) > GOD.near) u.target = null; // conjured: never led far from where they were called
+      this.defendAim(u);
     }
     if (u.lost && this.rescue(u, dt)) return;
-    if (u.target && u.target.hp <= 0) u.target = this.findTarget(u);
+    if (u.target && u.target.hp <= 0) { u.target = this.findTarget(u); this.defendAim(u); }
     if (u.slot && (u.slot.t !== u.target || u.slot.t.hp <= 0)) u.slot = null;
 
     if (u.type === 'caster' && this.clericHeal(u)) return;
@@ -913,7 +924,8 @@ export class Sim {
       if (this.social.act(u, dt)) return; // talking, duelling or mourning: the ranks can wait
       return this.drillStep(u, dt);
     }
-    // March: lane waypoints, then the enemy keep.
+    // March: lane waypoints, then the enemy keep. A wave sent to the stands watches the duel there instead.
+    if (u.watch) return this.watchStep(u, dt);
     const L = LANES[u.lane], k = u.step;
     if (this.duel.truce) { const q = k >= L.length ? [this.cx(foe.keep), this.cy(foe.keep)] : L[u.s ? L.length - 1 - k : k]; if (this.covered(foe.s, q[0], q[1])) { u.still = 0; return; } } // the isle truce: the wave halts short of the enemy's guns, and marches on when it ends
     if (k >= L.length) return this.approach(u, foe.keep, dt);
@@ -1132,6 +1144,131 @@ export class Sim {
     D.seat[u.s] = null; u.isled = false; if (o && o.target === u) o.target = null;
     this.stepDuel();
   }
+  // ---------- watching the duel ----------
+  // While a hero waits on the isle or the 1v1 is fought, a wave still on its way (marching, not yet under the enemy's
+  // guns) turns aside to its own bank's stand (DUEL_STANDS: Good's west of the river, Evil's east) and watches from spaced
+  // ranks facing the isle, each soldier on a place of their own, walked to by the ordinary paths. Anyone trading blows
+  // finishes that fight first, and a watcher still answers an enemy who comes near; heroes keep their own business, and
+  // musicians and the workers with the wave follow their soldiers as ever. A watcher lays no hand on a building. When the
+  // isle empties the waves march on along their lanes.
+  standSlots(s) {
+    const C = this.standCache ||= [];
+    if (C[s] && C[s].v === this.version) return C[s].list;
+    const st = DUEL_STANDS[s], dir = Math.sign(ISLE.x - st.x), list = [];
+    for (let r = 0; r < WATCH.ranks; r++) for (let f = 0; f <= 2 * WATCH.files; f++) { // front rank first, each rank from its middle file outward
+      const o = f & 1 ? (f + 1) / 2 : -f / 2, x = st.x + dir * (WATCH.front - r * WATCH.gap), y = st.y + o * WATCH.gap;
+      if (Math.hypot(x - st.x, y - st.y) > st.radius + WATCH.spill || !this.open(x | 0, y | 0) || this.regionAt(x, y) !== this.mainRegion) continue;
+      list.push({ x, y, r: 0, rank: r, key: x.toFixed(2) + ',' + y.toFixed(2) });
+    }
+    C[s] = { v: this.version, list };
+    return list;
+  }
+  canWatch(u) {
+    return u.state === 'march' && u.type !== 'worker' && u.type !== 'bard' && !HEROES[u.type] && !u.summon && !u.defend && !this.engaged(u)
+      && !this.covered(1 - u.s, u.x, u.y) && this.regionAt(u.x, u.y) === this.mainRegion;
+  }
+  planWatch() {
+    if (this.duel.phase === 'idle') {
+      if (this.watched) { this.watched = false; for (const u of this.units) if (u.watch) this.endWatch(u); }
+      return;
+    }
+    this.watched = true;
+    for (const s of [GOOD, EVIL]) {
+      let slots = null, taken = null;
+      for (const u of this.units) {
+        if (u.s !== s || u.hp <= 0) continue;
+        if (u.watch) { if (u.state !== 'march') u.watch = null; continue; }
+        if (!this.canWatch(u)) continue;
+        slots ||= this.standSlots(s); taken ||= new Set(this.units.filter(a => a.s === s && a.watch).map(a => a.watch.key));
+        const p = slots.find(q => !taken.has(q.key));
+        if (!p) break; // the stand is full: the rest keep to the old rule (the truce halts them short of the enemy's guns)
+        u.watch = p; taken.add(p.key); u.slot = null;
+        if (u.target && u.target.w) u.target = null; // a building aimed at but not yet reached is left alone
+      }
+    }
+  }
+  watchStep(u, dt) {
+    const p = u.watch, d = Math.hypot(p.x - u.x, p.y - u.y);
+    if (d > 0.15) { this.approach(u, p, dt); return; }
+    if (d > 0.02) this.steer(u, p.x, p.y, dt * 0.5); // settling in: a last shuffle onto the spot
+    u.still = 0; u.anchor = true; u.dir = Math.atan2(ISLE.x - u.x, ISLE.y - u.y); // in place, facing the isle
+  }
+  // The duel is over: back on the lane, from the waypoint ahead rather than one already passed.
+  endWatch(u) {
+    u.watch = null; u.still = 0; u.lx = null;
+    const L = LANES[u.lane]; if (!L || u.step >= L.length) return;
+    const wp = k => L[u.s ? L.length - 1 - k : k], gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    while (u.step < L.length - 1 && gap([u.x, u.y], wp(u.step + 1)) < gap(wp(u.step), wp(u.step + 1))) u.step++;
+  }
+  // ---------- defending the town ----------
+  // An enemy soldier is at work on a building when it aims at it and stands close enough to strike, or nearly. While any
+  // of a side's buildings has such attackers, the side's free fighters near it are called: the keep first, then the halls
+  // that train soldiers, then the rest; for each building the nearest fighters, a couple per attacker (DEFEND), each sent
+  // after the attacker nearest to them on their own feet. Nobody is moved by magic, and no one is made: only those
+  // already standing answer. Anyone already trading blows keeps their fight. A worker, musician or conjured body is never
+  // called, nor a hero who is out hunting, holding the isle's seat, hurt or at supper (creeps stay the heroes' business,
+  // and the call names enemy soldiers only). Once a building has had no attacker for DEFEND.calm its defenders are
+  // released: guards to their drill, errand or wave, marchers back to their lane or the stands.
+  besieging(e, b) { return e.target === b && e.hp > 0 && (e.s === GOOD || e.s === EVIL) && e.s !== b.s && !this.sealed(e) && this.dist(e, b) <= this.range(e) + DEFEND.strike; }
+  defendRank(b) { return b.type === 'keep' ? 0 : Object.values(UNITS).some(d => d.building === b.type) ? 1 : 2; }
+  engaged(u) { const t = u.target; return !!t && t.hp > 0 && this.dist(u, t) <= this.range(u) + 1; }
+  heroFree(u) { return u.state === 'guard' && !u.rest && !u.flee && !u.hunt && !u.meal && !this.mealDue(u) && this.duel.seat[u.s] !== u && !this.huntCamp(u); }
+  canDefend(u) {
+    if (u.hp <= 0 || u.type === 'worker' || u.type === 'bard' || u.summon || u.lost || (u.state !== 'guard' && u.state !== 'march')) return false;
+    if (this.social.feuding(u) || this.engaged(u)) return false;
+    return !HEROES[u.type] || this.heroFree(u);
+  }
+  nearestAttacker(u, b, foes = null) {
+    const now = this.time, skip = e => (now < (u.avoidUntil || 0) && u.avoid === e) || (now < (u.avoid2Until || 0) && u.avoid2 === e);
+    let best = null, bd = 1e9;
+    for (const e of foes || this.units) {
+      if (!foes && !this.besieging(e, b)) continue;
+      if (e.hp <= 0 || skip(e) || this.apart(u, e)) continue;
+      const d = this.dist(u, e); if (d < bd && this.reachable(u, e)) { bd = d; best = e; }
+    }
+    return best;
+  }
+  planDefense(S) {
+    const s = S.s, now = this.time;
+    if (now < (S.defendAt || 0)) return;
+    S.defendAt = now + DEFEND.every;
+    const threats = new Map();
+    if (!this.duel.truce) for (const e of this.units) { const b = e.target; if (b && b.w && b.s === s && b.hp > 0 && this.besieging(e, b)) { if (!threats.has(b)) threats.set(b, []); threats.get(b).push(e); } }
+    for (const b of threats.keys()) b.threatAt = now;
+    const mine = this.units.filter(u => u.s === s && u.hp > 0), held = new Map();
+    for (const u of mine) if (u.defend) {
+      const b = u.defend.b;
+      if (b.hp <= 0 || now - (b.threatAt ?? -1e9) > DEFEND.calm || (u.state !== 'guard' && u.state !== 'march')) u.defend = null; // safe again: back to the drill, the town or the wave
+      else held.set(b, (held.get(b) || 0) + 1);
+    }
+    if (!threats.size) return;
+    const pool = mine.filter(u => !u.defend && this.canDefend(u));
+    const order = [...threats.keys()].sort((a, b) => this.defendRank(a) - this.defendRank(b) || a.id - b.id);
+    for (const b of order) {
+      const foes = threats.get(b);
+      let need = Math.min(DEFEND.most, foes.length * DEFEND.per + DEFEND.extra) - (held.get(b) || 0);
+      if (need <= 0) continue;
+      const near = pool.filter(u => !u.defend && this.dist(u, b) < DEFEND.reach).sort((p, q) => this.dist(p, b) - this.dist(q, b) || p.id - q.id);
+      for (const u of near) {
+        if (need <= 0) break;
+        const foe = this.nearestAttacker(u, b, foes); if (!foe) continue;
+        u.defend = { b, foe, at: now }; need--;
+        if (u.watch) u.watch = null; // called home from the stands: rejoins them, or the lane, once it is safe
+        if (u.target !== foe) { u.target = foe; u.slot = null; }
+      }
+    }
+  }
+  // A called defender's aim: the raider they were sent after, or the nearest other one if that one fell or cannot be
+  // reached. Someone already in a fight, or already after another raider of their own town, keeps to it.
+  defendAim(u) {
+    const d = u.defend; if (!d) return;
+    const now = this.time, skip = e => (now < (u.avoidUntil || 0) && u.avoid === e) || (now < (u.avoid2Until || 0) && u.avoid2 === e);
+    if (!d.foe || d.foe.hp <= 0 || this.apart(u, d.foe) || skip(d.foe)) d.foe = this.nearestAttacker(u, d.b);
+    const t = u.target, f = d.foe;
+    if (!f || t === f) return;
+    if (t && !t.w && t.hp > 0 && t.s !== 2 && (this.dist(u, t) <= this.range(u) + 1 || (t.target && t.target.w && t.target.s === u.s))) return;
+    u.target = f; u.slot = null;
+  }
   stepCreep(u,dt){
     const c=u.camp, dist=Math.hypot(u.x-c.x,u.y-c.y);
     let target=null,best=5;
@@ -1175,7 +1312,7 @@ export class Sim {
       if (d < reach && score < bd) { bd = score; best = e; }
     }
     if (best && (bd < 4 || u.state === 'guard' || u.summon)) return best;
-    if (this.duel.truce || this.sealed(u)) return best; // the isle truce: no one lays a hand on a building
+    if (this.duel.truce || this.sealed(u) || u.watch) return best; // the isle truce: no one lays a hand on a building; nor does a wave watching the duel
     for (const b of this.buildings) if (b.s !== u.s && b.hp > 0 && b !== not && b !== skip && b !== skip2) {
       const d = this.dist(u, b) + (b.type === 'tower' ? 0.5 : 1.5);
       if (d < sight && d < bd && this.reachable(u, b)) { bd = d; best = b; }
@@ -2114,6 +2251,7 @@ export class Sim {
       if (a.s === b.s && (a.type === 'worker') !== (b.type === 'worker')) continue; // workers slip through
       if (a.s === b.s && ((a.squeeze > this.time && !a.anchor && a.moving > 0) || (b.squeeze > this.time && !b.anchor && b.moving > 0))) continue; // only actively moving squeezers pass friendly ranks; anchored fighters separate
       if (a.s === b.s && a.drill && b.drill && (a.drill === 'fall-in' || b.drill === 'fall-in')) continue; // so does a soldier finding their place in the ranks
+      if (a.s === b.s && ((a.watch && HEROES[b.type]) || (b.watch && HEROES[a.type]))) continue; // a hero files through the stands on the way to the isle
       let d = Math.hypot(dx, dy); if (d >= m) continue;
       if (d < 0.01) { dx = 0.01 * ((a.id % 3) - 1 || 1); dy = 0.01; d = 0.014; }
       const p = (m - d) * (a.type === 'worker' && b.type === 'worker' ? 0.08 : 0.4);

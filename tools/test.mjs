@@ -1,6 +1,6 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
-import { Sim, WEAR, PAVE, SOLDIERS, MINING, TOWN_LOTS } from '../src/sim.js';
+import { Sim, WEAR, PAVE, SOLDIERS, MINING, TOWN_LOTS, DEFEND, WATCH } from '../src/sim.js';
 const Sim0 = Sim;
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, LABELS, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
 import { W, H, MID, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge } from '../src/map.js';
@@ -52,6 +52,19 @@ function field(g, x = W / 2 - 11) {
   const point = g.openNear(x, H / 2);
   assert.ok(point);
   return point;
+}
+// A soldier of side 1 - s at work on b from the first open cell beside its walls. hold(), called before each step, keeps
+// them there, aiming at b and unhurt, so the raid lasts until the test ends it.
+function raider(g, s, b, type = 'melee') {
+  let at = null;
+  for (let y = b.y - 1; y <= b.y + b.h && !at; y++) for (let x = b.x - 1; x <= b.x + b.w && !at; x++) {
+    const edge = x === b.x - 1 || x === b.x + b.w || y === b.y - 1 || y === b.y + b.h;
+    if (edge && g.open(x, y) && g.regionAt(x + 0.5, y + 0.5) === g.mainRegion) at = [x + 0.5, y + 0.5];
+  }
+  assert.ok(at, 'room beside the ' + b.type);
+  const e = put(g.spawn(1 - s, type, hall(g, 1 - s)), at[0], at[1]);
+  Object.assign(e, { state: 'march', lane: 1, step: LANES[1].length, wave: 99, target: b });
+  return { e, at, hold() { put(e, at[0], at[1]); e.target = b; e.look = 1; e.hp = e.max; } };
 }
 const tests = {
   'anchored fighters separate even while a past give-up grants squeeze grace'() {
@@ -3228,6 +3241,97 @@ const tests = {
     const town = seed => { const g = quiet(seed); for (const s of [0, 1]) { for (const t of TOWN_LOTS) g.place(s, t, 0, true); g.sides[s].gold = g.sides[s].wood = 1e4; g.buildHome(s); g.buildHome(s); } return g.buildings.filter(b => b.type === 'home').map(b => [b.s, b.x, b.y, b.look]); };
     const a = town(5); assert.ok(a.filter(h => h[0] === 0).length === 2 && a.filter(h => h[0] === 1).length === 2, 'two homes a side: ' + JSON.stringify(a));
     assert.deepEqual(town(5), a, 'the same seed, the same homes'); assert.notDeepEqual(town(6), a, 'another seed, other homes');
+  },
+  'town defense: each side rallies its nearest free fighters to a raided training hall, keeps them on the raider without flip-flopping, and stands them down once safe'() {
+    for (const s of [0, 1]) {
+      const g = quiet(11), bar = hall(g, s); Object.assign(bar, { done: true, progress: 1, hp: bar.max });
+      const troops = [0, 1, 2, 3, 4, 5].map(() => g.spawn(s, 'melee', bar)), army = () => g.units.filter(u => u.s === s && u.type !== 'worker').length, n0 = army();
+      const R = raider(g, s, bar), e = R.e, before = new Map(troops.map(u => [u, g.dist(u, bar)]));
+      let jump = 0;
+      const tick = () => { R.hold(); const p = troops.map(u => [u.x, u.y]); g.step(); g.events.length = 0; troops.forEach((u, i) => { jump = Math.max(jump, Math.hypot(u.x - p[i][0], u.y - p[i][1])); }); };
+      tick();
+      const called = troops.filter(u => u.defend), want = DEFEND.per + DEFEND.extra;
+      assert.equal(called.length, want, 'a couple per raider, plus one: ' + called.length);
+      const cut = [...before.values()].sort((p, q) => p - q)[want - 1];
+      assert.ok(called.every(u => before.get(u) <= cut + 1e-9), 'the nearest are called');
+      assert.ok(called.every(u => u.defend.b === bar && u.defend.foe === e && u.target === e), 'each sent after the raider');
+      const last = new Map(called.map(u => [u, u.target])); let flips = 0;
+      for (let i = 0; i < 20 * 8; i++) {
+        tick();
+        for (const u of called) { assert.ok(u.defend && u.defend.b === bar, 'held on the call while the raid lasts'); if (u.target !== last.get(u)) { flips++; last.set(u, u.target); } }
+      }
+      assert.equal(flips, 0, 'no flip-flopping between targets');
+      assert.ok(called.some(u => g.dist(u, e) <= g.range(u) + 0.05), 'the defenders reached the raider');
+      assert.ok(jump < 0.5, 'walked there, never moved more than a stride a tick: ' + jump);
+      e.hp = 0; g.reap();
+      for (let i = 0; i < 20 * (DEFEND.calm + DEFEND.every + 0.5); i++) tick();
+      assert.ok(troops.every(u => !u.defend), 'released once the hall is safe');
+      for (let i = 0; i < 20 * 6; i++) tick();
+      assert.ok(troops.every(u => u.state === 'guard' && !u.target), 'back to the drill');
+      assert.equal(army(), n0, 'nobody was made to answer the call');
+    }
+  },
+  'town defense: the keep, then a training hall, comes before a farm; workers, musicians, hunting heroes and fighters already engaged are not called'() {
+    for (const s of [0, 1]) {
+      const g = quiet(12), bar = hall(g, s), farm = g.buildings.find(b => b.s === s && b.type === 'farm'), mh = hall(g, s, 'musichall');
+      const rf = raider(g, s, farm), rb = raider(g, s, bar), [fx, fy] = rf.at;
+      const free = [put(g.spawn(s, 'melee', bar), fx, fy), put(g.spawn(s, 'melee', bar), fx, fy)]; // standing right at the farm
+      const w = put(g.units.find(u => u.s === s && u.type === 'worker'), fx, fy), bard = put(g.spawn(s, 'bard', mh), fx, fy), hero = put(hire(g, s, 'champion', bar), fx, fy);
+      const busy = put(g.spawn(s, 'melee', bar), fx, fy), foe = put(g.spawn(1 - s, 'melee', hall(g, 1 - s)), fx + 0.5, fy); busy.target = foe;
+      rf.hold(); rb.hold(); assert.ok(g.huntCamp(hero), 'camps left: the hero is out hunting');
+      g.planDefense(g.sides[s]);
+      assert.ok(free.every(u => u.defend?.b === bar), 'the training hall comes before the nearer farm');
+      for (const u of [w, bard, hero, busy]) assert.ok(!u.defend, u.type + ' is not called');
+      assert.equal(busy.target, foe, 'a fight under way is kept');
+      // The keep comes first of all.
+      const k = quiet(12), kb = hall(k, s), rk = raider(k, s, k.sides[s].keep), rb2 = raider(k, s, kb), [bx, by] = rb2.at;
+      const two = [put(k.spawn(s, 'melee', kb), bx, by), put(k.spawn(s, 'melee', kb), bx, by)];
+      rk.hold(); rb2.hold(); k.planDefense(k.sides[s]);
+      assert.ok(two.every(u => u.defend?.b === k.sides[s].keep), 'the keep before the hall beside them');
+    }
+  },
+  'duel stands: approaching waves on both banks watch from spaced ranks at their own stand, never touch a building, and march on when the isle empties'() {
+    const g = new Sim({ seed: 3 }); for (const S of g.sides) S.think = 1e9; g.waveAt = 1e9; g.social.quiet = true;
+    g.units = g.units.filter(u => u.s === 0 && u.type === 'worker'); for (const c of g.camps) c.cleared = true;
+    const bar = [0, 1].map(s => g.place(s, 'barracks', 0, true)), stb = [0, 1].map(s => g.place(s, 'stable', 0, true)), a = hire(g, 0, 'champion', bar[0]), b = hire(g, 1, 'champion', bar[1]);
+    for (let i = 0; i < 20 * 150 && g.duel.phase !== 'wait'; i++) { b.hp = b.max * 0.5; g.step(); g.events.length = 0; }
+    assert.equal(g.duel.phase, 'wait');
+    // Someone already trading blows is not pulled off to the stands; once free they go.
+    const P = field(g), m = put(g.spawn(0, 'melee', bar[0]), P[0], P[1]), f = put(g.spawn(1, 'melee', bar[1]), P[0] + 0.6, P[1]);
+    Object.assign(m, { state: 'march', lane: 1, step: 3, target: f }); g.planWatch(); assert.ok(!m.watch, 'engaged: fights on');
+    f.hp = 0; g.reap(); m.target = null; g.planWatch(); assert.ok(m.watch, 'free: off to the stand'); m.hp = 0; g.reap();
+    const waves = [0, 1].map(s => [...Array.from({ length: 8 }, () => g.spawn(s, 'melee', bar[s])), g.spawn(s, 'heavy', stb[s]), g.spawn(s, 'heavy', stb[s])]);
+    for (const W0 of waves) for (const u of W0) Object.assign(u, { state: 'march', lane: 1, wave: 1, step: 0 });
+    const all = waves.flat(), hp = g.buildings.map(x => x.hp), at = u => u.watch && Math.hypot(u.watch.x - u.x, u.watch.y - u.y) < 0.15;
+    let jump = 0;
+    for (let i = 0; i < 20 * 120 && !all.every(at); i++) { b.hp = b.max * 0.5; const p = all.map(u => [u.x, u.y]); g.step(); g.events.length = 0; all.forEach((u, j) => { jump = Math.max(jump, Math.hypot(u.x - p[j][0], u.y - p[j][1])); }); }
+    assert.equal(g.duel.phase, 'wait');
+    assert.ok(all.every(at), 'every soldier reached a place of their own: ' + all.filter(u => !at(u)).map(u => [u.s, u.x.toFixed(1), u.y.toFixed(1)]).join(' '));
+    assert.ok(jump < 0.5, 'walked there: ' + jump);
+    assert.deepEqual(g.buildings.map(x => x.hp), hp, 'no building was touched');
+    for (const [s, W0] of waves.entries()) for (const u of W0) {
+      const st = DUEL_STANDS[s], side = Math.sign(u.x - riverX(u.y));
+      assert.equal(side, s ? 1 : -1, 'on its own bank'); assert.ok(Math.abs(u.x - riverX(u.y)) > bankHalf(u.y));
+      assert.ok(Math.hypot(u.x - st.x, u.y - st.y) <= st.radius + WATCH.spill + 0.2, 'at the stand');
+      assert.ok(Math.sign(Math.sin(u.dir)) === (s ? -1 : 1), 'facing the isle');
+    }
+    for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) assert.ok(Math.hypot(all[i].x - all[j].x, all[i].y - all[j].y) >= all[i].r + all[j].r - 0.02, 'spaced ranks, nobody overlapping');
+    // The rival answers: the 1v1 is fought out while the stands look on, and its win is scored as ever.
+    b.hp = b.max; b.rest = false;
+    for (let i = 0; i < 20 * 150 && g.duel.phase !== 'fight'; i++) { g.step(); g.events.length = 0; }
+    assert.equal(g.duel.phase, 'fight', JSON.stringify({ b: [b.x, b.y, b.state, b.hp / b.max, b.rest, b.flee, !!b.target, b.target?.type, b.hunt, g.isleSpot(b)], seat: g.duel.seat.map(h => h?.type) }));
+    assert.equal(a.target, b); assert.equal(b.target, a);
+    for (let i = 0; i < 20 * 120 && g.duel.phase === 'fight'; i++) { g.step(); g.events.length = 0; assert.ok(all.every(u => u.watch && !(u.target && u.target.w)), 'the stands stay put and lay no hand on a building'); }
+    assert.notEqual(g.duel.phase, 'fight', 'the duel ended');
+    const won = g.sides.map(S => S.duelWins); assert.equal(won[0] + won[1], 1, 'one sanctioned win: ' + won);
+    const w = won[0] ? 0 : 1; assert.ok(g.powerState(w, GOD_POWER_IDS.find(id => GOD_POWERS[id].side === w)).unlocked, "the winner's powers unlock");
+    for (let i = 0; i < 20 * 60 && g.duel.phase !== 'idle'; i++) { g.step(); g.events.length = 0; }
+    assert.equal(g.duel.phase, 'idle', 'the isle emptied');
+    const spot = all.map(u => [u.x, u.y]);
+    for (let i = 0; i < 20 * 10; i++) { g.step(); g.events.length = 0; }
+    assert.ok(all.every(u => !u.watch), 'released from the stands');
+    assert.ok(all.filter(u => u.hp > 0).every(u => u.state === 'march'), 'still a wave');
+    assert.ok(all.filter(u => u.hp > 0).every((u, i) => Math.hypot(u.x - spot[all.indexOf(u)][0], u.y - spot[all.indexOf(u)][1]) > 3), 'marching on along the lane');
   },
   'text is complete'() { for (const id in TECH) assert.ok(TECH[id].name.length === 2 && TECH[id].text.length === 2); },
 };
