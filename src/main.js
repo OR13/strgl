@@ -3,7 +3,7 @@ import { View } from './view.js';
 import { TECH, HOTKEYS, FACTIONS, RULES, HEROES, UPGRADES } from './data.js';
 import { makeRadial } from './radial.js';
 import { W, H } from './map.js';
-import { mountHud, updateHud } from './hud.js';
+import { mountHud, updateHud, mountPowers, powers } from './hud.js';
 import { makeGuide } from './guide.js';
 import { play, wake, resetMatchAudio, sound, set, tune, watch, stat } from './audio.js';
 
@@ -13,6 +13,41 @@ let sim, me = -1, speed = 1, acc = 0, rate = 1, started = false, alarmed = -99, 
 
 let view;
 mountHud();
+let armed = null;
+const cue = $('#power-cue');
+function cancelPower() {
+  armed = null;
+  cue.hidden = true;
+  $('#view').classList.remove('targeting');
+}
+function mayCast(id) {
+  if (!started || !speed || over || menuUp() || powers[id]?.side !== me || !sim.castPower) return false;
+  const state = sim.powerState?.(me, id);
+  return state?.unlocked && state.ready;
+}
+const drawPowers = mountPowers(id => {
+  if (fingers.size || swallowed.size || !mayCast(id)) return;
+  if (armed === id) cancelPower();
+  else {
+    radial.close(); setFollow(false); armed = id;
+    cue.textContent = `${powers[id].name} · Tap battlefield · ${powers[id].target}`;
+    cue.hidden = false;
+    $('#view').classList.add('targeting');
+  }
+  refresh();
+});
+function castAt(id, event) {
+  if (!mayCast(id)) return;
+  const r = cv.getBoundingClientRect();
+  view.cam.updateMatrixWorld();
+  view.ray.setFromCamera({ x: 2 * (event.clientX - r.left) / r.width - 1, y: 1 - 2 * (event.clientY - r.top) / r.height }, view.cam);
+  const { origin, direction } = view.ray.ray, t = -origin.y / direction.y;
+  const x = origin.x + t * direction.x, y = origin.z + t * direction.z;
+  if (!(x >= 0 && x < W && y >= 0 && y < H && sim.castPower(me, id, x, y))) {
+    log(`${powers[id].name} · No valid target. ${powers[id].target}`, 'u');
+  }
+  refresh();
+}
 try { view = new View($('#view')); } catch (e) { $('#lead').textContent = 'strgl needs WebGL, which this browser has turned off.'; throw e; }
 // Tapping a building opens its radial menu: that building's own upgrades, bought there and nowhere else. It never pauses.
 const radial = makeRadial({ root: $('#radial'), view, sim: () => sim, me: () => me, over: () => over,
@@ -35,6 +70,7 @@ function laterInMatch(callback, delay) {
   matchTimers.add(timer);
 }
 function start(side, restart = false) {
+  cancelPower();
   const fixed = +new URLSearchParams(location.search).get('seed');
   let seed = !restart && fixed > 0 ? fixed | 0 : (Math.random() * 1e6) | 0; // ?seed=N replays one battlefield
   if (restart && seed === sim.map.seed) seed++;
@@ -54,12 +90,14 @@ function start(side, restart = false) {
 }
 // Opening the menu freezes the battle at the tick it has reached (the speed setting itself is left alone, so Resume
 // restores exactly what was running, a pause included); leftover frame time is dropped so nothing catches up later.
-function openMenu(text) { radial.close(); acc=0; $('#title').classList.add('open'); $('#resume').hidden=!started||over; $('#restart').hidden=!started; $('#field').inert=true; if(text) $('#lead').textContent=text; }
+function openMenu(text) { cancelPower(); radial.close(); acc=0; $('#title').classList.add('open'); $('#resume').hidden=!started||over; $('#restart').hidden=!started; $('#field').inert=true; if(text) $('#lead').textContent=text; }
 
 const host = (s, id) => FACTIONS[s].buildings[TECH[id].at];
 // ---------- HUD ----------
 const setText = (el, v) => { if (el.textContent !== String(v)) el.textContent = v; };
 function refresh() {
+  if (armed && !mayCast(armed)) cancelPower();
+  drawPowers(sim, started && speed && !over && !menuUp() ? me : -1, armed);
   updateHud(sim); // health orbs and learned upgrades; resource counts live on the research screen only
   const left = Math.max(0, Math.ceil(sim.waveAt - sim.time)); setText($('#wave'), `${left / 60 | 0}:${String(left % 60).padStart(2, '0')}`);
   // One exclamation mark per own finished building with an upgrade the town can buy there right now.
@@ -159,14 +197,14 @@ cv.onpointerdown = e => {
   if (e.pointerType !== 'mouse') e.preventDefault(); // no compatibility mouse events: they would steal focus from the menu a tap opens
   if (radial.isOpen() || swallowed.size) { radial.close(); swallowed.add(e.pointerId); cv.setPointerCapture(e.pointerId); tap = null; return; }
   cv.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); pinch = 0;
-  tap = fingers.size === 1 && (e.pointerType !== 'mouse' || e.button === 0) ? { id: e.pointerId, x: e.clientX, y: e.clientY, t: performance.now() } : null;
-  moving = fingers.size > 1 || !tap; cv.classList.toggle('drag', moving); cv.classList.remove('pick');
+  tap = fingers.size === 1 && (e.pointerType !== 'mouse' || e.button === 0) ? { id: e.pointerId, x: e.clientX, y: e.clientY, power: armed, t: performance.now() } : null;
+  moving = fingers.size > 1 || !tap; if (moving) cancelPower(); cv.classList.toggle('drag', moving); cv.classList.remove('pick');
 };
 cv.onpointermove = e => {
   if (swallowed.has(e.pointerId)) return;
   const f = fingers.get(e.pointerId);
   if (!f) { if (e.pointerType === 'mouse') cv.classList.toggle('pick', !!view.pickBuilding(e.clientX, e.clientY)); return; }
-  if (!moving) { if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= slop(e)) return; moving = true; tap = null; cv.classList.add('drag'); }
+  if (!moving) { if (Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= slop(e)) return; moving = true; cancelPower(); tap = null; cv.classList.add('drag'); }
   const dx = e.clientX - f[0], dy = e.clientY - f[1]; f[0] = e.clientX; f[1] = e.clientY;
   if (view.auto && Math.abs(dx) + Math.abs(dy) > 0) setFollow(false);
   if (fingers.size === 2) { const [a, b] = [...fingers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) view.setZoom(view.zoom * pinch / d); pinch = d; }
@@ -174,12 +212,18 @@ cv.onpointermove = e => {
 };
 cv.onpointerup = cv.onpointercancel = e => {
   if (swallowed.delete(e.pointerId)) return;
-  const hit = e.type === 'pointerup' && tap && tap.id === e.pointerId && !moving && performance.now() - tap.t < 700 ? view.pickBuilding(e.clientX, e.clientY, e.pointerType === 'mouse' ? 0.15 : 0.45) : null;
+  const shortTap = e.type === 'pointerup' && tap?.id === e.pointerId && !moving &&
+    performance.now() - tap.t < 700 && Math.hypot(e.clientX - tap.x, e.clientY - tap.y) <= slop(e);
+  const id = tap?.power;
+  const cast = shortTap && id && armed === id && document.elementFromPoint(e.clientX, e.clientY) === cv;
+  const hit = shortTap && !id ? view.pickBuilding(e.clientX, e.clientY, e.pointerType === 'mouse' ? 0.15 : 0.45) : null;
+  if (id) cancelPower();
+  if (cast) castAt(id, e);
   fingers.delete(e.pointerId); pinch = 0; tap = null; if (!fingers.size) { moving = false; cv.classList.remove('drag'); }
   if (hit && !paused()) { setFollow(false); radial.open(hit); }
   else if (e.pointerType === 'mouse' && !fingers.size) cv.classList.toggle('pick', !!view.pickBuilding(e.clientX, e.clientY));
 };
-cv.addEventListener('wheel', e => { e.preventDefault(); view.setZoom(view.zoom * Math.exp(Math.sign(e.deltaY) * Math.min(0.15, Math.abs(e.deltaY) * 0.004))); }, { passive: false });
+cv.addEventListener('wheel', e => { e.preventDefault(); cancelPower(); view.setZoom(view.zoom * Math.exp(Math.sign(e.deltaY) * Math.min(0.15, Math.abs(e.deltaY) * 0.004))); }, { passive: false });
 
 // A research hotkey opens the radial menu of the building that sells it, with that upgrade previewed and Confirm focused:
 // buying still takes the separate Enter / Space on Confirm. No host standing, no menu: the log says what is missing.
@@ -193,7 +237,7 @@ function hotkey(id) {
 // B steps through your finished buildings, opening each one's radial menu: the keyboard way to every local upgrade.
 function cycle() {
   if (me < 0) return;
-  const own = sim.buildings.filter(b => b.s === me && b.done && b.hp > 0 && b.type !== 'farm' && b.type !== 'tower').sort((p, q) => p.x - q.x || p.y - q.y);
+  const own = sim.buildings.filter(b => b.s === me && b.done && b.hp > 0 && sim.offers(b.type).length).sort((p, q) => p.x - q.x || p.y - q.y);
   if (!own.length) return;
   const b = own[(own.indexOf(radial.building) + 1) % own.length]; setFollow(false); view.aim(b.x + b.w / 2, b.y + b.h / 2); radial.open(b);
 }
@@ -202,7 +246,8 @@ let lastSpeed = 1;
 addEventListener('keydown', e => {
   if (guide.isOpen()) { if (e.key === 'Escape') { e.preventDefault(); guide.close(); } return; } // Escape: back to the menu, still paused
   if (e.metaKey || e.ctrlKey || e.altKey || menuUp()) return;
-  if (e.key === 'Escape') { if (radial.isOpen()) radial.close(); else if (started) openMenu(); return; }
+  if (e.key === 'Escape') { if (armed) cancelPower(); else if (radial.isOpen()) radial.close(); else if (started) openMenu(); return; }
+  if (armed && (e.key.startsWith('Arrow') || byKey[e.key.toUpperCase()] || ['B', ' '].includes(e.key.toUpperCase()))) cancelPower();
   if (e.key.startsWith('Arrow')) { keys.add(e.key); setFollow(false); e.preventDefault(); return; }
   if (e.repeat) return;
   const k = e.key.toUpperCase();

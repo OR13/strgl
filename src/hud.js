@@ -1,3 +1,4 @@
+import * as data from './data.js';
 // Battle HUD: a kneeling stone angel and a crouching stone demon, each set in a carved castle niche, lean in toward the
 // trays and cradle a glass globe. The liquid in the globe is that side's keep health (blue for the castle, red for the
 // fortress); the sockets in the stone tray beside the statue hold the upgrades that side has learned, and the wave clock
@@ -233,4 +234,36 @@ export function updateHud(sim) {
       li.append(icon('up:melee', S.s), name, count); h.ups.append(li);
     }
   }
+}
+
+
+export const powers = data.GOD_POWERS || {};
+export function mountPowers(select) {
+  const slots = [];
+  for (const side of [0, 1]) {
+    const row = document.createElement('div');
+    row.className = 'power-row';
+    for (const [id, power] of Object.entries(powers)) {
+      if (power.side !== side) continue;
+      const button = document.createElement('button'), badge = document.createElement('small');
+      button.dataset.power = id;
+      button.disabled = true;
+      button.append(icon(id, side), badge);
+      button.onclick = () => select(id);
+      row.append(button);
+      slots.push({ id, power, button, badge });
+    }
+    if (row.childElementCount) document.querySelector('#orb' + side).after(row);
+  }
+  return (sim, player, armed) => {
+    for (const { id, power, button, badge } of slots) {
+      const state = sim.powerState?.(power.side, id);
+      const status = !state?.unlocked ? 'Locked' : state.remaining > 0 ? Math.ceil(state.remaining) + 's' : state.ready ? 'Ready' : 'Unavailable';
+      badge.textContent = status;
+      button.disabled = player !== power.side || !state?.ready || !state.unlocked || !sim.castPower;
+      button.setAttribute('aria-pressed', armed === id);
+      button.title = [power.name, status, state?.reason, state?.unlocked ? power.target : 'Win a hero duel to unlock'].filter(Boolean).join(' · ');
+      button.setAttribute('aria-label', button.title);
+    }
+  };
 }

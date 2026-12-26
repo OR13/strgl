@@ -56,6 +56,7 @@ const UPGRADE_ICONS = { // local upgrades (UPGRADES in data.js)
 };
 Object.assign(A, UPGRADE_ICONS);
 const MAP = {
+  elvenArchers: 'arrow', goblinArchers: 'arrow', blizzardShards: 'gem', healingLight: 'heal', meteorStrike: 'meteor', raiseDead: 'skull',
   'up:melee': 'edge', 'up:pike': 'edge', 'up:ranged': 'edge', 'up:heavy': 'edge', 'up:caster': 'edge', 'up:wizard': 'edge',
   'up:keep': 'tower', 'up:tower': 'arrow', 'up:farm': 'sheaf', 'up:mill': 'tools', 'up:forge': 'hammer', 'up:armory': 'armor', 'up:guild': 'ray', 'up:tavern': 'mug',
   'up:lodge': 'stag', 'up:musichall': ['lute', 'drum'], 'up:bakery': 'bread', 'up:orchard': ['apple', 'shroom'], 'up:market': 'scales', 'up:fishery': 'net', t7: ['fish', 'eel'], m4: ['lute', 'drum'], a1: ['sword', 'axe'], a2: 'armor', a3: ['horse', 'boar'], h1: 'arrow', h2: 'pike', h3: 'horde', t1: 'tools', t2: 'tower', t3: 'wall', m1: 'heal', m2: 'flame', m3: 'ray', c1: 'drill', c2: ['grace', 'meteor'], l1: 'stag', t4: 'bread', t5: ['apple', 'shroom'], t6: 'scales', h4: ['bench', 'bolt'], 'trade:wood': 'log', 'trade:gold': 'coin', 'trade:food': 'bread', 'trade:gems': 'gem', 'trade:timber': 'sheaf', 'hero:champion': ['wings', 'fiend'], 'hero:ranger': 'arrow', 'hero:archmage': 'meteor' };

@@ -83,7 +83,7 @@ async function suite(name, opts) {
         const r = s => { const b = document.querySelector(s).getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom, w: b.width, h: b.height }; };
         return { vw: innerWidth, vh: innerHeight, orbs: [r('#orb0'), r('#orb1')], clock: r('#clock'), menu: r('#menu'), text: document.querySelector('#clock').innerText.replace(/\s+/g, ' ').trim(), clockText: document.querySelector('#wave').textContent,
           res: document.querySelectorAll('#top .resources, #field [id^="r0-"], #field [id^="r1-"], #field .hero').length, panel: getComputedStyle(document.querySelector('#guide')).display,
-          art: [0, 1].map(s => ({ paths: document.querySelectorAll(`#orb${s} svg path`).length, label: document.querySelector('#orb' + s).getAttribute('aria-label') })), buttons: [...document.querySelectorAll('#field button')].filter(b => b.getClientRects().length).map(b => b.id) };
+          art: [0, 1].map(s => ({ paths: document.querySelectorAll(`#orb${s} svg path`).length, label: document.querySelector('#orb' + s).getAttribute('aria-label') })), buttons: [...document.querySelectorAll('#field button')].filter(b => b.getClientRects().length && !b.matches('[data-power]')).map(b => b.id) };
       });
       assert.equal(L.res, 0, 'no resource counters or hero panels on the battle page'); assert.equal(L.panel, 'none');
       assert.equal(L.text, L.clockText + ' until the next wave', 'the only HUD text is the wave clock (and its screen-reader label)'); assert.deepEqual(L.buttons, ['orb0', 'orb1', 'menu'], 'battle controls');

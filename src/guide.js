@@ -1,3 +1,4 @@
+import * as data from './data.js';
 // The Guide: game documentation written on paper scrolls, opened from the Main Menu (before a match, or while a match is
 // paused behind the menu). Three scrolls: Research, Recruiting and Heroes, each for either faction. Everything printed
 // here is derived from data.js, and during a match the live figures come from the same read-only Sim calls the radial
@@ -256,6 +257,10 @@ export function makeGuide({ root, sim, me, live, onBack }) {
       cards.append(c);
     }
     out.push(section('The three heroes', cards));
+    const powers = Object.values(data.GOD_POWERS || {}).filter(power => power.side === s);
+    if (powers.length) out.push(section('God powers',
+      para('Win a one-on-one hero duel to unlock your faction’s powers. Select a power beneath your health statue, then tap the battlefield.'),
+      ...powers.map(p => para(`${p.name} · ${p.cooldown}s cooldown. ${p.description} ${p.target}`))));
     out.push(section('Signatures and faction magic',
       para(`Both sides deal and heal the same amounts; the rider differs. ${s === 0 ? `Good's signatures ward allies within ${SPELLS.sig.wardR} of the blow: they take ${pct(SPELLS.ward.cut)}% less damage for ${SPELLS.ward.secs}s.` : `Evil's signatures curse those struck: they deal ${pct(SPELLS.curse.cut)}% less damage for ${SPELLS.curse.secs}s.`} Wards and curses refresh, never stack, and never touch neutral creeps.`),
       para(`Neutral camps fight heroes only; between waves a healthy hero hunts the camps on its own bank.`)));
@@ -299,6 +304,7 @@ export function makeGuide({ root, sim, me, live, onBack }) {
     for (const b of page.querySelectorAll('.gd-sheet .tech')) { const st = G.techState(s, b.dataset.id); if (b.dataset.st !== st) { b.dataset.st = st; b.classList.remove('owned', 'ready', 'saving', 'locked', 'excluded'); b.classList.add(st); } }
     for (const e of page.querySelectorAll('.gd-edges line')) e.classList.toggle('active', e.dataset.from === 'root' || G.has(s, e.dataset.from));
     for (const p of page.querySelectorAll('.gd-state')) {
+      if (p.id === 'gd-tavern') continue; // the tavern has its own live status below
       const [st, text] = p.dataset.id ? techLine(p.dataset.id) : p.dataset.type ? classLine(p.dataset.type) : p.dataset.hero ? heroLine(p.dataset.hero) : upLine(p.dataset.up);
       p.className = 'gd-state ' + st; setText(p, text);
       if (p.dataset.type || p.dataset.hero) p.dataset.cost = JSON.stringify(G.unitCost(s, p.dataset.type || p.dataset.hero)); // the figure recruit() would debit now

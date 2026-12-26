@@ -264,3 +264,14 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
   .gd-legend { margin-left: 0; }
 }
 @media (max-height: 520px) { .gd-graph { max-height: 78dvh; } .gd-bar { padding-top: 4px; padding-bottom: 4px; } #top { --orb-w: 68px; } .card { padding: 20px 24px; } .card::before, .card::after { display: none; } }
+
+.power-row { position:absolute; top:calc(var(--orb-w) * 36 / 34 + 2px); left:0; display:flex; gap:2px; padding:2px; background:var(--st-3); border:2px outset #716d77; pointer-events:auto }
+.evil > .power-row { left:auto; right:0 }
+.power-row button { width:clamp(30px, 3vw, 42px); padding:2px 0; display:grid; justify-items:center; gap:2px; background:#28272d; color:#e9e0cc; border:1px inset #807984; font:10px/1.2 system-ui }
+.power-row canvas { width:18px; height:18px; image-rendering:pixelated }
+.power-row small { font:inherit }
+.power-row button:disabled { opacity:1; cursor:default }
+.power-row button:disabled canvas { filter:saturate(.5) }
+.power-row button[aria-pressed=true] { outline:2px solid var(--gold); background:#494030 }
+#view.targeting { cursor:crosshair }
+#power-cue { position:absolute; left:50%; bottom:18%; transform:translateX(-50%); width:max-content; max-width:85%; padding:6px 12px; text-align:center; color:#f1e5cc; background:#232127ed; border:1px solid #94846d; pointer-events:none }
