@@ -2057,9 +2057,13 @@ const tests = {
   },
   'a hunter called away to build still delivers the meat, on foot'() {
     const g=new Sim({seed:5}),w=g.wild,S=g.sides[0],man=g.units.find(u=>u.s===0&&u.type==='worker');S.wood=100;const food=S.grain;
-    man.meat=HUNT.carry;w.ledger[0].killed=w.ledger[0].butchered=HUNT.carry;man.state='gather';man.kind='gold';man.x=14;man.y=18.5;
-    let far=0;for(let i=0;i<40*20&&man.meat>0;i++){const x=man.x,y=man.y;man.cd-=.05;g.stepWorker(man,.05);far=Math.max(far,Math.hypot(man.x-x,man.y-y));if(i===0)assert.equal(man.state,'hunt');}
-    assert.equal(man.meat,0,'the meat never reached a spit');assert.ok(far<=UNITS.worker.speed*.05+1e-9,'the hunter teleported');assert.equal(w.ledger[0].delivered,HUNT.carry);assert.equal(man.state,'gather');
+    // Start at a real rural building site, not coordinates that now lie inside the expanded mountains.
+    const site=g.place(0,'mill',0),door=g.door(site);assert.ok(g.open(door.x|0,door.y|0)&&g.regionAt(door.x,door.y)===g.mainRegion);
+    man.meat=HUNT.carry;w.ledger[0].killed=w.ledger[0].butchered=HUNT.carry;Object.assign(man,{state:'build',site,kind:'gold',x:door.x,y:door.y,carry:0});site.progress=.9999;
+    for(let i=0;i<10*20&&man.state==='build';i++){g.time+=.05;g.stepWorker(man,.05);assert.equal(man.meat,HUNT.carry,'building neither consumes nor credits meat');}
+    assert.ok(site.done&&man.state==='gather','the reassigned hunter actually completes the building');
+    let far=0;for(let i=0;i<90*20&&man.meat>0;i++){const x=man.x,y=man.y;man.cd-=.05;g.time+=.05;g.stepWorker(man,.05);far=Math.max(far,Math.hypot(man.x-x,man.y-y));if(i===0)assert.equal(man.state,'hunt');assert.equal(S.grain,food);}
+    assert.equal(man.meat,0,'the meat never reached a spit');assert.ok(far<=UNITS.worker.speed*.05+1e-9,'the hunter teleported');assert.equal(w.ledger[0].delivered,HUNT.carry);assert.equal(w.ledger[0].lost,0);assert.equal(man.state,'gather');
     const p=w.spits[0];assert.ok(Math.hypot(p.x-man.x,p.y-man.y)<=.9);assert.equal(p.raw,HUNT.carry);assert.equal(S.grain,food,'meat counted as food before it was cooked');
   },
   'field arm is one exclusive choice: the other option, its building and its unit are locked for the battle'() {
@@ -2182,7 +2186,11 @@ const tests = {
     assert.ok(chats>=4&&friends===1);assert.equal(a.friend,b.id);assert.equal(b.friend,a.id);assert.equal(so.bonds.size,1);assert.ok(!a.social&&!b.social);
     assert.equal(so.labour(a),SOCIAL.friend);assert.equal(so.labour(c),1);assert.equal(a.state,'gather');
     // A real load: the friend carries more than the friendless worker beside them, and no more than the cap.
-    const load=u=>{u.kind='gold';u.carry=0;u.x=S.mine.x-.3;u.y=S.mine.y+1;u.timer=1.59;u.social=null;g.stepWorker(u,.05);return u.carry;};
+    const load=u=>{const x=S.mine.x+.5,y=S.mine.y+S.mine.h+.25;assert.ok(g.open(x|0,y|0)&&g.regionAt(x,y)===g.mainRegion);
+      Object.assign(u,{state:'gather',kind:'gold',carry:0,x,y,timer:MINING.gold.work,social:null,care:null,anchor:false});
+      const before=S.gold;g.stepWorker(u,.05);assert.equal(S.gold,before,'no mineral credit before hauling');const amount=u.carry;assert.ok(amount>0&&u.carryKind==='gold');
+      for(let i=0;i<90*20&&u.carry;i++){g.stepWorker(u,.05);if(u.carry)assert.equal(S.gold,before);}
+      assert.equal(u.carry,0,'friend physically returns the load to the rear gate');assert.ok(Math.abs(S.gold-before-amount*S.rate)<1e-9);return amount;};
     assert.ok(Math.abs(load(a)/load(c)-SOCIAL.friend)<1e-9);
     // No stacking: more talk makes no second friend for either, and a third party stays friendless.
     for(const [x,y] of [[a,c],[a,b]]){x.x=S.court.face+2.5;x.y=S.court.axis;y.x=S.court.face+3.6;y.y=S.court.axis;x.carry=y.carry=0;const q=so.start('talk',x,y);for(let i=0;i<12*20&&!q.over;i++)g.step();assert.equal(q.why,'done');}
