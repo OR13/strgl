@@ -5,6 +5,7 @@ import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnima
 import { drawWildlife, wildEvent } from './wildview.js';
 import { W, H, TREE, idx, rng, distToLane, riverX, riverHalf, LANES } from './map.js';
 import { GOOD, RULES } from './data.js';
+import { dress } from './dress.js';
 
 const PITCH = 0.92, PAD = 9, DAY = 210, KEEP_TOP = 4.4; // keep roofline in world units, for picking
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -89,6 +90,7 @@ export class View {
       for (let i = -11; i <= 11; i++) p.box(i * 0.24, 0.08, 0, 0.25, 0.12, 2.9, i % 3 ? '#8a5d38' : '#75492c');
       for (const s of [-1, 1]) { p.box(0, 0.52, s * 1.42, 5.4, 0.1, 0.1, '#6a432b'); for (let i = -2; i <= 2; i++) p.box(i * 1.25, 0.2, s * 1.42, 0.17, 0.85, 0.17, '#5a3825'); }
     }
+    dress(p, this.sim.map, this.sim);
     for (const b of Object.values(this.fixed)) b.flush();
   }
 
