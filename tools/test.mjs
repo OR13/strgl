@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Sim, SOLDIERS } from '../src/sim.js';
 const Sim0 = Sim;
-import { MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
+import { JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
 import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
@@ -464,10 +464,10 @@ const tests = {
         else{const b=blds.filter(b=>b.hp>0&&b.done)[rnd()*blds.length|0];if(!b)continue;const t=b.type==='keep'?'worker':SOLDIERS.find(t=>UNITS[t].building===b.type);
           const before=RESOURCES.map(k=>S[k]),n0=g.census(s),why=t==='worker'?null:g.armyBlock(s,t,n0),c=g.unitCost(s,t),res=g.recruit(s,b,t);
           RESOURCES.forEach((k,i)=>assert.ok(Math.abs(before[i]-S[k]-(res?c[k]:0))<1e-9,'a refusal charged, or a recruit was not charged'));
-          if(res){ok++;assert.equal(why,null);}else no++;
+          if(res){ok++;assert.equal(why,null);if(t==='worker')assert.ok(n0.workers<g.workerCap(s),'a worker past the cap');}else no++;
           if(why==='held for missing classes'){const missing=SOLDIERS.filter(m=>m!==t&&!n0.roles[m]&&g.roleOpen(s,m));assert.ok(missing.length);for(const m of missing)assert.equal(g.armyBlock(s,m,n0),null,'a held place refused its own class');}
           if(why==='army full')assert.equal(n0.army,RULES.armyCap);}
-        const c=g.census(s);assert.ok(c.army<=RULES.armyCap,'army '+c.army);assert.ok(c.workers<=WORKFORCE.target,'workers '+c.workers);
+        const c=g.census(s);assert.ok(c.army<=RULES.armyCap,'army '+c.army);assert.ok(c.workers<=wcap(g,s),'workers '+c.workers);
         assert.equal(c.army,SOLDIERS.reduce((a,t)=>a+c.roles[t],0));for(const t of SOLDIERS)assert.ok(c.roles[t]<=ARMY_CAPS[t],t+' '+c.roles[t]);
       }
       assert.ok(ok>200&&no>80,'too little exercised: '+ok+'/'+no);
@@ -480,7 +480,7 @@ const tests = {
       for(let i=0;i<900*20&&g.winner<0;i++){
         g.step();for(const e of g.events)if(e.type==='wave'){waves[e.s]++;assert.ok(e.n>0,'an empty wave');}g.events.length=0;
         if(i%20)continue;
-        for(const s of [0,1]){const c=g.census(s);assert.ok(c.army<=RULES.armyCap);assert.ok(c.workers<=WORKFORCE.target);for(const t of SOLDIERS)assert.ok(c.roles[t]<=ARMY_CAPS[t]);
+        for(const s of [0,1]){const c=g.census(s);assert.ok(c.army<=RULES.armyCap);assert.ok(c.workers<=wcap(g,s));for(const t of SOLDIERS)assert.ok(c.roles[t]<=ARMY_CAPS[t]);
           for(const h of Object.keys(HEROES))assert.ok(g.units.filter(u=>u.s===s&&u.type===h&&u.hp>0).length+g.buildings.filter(b=>b.s===s&&b.train===h).length<=1,'two '+h);
           for(const t of SOLDIERS){if(c.roles[t])types[s].add(t);if(g.roleOpen(s,t))could[s].add(t);}peak[s]=Math.max(peak[s],c.army);peakW[s]=Math.max(peakW[s],c.workers);
           if(g.sides[s].recruited>seen[s]){seen[s]=g.sides[s].recruited;last[s]=g.time;}}
@@ -510,7 +510,7 @@ const tests = {
         g.events.length=0;
         for(const u of g.units)if(u.s<2&&u.type!=='worker'&&!seen.has(u.id)){seen.add(u.id);soldiers[u.s]++;}
         if(i%10)continue;
-        for(const S of g.sides){const c=g.census(S.s),p=g.recruitPct(S.s);assert.ok(c.army<=RULES.armyCap,'army '+c.army);for(const t of SOLDIERS)assert.ok(c.roles[t]<=ARMY_CAPS[t],t+' '+c.roles[t]);assert.ok(c.workers<=WORKFORCE.target,'workers '+c.workers);peak=Math.max(peak,c.army);assert.ok(p>=pcts[S.s]&&p<=RECRUIT.maxPct);pcts[S.s]=p;topPct=Math.max(topPct,p);
+        for(const S of g.sides){const c=g.census(S.s),p=g.recruitPct(S.s);assert.ok(c.army<=RULES.armyCap,'army '+c.army);for(const t of SOLDIERS)assert.ok(c.roles[t]<=ARMY_CAPS[t],t+' '+c.roles[t]);assert.ok(c.workers<=wcap(g,S.s),'workers '+c.workers);peak=Math.max(peak,c.army);assert.ok(p>=pcts[S.s]&&p<=RECRUIT.maxPct);pcts[S.s]=p;topPct=Math.max(topPct,p);
           assert.equal(S.recruited,started[S.s]);for(const k of RESOURCES)assert.ok(S[k]>=-1e-6&&Number.isFinite(S[k]));assert.ok(c.food<=c.cap+3,'population over its housing');}
       }
       for(const s of [0,1]){assert.ok(soldiers[s]<=started[s],'side '+s+': '+soldiers[s]+' soldiers from '+started[s]+' paid recruitments');assert.ok(soldiers[s]>=started[s]-8);assert.ok(started[s]>12,'too few recruits to judge: '+started[s]);assert.ok(waves[s]>=3);}
@@ -1341,6 +1341,39 @@ const tests = {
       b.x=40;b.y=12;esc[0].x=14;esc[0].y=18.5;assert.equal(g.huntRival(a),null,'the town comes first');
       a.rest=true;a.hp=a.max*.5;esc[0].x=55;for(let i=0;i<20;i++)g.step();assert.ok(!a.hunt,'a resting hero does not hunt');}
   },
+  'bakery: researched at the mill, built once, staffed by one real worker, turns stored food into loaves for resting wounded soldiers'() {
+    assert.equal(TECH.t4.at,'mill');assert.equal(TECH.t4.building,'bakery');assert.deepEqual(TECH.t4.req,['t1']);assert.ok(unique('bakery'));assert.equal(PLOTS.bakery.length,1);
+    assert.deepEqual(FACTIONS.map(f=>f.buildings.bakery),['Bakery','Black oven']);
+    for(const s of [0,1]){
+      const g=new Sim({seed:4,human:s}),S=g.sides[s],J=JOBS.bakery,dt=.05;for(const k of RESOURCES)S[k]=1e4;
+      assert.equal(g.techState(s,'t4'),'locked');assert.ok(g.buyTech(s,'t1'));assert.ok(g.buyTech(s,'t4'));
+      const mill=g.place(s,'mill',0,true),site=g.build(s,'bakery');assert.ok(site&&!site.done);assert.equal(g.jobs(s).length,0,'a building site employs nobody');
+      site.done=true;site.progress=1;site.hp=site.max;const b=site;
+      for(let i=0;i<4;i++)g.spawn(s,'worker',S.keep);
+      g.runTown(S);g.runTown(S);const staffed=g.units.filter(u=>u.state==='job');assert.equal(staffed.length,1,'exactly one baker');const u=staffed[0];assert.equal(u.job,b);assert.equal(g.staff(b),u);
+      // Stepping only the baker: every loaf is three units of food that left the store, nothing more, nothing less.
+      let g0=S.grain=500;const tick=(secs,stop=()=>false)=>{for(let i=0;i<secs/dt&&!stop();i++){g.time+=dt;g.stepUnit(u,dt);const held=(b.dough?J.flour:0)+(u.cargo&&u.cargo.kind==='flour'?u.cargo.n:0);
+        assert.ok(Math.abs(S.grain+held+J.flour*(b.stock+(u.cargo&&u.cargo.kind==='loaf'?1:0)+S.econ.served)-g0)<1e-9,'food was made or lost');assert.ok(b.stock<=J.stock);}};
+      tick(4);assert.equal(b.stock,0,'no loaf in the first seconds');tick(120);assert.equal(b.stock,J.stock,'the counter fills');assert.equal(S.econ.baked,J.stock);
+      const full=S.grain;tick(20);assert.equal(S.grain,full,'a full counter draws no more flour');
+      // Only resting, wounded, nonhero soldiers of the town are fed.
+      const bar=g.standing(s,'barracks')||g.place(s,'barracks',0);bar.done=true;bar.hp=bar.max;const sol=g.spawn(s,"melee",bar);sol.hp=sol.max-25;sol.calm=g.time-10;
+      assert.ok(g.hungry(sol,s));assert.equal(g.hungry(sol,1-s),false,'the enemy');
+      for(const [k,v] of [['calm',g.time-1],['state','march'],['hp',sol.max-J.heal/2+1],['type','champion'],['type','worker']]){const o={...sol,[k]:v};assert.equal(g.hungry(o,s),false,k+' '+v);}
+      const hp=sol.hp;tick(60,()=>sol.hp>hp);assert.equal(sol.hp,hp+J.heal,'one loaf heals exactly');assert.equal(S.econ.served,1);
+      tick(30);assert.equal(sol.hp,hp+J.heal,'no second loaf for a soldier no longer badly wounded');
+      // Withdrawn with flour: the sack goes back into store. Killed with a loaf: it is lost, once.
+      b.stock=0;S.grain=50;g0=50+J.flour*S.econ.served;tick(60,()=>u.cargo&&u.cargo.kind==='flour');assert.equal(S.grain,50-J.flour);g.release(u);assert.equal(S.grain,50);assert.equal(u.state==='job'||!!u.cargo,false);
+      u.state='job';u.job=b;b.stock=1;g0+=J.flour;sol.hp=sol.max-30;tick(20,()=>u.cargo&&u.cargo.kind==='loaf');assert.equal(b.stock,0);const lost=S.econ.lost;u.hp=0;g.reap();assert.equal(S.econ.lost,lost+1);assert.equal(b.stock,0);
+      // No mill, no flour; the bakery falls, the baker goes back to work.
+      const v=g.spawn(s,'worker',S.keep);v.state='job';v.job=b;mill.hp=0;g.reap();S.grain=50;for(let i=0;i<400;i++){g.time+=dt;g.stepUnit(v,dt);}assert.equal(S.grain,50,'flour without a mill');assert.ok(!v.cargo);
+      b.hp=0;g.reap();g.stepUnit(v,dt);assert.notEqual(v.state,'job');assert.equal(v.job,null);
+    }
+    // AI towns with the research build it, staff it and bake, never two bakers or two bakeries.
+    const g=new Sim({seed:6});for(const S of g.sides){for(const k of RESOURCES)S[k]=1e4;for(const id of allTech(S.s))S.tech.add(id);}
+    for(let i=0;i<300*20;i++){g.step();g.events.length=0;if(i%50)continue;for(const S of g.sides){assert.ok(g.buildings.filter(b=>b.s===S.s&&b.type==='bakery'&&b.hp>0).length<=1);for(const b of g.jobs(S.s))assert.ok(g.units.filter(u=>u.job===b&&u.state==='job').length<=1,'two workers at one post');}}
+    for(const S of g.sides)assert.ok(S.econ.baked>0,'side '+S.s+' never baked');
+  },
   'matches end'() { for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), 1800).winner >= 0); },
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {
     const record = (g) => { const calls = []; const pen = { at(x, y, z) { calls.push(['at', x, y, z]); }, box(...a) { calls.push(['box', ...a]); }, put(...a) { calls.push(['put', ...a]); } }; shore(pen, g.map); return calls; };
@@ -1419,6 +1452,9 @@ const tests = {
   'text is complete'() { for (const id in TECH) assert.ok(TECH[id].name.length === 2 && TECH[id].text.length === 2); },
 };
 // Every research a town may own at once: all but the field arm it forfeits (k=0 keeps cavalry, k=1 keeps pikes).
+// The most workers a town may hold: the workforce plus one hand for each kind of staffed building it has ever finished
+// (a hand hired for a post stays on if the building later falls).
+function wcap(g,s){return WORKFORCE.target+Object.keys(JOBS).filter(t=>g.sides[s].built.has(t)).length;}
 function allTech(k){return TECH_IDS.filter(id=>id!==(k?'a3':'h2'));}
 function lodged(o){const g=new Sim0(o);for(const s of [0,1])assert.ok(g.place(s,'lodge',0,true)&&g.hasLodge(s));return g;} // a town whose lodge already stands, for the hunting rules
 let bad = 0;

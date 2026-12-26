@@ -1,5 +1,5 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC } from './data.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS } from './data.js';
 import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
@@ -31,6 +31,7 @@ export class Sim {
     this.sides = [0, 1].map(s => ({
       s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
       food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, recruited: 0, built: new Set(), razed: 0, spellAt: 0, think: 0.3 * s, picks: 0,
+      econ: { baked: 0, served: 0, lost: 0 }, // the staffed buildings' ledger: what was made, delivered and lost on the way
       mine: s ? { id: -2, x: W - MINE[0] - 2, y: H - MINE[1] - 2, w: 2, h: 2 } : { id: -1, x: MINE[0], y: MINE[1], w: 2, h: 2 },
       plan: this.makePlan(),
     }));
@@ -55,6 +56,7 @@ export class Sim {
   // hasLodge() is the one predicate anything that needs a lodge asks: wildlife.js sends no hunter out without it.
   lodge(s){return this.buildings.find(b=>b.s===s&&b.type==='lodge'&&b.done&&b.hp>0)||null;}
   hasLodge(s){return !!this.lodge(s);}
+  finished(s,type){return this.buildings.find(b=>b.s===s&&b.type===type&&b.done&&b.hp>0)||null;} // the side's finished, standing building of a type
   // The doorstep: the middle of the open cell in front of a building's entrance, for the types that declare one.
   door(b){const d=b&&BUILDINGS[b.type].door;return d?{x:b.x+d[0],y:b.y+d[1],r:0}:null;}
   heroBusy(s,type){return this.units.some(u=>u.s===s&&u.type===type&&u.hp>0)||this.buildings.some(b=>b.s===s&&b.train===type);} // living or in training: never two at once
@@ -368,6 +370,8 @@ export class Sim {
     for (const b of this.buildings) if (b.s === s && b.hp > 0) { if (b.done) cap += BUILDINGS[b.type].food; if (b.train) { food += UNITS[b.train].food; count(b.train); } }
     return { food, cap, army, town, workers, roles };
   }
+  // The town's worker cap: the usual workforce and one more for each staffed building open for work.
+  workerCap(s) { return WORKFORCE.target + this.jobs(s).length; }
   // Integration point for research that restricts classes (e.g. tier branches): return false and the class can be neither
   // trained nor have places held for it. A class given up with an exclusive choice (GROUPS) is not allowed.
   roleAllowed(s, type) { return !this.forfeitedUnit(s, type); }
@@ -395,7 +399,7 @@ export class Sim {
     const c = this.unitCost(s, type), n = this.census(s), troop = type !== 'worker';
     const short = troop ? Math.max(0, WORKFORCE.min - n.town) : 0; // a town short of hands keeps a bed and a wage back for one
     if (n.food + u.food + short > n.cap) return false;
-    if (!troop && n.workers >= WORKFORCE.target) return false;
+    if (!troop && n.workers >= this.workerCap(s)) return false; // the workforce, plus one hand per open staffed post
     if (troop && !HEROES[type] && this.armyBlock(s, type, n)) return false;
     if (short && (S.gold - c.gold < UNITS.worker.gold || S.grain - c.grain < UNITS.worker.grain)) return false;
     if (!pay(S, c)) return false;
@@ -515,10 +519,11 @@ export class Sim {
 
     // 2. Give idle hands something to do.
     for (const b of blds) if (!b.done && !workers.some(w => w.state === 'build' && w.site === b)) {
-      const w = workers.filter(w => w.state !== 'build' && w.state !== 'repair').sort((p, q) => this.dist(p, b) - this.dist(q, b))[0];
-      if (w) { w.state = 'build'; w.site = b; }
+      const w = workers.filter(w => w.state !== 'build' && w.state !== 'repair').sort((p, q) => (p.state === 'job') - (q.state === 'job') || this.dist(p, b) - this.dist(q, b))[0];
+      if (w) { if (w.state === 'job') this.release(w); w.state = 'build'; w.site = b; } // a staffed worker is taken only when nobody else is free
     }
     this.assignRepairs(S, workers, blds);
+    this.assignJobs(S, workers);
     if (this.wild) this.wild.assignHunters(S, workers); // a low larder sends someone out with a bow (wildlife.js)
     if(S.wood<60 && S.gold>180) {const w=workers.find(w=>w.kind==='gold'&&w.state==='gather'&&!w.carry&&workers.filter(w=>w.kind==='wood').length<Math.ceil(workers.length*.55));if(w){w.kind='wood';w.timer=0;w.tree=null;}}
     if(S.gold<55 && S.wood>140) {const w=workers.find(w=>w.kind==='wood'&&w.state==='gather'&&!w.carry&&workers.filter(w=>w.kind==='gold').length<Math.ceil(workers.length*.7));if(w){w.kind='gold';w.timer=0;w.tree=null;}}
@@ -536,7 +541,7 @@ export class Sim {
     // Emptiest class first (share of its cap), so a missing or thin role is filled before a strong one grows.
     const roles = this.census(s).roles, fill = b => { const t = SOLDIERS.find(t => UNITS[t].building === b.type); return t ? roles[t] / ARMY_CAPS[t] : -1; };
     for (const b of blds.filter(b => b.done && !b.train).sort((p, q) => fill(p) - fill(q))) {
-      if (b.type === 'keep') { if (this.census(s).workers < WORKFORCE.target) start(b,'worker'); } // workers lost on campaign are replaced at the usual price
+      if (b.type === 'keep') { if (this.census(s).workers < this.workerCap(s)) start(b,'worker'); } // workers lost on campaign are replaced at the usual price; one more hand per staffed building
       else {
         const hero=Object.keys(HEROES).find(t=>UNITS[t].building===b.type&&this.heroAvailable(s,t));
         if(hero&&start(b,hero)) continue;
@@ -840,7 +845,7 @@ export class Sim {
   heal(a, amt, from) { a.hp = Math.min(a.max, a.hp + amt); this.emit('heal', { x: a.x, y: a.y, fx: from ? from.x : a.x, fy: from ? from.y : a.y }); }
 
   attack(u, t) {
-    u.cd = this.cooldown(u); u.swing = 0.35; u.dir = Math.atan2(this.cx(t) - u.x, this.cy(t) - u.y);
+    u.calm = this.time; u.cd = this.cooldown(u); u.swing = 0.35; u.dir = Math.atan2(this.cx(t) - u.x, this.cy(t) - u.y);
     const d = this.dmg(u) * (u.type==='pike' && t.type==='heavy' ? 2 : 1), from = { s: u.s, x: u.x, y: u.y, h: 0.9, siege: UNITS[u.type].siege, src: u };
     if (u.type === 'ranged'||u.type==='ranger') { this.shoot(from,t,d,'arrow',.28);if(u.type==='ranger')for(const a of this.units.filter(a=>a!==t&&a.s!==u.s&&a.hp>0&&this.dist(u,a)<6).slice(0,2))this.shoot(from,a,d*.65,'arrow',.28); }
     else if (u.type === 'caster') this.shoot(from,t,d,'smite',.3);
@@ -911,7 +916,7 @@ export class Sim {
     }
     if(!t.w && t.s!==2 && this.active(t.s,'a2') && t.type!=='worker') dmg*=.9;
     if(!t.w && t.s!==2) dmg*=this.social.armour(t);
-    t.hp -= dmg; t.flash = 0.12; t.by = s;
+    t.hp -= dmg; t.flash = 0.12; t.by = s; if (!t.w) t.calm = this.time; // calm: the last moment u fought or was struck
     // Remember which hero struck, and when: the last blow is the kill, recent ones are assists.
     if (!t.w) { t.last = hero && hero.id ? hero.id : 0; if (t.last) (t.hits ||= new Map()).set(hero.id, this.time); }
   }
@@ -950,10 +955,74 @@ export class Sim {
     if(b.hp>=b.max-1e-8){b.hp=b.max;this.resumeGather(u);}
   }
 
+  // ---------- staffed buildings ----------
+  // A staffed building is open for work while it stands finished and its research (if any) is owned. It takes one worker.
+  jobOpen(b) { const J = b && JOBS[b.type]; return !!J && b.hp > 0 && b.done && this.buildings.includes(b) && (!J.tech || this.has(b.s, J.tech)); }
+  jobs(s) { return this.buildings.filter(b => b.s === s && this.jobOpen(b)); }
+  staff(b) { return this.units.find(u => u.state === 'job' && u.job === b && u.hp > 0) || null; }
+  // Fill each open post from the town's own free hands, nearest first, never leaving fewer than the minimum workforce
+  // at other work. Picked by rule, not by dice.
+  assignJobs(S, workers) {
+    for (const b of this.jobs(S.s)) {
+      if (this.staff(b)) continue;
+      if (workers.filter(w => w.state !== 'job').length <= WORKFORCE.min) return;
+      const w = workers.filter(w => (w.state === 'gather' || w.state === 'idle') && !w.carry && !w.meat && !w.social && !w.errand && !(w.grief > this.time)).sort((p, q) => this.dist(p, b) - this.dist(q, b) || p.id - q.id)[0];
+      if (!w) return;
+      w.state = 'job'; w.job = b; w.cargo = null; w.timer = 0; w.tree = null;
+    }
+  }
+  // A worker leaves the post (called away, or the building is gone): whatever they carry goes back where it came from,
+  // exactly once, and they return to gathering.
+  release(u) {
+    const c = u.cargo, b = u.job, S = this.sides[u.s], here = !!b && b.hp > 0 && this.buildings.includes(b);
+    u.cargo = null;
+    if (c) { if (c.kind === 'flour') S.grain += c.n; else if (c.kind === 'loaf' && here) b.stock++; else S.econ.lost++; }
+    u.job = null; this.resumeGather(u);
+  }
+  dropCargo(u) { u.cargo = null; this.sides[u.s].econ.lost++; }
+  stepJob(u, dt) {
+    const b = u.job;
+    if (!this.jobOpen(b)) return this.release(u);
+    if (b.type === 'bakery') return this.bakeryJob(u, b, dt);
+  }
+  at(u, t, dt, reach = 0.35) { if (this.dist(u, t) > reach) { this.approach(u, t, dt); return false; } return true; } // walks there; true once arrived
+  // A loaf goes to a wounded nonhero soldier of the town resting between waves, out of combat for a while; most wounded first.
+  hungry(a, s) { const J = JOBS.bakery; return a.s === s && a.hp > 0 && a.type !== 'worker' && !HEROES[a.type] && !!UNITS[a.type].building && a.state === 'guard' && !a.target && this.time - (a.calm ?? -99) >= J.calm && a.hp <= a.max - J.heal / 2; }
+  loafFor(s) { let best = null; for (const a of this.units) if (this.hungry(a, s) && (!best || a.hp / a.max < best.hp / best.max - 1e-9)) best = a; return best; }
+  bakeryJob(u, b, dt) {
+    const S = this.sides[u.s], J = JOBS.bakery, c = u.cargo;
+    b.stock ||= 0;
+    if (c && c.kind === 'loaf') { // deliver: to the soldier it was meant for, or the most wounded now; back on the counter if nobody needs it
+      const t = c.to && this.hungry(c.to, u.s) ? c.to : this.loafFor(u.s);
+      if (!t) { if (this.at(u, b, dt)) { b.stock++; u.cargo = null; } return; }
+      c.to = t;
+      if (Math.hypot(t.x - u.x, t.y - u.y) > t.r + u.r + 0.3) return this.approach(u, t, dt);
+      t.hp = Math.min(t.max, t.hp + J.heal); u.cargo = null; S.econ.served++; u.swing = 0.35;
+      this.emit('loaf', { s: u.s, x: t.x, y: t.y, fx: u.x, fy: u.y });
+      return;
+    }
+    if (c && c.kind === 'flour') { if (this.at(u, b, dt)) { b.dough = c.n; b.bake = 0; u.cargo = null; } return; }
+    if (b.dough) { // the oven bakes only with the baker tending it
+      if (!this.at(u, b, dt)) return;
+      u.dir = Math.atan2(this.cx(b) - u.x, this.cy(b) - u.y); b.bake += dt;
+      if (u.cd <= 0) { u.cd = 0.9; u.swing = 0.35; this.emit('bake', { s: u.s, x: this.cx(b), y: this.cy(b) }); }
+      if (b.bake >= J.bake) { b.dough = 0; b.bake = 0; b.stock++; S.econ.baked++; }
+      return;
+    }
+    if (b.stock > 0) { const t = this.loafFor(u.s); if (t) { if (this.at(u, b, dt)) { b.stock--; u.cargo = { kind: 'loaf', to: t }; } return; } }
+    const mill = this.finished(u.s, 'mill');
+    if (b.stock < J.stock && mill && S.grain >= J.flour) { // fetch flour: the food leaves the store only when the sack is lifted
+      if (this.at(u, mill, dt)) { S.grain -= J.flour; u.cargo = { kind: 'flour', n: J.flour }; }
+      return;
+    }
+    this.at(u, b, dt, 0.6); // nothing to do: wait by the oven
+  }
+
   // ---------- workers ----------
   stepWorker(u, dt) {
     const S = this.sides[u.s];
     if (u.state === 'march') return this.stepFollower(u, dt);
+    if (u.state === 'job') return this.stepJob(u, dt);
     if (this.wild && (u.state === 'hunt' || u.meat) && this.wild.stepHunter(u, dt)) return;
     if(u.state==='repair') return this.repairBuilding(u,dt);
     if (u.state === 'build') {
@@ -1087,6 +1156,7 @@ export class Sim {
     for (let guard = 0; dead.length && guard < 4; guard++) { // corpse explosions may chain
       for (const u of dead) {
         u.gone = true; this.social.died(u); this.pets.died(u);
+        if (u.cargo) this.dropCargo(u); // a staffed worker cut down on the way: what they carried is lost, and counted
         if (u.meat > 0 && this.wild) { this.wild.ledger[u.s].lost += u.meat; u.meat = 0; } // a hunter cut down on the way home: the meat is lost, and counted
         if(u.s===2){
           if(u.by===0||u.by===1){this.sides[u.by].gold+=u.type==='troll'?35:18;this.sides[u.by].gems+=u.type==='troll'?1:.35;}

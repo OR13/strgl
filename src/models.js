@@ -94,6 +94,11 @@ export function drawUnit(p, u, x, y, z, dir, t) {
       else if(u.state==='hunt'&&u.hunt&&u.hunt.phase==='stalk') p.box(0,-.28,.5,.05,.74,.05,'#5a3a22').box(0,-.28,.44,.02,.68,.02,'#efe6cf'); // a hunter's bow
       else p.box(0,-.28,.48,.07,.30,.10,STEEL);
       if (u.meat) p.flat().box(0, .64, -.27, .34, .26, .2, '#8f3422').box(0, .7, -.3, .2, .1, .12, '#c8694a').box(.2, .66, -.27, .12, .07, .07, '#efe6cf'); // a haunch for the spit
+      if (u.cargo) { // a staffed worker's load: the flour sack on the back, a loaf held out in front
+        p.flat(); const k = u.cargo.kind;
+        if (k === 'flour') p.put('blob', 0, .66, -.27, .36, .4, .26, '#eee4cc').box(0, .87, -.27, .14, .06, .1, '#b89b71');
+        else if (k === 'loaf') p.put('blob', 0, .62, .3, .3, .16, .2, s ? '#4a2f22' : '#c98a42');
+      }
       if (u.carry) { p.flat(); if (u.carryKind === 'gold') p.box(0, 0.62, -0.26, 0.34, 0.32, 0.24, '#e8a92c').glow(0, 0.8, -0.26, 0.16, 0.08, 0.14, '#ffd94f'); else p.box(0, 0.62, -0.26, 0.7, 0.18, 0.18, '#8a5a30').box(0, 0.78, -0.26, 0.6, 0.15, 0.15, '#a06d3c'); }
       break;
     }
@@ -468,6 +473,22 @@ export function drawBuilding(p, b, t, night) {
         p.glow(-.1, 1.42, -.15, .2, .1, .2, '#ff7a2a'); // the smoke hole glows
         for (const lx of [.25, .45]) p.put('cone', lx, .32, .9, .1, .5, .1, '#3a2c28');
       }
+      break;
+    }
+    case 'bakery': { // Good: a bakehouse with a clay oven dome; Evil: a black stone oven under a sooty chimney. The oven mouth glows while bread bakes; loaves sit on the counter.
+      const fire = b.dough ? 0.75 + Math.sin(t * 11 + b.id) * 0.25 : 0, n = b.stock || 0;
+      if (!s) {
+        p.box(0, .06, 0, 1.95, .12, 1.95, '#8a6a3a').box(-.25, .55, -.3, 1.3, 1.0, 1.1, WALL[0]); gable(-.25, 1.05, -.3, 1.55, .7, 1.35, ROOF[0], ROOF2[0]);
+        door(-.55, .26, .4, .6); window_(.05, .6, .26, .24, .24);
+        p.put('blob', .6, .45, .1, .75, .75, .85, '#b5572f').box(.6, .3, .54, .34, .3, .06, '#2a1b12').box(.6, 1.0, -.2, .2, .6, .2, STONE2[0]);
+      } else {
+        p.box(0, .06, 0, 1.95, .12, 1.95, '#2c2224').box(-.25, .55, -.3, 1.3, 1.0, 1.1, '#3e3238').put('pyr', -.25, 1.35, -.3, 1.5, .62, 1.3, '#2b2430');
+        door(-.55, .26, .4, .6);
+        p.put('blob', .6, .45, .1, .8, .8, .9, '#4a3f48').box(.6, .3, .56, .34, .3, .06, '#120d12').box(.6, 1.25, -.2, .24, 1.1, .24, '#2b2430');
+      }
+      if (fire) p.glow(.6, .3, .6, .26 * fire, .22 * fire, .04, s ? '#ff5a1a' : '#ff9a3a');
+      p.box(-.3, .3, .66, 1.0, .08, .3, BEAM[s]); // the counter
+      for (let i = 0; i < n; i++) p.put('blob', -.62 + i * .32, .4, .66, .24, .14, .16, s ? '#4a2f22' : '#c98a42');
       break;
     }
     case 'tower': {

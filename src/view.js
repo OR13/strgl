@@ -248,6 +248,8 @@ export class View {
       // Children (civilians.js): a tag, ducking indoors from a raid, peeking out again. Never anything worse.
       case 'tag': this.burst(5, e.x, 0.6, e.y, 1, { c: e.s ? '#d8cfae' : '#fff0a0', k: 'glow', g: -1, life: 0.45, size: 0.06 }); break;
       case 'hide': case 'emerge': this.burst(4, e.x, 0.2, e.y, 0.7, { c: '#b89b71', life: 0.4, size: 0.08 }); break;
+      case 'bake': if (Math.random() < 0.6) this.bit({ x: e.x + 0.6, y: 1.6 + (e.s ? 0.4 : 0), z: e.y - 0.2, vy: 0.8, vx: 0.15, life: 1.6, c: e.s ? '#3a3646' : '#b3aeb8', size: 0.15 }); break; // oven smoke while bread bakes
+      case 'loaf': this.burst(5, e.x, 0.8, e.y, 0.8, { c: e.s ? '#7a5030' : '#e0b070', life: 0.4, size: 0.07 }); for (let i = 0; i < 3; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.4, y: 0.7, z: e.y + 0.3, vy: 1.2, life: 0.7, c: '#c6ffb0', k: 'glow', plus: true, size: 0.09 }); break; // a soldier eats
       case 'chop': this.burst(2, e.x, 0.8, e.y, 1.5, { c: e.gold ? '#fcc84a' : '#cba56b', life: 0.4, size: 0.08 }); break;
       case 'timber': this.burst(12, e.x, 1, e.y, 1.8, { c: '#6fa548', life: 0.8 }); this.plant(); break;
       default: wildEvent(this, e);

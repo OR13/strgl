@@ -2,7 +2,7 @@
 // It never pauses the battle: prices, stock and progress keep moving while it is open. Opening it, hovering, focusing or
 // tapping a wedge only previews an upgrade; buying takes one separate, labelled Confirm press that began on that very
 // button. Enemy buildings and spectators get the same ring, read-only. The simulation re-checks every purchase.
-import { TECH, FACTIONS, UNITS, RESOURCES, LABELS, GROUPS, HEROES } from './data.js';
+import { TECH, FACTIONS, UNITS, RESOURCES, LABELS, GROUPS, HEROES, JOBS } from './data.js';
 import { icon } from './icons.js';
 import { roofOf } from './view.js';
 
@@ -12,6 +12,14 @@ const setText = (e, v) => { v = v == null ? '' : String(v); if (e.textContent !=
 export const price = c => RESOURCES.filter(k => c[k]).map(k => `${c[k]} ${LABELS[k].toLowerCase()}`).join(' · ');
 const unitOf = type => Object.keys(UNITS).find(u => UNITS[u].building === type && !HEROES[u]) || null; // the ordinary troop a building trains
 
+// What a staffed building's worker is doing and what it holds, in a line.
+function jobLine(g, b, F) {
+  const J = JOBS[b.type]; if (!J || !b.done) return '';
+  if (!g.jobOpen(b)) return '';
+  const w = g.staff(b), who = F.units.worker, c = w && w.cargo, out = [w ? `${who} at work${c ? ' · carrying ' + ({ flour: 'flour', loaf: 'a loaf' }[c.kind] || c.kind) : ''}` : `Waiting for a free ${who.toLowerCase()}`];
+  if (b.type === 'bakery') { out.push(`${b.stock || 0}/${J.stock} loaves`); if (b.dough) out.push(`baking ${Math.floor(100 * b.bake / J.bake)}%`); if (!g.finished(b.s, 'mill')) out.push('needs a standing mill for flour'); }
+  return out.join(' · ');
+}
 export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
   // root: the #radial element. sim(), me(), over(): live game state. buy(b, id): the purchase, returns true on success.
   let b = null, sel = null, opened = 0, selAt = 0, press = null, key = '', anchor = null;
@@ -82,6 +90,7 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
       const lost = g.forfeitedUnit(b.s, unit);
       lines.push(lost ? `${F.units[unit]}s forfeited: ${TECH[lost].name[b.s]} was chosen` : `Trains ${F.units[unit]}s · ${price(g.unitCost(b.s, unit))}`);
     }
+    const job = jobLine(g, b, F); if (job) lines.push(job);
     if (b.type === 'keep') { const S = g.sides[b.s]; lines.push(`${S.food}/${S.cap} units · ${RESOURCES.map(k => `${Math.floor(S[k])} ${LABELS[k].toLowerCase()}`).join(' · ')}`); }
     return lines.join('. ');
   }
@@ -153,7 +162,7 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
       if (b.hp <= 0 || !g.buildings.includes(b)) return api.close();
       const S = g.sides[b.s], ids = g.localTech(b.type);
       const k = [sel, me(), over(), b.done, Math.floor(b.progress * 100), Math.round(100 * b.hp / b.max), b.train, b.train && Math.ceil(b.timer), S.food, S.cap,
-        ...RESOURCES.map(r => Math.floor(S[r] * 10)), ...ids.map(id => g.techState(b.s, id))].join();
+        ...RESOURCES.map(r => Math.floor(S[r] * 10)), ...ids.map(id => g.techState(b.s, id)), jobLine(g, b, FACTIONS[b.s])].join();
       if (k !== key) { key = k; render(); }
       place();
     },

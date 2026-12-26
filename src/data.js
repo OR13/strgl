@@ -56,6 +56,15 @@ export const HERO_LEVELS = { xp: [0, 30, 80, 150, 240], hp: 0.12, dmg: 0.10, ass
 export const XP = { worker: 3, melee: 10, pike: 10, ranged: 10, caster: 12, wizard: 12, heavy: 18, champion: 45, ranger: 45, archmage: 45, bandit: 12, troll: 26, bard: 8 };
 // A meal at the tavern costs food, takes time, restores a share of health per second and cannot be repeated at once.
 export const TAVERN = { food: 20, time: 6, heal: 0.08, cooldown: 30 };
+// Staffed buildings. Each finished one takes exactly one worker from the town's own workforce (the keep trains one more
+// worker for each), and nothing is produced without that worker on the spot and the inputs they carry. `tech`: the
+// research the building also needs before anyone works there.
+// bakery: the baker fetches `flour` food from the store at a standing mill, bakes it for `bake` seconds into one loaf,
+// keeps at most `stock` on the counter, and carries each loaf to one wounded nonhero soldier who has been out of combat
+// for `calm` seconds: `heal` HP, capped at full health. One loaf, one soldier.
+export const JOBS = {
+  bakery: { flour: 3, bake: 6, stock: 3, heal: 20, calm: 5 },
+};
 // A town has at most one of each building, standing or under construction. Farms and towers are the only exceptions.
 // A unique building that has been destroyed may be built again.
 export const REPEATABLE = ['farm', 'tower'];
@@ -77,13 +86,14 @@ export const BUILDINGS = {
   // door: the cell in front of the entrance, measured in cells from the footprint's top-left corner. Every model faces south.
   lodge: {w:2,h:2,hp:430,gold:65,wood:80,time:13,food:0,door:[.5,2.5]},
   musichall: {w:2,h:2,hp:430,gold:95,wood:70,gems:1,time:16,food:0}, // Good: minstrels' hall; Evil: war drum lodge. Trains the side's musicians.
+  bakery: {w:2,h:2,hp:380,gold:50,wood:40,time:10,food:0}, // Good: bakery; Evil: black oven. Staffed (JOBS.bakery).
   tower: {w:1,h:1,hp:520,gold:80,wood:60,time:12,food:0,dmg:26,cd:1.1,range:6.5},
 };
 const unitNames = {worker:'Worker',melee:'Swordsman',pike:'Pikeman',ranged:'Archer',caster:'Cleric',wizard:'Wizard',heavy:'Cavalry',bard:'Bard'};
-const buildingNames = {farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',lodge:'Hunting lodge',tower:'Watchtower',musichall:"Minstrels' hall"};
+const buildingNames = {bakery:'Bakery',farm:'Farm',barracks:'Sword barracks',pikehall:'Pike hall',range:'Archery range',temple:'Chapel',academy:'Wizard tower',stable:'Stable',mill:'Resource mill',forge:'Forge',armory:'Armory',guild:'Arcane guild',tavern:'Tavern',lodge:'Hunting lodge',tower:'Watchtower',musichall:"Minstrels' hall"};
 export const FACTIONS = [
  {id:'good',name:'Good',color:'#3f7fe0',units:{...unitNames,worker:'Peasant',champion:HEROES.champion.names[0],ranger:HEROES.ranger.names[0],archmage:HEROES.archmage.names[0]},buildings:{...buildingNames,keep:'Castle'}},
- {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',caster:'Necromancer',wizard:'Warlock',bard:'Drummer',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',temple:'Dark chapel',academy:'Warlock tower',tavern:'Mead hall',lodge:'Hunting den',musichall:'War drum lodge'}},
+ {id:'evil',name:'Evil',color:'#d8372c',units:{...unitNames,worker:'Thrall',caster:'Necromancer',wizard:'Warlock',bard:'Drummer',champion:HEROES.champion.names[1],ranger:HEROES.ranger.names[1],archmage:HEROES.archmage.names[1]},buildings:{...buildingNames,keep:'Fortress',temple:'Dark chapel',academy:'Warlock tower',tavern:'Mead hall',lodge:'Hunting den',musichall:'War drum lodge',bakery:'Black oven'}},
 ];
 // Coordinates in a wide, original graph. Edges are derived from req, not decorative. A req entry that is a list is met
 // by any one of its members. `at` is the building where the upgrade is bought (its radial menu); `building` is the one it
@@ -108,13 +118,17 @@ export const TECH = {
  c2: tech(72,87,{gold:95,wood:40,gems:4},['m3','t2'],'Battle magic','Every 20 seconds, a powerful spell heals allies or strikes foes while the guild stands.','guild','guild'),
  l1: tech(88,68,{gold:40,wood:30,gems:1},[],'Hunting lodge','Build a hunting lodge. Hunts will set out from here.','lodge'),
 };
+// Economy research, placed in the AI's plan after the early military upgrades (the plan follows TECH order).
+const insertAfter = (after, id, t) => { const e = Object.entries(TECH), i = e.findIndex(([k]) => k === after); e.splice(i + 1, 0, [id, t]); for (const k in TECH) delete TECH[k]; Object.assign(TECH, Object.fromEntries(e)); };
+insertAfter('t2', 't4', tech(61,56,{gold:55,wood:35,gems:1},['t1'],'Bakery','Build a bakery. A baker carries 3 food from the mill, bakes a loaf and takes it to a wounded soldier resting in town.','bakery','mill'));
 // Exclusive choices, one per group and per town, for the whole battle. `unit` is what each option lets the town train.
 TECH.m1.name[1] = 'Necromancers'; TECH.m1.text[1] = 'Build a dark chapel. Necromancers mend wounded allies with stolen life.';
 TECH.m4.name[1] = 'War drums'; TECH.m4.text[1] = 'Build a war drum lodge to train drummers. A drummer\'s beat quickens nearby marching soldiers. Warlocks need the lodge finished.';
+TECH.t4.name[1] = 'Black oven'; TECH.t4.text[1] = 'Build a black oven. A thrall carries 3 food from the mill, bakes black bread and takes it to a wounded soldier resting in town.';
 TECH.m2.name[1] = 'Warlocks'; TECH.m2.text[1] = 'Build a warlock tower. Warlocks hurl area-damage hexes. Needs a finished war drum lodge.';
 export const GROUPS = { field: { name: 'Field arm', options: { h2: 'pike', a3: 'heavy' } } };
 export const reqOk = (has, r) => Array.isArray(r) ? r.some(has) : has(r); // has: id => boolean
 // The option of the same group a town already owns, which forfeits `id`; null when `id` is free to take.
 export const rival = (owned, id) => { const g = TECH[id] && TECH[id].group; return g ? Object.keys(GROUPS[g].options).find(o => o !== id && owned.has(o)) || null : null; };
 export const TECH_IDS = Object.keys(TECH);
-export const HOTKEYS = { a1:'Q',h1:'W',t1:'E',m1:'R',a2:'A',h2:'S',t2:'D',m2:'F',a3:'Z',h3:'X',t3:'C',m3:'V',c1:'1',c2:'2',l1:'T',m4:'G' };
+export const HOTKEYS = { a1:'Q',h1:'W',t1:'E',m1:'R',a2:'A',h2:'S',t2:'D',m2:'F',a3:'Z',h3:'X',t3:'C',m3:'V',c1:'1',c2:'2',l1:'T',m4:'G',t4:'H' };

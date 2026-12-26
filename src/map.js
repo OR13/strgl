@@ -26,6 +26,7 @@ export const PLOTS = {
   mill: [[5, 5]], forge: [[12, 28]], armory: [[6, 28]], guild: [[18, 10]],
   stable: [[16, 22]], tavern: [[13, 24]],
   musichall: [[12, 11]],
+  bakery: [[2, 5]], // west of the mill, whose store the baker draws on
   lodge: [[8, 7]], // by the north woods; the cell south of its west half is the doorstep and must stay off every plot
   farm: [[2, 14], [2, 20], [2, 17], [2, 23], [5, 24], [5, 12], [15, 10], [15, 25]],
   tower: [[20, 16], [20, 20], [17, 8], [17, 28], [9, 14], [9, 22]],
