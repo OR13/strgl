@@ -8,7 +8,7 @@ import { drawMountainGoats } from './mountain-goats.js';
 import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, ALPINE_LEVELS, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
 import { GOOD, EVIL, RULES } from './data.js';
 import { dress } from './dress.js';
-import { shore, shoreProfile } from './shore.js';
+import { shore, shoreProfile, marshProfile, marshBank, swampCoast } from './shore.js';
 import * as WX from './weather.js';
 import { WEAR } from './sim.js';
 import { NAVAL } from './naval.js';
@@ -94,23 +94,23 @@ function mouthZ(T) { let z = H - 12; for (let k = 0; k < 40 && z < H + 20; k++) 
 // and the sea. Distances travel with the vertices (aEdge) so the animated foam follows every bank and shore; on the sea
 // aEdge.y tags the sea (+100) or still backwater (+200), separating their surface character.
 function waterSurface(T) {
-  const positions = [], edges = [], indices = [], z0 = ALPINE_SOURCE, z1 = mouthZ(T);
+  const positions = [], edges = [], coast = [], indices = [], z0 = ALPINE_SOURCE, z1 = mouthZ(T);
   for (const side of [-1, 1]) {
     for (let row = 0; row <= (z1 - z0) * 8; row++) {
       const y = row / 8 + z0, x = riverX(y), inner = isleHalf(y), outer = bankHalf(y);
       const i = positions.length / 3;
       for (const offset of [inner, outer]) positions.push(x + side * offset, -0.3 + alpineWaterLevel(y), y);
-      edges.push(inner > 0 ? 0 : outer, outer - inner, outer - inner, 0);
+      edges.push(inner > 0 ? 0 : outer, outer - inner, outer - inner, 0);coast.push(-1000,0,-1000,0);
       if (row) indices.push(i - 2, i, i - 1, i - 1, i, i + 1);
     }
   }
   // The backwaters: a fan of triangles over each capsule, a little past its rim so the carved bank hides the edge.
   for (const [ax, ay, bx, by, r] of POOLS) {
     const c = positions.length / 3, mx = (ax + bx) / 2, my = (ay + by) / 2, n = 28, R = r + Math.hypot(bx - ax, by - ay) / 2 + 0.4;
-    positions.push(mx, -0.31, my); edges.push(r, 200+r); // a hair under the river's ribbons where an inlet meets them
+    positions.push(mx, -0.31, my); edges.push(r, 200+r);coast.push(-1000,0); // a hair under the river's ribbons where an inlet meets them
     for (let k = 0; k <= n; k++) {
       const a = k / n * Math.PI * 2, px = mx + Math.cos(a) * R, pz = my + Math.sin(a) * R * (0.6 + 0.4 * (r / R));
-      positions.push(px, -0.31, pz); const e = Math.max(0, -poolDist(px, pz)); edges.push(e, 200+e);
+      positions.push(px, -0.31, pz); const e = Math.max(0, -poolDist(px, pz)); edges.push(e, 200+e);coast.push(-1000,0);
       if (k) indices.push(c, c + k, c + k + 1);
     }
   }
@@ -122,10 +122,11 @@ function waterSurface(T) {
   for (let z = zTop; z < H + PAD + 6; z += 0.5) zs.push(z);
   for (let z = H + PAD + 6; z <= H + BACK.z; z += 4) zs.push(z);
   const s0 = positions.length / 3;
-  for (const z of zs) for (const x of xs) {
+  const coastRows=xs.map(x=>({x,z:T.shoreY(x),mud:marshBank(x,T)*(.76+.24*marshProfile(x,T.seed))}));
+  for (const z of zs) for (const {x,z:shoreZ,mud} of coastRows) {
     positions.push(x, -0.31, z); // a hair under the river's ribbons where the two meet in the estuary
-    const e = Math.min(T.seaStackEdge?.(x,z)??Infinity,Math.max(0, Math.max(-riverDist(x, z), z - T.shoreY(x))));
-    edges.push(e, 100 + e);
+    const e = Math.min(T.seaStackEdge?.(x,z)??Infinity,Math.max(0, Math.max(-riverDist(x, z), z - shoreZ)));
+    edges.push(e,100+e);coast.push(z-shoreZ,mud);
   }
   const nx = xs.length;
   for (let j = 1; j < zs.length; j++) for (let i = 1; i < nx; i++) {
@@ -135,6 +136,7 @@ function waterSurface(T) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('aEdge', new THREE.Float32BufferAttribute(edges, 2));
+  geo.setAttribute('aCoast',new THREE.Float32BufferAttribute(coast,2));
   geo.setIndex(indices);
   return geo;
 }
@@ -156,6 +158,13 @@ float poisonField(vec2 q,float clock,vec3 mouth){
   float sink=1.-smoothstep(mouth.y+7.,mouth.y+36.,q.y);
   return mix(inland,fan,estuary)*sink;
 }`.replace('$HM',(H/2).toFixed(3));
+// Coast seepage varies with mud habitat and actual coast distance, not distance from
+// the river's mouth. Shallow silt blooms taper away into clear saltwater.
+export function coastalPlume(T,x,z,clock=0){
+  const d=z-T.shoreY(x),mud=marshBank(x,T)*(.76+.24*marshProfile(x,T.seed));
+  const reach=11+2.4*Math.sin(x*.19)+1.5*Math.sin(x*.43+clock*.11);
+  return mud*smooth(-.85,.1,d)*(1-smooth(1.0,reach,d));
+}
 export function waterPoison(x,z,clock,mouth){
   const center=x-riverX(z),swirl=Math.sin(z*.25-clock*.14+Math.sin(center*.4)*.72)+.25*Math.sin(z*.63-clock*.22);
   const spread=Math.max(mouth[2],1)*(.7+smooth(mouth[1]-14,mouth[1]+13,z)*1.7);
@@ -646,9 +655,15 @@ export class View {
         if(high>.2){c=mix(c,mountainRGB(high,x,y,map.seed,detail+(q-.5)*.8),smooth(.1,1.4,high));turf=128;}
         else if(T.beach(x,y)){
           const blend=smooth(0,2,y-(T.shoreY(x)-T.beachW(x))), bog=smooth(-2,11,x-riverX(y));
-          const wetPatch=habitat+tuft*.18+Math.sin(x*.35-y*.9)*.18;
-          const mud=pick(wetPatch>.60?slime:swamp,k);
-          c=mix(c,pick(sand,k),blend*(1-bog));c=mix(c,mud,blend*bog);turf=180;
+          const coastY=T.shoreY(x),delta=y-coastY,wetPatch=habitat+tuft*.18+Math.sin(x*.35-y*.9)*.18;
+          const mats=marshProfile(x,map.seed),wrack=.68*Math.sin(x*1.1+delta*2.6)+.32*Math.sin(x*.42-delta*3.3);
+          const mud=pick(wetPatch+.45*mats+wrack*.19>.65?slime:swamp,k);
+          c=mix(c,pick(sand,k),blend*(1-bog));c=mix(c,mud,blend*bog);
+          if(bog>.25&&delta<.55&&delta>-3.0){
+            const saturated=(1-smooth(.0,2.85,-delta))*(.56+.43*mats)*bog;
+            c=mix(c,pick(wrack > .22?slime:swamp,k),saturated*.70);
+          }
+          turf=180;
         }
         for(const side of [0,1]){
           const keep=this.sim.sides[side].keep,cx=keep.x+keep.w*.5,cz=keep.y+keep.h*.5,dx=Math.abs(x-cx),dz=Math.abs(y-cz),rad=Math.hypot(dx,dz);
@@ -854,7 +869,7 @@ export class View {
     const mz=mouthZ(T); this.waterU.mouth.value.set(riverX(mz),mz,bankHalf(mz));
     // Shared world-space water field: river ribbons and sea evaluate matching colour at their overlap. The estuary is
     // a broad continuous brackish transition with a broken sediment fan, not a binary sea-colour switch at a mesh edge.
-    const waterFrag = `varying vec2 edge; varying vec3 p; uniform float flow,rain,flash; uniform vec2 wind; uniform vec3 sun,mouth;${POISON_FIELD}
+    const waterFrag = `varying vec2 edge,vCoast; varying vec3 p; uniform float flow,rain,flash; uniform vec2 wind; uniform vec3 sun,mouth;${POISON_FIELD}
       void main(){
         vec2 q=floor(p.xz*6.)/6.;
         float dz=q.y-${(H/2).toFixed(2)}, cx=waterCenter(q.y);
@@ -889,14 +904,25 @@ export class View {
         float sheen=smoothstep(.55,1.5,swirl)*smoothstep(-.2,1.2,a);
         vec3 toxic=mix(vec3(.031,.078,.049),vec3(.098,.159,.068),smoothstep(-1.2,1.,a)) + vec3(.029,.046,.008)*sheen;
         vec3 c=mix(mix(river,sea,brackish)+vec3(.075,.058,.023)*plume,toxic,toxin*.91);
+        // A separate shallow brackish seep hugs the actual east coast. Irregular lobes,
+        // algae mats and ochre sediment dissipate progressively into open blue water.
+        float reach=11.+2.4*sin(q.x*.19)+1.5*sin(q.x*.43+flow*.11);
+        float marsh=vCoast.y*smoothstep(-.85,.1,vCoast.x)*(1.-smoothstep(1.,reach,vCoast.x));
+        float ooze=.58*sin(q.x*.55-vCoast.x*.71+flow*.08)+.30*sin(q.x*.21+vCoast.x*1.47-flow*.23)+.12*sin(local.x*4.);
+        vec3 mud=mix(vec3(.039,.087,.039),vec3(.102,.165,.053),smoothstep(-1.,1.,a+ooze*.78));
+        mud=mix(mud,vec3(.102,.078,.043),smoothstep(.08,.81,-ooze)*.40);
+        c=mix(c,mud,marsh*.98);
+        float algae=smoothstep(.56,.94,ooze)*(.55+.45*smoothstep(-.6,1.,a))*marsh*(1.-smoothstep(3.1,7.3,vCoast.x));
+        c=mix(c,vec3(.137,.191,.062),algae*.81);
         // Still, enclosed backwaters near burned earth are oily slate pools with a
         // reflective surface, not the green meadow-looking colour of the flowing channel.
-        float pond=step(190.,edge.y), oily=pond*smoothstep(.20,.72,toxin);
+        float pond=step(190.,edge.y)*(1.-step(-999.,vCoast.x)), oily=pond*smoothstep(.20,.72,toxin);
         vec3 still=mix(vec3(.018,.038,.045),vec3(.036,.065,.058),smoothstep(-.9,1.,a));
         c=mix(c,still,oily*.98);
         vec3 crestTint=mix(mix(vec3(.34,.59,.69),vec3(.40,.67,.66),brackish),vec3(.36,.46,.20),toxin);
         crestTint=mix(crestTint,vec3(.29,.43,.45),oily);
-        c=mix(c,crestTint,clamp(crest*.67+rp*.55+thread*.32,0.,1.));
+        crestTint=mix(crestTint,vec3(.42,.47,.26),marsh*.9);
+        c=mix(c,crestTint,clamp(crest*.67+rp*.55+thread*.32,0.,1.)*(1.-marsh*.31));
         // Local foamy eddies peel downstream from the two heaps of collapsed bridge timbers.
         float bx=${BRIDGES[3][0].toFixed(3)}, bz=${BRIDGES[3][1].toFixed(3)}, bw=${(BRIDGES[3][2]/2).toFixed(3)};
         float downstream=q.y-bz, heapX=abs(q.x-bx)-bw*.68;
@@ -906,12 +932,12 @@ export class View {
         c=mix(c,mix(vec3(.53,.68,.68),vec3(.48,.56,.32),toxin),wake*.59);
         float surf=1.-smoothstep(.12,.68,min(edge.x,edge.y));
         surf*=smoothstep(-.2,1.2,a)*(.70+.30*sin(local.y*2.7-flow*1.1));
-        c=mix(c,mix(mix(vec3(.60,.76,.70),vec3(.47,.53,.25),toxin),vec3(.47,.56,.52),oily),surf*.76);
+        c=mix(c,mix(mix(mix(vec3(.60,.76,.70),vec3(.47,.53,.25),toxin),vec3(.47,.56,.52),oily),vec3(.47,.48,.24),marsh),surf*.76);
         c+=vec3(.45,.62,.90)*flash*(.16+.35*crest);
         gl_FragColor=vec4(c*sun,1.);
       }`;
     this.water = new THREE.Mesh(waterSurface(T), new THREE.ShaderMaterial({
-      side: THREE.DoubleSide, uniforms: this.waterU, vertexShader: 'attribute vec2 aEdge; varying vec2 edge; varying vec3 p; void main(){ edge = aEdge; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader:waterFrag }));
+      side: THREE.DoubleSide, uniforms: this.waterU, vertexShader: 'attribute vec2 aEdge,aCoast; varying vec2 edge,vCoast; varying vec3 p; void main(){ edge = aEdge; vCoast=aCoast; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader:waterFrag }));
     this.waterfall=new THREE.Mesh(waterfallGeometry(),waterfallMaterial(this.waterU));this.waterfall.renderOrder=2;
     this.backdrop=new THREE.Mesh(backdropGeometry(T),new THREE.MeshLambertMaterial({vertexColors:true})); this.backdrop.receiveShadow=true;
     this.scene.add(this.ground, this.water,this.backdrop,this.waterfall);
@@ -1181,23 +1207,9 @@ export class View {
         }
       }
     }
-    // Tidal marsh: muddy hummocks, rotten snag roots and weed ribbons beside the Evil sea. Pure dress, kept away
-    // from active roads/sites; depth varies with the actual shoreline so none hangs in space.
-    const marshR=rng(map.seed+6917),T=map.terrain;
-    for(let x=Math.ceil(MID+9);x<W-1;x+=1.25){
-      const q=marshR(),z=T.shoreY(x)-(.4+marshR()*T.beachW(x)*.85),cell=idx(x|0,z|0);
-      if(z<0||z>=H||map.cells[cell]!==0||map.lane[cell]<3.4||reserved[cell])continue;
-      p.at(x,groundY(T,x,z),z,marshR()*6.28);
-      p.put('blob',0,.03,0,.9,.11,.48,q>.37?'#393b2e':'#535f30');
-      for(let n=0;n<4;n++){const dx=(marshR()-.5)*.65,dz=(marshR()-.5)*.42,h=.16+marshR()*.46;p.box(dx,h*.48,dz,.06,h,.065,n%2?'#56653b':'#444b29',.18,0,(marshR()-.5)*.7);}
-      if(q>.72){
-        p.box(0,.46,0,.19,.95,.21,'#493937',0,.2,.29);
-        p.box(-.14,.89,.03,.45,.10,.10,'#4d3c38',0,0,.58);
-        p.box(.21,.65,-.04,.39,.085,.08,'#5b4a3c',0,0,-.49);
-        p.box(-.23,1.03,.02,.10,.31,.10,'#5a4136',0,0,.45);
-        for(const side of [-1,1])p.box(side*.19,.09,.05,.42,.12,.13,'#3b342c',0,side*.25,side*.18);
-      }
-    }
+    // Rooted marsh ecology follows the true tidal line, clustered by the same habitat
+    // profile as the water's offshore sediment and algae plume. Clear of active port berths.
+    const T=map.terrain;swampCoast(p,map,reserved,(x,z)=>groundY(T,x,z));
     for(const pit of (map.layout.evilGraph?.pits||[]).filter(p=>!p.main)){
       const dice=rng(map.seed+Math.floor(pit.x*541+pit.y*73)),paths=map.layout.evilGraph.planned;
       for(let k=0;k<24;k++){

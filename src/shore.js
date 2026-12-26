@@ -163,3 +163,92 @@ export function shore(p,map,elevation=bankY) {
     }
   }
 }
+
+// Coupled coastal habitat field for the Evil tidal flats and the plume offshore. No
+// simulation state or terrain masks are changed by the ecology. The rocky cape remains distinct.
+export function marshProfile(x, seed) {
+  const phase=(seed%997)*.027;
+  return smooth(-.46,.77,.62*Math.sin(x*.22+phase)+.26*Math.sin(x*.61-phase*.44)+.12*Math.sin(x*.073+phase*1.2));
+}
+export function marshBank(x,T) {
+  const coast=T.shoreY(x);
+  return smooth(3,13,x-W/2)*(1-smooth(W-18,W-5,x))*(1-smooth(.20,1.1,T.coastalRelief?.(x,coast-.7)||0));
+}
+export function swampCoast(p,map,reserved,elevation) {
+  const T=map.terrain,r=rng(map.seed+6917),port=map.layout.harbor?.[1],seen=[];
+  const clear=(x,z,wet=false)=>{
+    const i=idx(Math.floor(x),Math.floor(z)),inside=z>=0&&z<H&&x>=0&&x<W;
+    if(!inside||reserved?.[i]||map.lane[i]<3.5||shoreDist(x,z)<.75&&Math.abs(x-riverX(z))<bankHalf(z)+.7)return false;
+    if(port&&(Math.hypot(port.berth[0]+.5-x,port.berth[1]+.5-z)<4.2||port.track.includes(i)||['dock','shipyard','navy'].some(k=>Math.abs(x-port[k][0]-1.2)<4&&Math.abs(z-port[k][1]-.8)<3.6)))return false;
+    if(wet)return map.cells[i]===WATER&&T.sea(x,z)&&!T.rockSea?.(x,z)&&T.seaDepth(x,z)<.82;
+    return map.cells[i]===0&&!T.sea(x,z)&&T.mountain(x,z)<.38;
+  };
+  const roots=(x,z,size)=>{
+    const h=elevation(x,z),yaw=r()*6.28;
+    p.at(x,h,z,yaw,size);
+    p.put('blob',0,.015,0,.83,.12,.61,'#3d3b31');
+    // Leaning mangrove trunk, gnarled roots clutch the muddy incline.
+    p.box(0,.48,0,.19,.98,.21,'#443734',.10,0,.26)
+      .box(-.14,.98,.05,.14,.53,.15,'#58463b',.19,0,.63);
+    for(let k=0;k<4;k++){
+      const a=k*1.57+r()*.48,dx=Math.cos(a)*.34,dz=Math.sin(a)*.34;
+      p.box(dx*.7,.085,dz*.7,.48,.12,.12,'#382f2a',0,-a,.20)
+        .box(dx,.18,dz,.08,.31,.09,'#665143',.24,0,-.36);
+    }
+    p.box(-.30,1.19,.04,.4,.095,.11,'#514034',0,.20,-.44)
+      .box(.16,.79,-.08,.36,.11,.095,'#5b463d',.14,.30,.5)
+      .box(-.42,1.32,.09,.065,.29,.07,'#463733',.27,0,.31);
+    // Drooping swamp vine/tattered moss from a wet branch, not a bright green crown.
+    for(let k=0;k<3;k++)p.box(-.41+k*.15,1.01-(k%2)*.07,.08,.055,.40+(k%2)*.20,.07,k%2?'#59603b':'#3a4930',.05,0,-.18);
+    p.put('blob',-.30,1.36,.03,.39,.24,.32,'#4f5838').put('blob',-.44,1.25,.07,.28,.18,.27,'#5f6540');
+    p.put('blob',.23,.76,-.06,.25,.22,.21,'#56603a');
+    for(let k=0;k<2;k++)p.put('blob',-.22+k*.18,.45+k*.12,.11,.15,.21,.13,'#685343');
+  };
+  const rush=(x,z,wet=false)=>{
+    const base=elevation(x,z),yaw=r()*6.28;
+    p.at(x,base,z,yaw);
+    if(wet) {
+      // Low tidal grass and seaweed peep out only at the shallow water's edge.
+      const a=Math.min(.35,Math.max(.12,-.30-base+.08));
+      for(let k=0;k<3;k++){
+        const dx=(r()-.5)*.38,dz=(r()-.5)*.35;
+        p.box(dx,a*.52,dz,.055,a,.075,k%2?'#3b5032':'#50633b',.18,0,(r()-.5)*.90);
+      }
+      return;
+    }
+    p.put('blob',0,.035,0,.62,.12,.45,r()>.5?'#424638':'#6a6745',0,r()*6.28);
+    const n=3+((r()*5)|0),a=r()>.7?'#767047':'#4f5734';
+    for(let k=0;k<n;k++){
+      const dx=(r()-.5)*.47,dz=(r()-.5)*.47,h=.37+r()*.81,rz=(r()-.5)*.65;
+      p.box(dx,h*.49,dz,.05,h,.06,k%3?a:'#3e492b',.15,0,rz);
+      if(k<2&&r()<.75){
+        p.box(dx+Math.sin(-rz)*h*.23,h*.25,dz,.07,h*.47,.045,'#77764a',.06,0,rz-.68);
+        p.put('drum',dx-Math.sin(rz)*h*.45,h*.97,dz,.095,.15,.09,'#614735',.15,0,rz);
+      }
+    }
+    if(r()<.32){
+      // Broad choking algae leaves and little fungal growth in the wet soil.
+      for(let k=0;k<3;k++)p.put('blob',(r()-.5)*.45,.075,(r()-.5)*.4,.15+r()*.15,.07,.22,k===0?'#637144':'#3e5131',0,r()*6.28);
+      p.put('drum',.17,.14,.13,.062,.19,.066,'#927e65').put('blob',.17,.23,.13,.17,.09,.17,'#6b5c45');
+    }
+  };
+  // Cluster centres step in uneven lengths; healthy gaps along the shore are deliberate.
+  for(let x=W/2+8+r()*3;x<W-7;x+=1.8+r()*2.7){
+    const habitat=marshProfile(x,map.seed),bank=marshBank(x,T);
+    if(bank<.18||r()>.29+.65*habitat)continue;
+    const count=2+((r()*(habitat>.6?4:3))|0),trunk=r()<.30+habitat*.46;
+    for(let j=0;j<count;j++){
+      const px=x+(j-(count-1)*.5)*(.6+r()*.45)+(r()-.5)*.36;
+      if(px< W/2+5||px>W-8)continue;
+      const z=T.shoreY(px)-(.35+r()*T.beachW(px)*.83);
+      if(!clear(px,z)||seen.some(a=>Math.hypot(a[0]-px,a[1]-z)<.75))continue;
+      seen.push([px,z]);
+      if(trunk&&j===0)roots(px,z,.95+r()*.39);
+      else rush(px,z);
+    }
+    if(habitat>.43&&r()<.80){
+      const px=x+(r()-.5)*1.25,z=T.shoreY(px)+.15+r()*.48;
+      if(clear(px,z,true))rush(px,z,true);
+    }
+  }
+}
