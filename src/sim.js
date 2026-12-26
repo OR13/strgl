@@ -31,7 +31,7 @@ export class Sim {
     this.sides = [0, 1].map(s => ({
       s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
       food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, recruited: 0, built: new Set(), razed: 0, spellAt: 0, think: 0.3 * s, picks: 0,
-      econ: { baked: 0, served: 0, picked: 0, fruit: 0, trades: 0, lost: 0 }, trade: null, tradeAt: 0, // trade: the one open barter order // the staffed buildings' ledger: what was made, delivered and lost on the way
+      econ: { baked: 0, served: 0, picked: 0, fruit: 0, trades: 0, made: 0, used: 0, lost: 0 }, trade: null, tradeAt: 0, // trade: the one open barter order // the staffed buildings' ledger: what was made, delivered and lost on the way
       mine: s ? { id: -2, x: W - MINE[0] - 2, y: H - MINE[1] - 2, w: 2, h: 2 } : { id: -1, x: MINE[0], y: MINE[1], w: 2, h: 2 },
       plan: this.makePlan(),
     }));
@@ -362,7 +362,8 @@ export class Sim {
     const u = UNITS[type]; if (!u || !u.building) return null;
     const troop = type !== 'worker', pct = troop ? this.recruitPct(s) : 100, drill = troop && this.active(s, 'h3') ? 85 : 100;
     const up = (v, d, per = 1) => v ? Math.ceil(v * pct * d * per / 10000 - 1e-9) / per : 0; // rounded up: whole gold, wood and food, tenths of a gem
-    return { gold: up(u.gold, drill), wood: up(u.wood, drill), grain: up(u.grain, 100), gems: up(u.gems, 100, 10) };
+    const wood = up(u.wood, drill) - (type === 'ranged' && this.bowReady(s) ? Math.min(up(u.wood, drill), JOBS.range.save) : 0); // a racked bow covers part of the wood
+    return { gold: up(u.gold, drill), wood, grain: up(u.grain, 100), gems: up(u.gems, 100, 10) };
   }
   // Head count as it stands this instant: population used and housed; ordinary soldiers in bodies (army) and per class
   // (roles), alive or in training; workers at work in town (town) and all of them, marching or in training (workers).
@@ -399,13 +400,14 @@ export class Sim {
     if (this.winner >= 0 || !u || !u.building || !b || b.s !== s || b.hp <= 0 || !b.done || b.train || b.type !== u.building) return false;
     if (HEROES[type] && !this.heroAvailable(s, type)) return false;
     if (this.forfeitedUnit(s, type)) return false; // given up with an exclusive choice
-    const c = this.unitCost(s, type), n = this.census(s), troop = type !== 'worker';
+    const c = this.unitCost(s, type), n = this.census(s), troop = type !== 'worker', bow = type === 'ranged' && this.bowReady(s);
     const short = troop ? Math.max(0, WORKFORCE.min - n.town) : 0; // a town short of hands keeps a bed and a wage back for one
     if (n.food + u.food + short > n.cap) return false;
     if (!troop && n.workers >= this.workerCap(s)) return false; // the workforce, plus one hand per open staffed post
     if (troop && !HEROES[type] && this.armyBlock(s, type, n)) return false;
     if (short && (S.gold - c.gold < UNITS.worker.gold || S.grain - c.grain < UNITS.worker.grain)) return false;
     if (!pay(S, c)) return false;
+    if (bow) { b.rack--; S.econ.used++; } // the bow that lowered the price leaves the rack with this archer
     S.food = n.food + u.food; S.cap = n.cap; b.train = type; b.timer = u.time * (troop && this.active(s, 'h3') ? 0.65 : 1);
     if (troop) S.recruited++;
     if (HEROES[type]) S.heroRecruitments[type] = (S.heroRecruitments[type] || 0) + 1;
@@ -851,7 +853,9 @@ export class Sim {
   attack(u, t) {
     u.calm = this.time; u.cd = this.cooldown(u); u.swing = 0.35; u.dir = Math.atan2(this.cx(t) - u.x, this.cy(t) - u.y);
     const d = this.dmg(u) * (u.type==='pike' && t.type==='heavy' ? 2 : 1), from = { s: u.s, x: u.x, y: u.y, h: 0.9, siege: UNITS[u.type].siege, src: u };
-    if (u.type === 'ranged'||u.type==='ranger') { this.shoot(from,t,d,'arrow',.28);if(u.type==='ranger')for(const a of this.units.filter(a=>a!==t&&a.s!==u.s&&a.hp>0&&this.dist(u,a)<6).slice(0,2))this.shoot(from,a,d*.65,'arrow',.28); }
+    const bolt = u.bolt && u.type === 'ranged' && !t.w && (t.s === GOOD || t.s === EVIL); // a heavy bolt is spent on an enemy soldier only
+    if (bolt) { u.bolt = 0; this.sides[u.s].econ.used++; }
+    if (u.type === 'ranged'||u.type==='ranger') { this.shoot(from,t,bolt?d*JOBS.range.bolt:d,bolt?'bolt':'arrow',.28);if(u.type==='ranger')for(const a of this.units.filter(a=>a!==t&&a.s!==u.s&&a.hp>0&&this.dist(u,a)<6).slice(0,2))this.shoot(from,a,d*.65,'arrow',.28); }
     else if (u.type === 'caster') this.shoot(from,t,d,'smite',.3);
     else if (u.type === 'wizard'||u.type==='archmage') this.shoot(from,t,d,'fireball',.55);
     else {
@@ -981,6 +985,7 @@ export class Sim {
     const c = u.cargo, b = u.job, S = this.sides[u.s], here = !!b && b.hp > 0 && this.buildings.includes(b);
     u.cargo = null;
     if (c) { if (c.kind === 'flour') S.grain += c.n; else if (c.kind === 'loaf' && here) b.stock++; else if (c.kind === 'basket' && here) b.grow = 1; // a basket set down: ripe again, for whoever comes next
+      else if (c.kind === 'bolt' && here) b.rack++;
       else if (c.kind === 'goods') { if (here && S.trade) { S.trade.stage = 'wait'; S.trade.load = 0; } else this.refundTrade(S); } // back on the stall; no stall left: the input comes back
       else S.econ.lost++; }
     u.job = null; this.resumeGather(u);
@@ -992,6 +997,7 @@ export class Sim {
     if (b.type === 'bakery') return this.bakeryJob(u, b, dt);
     if (b.type === 'orchard') return this.orchardJob(u, b, dt);
     if (b.type === 'market') return this.marketJob(u, b, dt);
+    if (b.type === 'range') return this.rangeJob(u, b, dt);
   }
   at(u, t, dt, reach = 0.35) { if (this.dist(u, t) > reach) { this.approach(u, t, dt); return false; } return true; } // walks there; true once arrived
   // A loaf goes to a wounded nonhero soldier of the town resting between waves, out of combat for a while; most wounded first.
@@ -1038,6 +1044,31 @@ export class Sim {
     u.dir = Math.atan2(this.cx(b) - u.x, this.cy(b) - u.y); b.grow = Math.min(1, b.grow + dt / J.grow); // the crop ripens only under the orchardist's hand
     if (u.cd <= 0) { u.cd = 1.1; u.swing = 0.35; this.emit('tend', { s: u.s, x: this.cx(b), y: this.cy(b) }); }
     if (b.grow >= 1 - 1e-9) { b.grow = 0; u.cargo = { kind: 'basket', n: J.basket }; }
+  }
+
+  // ---------- range workshop ----------
+  // Good: a bow on the rack of the town's finished range with its fletcher's yard, ready to lower the next archer's price.
+  bowReady(s) { const r = s === GOOD && this.has(s, 'h4') && this.finished(s, 'range'); return !!r && (r.rack || 0) > 0; }
+  // Evil: a crossbowman in the ranks with no heavy bolt yet, lowest id first.
+  boltFor(s) { return s !== EVIL ? null : this.units.find(a => a.s === s && a.type === 'ranged' && a.hp > 0 && a.state === 'guard' && !a.bolt) || null; }
+  rangeJob(u, b, dt) {
+    const S = this.sides[u.s], J = JOBS.range, c = u.cargo;
+    b.rack ||= 0; b.make ||= 0; b.bench = true;
+    if (c && c.kind === 'bolt') { // carried to the crossbowman it was meant for, or the next one waiting; back on the rack if none
+      const t = c.to && c.to.hp > 0 && c.to.state === 'guard' && !c.to.bolt ? c.to : this.boltFor(u.s);
+      if (!t) { if (this.at(u, b, dt)) { b.rack++; u.cargo = null; } return; }
+      c.to = t;
+      if (Math.hypot(t.x - u.x, t.y - u.y) > t.r + u.r + 0.3) return this.approach(u, t, dt);
+      t.bolt = 1; u.cargo = null; u.swing = 0.35; this.emit('arm', { s: u.s, x: t.x, y: t.y });
+      return;
+    }
+    if (b.rack > 0) { const t = this.boltFor(u.s); if (t) { if (this.at(u, b, dt)) { b.rack--; u.cargo = { kind: 'bolt', to: t }; } return; } }
+    if (b.rack >= J.stock) return this.at(u, b, dt, 0.6); // a full rack: any half-made piece waits on the bench
+    if (!this.at(u, b, dt)) return;
+    if (!b.stave) { if (S.wood < J.wood) return; S.wood -= J.wood; b.stave = true; b.make = 0; } // the wood leaves the store when it goes on the bench
+    u.dir = Math.atan2(this.cx(b) - u.x, this.cy(b) - u.y); b.make += dt;
+    if (u.cd <= 0) { u.cd = 0.8; u.swing = 0.35; this.emit('tap', { x: u.x, y: u.y }); }
+    if (b.make >= J.make) { b.stave = false; b.make = 0; b.rack++; S.econ.made++; this.emit('racked', { s: u.s, x: this.cx(b), y: this.cy(b) }); }
   }
 
   // ---------- market barter ----------

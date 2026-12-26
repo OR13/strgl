@@ -71,6 +71,11 @@ export const JOBS = {
   // stall for `load` seconds and carries them to the keep, where the output is credited once. `cooldown` seconds after
   // a delivery before the next order. Cancelling before the cart leaves refunds the input.
   market: { load: 2, cooldown: 30 },
+  // range, once its workshop (h4) is researched: the worker puts `wood` on the bench and spends `make` seconds on one
+  // piece, racking at most `stock`. Good's fletcher makes bows: a racked bow covers `save` wood of the next archer's
+  // price. Evil's wright makes heavy bolts and carries each to a crossbowman in the ranks: that soldier's next shot at an
+  // enemy soldier deals `bolt` times its damage. Heroes and towers never use them.
+  range: { tech: 'h4', wood: 2, make: 10, stock: 2, save: 5, bolt: 1.6 },
 };
 // Every barter loses value, so no chain of trades can ever make resources out of nothing.
 export const TRADES = {
@@ -136,7 +141,8 @@ export const TECH = {
 };
 // Economy research, placed in the AI's plan after the early military upgrades (the plan follows TECH order).
 const insertAfter = (after, id, t) => { const e = Object.entries(TECH), i = e.findIndex(([k]) => k === after); e.splice(i + 1, 0, [id, t]); for (const k in TECH) delete TECH[k]; Object.assign(TECH, Object.fromEntries(e)); };
-insertAfter('h3', 't5', tech(37,44,{gold:50,wood:30,gems:1},['t1'],'Orchard','Plant an orchard. An orchardist tends the trees, picks a basket of fruit and carries it to the mill: 9 food a crop.','orchard','mill'));
+insertAfter('h3', 'h4', tech(86,44,{gold:55,wood:35,gems:1},['h1'],"Fletcher's yard","A fletcher works at the archery range: 2 wood and 10 seconds make a bow, two on the rack. Each racked bow saves 5 wood on the next archer.",'range','range'));
+insertAfter('h4', 't5', tech(37,44,{gold:50,wood:30,gems:1},['t1'],'Orchard','Plant an orchard. An orchardist tends the trees, picks a basket of fruit and carries it to the mill: 9 food a crop.','orchard','mill'));
 insertAfter('m2', 't6', tech(63,40,{gold:60,wood:30,gems:2},['t1'],'Market','Build a market. A trader barters one order at a time, gold for wood, wood for gold, gold for food or a gem, and carts it to the keep.','market'));
 insertAfter('t2', 't4', tech(61,56,{gold:55,wood:35,gems:1},['t1'],'Bakery','Build a bakery. A baker carries 3 food from the mill, bakes a loaf and takes it to a wounded soldier resting in town.','bakery','mill'));
 // Exclusive choices, one per group and per town, for the whole battle. `unit` is what each option lets the town train.
@@ -144,6 +150,7 @@ TECH.m1.name[1] = 'Necromancers'; TECH.m1.text[1] = 'Build a dark chapel. Necrom
 TECH.m4.name[1] = 'War drums'; TECH.m4.text[1] = 'Build a war drum lodge to train drummers. A drummer\'s beat quickens nearby marching soldiers. Warlocks need the lodge finished.';
 TECH.t5.name[1] = 'Fungus cellar'; TECH.t5.text[1] = 'Dig a fungus cellar. A thrall tends the beds, cuts a basket of mushrooms and carries it to the mill: 9 food a crop.';
 TECH.t6.name[1] = 'Black market'; TECH.t6.text[1] = 'Build a black market. A thrall barters one order at a time, gold for wood, wood for gold, gold for food or a gem, and carts it to the fortress.';
+TECH.h4.name[1] = 'Crossbow wright'; TECH.h4.text[1] = 'A wright works at the range: 2 wood and 10 seconds make a heavy bolt, two on the rack, carried to a crossbowman. Its next shot at an enemy soldier deals 60% more damage.';
 TECH.t4.name[1] = 'Black oven'; TECH.t4.text[1] = 'Build a black oven. A thrall carries 3 food from the mill, bakes black bread and takes it to a wounded soldier resting in town.';
 TECH.m2.name[1] = 'Warlocks'; TECH.m2.text[1] = 'Build a warlock tower. Warlocks hurl area-damage hexes. Needs a finished war drum lodge.';
 export const GROUPS = { field: { name: 'Field arm', options: { h2: 'pike', a3: 'heavy' } } };
@@ -151,4 +158,4 @@ export const reqOk = (has, r) => Array.isArray(r) ? r.some(has) : has(r); // has
 // The option of the same group a town already owns, which forfeits `id`; null when `id` is free to take.
 export const rival = (owned, id) => { const g = TECH[id] && TECH[id].group; return g ? Object.keys(GROUPS[g].options).find(o => o !== id && owned.has(o)) || null : null; };
 export const TECH_IDS = Object.keys(TECH);
-export const HOTKEYS = { a1:'Q',h1:'W',t1:'E',m1:'R',a2:'A',h2:'S',t2:'D',m2:'F',a3:'Z',h3:'X',t3:'C',m3:'V',c1:'1',c2:'2',l1:'T',m4:'G',t4:'H',t5:'Y',t6:'J' };
+export const HOTKEYS = { a1:'Q',h1:'W',t1:'E',m1:'R',a2:'A',h2:'S',t2:'D',m2:'F',a3:'Z',h3:'X',t3:'C',m3:'V',c1:'1',c2:'2',l1:'T',m4:'G',t4:'H',t5:'Y',t6:'J',h4:'U' };

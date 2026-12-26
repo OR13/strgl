@@ -1423,6 +1423,36 @@ const tests = {
     // The AI barters surplus for what it lacks.
     const g=new Sim({seed:3}),S=g.sides[1];g.place(1,'market',0,true);S.wood=10;S.gold=500;g.aiTrade(S);assert.equal(S.trade&&S.trade.id,'wood');assert.equal(S.gold,460);
   },
+  'range workshop: Good racks bows that cut an archer\'s wood, Evil racks heavy bolts a crossbowman spends on one enemy soldier'() {
+    assert.equal(TECH.h4.at,'range');assert.equal(TECH.h4.building,'range');assert.deepEqual(TECH.h4.req,['h1']);assert.deepEqual(TECH.h4.name,["Fletcher's yard",'Crossbow wright']);
+    const J=JOBS.range,dt=.05;
+    for(const s of [0,1]){
+      const g=new Sim({seed:2,human:s}),S=g.sides[s];g.waveAt=1e9;for(const k of RESOURCES)S[k]=1e4;
+      const b=g.place(s,'range',0,true);for(let i=0;i<4;i++)g.spawn(s,'worker',S.keep);
+      g.runTown(S);assert.ok(!g.units.some(u=>u.job===b),'no workshop without the research');assert.equal(g.jobOpen(b),false);
+      assert.ok(g.buyTech(s,'h1'));assert.ok(g.buyTech(s,'h4'));b.train=null;
+      g.runTown(S);const u=g.units.find(u=>u.job===b&&u.state==='job');assert.ok(u,'a workshop worker');
+      let wood=S.wood=100;const step=(n,stop=()=>false)=>{for(let i=0;i<n&&!stop();i++){g.time+=dt;g.stepUnit(u,dt);}};
+      step(400);assert.ok(b.rack>=1);step(1200);assert.equal(b.rack,J.stock,'two on the rack, no more');assert.equal(S.wood,wood-J.wood*J.stock,'2 wood a piece');assert.equal(S.econ.made,J.stock);
+      step(400);assert.equal(S.wood,wood-J.wood*J.stock,'a full rack draws no wood');
+      if(s===0){
+        b.train=null;const base=UNITS.ranged.wood;assert.equal(g.unitCost(0,'ranged').wood,base-J.save,'a racked bow covers 5 wood');assert.ok(g.bowReady(0));
+        const r0=RESOURCES.map(k=>S[k]),c=g.unitCost(0,'ranged');assert.ok(g.recruit(0,b,'ranged'));RESOURCES.forEach((k,i)=>assert.equal(r0[i]-S[k],c[k]));assert.equal(b.rack,J.stock-1);assert.equal(S.econ.used,1);
+        b.train=null;assert.ok(g.recruit(0,b,'ranged'));b.train=null;assert.equal(b.rack,0);assert.equal(g.unitCost(0,'ranged').wood,base,'an empty rack: full price');const w=S.wood;assert.ok(g.recruit(0,b,'ranged'));assert.equal(w-S.wood,base,'and training still allowed');
+        assert.equal(g.boltFor(0),null,'Good makes no bolts');
+      } else {
+        assert.equal(g.unitCost(1,'ranged').wood,UNITS.ranged.wood,'Evil gets no bow discount');
+        const xb=g.spawn(1,'ranged',b);xb.state='guard';step(800,()=>xb.bolt);assert.equal(xb.bolt,1,'the wright carried a bolt over');assert.equal(b.rack,J.stock-1);
+        const foe=g.place(0,'barracks',0,true),m=g.spawn(0,'melee',foe),hp=m.hp,d=g.dmg(xb);
+        g.attack(xb,foe);assert.equal(xb.bolt,1,'not spent on a building');const cr={...m,s:2,id:-5,hp:60,max:60};g.attack(xb,cr);assert.equal(xb.bolt,1,'not spent on a creep');
+        g.attack(xb,m);assert.equal(xb.bolt,0);g.shots.find(p=>p.t===m).age=9;g.stepShots(0);assert.ok(Math.abs(hp-m.hp-d*J.bolt)<1e-9,'one heavy shot');
+        const hp2=m.hp;g.attack(xb,m);g.shots.find(p=>p.t===m).age=9;g.stepShots(0);assert.ok(Math.abs(hp2-m.hp-d)<1e-9,'then ordinary shots');assert.equal(S.econ.used,1);
+        // A bolt in hand when the wright is called away goes back on the rack.
+        const y=g.spawn(1,'ranged',b);y.state='guard';step(400,()=>u.cargo);assert.ok(u.cargo);const n=b.rack;g.release(u);assert.equal(b.rack,n+1);assert.ok(!y.bolt);
+      }
+      b.hp=0;g.reap();g.stepUnit(u,dt);assert.notEqual(u.state,'job');
+    }
+  },
   'matches end'() { for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), 1800).winner >= 0); },
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {
     const record = (g) => { const calls = []; const pen = { at(x, y, z) { calls.push(['at', x, y, z]); }, box(...a) { calls.push(['box', ...a]); }, put(...a) { calls.push(['put', ...a]); } }; shore(pen, g.map); return calls; };

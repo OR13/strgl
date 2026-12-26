@@ -98,6 +98,7 @@ export function drawUnit(p, u, x, y, z, dir, t) {
         p.flat(); const k = u.cargo.kind;
         if (k === 'flour') p.put('blob', 0, .66, -.27, .36, .4, .26, '#eee4cc').box(0, .87, -.27, .14, .06, .1, '#b89b71');
         else if (k === 'loaf') p.put('blob', 0, .62, .3, .3, .16, .2, s ? '#4a2f22' : '#c98a42');
+        else if (k === 'bolt') p.box(.2, .55, .3, .07, .07, .5, '#3a2c28').glow(.2, .55, .56, .07, .07, .07, '#ff5a2a');
         else if (k === 'goods') p.box(0, .66, -.28, .44, .36, .3, '#8a5a30').box(0, .66, -.12, .46, .08, .04, '#5d5866').box(0, .86, -.28, .3, .06, .2, { wood: '#a06d3c', gold: '#ffd94f', food: '#e0b070', gems: '#8fd0ff' }[u.cargo.id]); // a corded crate on the back
         else if (k === 'basket') { p.box(0, .5, .32, .4, .2, .28, '#b0793e').box(0, .62, .32, .44, .04, .32, '#8a5a30'); for (const f of [-.1, .1]) p.put('blob', f, .66, .32, .14, .12, .14, s ? '#7c3f8a' : '#d23a2a'); }
       }
@@ -185,6 +186,7 @@ export function drawUnit(p, u, x, y, z, dir, t) {
           p.box(.01,-.28,.45,.36,.075,.08,WOOD,0,-.22,0).box(.53,-.28,.45,.36,.075,.08,WOOD,0,.22,0).box(.27,-.28,.28,.86,.018,.018,'#d8cfae');
           p.box(.27,-.19,.34,.026,.026,.48,'#d8b06a').put('pyr',.27,-.19,.6,.06,.12,.06,STEEL,Math.PI/2);
         }
+        if(u.bolt)p.box(.27,-.17,.34,.06,.06,.5,'#3a2c28').glow(.27,-.17,.62,.08,.08,.1,'#ff5a2a'); // a heavy bolt from the wright, loaded
         arm(1,-.55+sw*.8,cloth);
       }
       if(hero)p.flat().box(0,.65,.16,.22,.07,.05,s?'#b9b0a0':'#d8b86a');
@@ -368,6 +370,12 @@ export function drawBuilding(p, b, t, night) {
         for(const tx of [-.45,.45]){
           p.put('drum',tx,.62,.8,.44,.1,.44,GOOD?'#d8c9a3':'#cbb894',Math.PI/2);
           p.box(tx,.62,.86,.16,.16,.05,GOOD?'#2f5fa8':'#a33326');
+        }
+        if(b.bench){ // the workshop: a bench under the canopy and a rack of finished bows (Evil: heavy bolts)
+          p.box(-.45,.35,-.55,.7,.08,.3,WOOD).box(-.72,.18,-.55,.06,.3,.26,WOOD).box(-.18,.18,-.55,.06,.3,.26,WOOD);
+          if(b.stave)p.box(-.45,.42,-.55,.6,.04,.05,GOOD?'#b0793e':'#5d5866');
+          p.box(.45,.55,-.7,.6,.06,.06,WOOD);
+          for(let i=0;i<(b.rack||0);i++)GOOD?p.box(.3+i*.28,.45,-.66,.05,.6,.05,'#b0793e').box(.33+i*.28,.45,-.62,.012,.56,.012,'#d8cfae'):p.box(.3+i*.28,.42,-.66,.07,.07,.5,'#3a2c28',Math.PI/2).glow(.3+i*.28,.68,-.66,.06,.06,.06,'#ff5a2a');
         }
       }
       if(kind==='mill'){

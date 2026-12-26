@@ -254,6 +254,8 @@ export class View {
       case 'basket': this.burst(6, e.x, 0.7, e.y, 1.2, { c: e.s ? '#7c3f8a' : '#d23a2a', life: 0.45, size: 0.08 }); break; // the basket is emptied into the store
       case 'trade': this.burst(10, e.x, 0.9, e.y, 1.6, { c: e.id === 'gems' ? '#8fd0ff' : e.id === 'wood' ? '#cba56b' : '#fcc84a', k: 'glow', life: 0.55, size: 0.08 }); break; // the cart is unloaded at the keep
       case 'order': this.burst(4, e.x, 1.2, e.y, 0.8, { c: '#fcc84a', life: 0.4, size: 0.07 }); break;
+      case 'arm': this.burst(4, e.x, 0.9, e.y, 0.6, { c: '#ff5a2a', k: 'glow', life: 0.4, size: 0.07 }); break; // a heavy bolt handed over
+      case 'racked': this.burst(5, e.x - 0.4, 0.6, e.y - 0.6, 0.9, { c: e.s ? '#8a8a96' : '#cba56b', life: 0.4, size: 0.07 }); break;
       case 'chop': this.burst(2, e.x, 0.8, e.y, 1.5, { c: e.gold ? '#fcc84a' : '#cba56b', life: 0.4, size: 0.08 }); break;
       case 'timber': this.burst(12, e.x, 1, e.y, 1.8, { c: '#6fa548', life: 0.8 }); this.plant(); break;
       default: wildEvent(this, e);
@@ -356,6 +358,7 @@ export class View {
       const ry = Math.atan2(s.tx - s.x0, s.ty - s.y0), len = Math.hypot(s.tx - s.x0, s.ty - s.y0) || 1, rx = -Math.atan2(0.7 - s.h0 + Math.cos(k * Math.PI) * Math.PI * arc, len);
       p.at(x, y, z, ry, 1, rx);
       if (s.kind === 'arrow') p.put('flat', 0, 0, 0, 0.06, 0.06, 0.55, '#e6cb95').put('flat', 0, 0, 0.28, 0.1, 0.1, 0.12, '#f6f4ea');
+      else if (s.kind === 'bolt') p.put('flat', 0, 0, 0, 0.1, 0.1, 0.5, '#3a2c28').glow(0, 0, 0.26, 0.12, 0.12, 0.14, '#ff5a2a').glow(0, 0, -0.35, 0.06, 0.06, 0.5, '#a0321e'); // a wright's heavy bolt, with its short dark-red trail
       else if (s.kind === 'spear') p.put('flat', 0, 0, 0, 0.08, 0.08, 0.85, '#ab7e4c').put('flat', 0, 0, 0.45, 0.12, 0.12, 0.18, '#d2d3d8');
       else if (s.kind === 'smite') p.glow(0, 0, 0, 0.16, 0.16, 0.3, '#fff0a0');
       else {
