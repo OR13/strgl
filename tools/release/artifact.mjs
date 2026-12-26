@@ -42,12 +42,13 @@ export function requiredAssets(version) {
   const modern = major > 0 || minor > 2 || (minor === 2 && patch >= 12);
   const guide = major > 0 || minor > 2 || (minor === 2 && patch >= 13); // 0.2.13: the Main Menu's documentation scrolls
   const expanded = major > 0 || minor > 2 || (minor === 2 && patch >= 14);
+  const ground = major > 0 || minor > 2 || (minor === 2 && patch >= 15); // 0.2.15: extracted terrain mesh
   const next = [
     'src/coastal-view.js', 'src/coastal-wildlife.js', 'src/habitat.js', 'src/menu.js', 'src/mountain-goats.js',
     'src/music-archive/ashen-drum.js', 'src/music-archive/breakbeat.js', 'src/music-archive/dubstep.js',
     'src/music-archive/hollow-crown.js', 'src/music-groove.js', 'src/music-library.js', 'src/music-techno.js', 'src/naval.js'
   ];
-  return modern ? [...assets, 'src/radial.js', 'src/social.js', 'src/pets.js', 'src/civilians.js', 'src/weather.js', ...(guide ? ['src/guide.js'] : []), ...(expanded ? next : [])] : [...assets];
+  return modern ? [...assets, 'src/radial.js', 'src/social.js', 'src/pets.js', 'src/civilians.js', 'src/weather.js', ...(guide ? ['src/guide.js'] : []), ...(expanded ? next : []), ...(ground ? ['src/ground.js'] : [])] : [...assets];
 }
 
 export function manifest(candidate) {

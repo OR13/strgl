@@ -25,9 +25,11 @@ test('release versions preserve the exact runtime allowlist', () => {
     'src/music-archive/ashen-drum.js', 'src/music-archive/breakbeat.js', 'src/music-archive/dubstep.js', 'src/music-archive/hollow-crown.js',
     'src/music-groove.js', 'src/music-library.js', 'src/music-techno.js', 'src/naval.js'];
   assert.deepEqual(requiredAssets('0.2.14'), expanded);
-  assert.deepEqual(requiredAssets('0.3.0'), expanded);
-  assert.deepEqual(requiredAssets('1.0.0'), expanded);
-  assert.equal(new Set(expanded).size, expanded.length);
+  const terrain = [...expanded, 'src/ground.js']; // 0.2.15 adds only the extracted terrain mesh
+  assert.deepEqual(requiredAssets('0.2.15'), terrain);
+  assert.deepEqual(requiredAssets('0.3.0'), terrain);
+  assert.deepEqual(requiredAssets('1.0.0'), terrain);
+  assert.equal(new Set(terrain).size, terrain.length);
   assert.deepEqual(requiredAssets('0.2.9'), legacy);
   for (const version of ['latest', '0.2.13-beta', '0.02.13', '0.2.9999999999999999999']) {
     assert.throws(() => requiredAssets(version));

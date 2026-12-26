@@ -8,14 +8,14 @@
 <meta name="theme-color" content="#17141f">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="preload" href="fonts/jersey-10.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css?v=0.2.14">
+<link rel="stylesheet" href="style.css?v=0.2.15">
 <!-- Cache busting: every module in the graph is remapped to a versioned URL. Bump v= everywhere on each release (npm test checks it). -->
 <script type="importmap">{"imports":{
-"./src/sim.js":"./src/sim.js?v=0.2.14","./src/view.js":"./src/view.js?v=0.2.14","./src/data.js":"./src/data.js?v=0.2.14","./src/map.js":"./src/map.js?v=0.2.14",
-"./src/wildlife.js":"./src/wildlife.js?v=0.2.14","./src/wildview.js":"./src/wildview.js?v=0.2.14",
-"./src/coastal-view.js":"./src/coastal-view.js?v=0.2.14","./src/coastal-wildlife.js":"./src/coastal-wildlife.js?v=0.2.14","./src/habitat.js":"./src/habitat.js?v=0.2.14","./src/mountain-goats.js":"./src/mountain-goats.js?v=0.2.14","./src/naval.js":"./src/naval.js?v=0.2.14",
-"./src/radial.js":"./src/radial.js?v=0.2.14","./src/social.js":"./src/social.js?v=0.2.14","./src/pets.js":"./src/pets.js?v=0.2.14","./src/civilians.js":"./src/civilians.js?v=0.2.14","./src/icons.js":"./src/icons.js?v=0.2.14","./src/hud.js":"./src/hud.js?v=0.2.14","./src/guide.js":"./src/guide.js?v=0.2.14","./src/audio.js":"./src/audio.js?v=0.2.14","./src/music.js":"./src/music.js?v=0.2.14","./src/music-library.js":"./src/music-library.js?v=0.2.14","./src/music-groove.js":"./src/music-groove.js?v=0.2.14","./src/music-techno.js":"./src/music-techno.js?v=0.2.14","./src/music-archive/ashen-drum.js":"./src/music-archive/ashen-drum.js?v=0.2.14","./src/music-archive/breakbeat.js":"./src/music-archive/breakbeat.js?v=0.2.14","./src/music-archive/dubstep.js":"./src/music-archive/dubstep.js?v=0.2.14","./src/music-archive/hollow-crown.js":"./src/music-archive/hollow-crown.js?v=0.2.14","./src/menu.js":"./src/menu.js?v=0.2.14","./src/post.js":"./src/post.js?v=0.2.14","./src/models.js":"./src/models.js?v=0.2.14","./src/dress.js":"./src/dress.js?v=0.2.14","./src/shore.js":"./src/shore.js?v=0.2.14","./src/weather.js":"./src/weather.js?v=0.2.14",
-"./vendor/three.module.js":"./vendor/three.module.js?v=0.2.14","./vendor/three.core.js":"./vendor/three.core.js?v=0.2.14"}}</script>
+"./src/sim.js":"./src/sim.js?v=0.2.15","./src/view.js":"./src/view.js?v=0.2.15","./src/data.js":"./src/data.js?v=0.2.15","./src/map.js":"./src/map.js?v=0.2.15","./src/ground.js":"./src/ground.js?v=0.2.15",
+"./src/wildlife.js":"./src/wildlife.js?v=0.2.15","./src/wildview.js":"./src/wildview.js?v=0.2.15",
+"./src/coastal-view.js":"./src/coastal-view.js?v=0.2.15","./src/coastal-wildlife.js":"./src/coastal-wildlife.js?v=0.2.15","./src/habitat.js":"./src/habitat.js?v=0.2.15","./src/mountain-goats.js":"./src/mountain-goats.js?v=0.2.15","./src/naval.js":"./src/naval.js?v=0.2.15",
+"./src/radial.js":"./src/radial.js?v=0.2.15","./src/social.js":"./src/social.js?v=0.2.15","./src/pets.js":"./src/pets.js?v=0.2.15","./src/civilians.js":"./src/civilians.js?v=0.2.15","./src/icons.js":"./src/icons.js?v=0.2.15","./src/hud.js":"./src/hud.js?v=0.2.15","./src/guide.js":"./src/guide.js?v=0.2.15","./src/audio.js":"./src/audio.js?v=0.2.15","./src/music.js":"./src/music.js?v=0.2.15","./src/music-library.js":"./src/music-library.js?v=0.2.15","./src/music-groove.js":"./src/music-groove.js?v=0.2.15","./src/music-techno.js":"./src/music-techno.js?v=0.2.15","./src/music-archive/ashen-drum.js":"./src/music-archive/ashen-drum.js?v=0.2.15","./src/music-archive/breakbeat.js":"./src/music-archive/breakbeat.js?v=0.2.15","./src/music-archive/dubstep.js":"./src/music-archive/dubstep.js?v=0.2.15","./src/music-archive/hollow-crown.js":"./src/music-archive/hollow-crown.js?v=0.2.15","./src/menu.js":"./src/menu.js?v=0.2.15","./src/post.js":"./src/post.js?v=0.2.15","./src/models.js":"./src/models.js?v=0.2.15","./src/dress.js":"./src/dress.js?v=0.2.15","./src/shore.js":"./src/shore.js?v=0.2.15","./src/weather.js":"./src/weather.js?v=0.2.15",
+"./vendor/three.module.js":"./vendor/three.module.js?v=0.2.15","./vendor/three.core.js":"./vendor/three.core.js?v=0.2.15"}}</script>
 </head>
 <body>
 <main id="game">
@@ -94,7 +94,7 @@
   </div>
 </div>
 <noscript><style>#loading, #title { display: none; }</style>strgl needs JavaScript and WebGL.</noscript>
-<script type="module" id="game-module" src="src/main.js?v=0.2.14"></script>
+<script type="module" id="game-module" src="src/main.js?v=0.2.15"></script>
 <script>
   // A network/module failure can happen before main.js has installed its own error handling.
   document.getElementById('load-retry').onclick = () => location.reload();
