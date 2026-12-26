@@ -41,13 +41,23 @@ async function suite(name, opts) {
       assert.ok(await advance(20, `g.units.some(u=>u.s===0&&u.meat>0&&u.moving>0)`), 'no meat was carried');
       const c = await page.evaluate(() => { const u = __strgl.sim.units.find(u => u.s === 0 && u.meat > 0); return [u.x, u.y]; }); await look(c[0], c[1], Z); await shot('hunter-carrying');
       const food = await page.evaluate(() => [__strgl.sim.sides[0].grain, __strgl.sim.wild.ledger[0].cooked]);
-      assert.ok(await advance(60, `w.spits.some(p=>p.s===0&&p.lit&&p.heat>.9&&p.raw>3)`), 'nothing was put on a spit');
-      const sp = await page.evaluate(() => { const p = __strgl.sim.wild.spits.find(p => p.s === 0 && p.lit); return [p.x, p.y, p.turn]; });
-      await look(sp[0], sp[1] - 0.5, Z - 3); await onScreen(sp[0], 0.5, sp[1], 'the spit'); await frames(40); await shot('spit-cooking');
+      // The arena's separate feast hearth may already be alight, waiting for
+      // hunters. Track the actual town spit that satisfies the cooking predicate.
+      assert.ok(await advance(60, `w.spits.some(p=>p.s===0&&!p.island&&p.lit&&p.heat>.9&&p.raw>3)`), 'nothing was put on the town spit');
+      const sp = await page.evaluate(() => {
+        const w=__strgl.sim.wild,p=w.spits.find(p=>p.s===0&&!p.island&&p.lit&&p.heat>.9&&p.raw>3);
+        return {id:p.id,x:p.x,y:p.y,turn:p.turn,raw:p.raw,cooked:p.cooked,wood:w.ledger[0].wood};
+      });
+      await look(sp.x, sp.y - 0.5, Z - 3); await onScreen(sp.x, 0.5, sp.y, 'the town spit'); await frames(40); await shot('spit-cooking');
       await advance(1.5); await frames(20); await shot('spit-turning');
-      const after = await page.evaluate(() => { const g = __strgl.sim, p = g.wild.spits.find(p => p.s === 0); return [g.wild.ledger[0].cooked, p.turn, g.wild.ledger[0]]; });
-      assert.ok(after[0] > food[1] && after[1] > sp[2], 'the spit is not cooking: ' + JSON.stringify(after));
-      await look(sp[0] + 3, sp[1] + 2, 16); await shot('town-with-spit');
+      const after = await page.evaluate(async id => {
+        const g=__strgl.sim,p=g.wild.spits.find(p=>p.id===id&&p.s===0&&!p.island),{SPIT}=await import('./src/wildlife.js');
+        return p&&{id:p.id,lit:p.lit,heat:p.heat,raw:p.raw,turn:p.turn,cooked:p.cooked,ledger:g.wild.ledger[0],rate:SPIT.rate,fuel:SPIT.fuel};
+      }, sp.id);
+      assert.ok(after&&after.id===sp.id&&after.lit&&after.heat>.9&&after.ledger.cooked>food[1]&&after.turn>sp.turn,'the town spit is not cooking: '+JSON.stringify(after));
+      assert.ok(Math.abs(after.cooked-sp.cooked-after.rate*1.5)<1e-8&&Math.abs(sp.raw-after.raw-(after.cooked-sp.cooked))<1e-8,'the very same spit cooked the delivered meat');
+      assert.ok(after.ledger.wood>=8&&Math.abs(after.ledger.wood-sp.wood-after.fuel*1.5)<1e-8,'paid fuel kept the town fire turning');
+      await look(sp.x + 3, sp.y + 2, 16); await shot('town-with-spit');
     });
     await step('deer graze at the forest edge and run for the trees', async () => {
       assert.ok(await advance(120, `w.prey.some(a=>a.kind==='deer'&&a.bank===0&&!a.hidden&&a.state==='graze'&&a.wait>2)`), 'no deer ever grazed in the open');
