@@ -10,35 +10,19 @@ import { shore } from './shore.js';
 import * as WX from './weather.js';
 import { WEAR } from './sim.js';
 
-// Build the planned street tree once. Completing a frontage only walks its
-// branch back to the nearest already laid stone.
+// The stone street mask is the simulation's: the civic squares from the start, then only tiles a worker has
+// finished laying (sim.street, sim.streetLog). sync() copies just the tiles laid since the last look into the small
+// mask texture's bytes and reports whether anything changed; the ground mesh is never rebuilt for a street.
 function townPavement(sim) {
-  const mask = new Uint8Array(W * H), parent = new Int16Array(W * H).fill(-1);
-  const planned = new Set(sim.layout.streets), queue = [];
-  for (const court of sim.layout.court) for (const cell of courtCells(court)) {
-    mask[cell] = 255;
-    queue.push(cell);
+  const mask = new Uint8Array(W * H);
+  for (let i = 0; i < mask.length; i++) mask[i] = sim.street[i] ? 255 : 0;
+  let seen = sim.streetLog.length, rev = sim.streetRev;
+  function sync() {
+    if (sim.streetRev === rev) return false;
+    const log = sim.streetLog;
+    for (; seen < log.length; seen++) mask[log[seen]] = 255;
+    rev = sim.streetRev; return true;
   }
-  for (let head = 0; head < queue.length; head++) {
-    const cell = queue[head];
-    for (const next of [cell - W, cell + W, cell - 1, cell + 1]) {
-      if (!planned.delete(next)) continue;
-      parent[next] = cell;
-      queue.push(next);
-    }
-  }
-  function extend(b) {
-    if (!b.done || ['keep', 'farm', 'lodge'].includes(b.type)) return false;
-    const door = sim.door(b);
-    let cell = idx(Math.floor(door.x), Math.floor(door.y));
-    if (parent[cell] < 0 || mask[cell]) return false;
-    while (!mask[cell]) {
-      mask[cell] = 255;
-      cell = parent[cell];
-    }
-    return true;
-  }
-  for (const b of sim.buildings) extend(b);
   // Keep long-lived traffic on the gold run earthen. The mask changes only
   // the material; the simulation still determines the shape of every footpath.
   const goldRun = new Uint8Array(W * H);
@@ -51,8 +35,12 @@ function townPavement(sim) {
       if (Math.hypot(rx - t * dx, ry - t * dy) <= 4) goldRun[idx(x,y)] = 1;
     }
   }
-  return { mask, extend, goldRun };
+  return { mask, sync, goldRun };
 }
+// Wear to texels. Walking only ever wears earth, however long a road is used (the sim's paved cells included): every
+// texel stops short of the shader's cobble level, so only worker-laid street stone is ever drawn as stone.
+export const WEAR_TOP = 246;
+export function wearTexels(w, px) { for (let i = 0; i < px.length; i++) px[i] = Math.min(WEAR_TOP, w[i] * 255); return px; }
 
 const PITCH = 0.92, PAD = 9, DAY = 210, KEEP_TOP = 4.4; // keep roofline in world units, for picking
 const FIT = 4, NEAR = 9; // widest view: the whole battlefield with FIT/2 of forest border either way; closest: NEAR tiles tall
@@ -563,8 +551,8 @@ export class View {
       case 'death': hot(1); this.burst(9, e.x, 0.6, e.y, 2.2, { c: e.s ? '#7a9a3a' : '#bd3427', life: 0.7 }); this.burst(4, e.x, 0.6, e.y, 1.6, { c: e.s ? '#8f2320' : '#2a5bb4', life: 0.9, size: 0.18 }); break;
       case 'razed': hot(8); this.shake = 0.35; this.burst(40, e.x, 0.8, e.y, 4.5, { c: '#7c7a8a', life: 1.2, size: 0.3 }); this.burst(20, e.x, 0.8, e.y, 3, { c: '#ff8a2a', k: 'glow', life: 0.8, size: 0.24 }); this.burst(16, e.x, 0.6, e.y, 1.5, { c: '#3a3646', g: -1.2, life: 2.2, size: 0.45 }); this.light(e.x, 2, e.y, '#ff8a40', 90, 0.8); break;
       case 'repair': this.burst(5,e.x,.6,e.y,1.5,{c:'#ffd184',life:.35,size:.075}); this.burst(3,e.x,.4,e.y,.9,{c:'#b89b71',life:.45,size:.09}); break;
+      case 'paved': this.burst(6, e.x, 0.15, e.y, 1.2, { c: '#b8ae9c', life: 0.5, size: 0.08 }); break; // a street tile set
       case 'built':
-        for (const b of this.sim.buildings) if (b.s === e.s && b.type === e.building && this.pavement.extend(b)) this.streetTex.needsUpdate = true;
         this.burst(16, e.x, 0.3, e.y, 2.5, { c: '#e6cb95', life: 0.7, size: 0.16 }); break;
       case 'meal': this.burst(e.first ? 9 : 3, e.x, 1.25, e.y, 1.1, { c: e.first ? '#fcc84a' : '#f6e7b0', life: 0.5, size: 0.07 }); break;
       case 'level': hot(1); this.burst(18, e.x, 0.4, e.y, 2, { c: '#ffe67a', k: 'glow', g: -3, life: 1 }); this.light(e.x, 1.6, e.y, '#ffe67a', 30, 0.8); break;
@@ -649,12 +637,9 @@ export class View {
       Q.uClock.value = w.splashClock; Q.uRain.value = fx.rain; Q.uSwell.value = fx.swell; Q.uTexel.value = tx; Q.uAlpha.value = lerp(0.5, 0.4, night) * fx.rain;
     }
 
-    if (sim.wearRev !== this.wearRev) { // cobbles are full scale; worn earth stops just short of it
-      this.wearRev = sim.wearRev; const w = sim.wear, P = sim.paved, px = this.wearPx, R = WEAR.res, WR = W * R;
-      for (let i = 0; i < px.length; i++) {
-        const cell = (((i / WR) | 0) / R | 0) * W + ((i % WR) / R | 0);
-        px[i] = P[cell] && !this.pavement.goldRun[cell] ? 255 : Math.min(246, w[i] * 255);
-      }
+    if (this.pavement.sync()) this.streetTex.needsUpdate = true; // stone only where a worker finished laying it
+    if (sim.wearRev !== this.wearRev) { // walking only ever wears earth: worn texels stop short of the cobble level
+      this.wearRev = sim.wearRev; wearTexels(sim.wear, this.wearPx);
       this.wearTex.needsUpdate = true;
     }
     const lamps = this.flashes.map(f => ({ ...f, power: f.power * (1 - f.age / f.life) }));

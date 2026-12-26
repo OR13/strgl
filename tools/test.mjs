@@ -1,6 +1,6 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
-import { Sim, WEAR, SOLDIERS } from '../src/sim.js';
+import { Sim, WEAR, PAVE, SOLDIERS } from '../src/sim.js';
 const Sim0 = Sim;
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
 import { W, H, MID, idx, inside, COURT, courtCells, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane, ISLE, isleHalf } from '../src/map.js';
@@ -19,6 +19,26 @@ function quiet(seed, human = -1) {
   g.waveAt = 1e9;
   g.social.quiet = true;
   for (const side of g.sides) side.think = 1e9;
+  return g;
+}
+// A quiet battle in which each side's workers have just finished a real building site whose door lies off the
+// laid stone, so its street branch is queued; extra hands so a crew may be spared. crew: also take each side's crew.
+function street(seed, crew = true) {
+  const g = quiet(seed);
+  for (const S of g.sides) {
+    const type = ['barracks', 'range', 'temple', 'tavern', 'forge', 'market', 'stable', 'academy', 'guild', 'bakery'].find(t => {
+      if (!BUILDINGS[t] || !g.canBuild(S.s, t)) return false;
+      const [x, y] = g.plot(S.s, t, 0), d = g.door({ type: t, x, y, w: BUILDINGS[t].w, h: BUILDINGS[t].h }), c = idx(Math.floor(d.x), Math.floor(d.y));
+      return g.streetParent[c] >= 0 && !g.street[c];
+    });
+    const b = S.hall = g.place(S.s, type, 0); b.progress = 1 - 1e-4;
+    const w = g.units.find(u => u.s === S.s && u.type === 'worker'); w.state = 'build'; w.site = b;
+    for (let i = 0; i < 6; i++) g.spawn(S.s, 'worker', S.keep);
+    for (const u of g.units) if (u.s === S.s && u.type === 'worker' && u.state === 'idle') { u.state = 'gather'; u.kind = 'gold'; }
+  }
+  for (let t = 0; t < 40 * 20 && g.sides.some(S => !S.hall.done); t++) { g.step(); g.events.length = 0; }
+  for (const S of g.sides) { assert.ok(S.hall.done, 'the site was finished'); assert.ok(S.paveQ.length >= 1, 'its branch was queued'); }
+  if (crew) for (const S of g.sides) { const ws = g.units.filter(u => u.s === S.s && u.type === 'worker'); for (const u of ws) if (u.state === 'gather') u.carry = 0; g.assignPaver(S, ws, g.buildings.filter(b => b.s === S.s), null); assert.ok(ws.some(u => u.state === 'pave'), 'a crew'); }
   return g;
 }
 function hall(g, s, type = 'barracks') {
@@ -415,7 +435,108 @@ const tests = {
       }
     }
   },
-  async 'the terrain raster paves both forecourts and completed buildings grow permanent streets'(){
+  'street crews: a real worker walks to the stone, hammers each tile for PAVE.secs, and the street grows connected from the square to the door, both banks, deterministically'(){
+    const play=()=>{
+      const g=street(3),log=[],taps=[0,0];
+      for(let t=0;t<150*20&&g.sides.some(S=>S.paveQ.length);t++){
+        const pre=g.sides.map(S=>S.laid),crews=g.sides.map(S=>g.units.filter(u=>u.s===S.s&&u.state==='pave'));
+        g.step();
+        for(const S of g.sides){
+          assert.ok(g.units.filter(u=>u.s===S.s&&u.state==='pave').length<=1,'one crew per side');
+          if(S.laid===pre[S.s])continue;
+          assert.equal(S.laid,pre[S.s]+1,'one tile at a time');
+          const c=g.streetLog.at(-1),u=crews[S.s][0];assert.ok(u,'laid by the crew');
+          assert.ok(Math.hypot(u.x-(c%W+.5),u.y-((c/W|0)+.5))<1.1,'the crew stands beside the tile it lays');
+          assert.ok([c-1,c+1,c-W,c+W].some(n=>g.street[n]&&n!==c),'every tile joins laid stone');
+          assert.equal(g.map.cells[c],OPEN);assert.ok(!g.block[c]);
+          log.push([S.s,c,Math.round(g.time*20)]);
+        }
+        for(const e of g.events)if(e.type==='tap'&&e.pave)taps[g.street[idx(e.x|0,e.y|0)]?1:0]++;
+        g.events.length=0;
+      }
+      return {g,log,taps};
+    };
+    const a=play(),b=play(),g=a.g;
+    assert.deepEqual(a.log,b.log,'the same seed lays the same tiles at the same ticks');
+    for(const s of [0,1]){
+      const mine=a.log.filter(l=>l[0]===s);assert.ok(mine.length>=1,'side '+s+' laid stone');
+      assert.ok(mine[0][2]/20>=PAVE.secs,'no tile before a full hammering');
+      for(let i=1;i<mine.length;i++)assert.ok((mine[i][2]-mine[i-1][2])/20>=PAVE.secs-1e-9,'each tile takes its own labour');
+      assert.equal(g.sides[s].paveQ.length,0);
+      // From the door, laid stone alone reaches the civic square.
+      const d=g.door(g.sides[s].hall),start=idx(d.x|0,d.y|0),court=new Set(courtCells(g.layout.court[s])),seen=new Set([start]),q=[start];
+      assert.equal(g.street[start],1,'the doorstep is reached');
+      for(let h=0;h<q.length;h++)for(const n of [q[h]-1,q[h]+1,q[h]-W,q[h]+W])if(g.street[n]&&!seen.has(n)){seen.add(n);q.push(n);}
+      assert.ok([...seen].some(i=>court.has(i)),'continuous stone to the square');
+    }
+    assert.ok(a.taps[0]>=a.log.length*3,'the hammer swings on each tile before it is stone: '+a.taps);
+    const st=new Set(g.layout.streets);for(const c of g.streetLog)assert.ok(st.has(c),'stone only on the planned street grid');
+    assert.equal(new Set(g.streetLog).size,g.streetLog.length,'no tile laid twice');
+  },
+  'street crews: no workers, no street; farms, lodge and keep get none; tiles never pop in on completion'(){
+    const g=street(5,false);
+    for(const s of [0,1])assert.ok(g.sides[s].paveQ.length>=1);
+    const before=g.street.slice();g.units=g.units.filter(u=>u.type!=='worker');
+    for(const S of g.sides){S.gold=0;S.wood=0;S.think=0;}
+    run(g,60);
+    assert.deepEqual(g.street,before,'no labour, no stone');assert.equal(g.streetRev,0);
+    for(const t of ['farm','lodge'])for(const s of [0,1]){const b=g.standing(s,t)||g.place(s,t,t==='farm'?1:0,true);assert.equal(g.planStreet(b),0,t+' gets no street');}
+    assert.equal(g.planStreet(g.sides[0].keep),0);
+  },
+  'street crews yield: a site, repair, post or hunt comes first; a dead, raided or reassigned crew leaves the tile earth and the next crew starts it afresh; pause and restart'(){
+    const g=street(7,false);const S=g.sides[0],W0=()=>g.units.filter(u=>u.s===0&&u.type==='worker'),blds=()=>g.buildings.filter(b=>b.s===0);
+    const hire=()=>{for(const w of W0())if(w.state==='gather')w.carry=0;g.assignPaver(S,W0(),blds(),null);return W0().find(w=>w.state==='pave');};
+    // Never assigned while a site waits for hands, while mustering, or from workers with something in hand.
+    const site=g.place(0,'tower',0);assert.ok(site);g.assignPaver(S,W0(),blds(),null);assert.ok(!W0().some(u=>u.state==='pave'),'a site first');
+    g.buildings.splice(g.buildings.indexOf(site),1);for(let j=0;j<site.h;j++)for(let i=0;i<site.w;i++)g.block[idx(site.x+i,site.y+j)]=0;g.changed();
+    g.assignPaver(S,W0(),blds(),{gold:1});assert.ok(!W0().some(u=>u.state==='pave'),'mustering first');
+    for(const u of W0())u.carry=5;g.assignPaver(S,W0(),blds(),null);assert.ok(!W0().some(u=>u.state==='pave'),'never a worker with cargo');for(const u of W0())u.carry=0;
+    hire();hire();assert.equal(W0().filter(u=>u.state==='pave').length,1,'one crew');
+    // Mid-hammer, the crew is cut down: the tile stays earth; a fresh crew does the whole labour again.
+    const tile=S.paveQ[0];let u=W0().find(w=>w.state==='pave');
+    for(let t=0;t<60*20&&!(u.timer>PAVE.secs/2);t++){g.step();g.events.length=0;}
+    assert.ok(u.timer>PAVE.secs/2,'hammering');assert.equal(g.street[tile],0);
+    u.hp=0;g.step();g.events.length=0;assert.equal(g.street[tile],0,'a fallen crew lays nothing');
+    u=hire();assert.ok(u&&u.timer===0);
+    for(let t=0;t<60*20&&!(u.timer>PAVE.secs/2);t++){g.step();g.events.length=0;}
+    // Called away by the town (a repair, or a site it opens): that work wins, the tile stays earth.
+    const dmg=S.hall;dmg.hp=dmg.max*.5;S.gold=S.wood=999;for(const w of W0())if(w!==u)w.carry=5;
+    g.runTown(S);assert.ok(['repair','build'].includes(u.state),'repairs and sites before streets: '+u.state);assert.equal(g.street[tile],0);
+    assert.ok(!W0().some(w=>w.state==='pave'),'no second crew from loaded hands');
+    for(const b of blds())if(!b.done){g.buildings.splice(g.buildings.indexOf(b),1);for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++)g.block[idx(b.x+i,b.y+j)]=0;g.changed();}
+    for(const w of W0()){w.carry=0;if(w.state==='repair'||w.state==='build')g.resumeGather(w);}dmg.hp=dmg.max;
+    // Raiders in town: the crew takes cover and starts over afterwards.
+    u=hire();assert.ok(u);
+    for(let t=0;t<60*20&&!(u.timer>PAVE.secs/2);t++){g.step();g.events.length=0;}
+    const foe=put(g.spawn(1,'melee',hall(g,1)),u.x+1,u.y);foe.state='guard';
+    g.step();g.events.length=0;assert.equal(u.timer,0,'cover resets the tile');assert.equal(g.street[tile],0);
+    g.units.splice(g.units.indexOf(foe),1);u.cover=0;
+    // Paused: nothing moves. Resumed: the tile is laid by labour only.
+    const snap=g.street.slice();assert.deepEqual(g.street,snap);
+    for(let t=0;t<40*20&&!g.street[tile];t++){g.step();g.events.length=0;}
+    assert.equal(g.street[tile],1,'work safely resumes');assert.equal(g.streetLog.filter(c=>c===tile).length,1);
+    // Restart: a fresh battle opens with the squares only.
+    const r=new Sim({seed:7}),court=new Set(r.layout.court.flatMap(c=>[...courtCells(c)]));
+    for(let i=0;i<W*H;i++)assert.equal(r.street[i],court.has(i)?1:0);assert.equal(r.streetLog.length,0);assert.ok(r.sides.every(S=>!S.paveQ.length));
+  },
+  'street crews in a full battle: both towns lay stone slowly by hand, one crew each, never on mine tracks, and walking never lays stone'(){
+    for(const seed of [2,6]){
+      const g=new Sim({seed}),st=new Set(g.layout.streets),court=new Set(g.layout.court.flatMap(c=>[...courtCells(c)]));
+      let last=[-1e9,-1e9];
+      for(let t=0;t<420*20&&g.winner<0;t++){
+        const n=g.sides.map(S=>S.laid);g.step();g.events.length=0;
+        for(const S of g.sides){
+          assert.ok(g.units.filter(u=>u.s===S.s&&u.state==='pave').length<=1);
+          if(S.laid>n[S.s]){assert.ok(g.time-last[S.s]>=PAVE.secs-1e-9,'tiles come one labour apart');last[S.s]=g.time;}
+        }
+      }
+      for(const S of g.sides)assert.ok(S.laid>=1,`seed ${seed} side ${S.s} laid no street`);
+      for(let i=0;i<W*H;i++)if(g.street[i])assert.ok(court.has(i)||st.has(i),'stone only on the planned grid');
+      for(let i=0;i<W*H;i++)if(g.paved[i]&&!st.has(i)&&!court.has(i))assert.equal(g.street[i],0,'worn-paved ground stays a dirt track');
+      assert.equal(g.streetLog.length,g.sides[0].laid+g.sides[1].laid);
+    }
+  },
+  async 'the terrain raster paves both forecourts; the street mask shows only worker-laid stone'(){
     const {View}=await import('../src/view.js'),sim=new Sim({seed:3});
     let raster;
     const view={sim,scene:{add(){}},burst(){}};
@@ -441,38 +562,30 @@ const tests = {
       shades.add(raster.data[offset]);
     }
     assert.ok(shades.size>=6,'mortar and two flagstone shades on each bank');
-    const mask=view.pavement.mask, initial=mask.slice(), ground=view.ground, tex=view.streetTex;
+    const mask=view.pavement.mask, ground=view.ground, tex=view.streetTex;
     const court=new Set(sim.layout.court.flatMap(c=>[...courtCells(c)]));
     for(let i=0;i<mask.length;i++)assert.equal(mask[i],court.has(i)?255:0,'opening square only');
-    // Start with the actual starting buildings, then finish a previously empty frontage.
+    // A finished building only queues its branch in the sim: nothing appears in the view until a tile is laid.
     const plot=Object.entries(sim.layout.plots[0]).find(([type,[[x,y]]])=>
       !['farm','keep','tower','lodge'].includes(type) && !sim.standing(0,type) &&
       !mask[idx(x+(BUILDINGS[type].w>>1),y+BUILDINGS[type].h)]);
-    const b=sim.place(0,plot[0],0),door=sim.door(b),cell=idx(door.x|0,door.y|0);
-    assert.equal(mask[cell],0);
-    assert.equal(view.pavement.extend(b),false);
-    b.done=true;
+    const b=sim.place(0,plot[0],0,true),door=sim.door(b),cell=idx(door.x|0,door.y|0);
+    assert.ok(sim.planStreet(b)>=1,'a branch is queued');
     View.prototype.onEvent.call(view,{type:'built',building:b.type,s:b.s});
-    assert.equal(mask[cell],255);
-    const queue=[cell], seen=new Set(queue);
-    for(let head=0;head<queue.length;head++)for(const next of [queue[head]-1,queue[head]+1,queue[head]-W,queue[head]+W]){
-      if(mask[next]&&!seen.has(next)){seen.add(next);queue.push(next);}
-    }
-    assert.ok([...seen].some(i=>court.has(i)),'finished door has a continuous stone path to the court');
-    assert.equal(view.ground,ground);
-    assert.equal(view.streetTex,tex);
-    const version=tex.version;
-    View.prototype.onEvent.call(view,{type:'built',building:b.type,s:b.s});
-    assert.equal(tex.version,version);
-    sim.buildings.splice(sim.buildings.indexOf(b),1);
-    assert.equal(mask[cell],255);
-    for(let i=0;i<mask.length;i++)if(initial[i])assert.equal(mask[i],255);
-    assert.ok(sim.layout.streets.some(i=>!mask[i]),'vacant frontages remain unpaved');
-    // Complete every civic frontage, then compare its permanent stone with
-    // the actual footsteps of loaded workers on both banks.
-    for(const s of [0,1]) for(const [type,plots] of Object.entries(sim.layout.plots[s])){
-      for(const [x,y] of plots)view.pavement.extend({type,s,x,y,...BUILDINGS[type],done:true});
-    }
+    assert.equal(mask[cell],0,'no stone pops in when the building finishes');
+    assert.equal(view.pavement.sync(),false,'nothing laid, nothing to upload');
+    // The sim lays the head tile (as a crew finishing its hammering would): the view copies just that tile.
+    const S=sim.sides[0],head=S.paveQ[0];
+    sim.street[head]=1;sim.streetPlan[head]=0;S.paveQ.shift();sim.streetLog.push(head);sim.streetRev++;
+    const before=mask.slice();
+    assert.equal(view.pavement.sync(),true);
+    for(let i=0;i<mask.length;i++)assert.equal(mask[i],i===head?255:before[i],'only the laid tile changed');
+    assert.equal(view.pavement.sync(),false,'a revision is uploaded once');
+    assert.equal(view.ground,ground,'no ground rebuild');assert.equal(view.streetTex,tex,'the same small texture');
+    // Walking alone never draws stone: worn texels, even on the sim's long-used paved cells, stop short of cobbles.
+    const {wearTexels,WEAR_TOP}=await import('../src/view.js');
+    assert.ok(WEAR_TOP/255<.985);assert.ok(wearTexels(new Float32Array([1,.99,.5]),new Uint8Array(3)).every(v=>v<=WEAR_TOP));
+    // Gold haulers' footsteps on both banks stay worn dirt.
     const tracks=[new Set(),new Set()];
     for(let tick=0;tick<110*20;tick++){
       sim.step();sim.events.length=0;

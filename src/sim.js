@@ -1,6 +1,6 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
 import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES, GOD_POWERS, GOD_POWER_IDS, GOD } from './data.js';
-import { W, H, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, riverHalf, ISLE } from './map.js';
+import { W, H, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, riverHalf, ISLE, courtCells } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
 import { Pets } from './pets.js';
@@ -16,6 +16,12 @@ const SPACING = 0.72; // room one soldier needs in a fighting line
 // walked. fade, bare: share and flat amount regrown each second. tread: wear at which a cell counts as path, then road.
 // pave: seconds of road-level traffic, net of quiet spells, after which a cell is laid with cobbles that stay for good.
 export const WEAR = { res: 2, gain: 0.12, fade: 0.004, bare: 0.0004, tread: [0.28, 0.6], pave: 90 };
+// Stone streets are laid by hand, one tile at a time, outward from the civic square toward each finished building's
+// door. secs: labour per tile, hammering; beat: seconds between hammer blows; keep: gatherers that must stay on the
+// gold and wood after the crew is taken; giveUp, rest: a crew that cannot reach its tile goes back to gathering for a
+// while. No resource cost: the street is paid in work alone. Farms, the keep and the lodge get no street.
+export const PAVE = { secs: 3, beat: 0.6, keep: 3, giveUp: 25, rest: 12 };
+const STREETLESS = new Set(['keep', 'farm', 'lodge']);
 // Between drills a soldier has business in town: first their own hall, then the places their trade takes them.
 const HAUNTS = { bard: ['musichall', 'tavern', 'keep'], melee: ['barracks', 'forge', 'armory', 'tavern', 'farm', 'keep'], pike: ['pikehall', 'forge', 'armory', 'tavern', 'farm', 'tower'], ranged: ['range', 'mill', 'tavern', 'farm', 'tower', 'keep'],
   caster: ['temple', 'guild', 'farm', 'tavern', 'keep'], wizard: ['academy', 'guild', 'tavern', 'mill', 'keep'], heavy: ['stable', 'forge', 'farm', 'tavern', 'armory'], hero: ['keep', 'tavern', 'tower', 'forge'] };
@@ -63,6 +69,7 @@ export class Sim {
       for (let i = 0; i < 5; i++) this.spawn(S.s, 'worker', S.keep);
       S.food=5; S.cap=BUILDINGS.keep.food+BUILDINGS.farm.food;
     }
+    this.planStreets();
     this.camps=CAMPS.map((c,i)=>({...c,id:i,cleared:false}));
     for(const c of this.camps) for(let i=0;i<(c.type==='troll'?2:3);i++) this.spawnCreep(c,i);
     this.wild = wildlife ? new Wildlife(this, seed) : null; // deer, rabbits, birds and fish: see wildlife.js
@@ -617,7 +624,9 @@ export class Sim {
     const later = type && guard && type !== 'farm' && !canPay(S, both(BUILDINGS[type])); // mustering: a site only from what the next soldier leaves over
     if (type && workers.length && blds.filter(b => !b.done).length < 2 && (later || !this.build(s, type))) S.wants = BUILDINGS[type]; // save up
 
-    // 2. Give idle hands something to do.
+    // 2. Give idle hands something to do. The street crew is the lowest calling: for this round they count as a free
+    // gatherer, so a site, a repair, a post or a hunt takes them first; untaken, they go back to their tile.
+    const paver = workers.find(w => w.state === 'pave'); if (paver) paver.state = 'gather';
     for (const b of blds) if (!b.done && !workers.some(w => w.state === 'build' && w.site === b)) {
       const w = workers.filter(w => w.state !== 'build' && w.state !== 'repair').sort((p, q) => (p.state === 'job') - (q.state === 'job') || this.dist(p, b) - this.dist(q, b))[0];
       if (w) { if (w.state === 'job') this.release(w); w.state = 'build'; w.site = b; w.hunt = null; } // a staffed worker is taken only when nobody else is free
@@ -626,6 +635,8 @@ export class Sim {
     this.assignRepairs(S, workers, blds, !!guard);
     this.assignJobs(S, workers);
     if (this.wild) this.wild.assignHunters(S, workers); // a low larder sends someone out with a bow (wildlife.js)
+    if (paver && paver.state === 'gather' && !guard && !(paver.cover > this.time)) paver.state = 'pave';
+    else { if (paver && paver.state === 'gather') paver.paveCell = null; this.assignPaver(S, workers, blds, guard); }
     if(S.wood<60 && S.gold>180) {const w=workers.find(w=>w.kind==='gold'&&w.state==='gather'&&!w.carry&&workers.filter(w=>w.kind==='wood').length<Math.ceil(workers.length*.55));if(w){w.kind='wood';w.timer=0;w.tree=null;}}
     if(S.gold<55 && S.wood>140) {const w=workers.find(w=>w.kind==='wood'&&w.state==='gather'&&!w.carry&&workers.filter(w=>w.kind==='gold').length<Math.ceil(workers.length*.7));if(w){w.kind='gold';w.timer=0;w.tree=null;}}
     let gold = workers.filter(w => w.kind === 'gold').length, lumber = workers.filter(w => w.kind === 'wood').length;
@@ -1389,7 +1400,7 @@ export class Sim {
       }
     }
   }
-  resumeGather(u){u.state=u.kind?'gather':'idle';u.site=null;u.timer=0;}
+  resumeGather(u){u.state=u.kind?'gather':'idle';u.site=null;u.timer=0;u.paveCell=null;}
   repairBuilding(u,dt) {
     const S=this.sides[u.s],b=u.site;
     if(!b||b.s!==u.s||!b.done||b.hp<=0||b.hp>=b.max){this.resumeGather(u);return;}
@@ -1685,6 +1696,63 @@ export class Sim {
   }
 
   // ---------- workers ----------
+  // ---------- streets ----------
+  // The planned street tree, once: every planned street cell's parent is the neighbour one step nearer a civic square.
+  // street: the authoritative mask of laid stone (the squares from the start); streetLog: every tile laid since, in order;
+  // streetRev: bumps once per laid tile. streetPlan marks cells already queued, so no tile is ever claimed twice.
+  planStreets() {
+    this.street = new Uint8Array(W * H); this.streetPlan = new Uint8Array(W * H); this.streetParent = new Int32Array(W * H).fill(-1);
+    this.streetLog = []; this.streetRev = 0;
+    const planned = new Set(this.layout.streets), q = [];
+    for (const court of this.layout.court) for (const cell of courtCells(court)) { this.street[cell] = 1; q.push(cell); }
+    for (let h = 0; h < q.length; h++) for (const n of [q[h] - W, q[h] + W, q[h] - 1, q[h] + 1]) if (planned.delete(n)) { this.streetParent[n] = q[h]; q.push(n); }
+    for (const S of this.sides) { S.paveQ = []; S.laid = 0; S.paveAt = 0; }
+  }
+  // A building just finished: queue its branch, from the nearest stone already laid or queued out to its doorstep, in
+  // laying order, on its own side's list. Returns how many tiles were queued.
+  planStreet(b) {
+    if (!b || STREETLESS.has(b.type) || !b.done) return 0;
+    const d = this.door(b), x = Math.floor(d.x), y = Math.floor(d.y); if (!inside(x, y)) return 0;
+    const chain = []; let c = idx(x, y);
+    while (c >= 0 && !this.street[c] && !this.streetPlan[c]) { chain.push(c); c = this.streetParent[c]; }
+    if (c < 0) return 0; // a door off the planned streets
+    chain.reverse(); for (const k of chain) this.streetPlan[k] = 1;
+    this.sides[b.s].paveQ.push(...chain); return chain.length;
+  }
+  // One street crew per side, and only from spare hands: no site waiting for a builder, no mustering, and enough
+  // gatherers left on the gold and wood. The worker carries nothing and is not busy talking, grieving or in cover.
+  assignPaver(S, workers, blds, guard) {
+    if (!S.paveQ.length || guard || this.time < S.paveAt || workers.some(w => w.state === 'pave')) return;
+    if (blds.some(b => !b.done && b.hp > 0 && !workers.some(w => w.state === 'build' && w.site === b))) return;
+    if (workers.filter(w => w.state !== 'job').length <= WORKFORCE.min) return;
+    const free = workers.filter(w => w.state === 'gather' && !w.carry && !w.meat && !w.cargo && !w.social && !w.errand && !(w.grief > this.time) && !(w.cover > this.time));
+    if (free.length <= PAVE.keep) return;
+    const p = this.streetParent[S.paveQ[0]], px = p % W + 0.5, py = ((p / W) | 0) + 0.5;
+    const w = free.sort((a, b) => Math.hypot(a.x - px, a.y - py) - Math.hypot(b.x - px, b.y - py) || a.id - b.id)[0];
+    w.state = 'pave'; w.paveCell = null; w.timer = 0; w.tree = null;
+  }
+  // The crew walks to the laid stone beside the next tile, faces it and hammers for PAVE.secs; only then is the tile
+  // stone. Called away, cut down or sent to cover, the tile stays earth and the next crew starts it afresh.
+  stepPave(u, dt) {
+    const S = this.sides[u.s];
+    if (this.takeCover(u, S, dt)) { u.timer = 0; return; }
+    const c = S.paveQ[0]; if (c == null) return this.resumeGather(u);
+    if (u.paveCell !== c) { u.paveCell = c; u.timer = 0; u.paveWalk = 0; }
+    const p = this.streetParent[c]; if (p < 0 || !this.street[p]) return this.resumeGather(u); // never a tile off the stone
+    const cx = c % W + 0.5, cy = ((c / W) | 0) + 0.5, px = p % W + 0.5, py = ((p / W) | 0) + 0.5, spot = { x: px + (cx - px) * 0.25, y: py + (cy - py) * 0.25, r: 0 };
+    if (Math.hypot(u.x - spot.x, u.y - spot.y) > 0.3) {
+      u.timer = 0;
+      if ((u.paveWalk += dt) > PAVE.giveUp) { S.paveAt = this.time + PAVE.rest; return this.resumeGather(u); }
+      return this.approach(u, spot, dt);
+    }
+    u.dir = Math.atan2(cx - u.x, cy - u.y);
+    if (u.cd <= 0) { u.cd = PAVE.beat; u.swing = 0.35; this.emit('tap', { x: cx, y: cy, pave: true }); }
+    if ((u.timer += dt) < PAVE.secs) return;
+    this.street[c] = 1; this.streetPlan[c] = 0; S.paveQ.shift(); this.streetLog.push(c); this.streetRev++; S.laid++;
+    u.timer = 0; u.paveCell = null; u.paveWalk = 0;
+    this.emit('paved', { s: u.s, cell: c, x: cx, y: cy });
+  }
+
   stepWorker(u, dt) {
     const S = this.sides[u.s];
     if (u.state === 'march') return this.stepFollower(u, dt);
@@ -1692,6 +1760,7 @@ export class Sim {
     if (u.hunt && u.state !== 'hunt') u.hunt = null; // called off the hunt (to build): no stale stalk is kept; meat on the back is hauled anew
     if (this.wild && (u.state === 'hunt' || u.meat) && this.wild.stepHunter(u, dt)) return;
     if(u.state==='repair') return this.repairBuilding(u,dt);
+    if (u.state === 'pave') return this.stepPave(u, dt);
     if (u.state === 'build') {
       const b = u.site;
       if (!b || b.hp <= 0 || b.done) { u.state = u.kind ? 'gather' : 'idle'; u.site = null; return; }
@@ -1700,7 +1769,7 @@ export class Sim {
       const g = dt / BUILDINGS[b.type].time;
       b.progress += g; b.hp = Math.min(b.max, b.hp + b.max * 0.9 * g);
       if (u.cd <= 0) { u.cd = 0.7; u.swing = 0.35; this.emit('tap', { x: u.x, y: u.y }); }
-      if (b.progress >= 1) { b.done = true; this.sides[b.s].built.add(b.type); this.emit('built', { s: b.s, building: b.type, x: this.cx(b), y: this.cy(b) }); }
+      if (b.progress >= 1) { b.done = true; this.sides[b.s].built.add(b.type); this.planStreet(b); this.emit('built', { s: b.s, building: b.type, x: this.cx(b), y: this.cy(b) }); }
       return;
     }
     if (u.state !== 'gather') return;
