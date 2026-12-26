@@ -1,5 +1,6 @@
 // Persistent, purely ambient shore life. No unit, combat, fish-stock or economy coupling.
 // Four-neighbour routes use actual map cells; the separate stream chooses habitats and destinations.
+import { goodHabitat,pollutionAt } from './habitat.js';
 import { W,H,MID,OPEN,WATER,inside,idx,rng,riverX,shoreDist } from './map.js';
 
 const K={
@@ -63,6 +64,7 @@ export class CoastalWildlife {
     if(m.bridge[c]||m.ruin[c]||m.island[c]||m.lane[c]<2.5||this.reserved[c]||this.sim.block[c]||(m.cells[c]!==OPEN&&m.cells[c]!==WATER))return false;
     if(Math.hypot(px-a.hx,py-a.hy)>K[a.kind].range||Math.abs(px-riverX(py))<3.6)return false;
     const sea=py-T.shoreY(px),river=shoreDist(px,py),wet=this.wet(px,py);
+    if(['turtle','shorebird','jelly'].includes(a.kind)&&(!goodHabitat(px,py,m.seed)||(wet&&pollutionAt(T,px,py)>.15)))return false;
     if(a.kind==='jelly')return px<MID-5&&m.cells[c]===WATER&&T.sea(px,py)&&sea>1.15&&sea<10;
     if(a.kind==='shorebird')return px<MID-5&&(wet?T.sea(px,py)&&sea<1.2:sea>-T.beachW(px)+.1&&river>1.2);
     if(a.kind==='turtle'){

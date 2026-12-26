@@ -2,6 +2,8 @@
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
 import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
+import { islandScorch } from './habitat.js';
+export { islandScorch } from './habitat.js';
 import { drawCoastalWildlife } from './coastal-view.js';
 import { drawWildlife, wildEvent } from './wildview.js';
 import { drawMountainGoats } from './mountain-goats.js';
@@ -274,11 +276,7 @@ export function terrainTransition(distance,inner,outer,drift=0){
 }
 
 // A crooked charcoal belt follows the ruined frontier through the island, governing soil and trees.
-export function islandScorch(x,z,seed) {
-  if (!onIsland(x,z) || riverDist(x,z) < .22) return 0;
-  const seam = riverX(z) + Math.sin(z*.52+seed*.025)*1.55 + .7*Math.sin(z*1.27);
-  return (1-smooth(1.1+.42*Math.sin(z*.78+seed*.11),3.9,Math.abs(x-seam)))*smooth(.22,.57,riverDist(x,z));
-}
+
 
 const DUSK = new THREE.Color(1, 0.5, 0.25), COOL_SUN = new THREE.Color('#9db4d8'), COOL_HEMI = new THREE.Color('#8da6d1'), FLASH_TINT = new THREE.Color(0.76, 0.86, 1), STORM_WATER = new THREE.Color(0.62, 0.7, 0.8);
 // One static quad for every rain streak or splash, x across and y along; each instance places itself in the shader.

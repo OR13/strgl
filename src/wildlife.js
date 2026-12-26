@@ -1,6 +1,7 @@
 // Wildlife: deer (Good's bank), giant beetles (Evil's bank) and rabbits (both) that live in the woods, birds in the trees and fish in the river. Headless, like the
 // rest of the simulation. Everything here rolls its own dice (this.rand), reads the map through cell queries and
 // never touches a soldier, so the woods can be switched off (new Sim({ wildlife: false })) without changing a battle.
+import { goodHabitat, pollutionAt } from './habitat.js';
 import { CoastalWildlife } from './coastal-wildlife.js';
 import { MountainGoats } from './mountain-goats.js';
 import { W, H, WATER, TREE, ROCK, idx, inside, rng, riverX, bankHalf, isleHalf, ISLE, standEdge } from './map.js';
@@ -66,7 +67,7 @@ export class Wildlife {
       this.meadow[idx(x, y)] = c[idx(x, y)] !== TREE && n >= 6 ? 1 : 0;
     }
     this.trees = [[], []];
-    for (let i = 0; i < W * H; i++) if (c[i] === TREE) this.trees[bankOf(i % W + 0.5, ((i / W) | 0) + 0.5)].push(i);
+    for (let i = 0; i < W * H; i++) if (c[i] === TREE) {const x=i%W+.5,y=(i/W|0)+.5,b=bankOf(x,y);if(b||goodHabitat(x,y,sim.map.seed))this.trees[b].push(i);}
     // A home wood: thick forest within a few steps of open ground that connects to the roads.
     const R = sim.region(), main = sim.mainRegion; this.sites = [[], []];
     for (const b of [0, 1]) for (const i of this.trees[b]) {
@@ -84,16 +85,18 @@ export class Wildlife {
   capacity(bank, kind) { return Math.min(WILD[kind].cap, Math.floor(this.trees[bank].length / WILD[kind].trees)); }
   count(bank, kind) { let n = 0; for (const a of this.prey) if (a.bank === bank && a.kind === kind) n++; return n; }
   // Ground a wild animal may stand on: dry, unbuilt, on its own bank and off the bridges. Trees are no obstacle to them.
-  pass(x, y, bank, clear = false) { // clear: not under a tree either
+  pass(x, y, bank, clear = false, homeSide = null) { // clear: not under a tree either
     if (!(x > 0.3 && y > 0.3 && x < W - 0.3 && y < H - 0.3)) return false;
     const i = idx(x | 0, y | 0), m = this.sim.map;
+    if((bank===0||homeSide===0)&&!goodHabitat(x,y,m.seed))return false;
+    if(bank===2&&homeSide!=null&&bankOf(x,y)!==homeSide)return false;
     if (bank === 2) return !!m.island[i] && !m.isle[i] && m.cells[i] !== WATER && m.cells[i] !== ROCK && !(clear && m.cells[i] === TREE) && !m.bridge[i] && !this.sim.block[i] && m.lane[i] > 1.5 && standEdge(x,y) > .7 && Math.hypot(x-ISLE.x,y-ISLE.y) > ISLE.len + 1;
     return m.cells[i] !== WATER && m.cells[i] !== ROCK && !(clear && m.cells[i] === TREE) && !m.bridge[i] && !this.sim.block[i] && (x - riverX(y)) * (bank ? 1 : -1) > bankHalf(y) + 0.45;
   }
   hiddenAt(x, y) { return this.sim.map.cells[idx(clamp(x | 0, 0, W - 1), clamp(y | 0, 0, H - 1))] === TREE; }
   rehome(a) {
     let bd = 1e9;
-    for (const i of this.sites[a.bank]) { const x = i % W + 0.5, y = ((i / W) | 0) + 0.5; if(a.bank===2&&bankOf(x,y)!==a.homeSide)continue; const d = Math.hypot(x - a.x, y - a.y); if (d < bd) { bd = d; a.hx = x; a.hy = y; } }
+    for (const i of this.sites[a.bank]) { const x = i % W + 0.5, y = ((i / W) | 0) + 0.5; if(!this.pass(x,y,a.bank,false,a.homeSide??null))continue; const d = Math.hypot(x - a.x, y - a.y); if (d < bd) { bd = d; a.hx = x; a.hy = y; } }
   }
 
   // ---------- founding stock ----------
@@ -169,7 +172,7 @@ export class Wildlife {
     const off = wrap(Math.atan2(dx, dy) - a.dir); a.dir += clamp(off, -turn * dt, turn * dt);
     const v = Math.min(d, speed * dt * Math.max(0.3, Math.cos(off)));
     let nx = a.x + Math.sin(a.dir) * v, ny = a.y + Math.cos(a.dir) * v;
-    const pass = (x,y) => this.pass(x,y,a.bank,clear) && (a.bank !== 2 || bankOf(x,y) === a.homeSide);
+    const pass = (x,y) => this.pass(x,y,a.bank,clear,a.homeSide??null);
     if (!pass(nx, ny)) { if (pass(nx, a.y)) ny = a.y; else if (pass(a.x, ny)) nx = a.x; else return null; }
     a.x = nx; a.y = ny; a.moving = speed > 2 ? 2 : 1;
     return false;
@@ -182,12 +185,12 @@ export class Wildlife {
   stepPrey(a, dt) {
     const K = WILD[a.kind], r = a.bank === 2 ? this.islandRand : this.rand;
     a.px = a.x; a.py = a.y; a.moving = 0; a.age += dt;
-    if (!this.pass(a.x, a.y, a.bank)) return this.stepOff(a, dt); // something was built where they stood
+    if (!this.pass(a.x, a.y, a.bank,false,a.homeSide??null)) return this.stepOff(a, dt); // something was built where they stood
     this.live(a, K, r, dt); a.hidden = this.hiddenAt(a.x, a.y);
   }
   stepOff(a, dt) {
     let best = null, bd = 1e9;
-    for (let y = (a.y | 0) - 3; y <= (a.y | 0) + 3; y++) for (let x = (a.x | 0) - 3; x <= (a.x | 0) + 3; x++) if (this.pass(x + 0.5, y + 0.5, a.bank) && (a.bank!==2||bankOf(x+.5,y+.5)===a.homeSide)) { const d = Math.hypot(x + 0.5 - a.x, y + 0.5 - a.y); if (d < bd) { bd = d; best = [x + 0.5, y + 0.5]; } }
+    for (let y = (a.y | 0) - 3; y <= (a.y | 0) + 3; y++) for (let x = (a.x | 0) - 3; x <= (a.x | 0) + 3; x++) if (this.pass(x+.5,y+.5,a.bank,false,a.homeSide??null)) { const d = Math.hypot(x + 0.5 - a.x, y + 0.5 - a.y); if (d < bd) { bd = d; best = [x + 0.5, y + 0.5]; } }
     if (!best) return;
     const v = Math.min(bd, WILD[a.kind].run * dt); a.x += (best[0] - a.x) / bd * v; a.y += (best[1] - a.y) / bd * v; a.dir = Math.atan2(best[0] - a.x, best[1] - a.y); a.moving = 2; a.state = 'graze'; a.wait = 1;
   }
@@ -208,7 +211,7 @@ export class Wildlife {
         if (mum) { a.hx = mum.x; a.hy = mum.y; }
         for (let i = 0; i < 6; i++) {
           const ang = r() * 6.283, d = (mum ? 0.4 : 0.8) + r() * (mum ? 1.2 : K.roam), x = a.hx + Math.cos(ang) * d, y = a.hy + Math.sin(ang) * d;
-          if (!this.pass(x, y, a.bank) || (a.bank === 2 && bankOf(x,y) !== a.homeSide)) continue; const c = idx(x | 0, y | 0);
+          if (!this.pass(x,y,a.bank,false,a.homeSide??null)) continue; const c = idx(x | 0, y | 0);
           if (this.cover[c] > K.edge || this.sim.map.lane[c] < 1.3 || (i < 4 && !this.meadow[c])) continue; // the grass beside the trees first, off the road: that is where the grazing is
           a.tx = x; a.ty = y; a.state = 'walk'; break;
         }
@@ -220,13 +223,13 @@ export class Wildlife {
   bolt(a, fx, fy) {
     const c = this.sim.map.cells, x0 = a.x | 0, y0 = a.y | 0; let best = null, bs = -1e9;
     for (let y = y0 - 6; y <= y0 + 6; y++) for (let x = x0 - 6; x <= x0 + 6; x++) {
-      if (!inside(x, y) || (a.bank === 2 && bankOf(x+.5,y+.5) !== a.homeSide) || c[idx(x, y)] !== TREE || !this.pass(x + 0.5, y + 0.5, a.bank)) continue;
+      if (!inside(x, y) || (a.bank === 2 && bankOf(x+.5,y+.5) !== a.homeSide) || c[idx(x, y)] !== TREE || !this.pass(x+.5,y+.5,a.bank,false,a.homeSide??null)) continue;
       const dT = Math.hypot(x + 0.5 - fx, y + 0.5 - fy), dS = Math.hypot(x + 0.5 - a.x, y + 0.5 - a.y); if (dT < dS + 1) continue;
       const s = dT - dS * 0.7 + Math.min(3, this.depth[idx(x, y)]) * 1.2; if (s > bs) { bs = s; best = [x + 0.5, y + 0.5]; }
     }
     if (!best) { // no trees in reach: straight away from it
       const d = Math.hypot(a.x - fx, a.y - fy) || 1; best = [a.x, a.y];
-      for (let k = 5; k > 0; k--) { const x = a.x + (a.x - fx) / d * k, y = a.y + (a.y - fy) / d * k; if (this.pass(x, y, a.bank)) { best = [x, y]; break; } }
+      for (let k = 5; k > 0; k--) { const x = a.x + (a.x - fx) / d * k, y = a.y + (a.y - fy) / d * k; if (this.pass(x,y,a.bank,false,a.homeSide??null)) { best = [x, y]; break; } }
     }
     a.state = 'flee'; a.tx = best[0]; a.ty = best[1]; a.wait = 4;
   }
@@ -261,7 +264,7 @@ export class Wildlife {
   // The sanctuary is a separate habitat, not an extension of either town's hunting grounds.
   populateIsland() {
     for (const s of [0,1]) for (const kind of KINDS[s]) {
-      const sites = this.sites[2].filter(i => bankOf(i%W+.5,(i/W|0)+.5) === s);
+      const sites = this.sites[2].filter(i => this.pass(i%W+.5,(i/W|0)+.5,2,false,s));
       if (!sites.length) continue;
       for (let n=0;n<3;n++) {
         const i=sites[Math.floor(this.islandRand()*sites.length)], x=i%W+.5,y=(i/W|0)+.5;
@@ -277,7 +280,7 @@ export class Wildlife {
       for(const kind of KINDS[s]) {
         const a=this.prey.filter(a=>a.bank===2&&a.homeSide===s&&a.kind===kind);
         const m=a.find(a=>!a.male&&a.age>=WILD[kind].grow&&a.state!=='flee');
-        if(a.length>=2&&a.length<3&&m&&this.pass(m.x,m.y,2)) {
+        if(a.length>=2&&a.length<3&&m&&this.pass(m.x,m.y,2,false,s)) {
           const baby=this.addPrey(kind,2,m.x,m.y,m.dir,m.hx,m.hy,0,false,2);
           baby.homeSide=s; baby.mother=m.id;
         }
@@ -425,10 +428,21 @@ export class Wildlife {
     b.flight = { x0: b.x, y0: b.y, a0: b.alt, x1: x, y1: y, a1: alt, k: 0, dur: Math.max(0.9, d / 4.2), arc: Math.min(1.3, 0.3 + d * 0.2), from: b.state === 'perch' ? b.perch : -1, to: cell };
     b.state = 'fly'; b.peck = 0; if (d > 0.01) b.dir = Math.atan2(x - b.x, y - b.y);
   }
+  birdRoute(b,x,y){
+    if(b.bank!==0)return true;
+    const m=this.sim.map,n=Math.ceil(Math.hypot(x-b.x,y-b.y));
+    for(let i=1;i<=Math.max(1,n);i++){
+      const k=i/Math.max(1,n),px=b.x+(x-b.x)*k,py=b.y+(y-b.y)*k;
+      if(!goodHabitat(px,py,m.seed)||((m.terrain.sea(px,py)||m.cells[idx(px|0,py|0)]===WATER)&&pollutionAt(m.terrain,px,py)>.18))return false;
+    }
+    return true;
+  }
   tree(b) { // a tree to land on: one nearby, or failing that any left on this bank
     const c = this.sim.map.cells, r = this.rand;
-    for (let i = 0; i < 8; i++) { const x = (b.x + (r() - 0.5) * 14) | 0, y = (b.y + (r() - 0.5) * 14) | 0; if (inside(x, y) && c[idx(x, y)] === TREE && idx(x, y) !== b.perch && bankOf(x + 0.5, y + 0.5) === b.bank) return idx(x, y); }
-    const T = this.trees[b.bank]; return T.length ? T[(r() * T.length) | 0] : -1;
+    for (let i = 0; i < 8; i++) { const x = (b.x + (r() - 0.5) * 14) | 0, y = (b.y + (r() - 0.5) * 14) | 0; if (inside(x, y) && c[idx(x, y)] === TREE && idx(x, y) !== b.perch && bankOf(x+.5,y+.5)===b.bank&&this.birdRoute(b,x+.5,y+.5))return idx(x,y); }
+    const T=this.trees[b.bank];if(!T.length)return -1;
+    for(let i=0;i<18;i++){const c=T[(r()*T.length)|0];if(this.birdRoute(b,c%W+.5,(c/W|0)+.5))return c;}
+    return T.find(c=>this.birdRoute(b,c%W+.5,(c/W|0)+.5))??-1;
   }
   toTree(b) { const c = this.tree(b); if (c < 0) return false; this.launch(b, c % W + 0.5, ((c / W) | 0) + 0.5, WILD.perch, c); return true; }
   stepBird(b, dt) {
@@ -447,7 +461,7 @@ export class Wildlife {
       if (b.wait > 0) return;
       if (r() < 0.6) for (let i = 0; i < 6; i++) { // down to the forest floor
         const x = b.x + (r() - 0.5) * 9, y = b.y + (r() - 0.5) * 9;
-        if (!this.pass(x, y, b.bank)) continue; const c = idx(x | 0, y | 0);
+        if (!this.pass(x,y,b.bank)||!this.birdRoute(b,x,y))continue; const c = idx(x | 0, y | 0);
         if (!this.meadow[c] || this.cover[c] > 2 || sim.map.lane[c] < 1.2 || this.nearest({ x, y }, 3)) continue;
         return this.launch(b, x, y, 0, -1);
       }
