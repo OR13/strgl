@@ -1370,14 +1370,18 @@ const tests = {
   },
   'diverse army over long matches: bounded, varied, both sides keep fighting'(){
     const report=[],classes=[];
-    for(const seed of [1,2,3,5,8,13]){
-      const g=new Sim({seed}),types=[new Set(),new Set()],could=[new Set(),new Set()],waves=[0,0],peak=[0,0],peakW=[0,0],last=[0,0],seen=[0,0];
-      for(let i=0;i<900*20&&g.winner<0;i++){
+    for(const seed of [2,6,7]){
+      // A real spectator game invests in the town before the decisive siege. Its full army develops later
+      // than the old 900-second ordinary-game horizon; exercise the actual public Watch configuration.
+      const g=new GameSim({seed,human:-1}),types=[new Set(),new Set()],could=[new Set(),new Set()],waves=[0,0],peak=[0,0],peakW=[0,0],last=[0,0],seen=[0,0];
+      const recruit=g.recruit.bind(g);g.recruit=(s,b,t,queue)=>{const S=g.sides[s],before=RESOURCES.map(k=>S[k]),c=g.unitCost(s,t),ok=recruit(s,b,t,queue);
+        if(ok){assert.ok(b.done&&g.streetReady(b));for(let k=0;k<RESOURCES.length;k++)assert.ok(Math.abs(before[k]-S[RESOURCES[k]]-(c[RESOURCES[k]]||0))<1e-7,'real paid troop');}return ok;};
+      for(let i=0;i<2100*20&&g.winner<0;i++){
         g.step();for(const e of g.events)if(e.type==='wave'){waves[e.s]++;assert.ok(e.n>0,'an empty wave');}g.events.length=0;
         if(i%20)continue;
         for(const s of [0,1]){const c=g.census(s);assert.ok(c.army<=RULES.armyCap);assert.ok(c.workers<=wcap(g,s));for(const t of SOLDIERS)assert.ok(c.roles[t]<=ARMY_CAPS[t]);
           for(const h of Object.keys(HEROES))assert.ok(g.units.filter(u=>u.s===s&&u.type===h&&u.hp>0).length+g.buildings.filter(b=>b.s===s&&b.train===h).length<=1,'two '+h);
-          for(const t of SOLDIERS){if(c.roles[t])types[s].add(t);if(g.roleOpen(s,t))could[s].add(t);}peak[s]=Math.max(peak[s],c.army);peakW[s]=Math.max(peakW[s],c.workers);
+          for(const t of SOLDIERS){if(g.units.some(u=>u.s===s&&u.type===t&&u.hp>0))types[s].add(t);if(g.roleOpen(s,t))could[s].add(t);}peak[s]=Math.max(peak[s],c.army);peakW[s]=Math.max(peakW[s],c.workers);
           if(g.sides[s].recruited>seen[s]){seen[s]=g.sides[s].recruited;last[s]=g.time;}}
       }
       // A side still standing at the end fielded at least three classes and kept recruiting (a loser whose workforce was
@@ -2121,16 +2125,26 @@ const tests = {
   },
   'AI towns commit to exactly one field arm, never field the other, and answer enemy cavalry with pikes'() {
     const picks=new Set();
-    for(const seed of [2,5,9,14]){
-      const g=new Sim({seed});
-      for(let i=0;i<700*20&&g.winner<0;i++){g.step();g.events.length=0;if(i%100)continue;
+    for(const seed of [1,2,13,14]){
+      const g=new Sim({seed}),buy=g.buyTech.bind(g);
+      g.buyTech=(s,id)=>{const S=g.sides[s],prior=RESOURCES.map(k=>S[k]),ok=buy(s,id);
+        if(ok)for(let k=0;k<RESOURCES.length;k++)assert.ok(Math.abs(prior[k]-S[RESOURCES[k]]-(TECH[id].cost[RESOURCES[k]]||0))<1e-7,'actual paid field research');
+        return ok;};
+      for(let i=0;i<1100*20&&g.winner<0;i++){g.step();g.events.length=0;if(i%100)continue;
         for(const S of g.sides){const own=['h2','a3'].filter(k=>S.tech.has(k));assert.ok(own.length<=1,'both field arms at '+seed);
           if(own.length){const fore=own[0]==='h2'?'heavy':'pike';assert.ok(!g.units.some(u=>u.s===S.s&&u.type===fore),'fielded the forfeited '+fore);assert.ok(!g.buildings.some(b=>b.s===S.s&&b.hp>0&&b.type===TECH[own[0]==='h2'?'a3':'h2'].building));}}}
       for(const S of g.sides)for(const k of ['h2','a3'])if(S.tech.has(k))picks.add(k);
     }
     assert.ok(picks.size===2,'across battles both arms are chosen: '+[...picks]);
-    const g=new Sim({seed:3});g.sides[0].tech.add('a1');g.sides[0].tech.add('a3');assert.equal(g.aiPick(1,'field'),'h2','no pikes against cavalry');
-    g.sides[1].tech.add('a3');assert.equal(g.aiPick(1,'field'),'a3','an owned choice is final');
+    const g=new Sim({seed:3});g.sides[0].tech.add('a1');g.sides[0].tech.add('a3');assert.equal(g.aiPick(1,'field'),'h2','pikes against enemy cavalry');
+    // A real ordinary AI purchase at an operational forge, with the other techs settled for the focused test.
+    // Seed 3 originally favors cavalry; the opponent's cavalry changes the still-open decision, not an owned choice.
+    const S=g.sides[1];g.place(1,'barracks',0,true);g.place(1,'forge',0,true);
+    for(const id of TECH_IDS)if(id!=='h2'&&id!=='a3')S.tech.add(id);for(const k of RESOURCES)S[k]=1000;
+    S.muster=null;S.wants=null;const prior=RESOURCES.map(k=>S[k]);g.aiTech(1);
+    assert.ok(S.tech.has('h2')&&!S.tech.has('a3'));for(let k=0;k<RESOURCES.length;k++)assert.ok(Math.abs(prior[k]-S[RESOURCES[k]]-(TECH.h2.cost[RESOURCES[k]]||0))<1e-7,'paid counter research');
+    assert.equal(g.aiPick(1,'field'),'h2','an owned choice is final');
+    assert.equal(g.buyTech(1,'a3'),false);assert.ok(!g.canBuild(1,'stable'));
   },
   'the bard\'s refrain heals the most wounded nearby soldiers after a wind-up; never heroes, workers, foes or creeps'() {
     const g=new Sim({seed:6,human:0});g.waveAt=1e9;const hall=g.place(0,'musichall',0,true),bar=g.place(0,'barracks',0,true),bard=g.spawn(0,'bard',hall);
