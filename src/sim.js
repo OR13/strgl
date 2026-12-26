@@ -1659,6 +1659,17 @@ export class Sim {
     for(const u of this.units)if(u.target?.w){u.target=null;u.slot=null;}
     this.emit('heroChallenge',{s,x:ISLE.x,y:ISLE.y});this.stepDuel();return true;
   }
+  // A failed feast must not repeatedly freeze the battle while the sanctuary has no
+  // reachable prey. An existing or manually called challenge still gets its full wait.
+  retryFeastReady() {
+    const D=this.duel;
+    if(!D.foodDeferred)return true;
+    if(this.time<(D.foodCheckAt||0))return false;
+    D.foodCheckAt=this.time+5;
+    const w=this.wild;
+    if(!w?.hunting||![GOOD,EVIL].every(s=>w.feastReachable(s)))return false;
+    D.foodDeferred=false;return true;
+  }
   stepChallenge() {
     const D=this.duel,C=D.challenge;
     if(C) {
@@ -1670,12 +1681,13 @@ export class Sim {
     if(D.phase==='wait'&&D.waitSince!=null&&this.time-D.waitSince>150){this.closeChallenge(false);return;}
     // Existing challenges, feasts and countdowns finish untouched. A decisive spectator siege stops
     // issuing fresh invitations so repeated retreats cannot indefinitely interrupt the armies.
-    if(this.decisiveWatchSiege()||this.time<D.nextChallenge)return;
+    if(this.decisiveWatchSiege()||this.time<D.nextChallenge||!this.retryFeastReady())return;
     D.nextChallenge=this.time+10;
     if(this.challengeState(0).ready)this.callDuel(this.duelRand()<.5?0:1);
   }
   closeChallenge(won) {
     const D=this.duel,C=D.challenge,retreat=!!won&&this.duelRand()<.47,heroes=D.seat.filter(h=>h&&h.hp>0);
+    if(!won&&C?.ritual?.stage==='feast'&&![GOOD,EVIL].every(s=>this.duelFeastEnough(s))){D.foodDeferred=true;D.foodCheckAt=this.time;}
     for(const u of this.units){if(u.duelPackFor===C)u.duelPackFor=null;if(u.feastWorker)this.endWatch(u);} // spectators always go back to work, even if their army presses on
     D.challenge=null;D.cooldown=this.time+(won?38:18);D.nextChallenge=D.cooldown;D.waitSince=null;
     for(const h of D.seat)if(h){h.isled=false;h.target=null;h.slot=null;h.taunt=null;h.watch=null;h.isleAt=D.cooldown;}
@@ -1813,7 +1825,7 @@ export class Sim {
   // to answer (one away with a wave cannot), and their own town is not under attack when they set out. Null otherwise.
   isleSpot(u) {
     const D = this.duel, s = u.s, mine = D.seat[s] === u, K = this.sides[s].keep;
-    if(!mine&&this.decisiveWatchSiege())return null; // no new seat during decisive siege; existing duels still fight
+    if(!mine&&(this.decisiveWatchSiege()||!this.retryFeastReady()))return null; // no new seat during decisive siege; existing duels still fight
     if ((!mine&&this.time<Math.max(u.isleAt||0,D.cooldown||0)) || (D.seat[s] && !mine)) return null;
     if (!this.units.some(e => e.s === 1 - s && e.hp > 0 && HEROES[e.type] && e.state === 'guard')) return null;
     if (!mine) {

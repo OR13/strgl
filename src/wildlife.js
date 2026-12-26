@@ -443,6 +443,10 @@ export class Wildlife {
   feastPrey(a,s) {
     return a.bank===2&&a.homeSide===s&&!a.gone&&a.age>=WILD[a.kind].grow&&this.prey.filter(p=>p.bank===2&&p.homeSide===s&&!p.gone&&p.kind===a.kind).length>2;
   }
+  feastReachable(s) {
+    const p=this.sim.feastCenter(s);
+    return this.prey.some(a=>this.feastPrey(a,s)&&this.feastPath({...p,s},(x,y)=>Math.hypot(x-a.x,y-a.y)<4.1&&this.feastSight(x,y,a.x,a.y)));
+  }
   watchFeast(u,dt) {
     if(!this.hunting||!((this.sim.duel.phase==='prepare'&&(!this.sim.duel.challenge?.ritual||this.sim.duel.challenge.ritual.stage==='feast'))||(!this.sim.duel.challenge&&this.sim.duel.phase==='fight'))||!u.watch)return false;
     const s=u.s,L=this.islandLedger[s],S=this.sim.sides[s],d=Math.hypot(u.x-u.watch.x,u.y-u.watch.y);
