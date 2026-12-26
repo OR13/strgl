@@ -79,18 +79,52 @@ function start(side, restart = false) {
   keys.clear(); fingers.clear(); swallowed.clear(); tap = null; moving = false;
   me = side; over = false; acc = 0; alarmed = -99;
   sim = new Sim({ seed, human: side, rates: side < 0 ? [1, 1] : [0, 1].map(s => s === side ? 1 : rate) });
-  view.me = side; view.load(sim); setFollow(restart ? view.auto : true); setSpeed(restart ? speed : 1); $('#log').replaceChildren();
+  view.me = side; view.load(sim); setFollow(restart ? view.auto : true); setSpeed(speed); $('#log').replaceChildren(); // the menu's speed (0 included) carries into every new match
   document.documentElement.classList.toggle('evil', side === 1);
-  // Open on the player's own town; on a narrow (portrait) screen slide toward the keep so it is on screen to tap.
-  const k = side >= 0 && sim.sides[side].keep, kx = k && k.x + k.w / 2, reach = Math.max(0, view.zoom * view.lw / view.lh / 2 - 3.2);
-  view.aim(k ? Math.max(kx - reach, Math.min(kx + reach, side ? W - 12 : 12)) : W / 2, H / 2, true);
+  frameSide(side, true);
   radial.close(); if (guide.isOpen()) guide.close(); refresh();
   if (started) log(side < 0 ? 'Tap any building to see its upgrades' : 'Tap your buildings to upgrade them · Menu pauses', 'u');
   window.strgl = { sim, view }; // handy in the console
 }
+// Open on the player's own town; on a narrow (portrait) screen slide toward the keep so it is on screen to tap.
+function frameSide(side, snap) {
+  const k = side >= 0 && sim.sides[side].keep, kx = k && k.x + k.w / 2, reach = Math.max(0, view.zoom * view.lw / view.lh / 2 - 3.2);
+  view.aim(k ? Math.max(kx - reach, Math.min(kx + reach, side ? W - 12 : 12)) : W / 2, H / 2, snap);
+}
+// Taking over (or handing back) a side of the battle already on the field: the same Sim instance, clock, seed, towns,
+// research, armies and economy rates (fixed when the match began; a switch grants nothing and rebalances nothing).
+// Only who decides changes: sim.human stops the AI choosing research, trades and god powers for that side, and hands
+// them back to the AI on relinquish. Targeting, gestures, keys and stale frame time are dropped so nothing carries over.
+function takeControl(side) {
+  if (side === me) return;
+  cancelPower(); radial.close(); if (guide.isOpen()) guide.close();
+  keys.clear(); fingers.clear(); swallowed.clear(); tap = null; moving = false; acc = 0; cv.classList.remove('drag', 'pick');
+  me = side; sim.human = side; view.me = side;
+  document.documentElement.classList.toggle('evil', side === 1);
+  if (side >= 0) { setFollow(false); frameSide(side, false); } // glide to the town now under your hand; watching keeps the camera
+  tune(side >= 0 ? side : view.look.x / W > 0.5 ? 1 : 0, true);
+  log(side < 0 ? 'Watching both towns · view only' : `You command ${FACTIONS[side].name} · tap your buildings to upgrade them`, 'u');
+  refresh();
+}
+const live = () => started && !over;
+// The menu's buttons say what they will do. Before a battle (or after one ends) a side or Just watch starts a new match;
+// while one is under way they take over, switch or hand back a side of that same battle, and only Restart starts anew.
+function labelMenu() {
+  const on = live();
+  for (const b of $$('#sides button')) {
+    const s = +b.dataset.side, n = FACTIONS[s].name, act = b.querySelector('.act');
+    act.hidden = !on; act.textContent = !on ? '' : me === s ? `You control ${n} · Resume` : me < 0 ? `Take control: ${n}` : `Switch to ${n}`;
+    b.classList.toggle('current', on && me === s); b.setAttribute('aria-pressed', String(on && me === s));
+    b.setAttribute('aria-label', act.textContent || `New match as ${n}`);
+  }
+  const w = $('#watch'); w.textContent = !on ? 'Just watch' : me < 0 ? 'Watching both · Resume' : 'Watch both';
+  w.setAttribute('aria-pressed', String(on && me < 0));
+  $('#match-note').hidden = !on;
+}
+function resume() { $('#title').classList.remove('open'); $('#field').inert = false; acc = 0; }
 // Opening the menu freezes the battle at the tick it has reached (the speed setting itself is left alone, so Resume
 // restores exactly what was running, a pause included); leftover frame time is dropped so nothing catches up later.
-function openMenu(text) { cancelPower(); radial.close(); acc=0; $('#title').classList.add('open'); $('#resume').hidden=!started||over; $('#restart').hidden=!started; $('#field').inert=true; if(text) $('#lead').textContent=text; }
+function openMenu(text) { cancelPower(); radial.close(); acc=0; $('#title').classList.add('open'); $('#resume').hidden=!started||over; $('#restart').hidden=!started; labelMenu(); $('#field').inert=true; if(text) $('#lead').textContent=text; }
 
 const host = (s, id) => FACTIONS[s].buildings[TECH[id].at];
 // ---------- HUD ----------
@@ -177,15 +211,13 @@ function begin(side, restart = false) {
   start(side, restart);
   tune(side < 0 ? 0 : side, true);
 }
-$('#resume').onclick = () => {
-  $('#title').classList.remove('open');
-  $('#field').inert = false;
-};
+$('#resume').onclick = resume;
 $('#restart').onclick = () => begin(me, true);
 // The menu's Guide; each health orb is a shortcut to that town's research scroll (it opens the menu, so the battle pauses).
 $('#guide-open').onclick = () => openGuide(Math.max(0, me));
 for (const s of [0, 1]) $('#orb' + s).onclick = () => { if (started && !over) openGuide(s, 'research'); };
-$$('#sides button').forEach(b => b.onclick = () => begin(+b.dataset.side)); $('#watch').onclick = () => begin(-1);
+const choose = side => { if (!live()) return begin(side); takeControl(side); resume(); }; // live: same battle, resumed at the selected speed
+$$('#sides button').forEach(b => b.onclick = () => choose(+b.dataset.side)); $('#watch').onclick = () => choose(-1);
 
 // A press that stays put is a tap, and a tap on a building opens its radial. Anything that travels past the
 // slop, lasts too long or involves a second finger is camera movement and never opens anything.
@@ -292,6 +324,6 @@ function frame(now) {
   if ((hud += dt) > 0.12) { hud = 0; refresh(); }
   requestAnimationFrame(frame);
 }
-start(-1); $('#title').classList.add('open');
+start(-1); $('#title').classList.add('open'); labelMenu();
 requestAnimationFrame(frame);
-globalThis.__strgl = { get sim() { return sim; }, get view() { return view; }, get speed() { return speed; }, get panel() { return guide.isOpen() ? guide.side : -1; }, get guide() { return { open: guide.isOpen(), side: guide.side, tab: guide.tab, zoom: guide.zoom, selected: guide.selected }; }, get radial() { return radial; }, get paused() { return paused(); }, get audio() { return stat(); } }; // read-only handle for the browser regression test
+globalThis.__strgl = { get sim() { return sim; }, get view() { return view; }, get speed() { return speed; }, get panel() { return guide.isOpen() ? guide.side : -1; }, get guide() { return { open: guide.isOpen(), side: guide.side, tab: guide.tab, zoom: guide.zoom, selected: guide.selected }; }, get radial() { return radial; }, get paused() { return paused(); }, get me() { return me; }, get audio() { return stat(); } }; // read-only handle for the browser regression test

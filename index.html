@@ -50,13 +50,14 @@
       <button id="follow">Follow</button><button id="pixel">Pixels</button><button id="mute" aria-pressed="true">Sound on</button><button id="music" aria-pressed="true">Music on</button><button id="weather" aria-pressed="true">Weather on</button><button id="flashes" aria-pressed="true">Flashes on</button>
     </div>
     <div id="sides">
-      <button data-side="0" class="good"><b>Good</b><span>Clerics heal the ranks</span></button>
-      <button data-side="1" class="evil"><b>Evil</b><span>Wizards burn crowds</span></button>
+      <button data-side="0" class="good"><b>Good</b><span>Clerics heal the ranks</span><span class="act" hidden></span></button>
+      <button data-side="1" class="evil"><b>Evil</b><span>Wizards burn crowds</span><span class="act" hidden></span></button>
     </div>
     <div id="diff" role="radiogroup" aria-label="Difficulty">
       <button role="radio" data-rate="0.75">Easy</button><button role="radio" data-rate="1">Normal</button><button role="radio" data-rate="1.3">Hard</button>
     </div>
-    <div class="match-actions"><button id="watch">Just watch</button><button id="restart" hidden>Restart</button></div>
+    <p id="match-note" hidden>Side and watch buttons keep this battle: same clock, towns and economy. Restart begins a new match at the chosen difficulty.</p>
+    <div class="match-actions"><button id="watch">Just watch</button><button id="restart" hidden>Restart: new match</button></div>
   </div>
 </div>
 <noscript>strgl needs JavaScript and WebGL.</noscript>
