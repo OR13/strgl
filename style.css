@@ -463,3 +463,28 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
   .hero-roster li { font-size: 12px; gap: 2px; padding-inline: 2px; }
   .hero-roster canvas { width: 12px; height: 12px; }
 }
+
+/* Keep the full late-game research set visible on a phone. At 14px per
+   socket its original 12px pixel artwork is never resampled below native
+   resolution; ordinary early-game icons retain the larger 17px sockets. */
+@media (max-width:760px) {
+  .ups:has(li:nth-child(16)) { --tile:14px; --tg:1px; --tp:2px; background-size:15px 15px,auto; }
+  .ups:has(li:nth-child(16)) canvas { width:12px; height:12px; }
+  .ups:has(li:nth-child(16)) .local-count { font-size:8px; line-height:9px; }
+  .ups:has(li:nth-child(16)) .new { animation: dense-learned .9s ease-out; }
+  @keyframes dense-learned { from { box-shadow:inset 0 0 0 2px var(--gold); } }
+  @media (prefers-reduced-motion:reduce) { .ups:has(li:nth-child(16)) .new { animation:none; } }
+}
+@media (max-width:350px) {
+  /* At very narrow widths the resource column is only a few icons wide.
+     Lay the fully populated tray across the whole faction, *below* its
+     statue and resource counters, keeping the map and opposing HUD clear. */
+  .keep:has(.ups li:nth-child(16)) { display:grid; grid-template-columns:var(--orb-w) minmax(0,1fr); grid-template-rows:auto auto; }
+  .keep.evil:has(.ups li:nth-child(16)) { grid-template-columns:minmax(0,1fr) var(--orb-w); }
+  .keep:has(.ups li:nth-child(16)) .keep-tray { display:contents; }
+  .keep:has(.ups li:nth-child(16)) .orb { grid-column:1; grid-row:1; }
+  .keep.evil:has(.ups li:nth-child(16)) .orb { grid-column:2; }
+  .keep:has(.ups li:nth-child(16)) .hud-resources { grid-column:2; grid-row:1; align-self:start; margin-top:calc(-1 * var(--pad-t)); }
+  .keep.evil:has(.ups li:nth-child(16)) .hud-resources { grid-column:1; }
+  .keep:has(.ups li:nth-child(16)) .ups { grid-column:1/-1; grid-row:2; --tile:13px; background-size:14px 14px,auto; }
+}
