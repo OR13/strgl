@@ -6,7 +6,7 @@ import { W, H, REAR, ISLE } from './map.js';
 import { mountHud, updateHud, mountPowers, powers } from './hud.js';
 import { makeGuide } from './guide.js';
 import { menuPages } from './menu.js';
-import { play, wake, resetMatchAudio, sound, set, setShuffle, tune, watch, stat } from './audio.js';
+import { play, wake, resetMatchAudio, sound, set, setShuffle, setMenuAudio, tune, watch, stat } from './audio.js';
 
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const LANE = ['north road', 'middle road', 'south road'];
@@ -104,6 +104,8 @@ const radial = makeRadial({ root: $('#radial'), view, sim: () => sim, me: () => 
 // The Main Menu owns the one real pause: no simulation tick runs while it is up, nor while its Guide is open over it.
 const menuNav=menuPages();
 const menuUp = () => $('#title').classList.contains('open'), paused = () => loading || started && menuUp();
+// A trusted click/tap on a menu control unlocks the soundtrack; loading the page never does.
+$('#title').addEventListener('click',e=>{if(e.isTrusted&&!loading&&menuUp())wake();},true);
 // The Guide: read-only documentation scrolls (research, recruiting, heroes) opened from the Main Menu, before a match or
 // while one is paused. Back returns to the menu, still paused; only Resume restarts the battle. Nothing is bought there.
 const guide = makeGuide({ root: $('#guide'), sim: () => sim, me: () => me, live: () => started,
@@ -179,10 +181,10 @@ function labelMenu() {
   w.setAttribute('aria-pressed', String(on && me < 0));
   $('#match-note').hidden = !on;
 }
-function resume() { $('#title').classList.remove('open'); $('#field').inert = false; acc = 0; }
+function resume() { setMenuAudio(false); $('#title').classList.remove('open'); $('#field').inert = false; acc = 0; }
 // Opening the menu freezes the battle at the tick it has reached (the speed setting itself is left alone, so Resume
 // restores exactly what was running, a pause included); leftover frame time is dropped so nothing catches up later.
-function openMenu(text) { cancelPower(); radial.close(); menuNav.show(); acc=0; $('#title').classList.add('open'); labelMenu(); $('#field').inert=true; if(text) $('#lead').textContent=text; }
+function openMenu(text) { setMenuAudio(true); cancelPower(); radial.close(); menuNav.show(); acc=0; $('#title').classList.add('open'); labelMenu(); $('#field').inert=true; if(text) $('#lead').textContent=text; }
 
 const host = (s, id) => FACTIONS[s].buildings[TECH[id].at];
 // ---------- HUD ----------
@@ -267,6 +269,8 @@ function showShuffle(){
   shuffleButton.classList.toggle('on',sound.shuffle);
   shuffleButton.setAttribute('aria-pressed',String(sound.shuffle));
   shuffleButton.textContent=sound.shuffle?'Shuffle music':'Faction music';
+  shuffleButton.title='Music during battles (the menu always shuffles)';
+  const caption=$('#music-caption');if(caption)caption.textContent='The menu always shuffles. Faction scores follow the side you play; Shuffle cycles the original tracks during battles.';
 }
 shuffleButton.onclick=()=>{setShuffle(!sound.shuffle);showShuffle();};
 showShuffle();

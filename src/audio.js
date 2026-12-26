@@ -13,85 +13,103 @@ export const sound = { on: pref('sound'), music: pref('music'), shuffle: shuffle
 export function set(k, v) { sound[k] = v; try { localStorage.setItem('strgl.' + (k === 'on' ? 'sound' : k), v ? 1 : 0); } catch { /* private mode: the choice lasts for this visit */ } if (ctx) wake(); sync(0.4); }
 // Called from a tap or a click only, so nothing sounds before the player has touched the page.
 export function wake() {
+  const fresh=!ctx;
   if (!ctx) {
     ctx = new (window.AudioContext || window.webkitAudioContext)(); out = effectsBus();
     noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate); const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
   if (ctx.state !== 'running' && !document.hidden) ctx.resume().then(() => sync());
+  else if(fresh&&ctx.state==='running'&&!document.hidden)sync();
 }
 
 // ---------- music ----------
 // One deck plays the score that is wanted; a deck that is no longer wanted fades out and is thrown away. A single timer
 // feeds every deck and stops when none is left, so a new battle, a resume or a toggle can never start a second scheduler.
-let R, want = -1, trackWanted = -1, cur = null, decks = [], timer = 0, held = 0, agreed = 0;
-const at = new Array(TRACKS.length).fill(0);
-let bag = [];
-function nextTrack(last=trackWanted) {
-  if(!bag.length)bag=shuffledIds(TRACKS.length,last);
-  const chosen=bag.shift();at[chosen]=0;return chosen;
+let R, want = -1, matchTrack = -1, menuTrack = -1, menuMode = true, cur = null, decks = [], timer = 0, held = 0, agreed = 0;
+const positions={menu:new Array(TRACKS.length).fill(0),match:new Array(TRACKS.length).fill(0)};
+const bags={menu:[],match:[]};
+const mode=()=>menuMode?'menu':'match';
+const wanted=()=>menuMode?menuTrack:matchTrack;
+function nextTrack(where,last=where==='menu'?menuTrack:matchTrack) {
+  if(!bags[where].length)bags[where]=shuffledIds(TRACKS.length,last);
+  const chosen=bags[where].shift();positions[where][chosen]=0;return chosen;
+}
+// Title/pause music always shuffles. The match's chosen track and place are independent,
+// even when the menu happens to play exactly the same composition.
+export function setMenuAudio(open){
+  open=!!open;if(menuMode===open)return;
+  menuMode=open;if(!open)agreed=performance.now();sync(.8);
 }
 export function setShuffle(v){
-  sound.shuffle=!!v;
+  v=!!v;if(sound.shuffle===v)return;
+  sound.shuffle=v;
   try{localStorage.setItem('strgl.shuffle',v?'1':'0');}catch{}
-  bag=[];
-  if(want>=0){trackWanted=v?nextTrack(trackWanted):want;at[trackWanted]=0;}
+  bags.match=[];
+  if(want>=0){matchTrack=v?nextTrack('match',matchTrack):want;positions.match[matchTrack]=0;}
   if(ctx)wake();sync(.9);
 }
-function sync(fade = 3) {
-  if (!ctx) return;
-  const th = sound.music && !document.hidden ? trackWanted : -1, now = ctx.currentTime;
-  if (cur && cur.trackId !== th) { at[cur.trackId] = cur.n; cur.dead = now + fade; fadeTo(cur, 0, now, fade); cur = null; }
-  if (!cur && th >= 0) { R ||= rig(ctx, ctx.destination); cur = deck(R, th); cur.n = at[th]; cur.t = now + 0.08; cur.ev = null; fadeTo(cur, 1, now, decks.length ? fade : IN); decks.push(cur); }
-  if (decks.length && !timer) timer = setInterval(pump, 90);
+function remember(d){positions[d.mode][d.trackId]=d.n;}
+function fadeCurrent(now,fade){if(!cur)return;remember(cur);cur.dead=now+fade;fadeTo(cur,0,now,fade);cur=null;}
+function sync(fade=3) {
+  if(!ctx)return;
+  const where=mode(),audible=sound.music&&!document.hidden;
+  if(audible&&menuMode&&menuTrack<0)menuTrack=nextTrack('menu');
+  const th=audible?wanted():-1,now=ctx.currentTime;
+  if(cur&&(cur.trackId!==th||cur.mode!==where))fadeCurrent(now,fade);
+  if(!cur&&th>=0){
+    // Rapid menu/settings changes can overlap a fade; retain only the newest fading deck.
+    while(decks.length>1)decks.shift().kill();
+    R ||= rig(ctx,ctx.destination);cur=deck(R,th);cur.mode=where;cur.n=positions[where][th];cur.t=now+.08;cur.ev=null;
+    fadeTo(cur,1,now,decks.length?fade:IN);decks.push(cur);
+  }
+  if(decks.length&&!timer)timer=setInterval(pump,90);
 }
 function pump() {
-  const now = ctx.currentTime;
-  decks = decks.filter(d => d.dead == null || now < d.dead + 0.05 || d.kill());
-  if (cur && ctx.state === 'running') for (const d = cur; ;) {
-    d.ev ||= bar(d.trackId, d.n); d.i ||= 0;
-    if (d.i >= d.ev.length) {
+  const now=ctx.currentTime;
+  decks=decks.filter(d=>d.dead==null||now<d.dead+.05||d.kill());
+  if(cur&&ctx.state==='running')for(const d=cur;;){
+    d.ev ||= bar(d.trackId,d.n);d.i ||= 0;
+    if(d.i>=d.ev.length){
       const end=d.t+BAR[d.trackId];
-      if(sound.shuffle && d.n+1>=BARS[d.trackId]){
+      if((d.mode==='menu'||sound.shuffle)&&d.n+1>=BARS[d.trackId]){
         if(end>now)break;
-        trackWanted=nextTrack(d.trackId);sync(.8);break;
+        const next=nextTrack(d.mode,d.trackId);if(d.mode==='menu')menuTrack=next;else matchTrack=next;
+        sync(.8);break;
       }
       if(end>now+.4)break;
       d.t=end;d.n++;d.ev=null;d.i=0;continue;
     }
-    let t = d.t + d.ev[d.i][0]; if (t > now + 0.4) break;
-    if (t < now - 0.25) { d.t += now + 0.05 - t; t = now + 0.05; } // the timer stalled: carry on from where the score was
-    note(d, Math.max(t, now + 0.005), d.ev[d.i++]);
+    let t=d.t+d.ev[d.i][0];if(t>now+.4)break;
+    if(t<now-.25){d.t+=now+.05-t;t=now+.05;}
+    note(d,Math.max(t,now+.005),d.ev[d.i++]);
   }
-  if (!decks.length) { clearInterval(timer); timer = 0; }
+  if(!decks.length){clearInterval(timer);timer=0;}
 }
-// Detach scheduled effects and score voices from the previous battlefield.
+// Detach the previous battlefield's sources without restarting a menu track already playing.
 export function resetMatchAudio() {
-  out.disconnect();
-  out = effectsBus();
-  last = {};
-  for (const d of decks) d.kill();
-  decks = [];
-  cur = null;
-  at.fill(0); bag=[]; trackWanted=-1;
-  clearInterval(timer);
-  timer = 0;
+  if(out)out.disconnect();if(ctx)out=effectsBus();last={};
+  const keep=cur?.mode==='menu'?cur:null;
+  for(const d of decks)if(d!==keep)d.kill();
+  decks=keep?[keep]:[];cur=keep;
+  positions.match.fill(0);bags.match=[];matchTrack=-1;want=-1;
+  if(!keep){clearInterval(timer);timer=0;}sync();
 }
-// Which score should play: 0 Good, 1 Evil, -1 none. `again` starts it from the top (a new battle).
-export function tune(th, again) {
-  want = th; held = agreed = performance.now();
-  if(th<0)trackWanted=-1;
-  else if(sound.shuffle){if(trackWanted<0)trackWanted=nextTrack();}
+// Which faction's score should play in the match; the menu never consumes its shuffle bag.
+export function tune(th,again) {
+  want=th;held=agreed=performance.now();
+  if(th<0)matchTrack=-1;
+  else if(sound.shuffle){if(matchTrack<0)matchTrack=nextTrack('match');}
   else{
-    trackWanted=th;
-    if(again){ at[th]=0; if(cur&&ctx){cur.dead=ctx.currentTime+1.2;fadeTo(cur,0,ctx.currentTime,1.2);cur=null;} }
+    matchTrack=th;
+    if(again){if(cur?.mode==='match'&&ctx)fadeCurrent(ctx.currentTime,1.2);positions.match[th]=0;}
   }
-  sync(th < 0 ? .8 : 1.2);
+  sync(th<0?.8:1.2);
 }
-// A spectator hears the side of the map on show: `x` is the camera, 0 at Good's edge and 1 at Evil's. The score changes
-// only after the camera has stayed over the other town for 6 seconds, and never within 25 seconds of the last change.
+// Spectator camera changes apply only while actively watching the match, not its paused menu.
 export function watch(x) {
-  const now = performance.now(), th = x < 0.42 ? 0 : x > 0.58 ? 1 : want;
-  if (want < 0 || th === want) agreed = now; else if (now - agreed > 6000 && now - held > 25000) { want = th; held = agreed = now; if(!sound.shuffle){trackWanted=th;sync(3);} }
+  if(menuMode)return;
+  const now=performance.now(),th=x<.42?0:x>.58?1:want;
+  if(want<0||th===want)agreed=now;else if(now-agreed>6000&&now-held>25000){want=th;held=agreed=now;if(!sound.shuffle){matchTrack=th;sync(3);}}
 }
 // A hidden tab goes quiet and the audio clock stops; coming back picks the score up at the bar it left.
 if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
@@ -99,7 +117,7 @@ if (typeof document !== 'undefined') document.addEventListener('visibilitychange
   if (!document.hidden) return void ctx.resume().then(() => sync(IN));
   sync(0.25); setTimeout(() => { if (!document.hidden) return; for (const d of decks) d.kill(); decks = []; clearInterval(timer); timer = 0; ctx.suspend(); }, 400);
 });
-export const stat = () => ({ state: ctx ? ctx.state : 'none', theme: cur ? cur.trackId : -1, track: cur?TRACKS[cur.trackId].name:null, shuffle:sound.shuffle, trackWanted, want, bar: cur ? cur.n : -1, decks: decks.length, voices: decks.reduce((n, d) => n + d.live.size, 0), timer: !!timer, fade: cur ? cur.lv[1] : 0 }); // for the browser test
+export const stat = () => ({ state: ctx ? ctx.state : 'none', theme: cur ? cur.trackId : -1, track: cur?TRACKS[cur.trackId].name:null, shuffle:sound.shuffle, menu:menuMode, trackWanted:wanted(), matchTrack, matchBar:cur?.mode==='match'?cur.n:matchTrack>=0?positions.match[matchTrack]:-1, want, bar: cur ? cur.n : -1, decks: decks.length, voices: decks.reduce((n, d) => n + d.live.size, 0), timer: !!timer, fade: cur ? cur.lv[1] : 0 }); // for the browser test
 function tone(f, len, { type = 'square', to = f, v = 0.3, at = 0 } = {}) {
   const t = ctx.currentTime + at, o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + len);
   g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + len); o.connect(g).connect(out); o.start(t); o.stop(t + len);

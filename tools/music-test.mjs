@@ -55,44 +55,49 @@ async function suite(name, opts) {
     let a = await audio(); assert.equal(a.state, 'none', 'no audio context may exist before the player touches the page'); assert.equal(a.ctxs, 0);
     const base = a.intervals;
     assert.deepEqual(await btn('#mute'), { text: 'Sound on', pressed: 'true', on: true, role: 'BUTTON', w: true }); assert.deepEqual(await btn('#music'), { text: 'Music on', pressed: 'true', on: true, role: 'BUTTON', w: true });
+    await page.evaluate(()=>{globalThis.__musicRandom=Math.random;Math.random=()=>.99;});
+    await press('#settings-open');await until(()=>__strgl.audio.menu&&__strgl.audio.voices>0);
+    await page.evaluate(()=>{Math.random=__musicRandom;delete globalThis.__musicRandom;});
+    const menuTheme=(await audio()).theme;assert.equal(menuTheme,0,'same score ID on title and Good match still uses two independent playheads');assert.equal((await audio()).ctxs,1);
     await press('#music'); assert.deepEqual(await btn('#music'), { text: 'Music off', pressed: 'false', on: false, role: 'BUTTON', w: true }); assert.equal((await btn('#mute')).text, 'Sound on', 'Music must not switch Sound');
     await shot('menu-music-off');
-    a = await audio(); assert.equal(a.state, 'none', 'a toggle in the menu before the battle must not start audio');
+    await until(()=>__strgl.audio.decks===0&&!__strgl.audio.timer);a=await audio();assert.equal(a.state,'running');assert.equal(a.decks,0);assert.equal(a.timer,false);assert.equal(a.intervals,base); // trusted menu gesture unlocks sound, Music off still silences it
     await press('#music'); assert.equal((await btn('#music')).text, 'Music on'); await shot('menu');
-    assert.equal((await audio()).state, 'none');
-    done.push('silent until a gesture; Sound and Music are separate labelled switches');
+    await until(()=>__strgl.audio.menu&&__strgl.audio.voices>0);assert.equal((await audio()).theme,menuTheme);
+    done.push('silent until a gesture; the menu shuffles its original scores; Sound and Music switches stay independent');
 
     // ---- Good: the player's faction picks the score ----
     await press('#sides [data-side="0"]');
-    await until(() => __strgl.audio.state === 'running' && __strgl.audio.theme === 0 && __strgl.audio.voices > 0);
-    a = await audio(); assert.equal(a.decks, 1); assert.equal(a.timer, true); assert.equal(a.intervals, base + 1, 'exactly one scheduler'); assert.equal(a.ctxs, 1); assert.equal(a.taps, 2, 'expected one effects bus and one music master at the speakers');
+    await until(() => __strgl.audio.state === 'running'&&!__strgl.audio.menu&&__strgl.audio.theme === 0 && __strgl.audio.voices > 0);
+    await sleep(1500);a = await audio(); assert.equal(a.decks, 1); assert.equal(a.timer, true); assert.equal(a.intervals, base + 1, 'exactly one scheduler'); assert.equal(a.ctxs, 1); assert.equal(a.taps, 2, 'expected one effects bus and one music master at the speakers');
     await sleep(2500); const goodPeak = await loud(3000); assert.ok(goodPeak > 0.004, 'Good score is silent: ' + goodPeak); assert.ok(goodPeak < 0.14, 'Good score is too loud: ' + goodPeak);
     note.push(`Good live peak ${goodPeak.toFixed(3)}`);
     done.push('Good starts on the tap that begins the battle');
 
     // ---- Music off and on, independent of Sound ----
-    await menu(); await press('#music'); await sleep(900);
+    await menu();const pausedMusic=await audio();assert.ok(pausedMusic.menu&&pausedMusic.matchTrack===0&&pausedMusic.matchBar>=2);
+    await press('#music');await until(()=>__strgl.audio.decks===0&&!__strgl.audio.timer);
     a = await audio(); assert.equal(a.decks, 0, 'a muted score must be thrown away'); assert.equal(a.voices, 0); assert.equal(a.timer, false); assert.equal(a.intervals, base, 'the scheduler must stop'); assert.equal(a.state, 'running');
     assert.equal(await loud(600), 0, 'music still sounds after Music off');
     assert.equal((await btn('#mute')).text, 'Sound on'); assert.equal(await page.evaluate(() => localStorage.getItem('strgl.music')), '0');
     await press('#mute'); assert.deepEqual([(await btn('#mute')).text, (await btn('#music')).text], ['Sound off', 'Music off']);
     await press('#music'); await until(() => __strgl.audio.voices > 0);
-    a = await audio(); assert.equal(a.theme, 0); assert.equal(a.decks, 1); assert.equal(a.intervals, base + 1); assert.ok(a.bar >= 2, 'the score should pick up where it stopped, not start over: bar ' + a.bar);
+    a = await audio();assert.ok(a.menu);assert.equal(a.theme,pausedMusic.theme);assert.equal(a.decks,1);assert.equal(a.intervals,base+1);assert.equal(a.matchBar,pausedMusic.matchBar,'menu playback does not advance match score');
     assert.deepEqual([(await btn('#mute')).text, (await btn('#music')).text], ['Sound off', 'Music on'], 'Sound must stay off while Music comes back');
     await sleep(1800); assert.ok(await loud(1500) > 0.004, 'music must play with Sound off');
     await press('#mute'); assert.equal((await btn('#mute')).text, 'Sound on');
     for (let i = 0; i < 10; i++) await press('#music'); // a burst of toggles ends where it began: on
-    await sleep(1600); a = await audio(); assert.equal(a.decks, 1, 'toggling left ' + a.decks + ' decks'); assert.equal(a.intervals, base + 1, 'toggling left extra schedulers'); assert.equal(a.theme, 0);
+    await sleep(1600); a = await audio(); assert.equal(a.decks, 1, 'toggling left ' + a.decks + ' decks'); assert.equal(a.intervals, base + 1, 'toggling left extra schedulers'); assert.ok(a.menu);assert.equal(a.matchBar,pausedMusic.matchBar);
     done.push('Music off is silent with no nodes or timer left; back on resumes; Sound is untouched either way; ten quick toggles leave one deck and one timer');
 
     // ---- Resume changes nothing; a new battle as Evil crossfades to Evil's score from the top ----
-    const before = await audio(); await press('#resume'); await sleep(500); a = await audio();
-    assert.equal(a.decks, 1); assert.equal(a.theme, 0); assert.ok(a.bar >= before.bar, 'Resume must not restart the score');
+    const before = await audio(); await press('#resume'); await sleep(1500); a = await audio();
+    assert.equal(a.decks,1);assert.equal(a.menu,false);assert.equal(a.theme,0);assert.ok(a.bar>=before.matchBar,'Resume must return to the match score, not restart it');
     await menu(); await press('#sides [data-side="1"]');
-    await until(() => __strgl.audio.theme === 1); a = await audio(); assert.ok(a.decks <= 2, 'crossfade is two decks at most'); assert.equal(a.bar, 0, 'a new battle starts the score from the top'); assert.equal(a.intervals, base + 1);
+    await until(() => !__strgl.audio.menu&&__strgl.audio.theme === 1); a = await audio(); assert.ok(a.decks <= 2, 'crossfade is two decks at most'); assert.equal(a.bar, 0, 'a new battle starts the score from the top'); assert.equal(a.intervals, base + 1);
     await sleep(1700); a = await audio(); assert.equal(a.decks, 1, 'Good must be gone after the crossfade'); assert.equal(a.theme, 1);
     await sleep(2500); const evilPeak = await loud(3500); assert.ok(evilPeak > 0.004 && evilPeak < 0.14, 'Evil score level: ' + evilPeak); note.push(`Evil live peak ${evilPeak.toFixed(3)}`);
-    await menu(); await press('#restart'); await until(() => __strgl.audio.theme === 1 && __strgl.audio.bar === 0); await sleep(1700);
+    await menu(); await press('#restart'); await until(() => !__strgl.audio.menu&&__strgl.audio.theme === 1 && __strgl.audio.bar === 0); await sleep(1700);
     a = await audio(); assert.equal(a.decks, 1, 'a second battle on the same side must not stack scores'); assert.equal(a.intervals, base + 1); assert.equal(a.ctxs, 1);
     done.push('Resume leaves the score alone; Evil crossfades in from bar 0; replaying restarts without stacking');
 
@@ -128,15 +133,15 @@ async function suite(name, opts) {
     assert.ok(blow.inRange && blow.hp<=0 && blow.by===1,'a real enemy strike must kill the keep: '+JSON.stringify(blow));
     await until(() => __strgl.sim.winner === 1, null, 60000); await sleep(1500);
     a = await audio(); assert.equal(a.want, -1); assert.equal(a.decks, 0, 'the score must stop when the battle ends'); assert.equal(a.voices, 0); assert.equal(a.intervals, base);
-    await page.waitForSelector('#title.open', { timeout: 8000 });
-    done.push('score fades out and is disposed when the keep falls');
+    await page.waitForSelector('#title.open', { timeout: 8000 });await until(()=>__strgl.audio.menu&&__strgl.audio.voices>0);
+    assert.equal((await audio()).matchTrack,-1);done.push('battle score fades out when the keep falls; the results menu starts its shuffled score');
 
     // ---- the choice is remembered: reload with Music off, start, hear nothing; then switch it on ----
     await press('#music'); await page.close(); await open();
     assert.deepEqual(await btn('#music'), { text: 'Music off', pressed: 'false', on: false, role: 'BUTTON', w: true }); assert.equal((await btn('#mute')).text, 'Sound on');
     await press('#sides [data-side="0"]'); await until(() => __strgl.audio.state === 'running'); await sleep(800);
     a = await audio(); assert.equal(a.decks, 0); assert.equal(a.voices, 0); assert.equal(a.timer, false); assert.equal(a.want, 0);
-    await menu(); await press('#music'); await until(() => __strgl.audio.theme === 0 && __strgl.audio.voices > 0); assert.equal(await page.evaluate(() => localStorage.getItem('strgl.music')), '1');
+    await menu(); await press('#music'); await until(() => __strgl.audio.menu&&__strgl.audio.voices > 0); assert.equal(await page.evaluate(() => localStorage.getItem('strgl.music')), '1');
     done.push('Music off survives a reload and a new battle stays silent until it is switched on');
 
     // ---- spectator: Good first, then whichever town the camera stays on; quick pans change nothing ----
@@ -144,7 +149,7 @@ async function suite(name, opts) {
     const look = s => page.evaluate(s => { const v = strgl.view, k = strgl.sim.sides[s].keep; v.aim(k.x + k.w / 2, k.y + k.h / 2, true); }, s);
     // Watching a live battle keeps its camera and simulation; set the actual Good viewpoint before taking the spectator role.
     await followOff(); await look(0); await press('#watch');
-    await until(() => __strgl.audio.theme === 0 && __strgl.audio.bar === 0); const t0 = Date.now();
+    await until(() => !__strgl.audio.menu&&__strgl.audio.theme === 0 && __strgl.audio.bar === 0); const t0 = Date.now();
     await menu(); await followOff(); await press('#resume');
     for (let i = 0; i < 12; i++) { await look(i % 2 ? 0 : 1); await sleep(1000); assert.equal((await audio()).want, 0, 'a passing glance at the other town changed the score'); }
     await look(1); await sleep(8000); assert.equal((await audio()).want, 0, `score changed ${(Date.now() - t0) / 1000}s into the battle, inside the 25s hold`);
