@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { Sim, WEAR, PAVE, SOLDIERS, MINING, TOWN_LOTS, DEFEND, WATCH } from '../src/sim.js';
 const Sim0 = Sim;
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, LABELS, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
-import { W, H, MID, REAR, TY, idx, inside, COURT, courtCells, LANES, BRIDGES, bridgeOpen, OPEN_LANES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge } from '../src/map.js';
+import { W, H, MID, REAR, TY, idx, inside, COURT, courtCells, LANES, BRIDGES, bridgeOpen, OPEN_LANES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge, shoreDist } from '../src/map.js';
 import { WILD, HUNT, SPIT, KINDS, bankOf, Wildlife } from '../src/wildlife.js';
-import { shore } from '../src/shore.js';
+import { shore, shoreProfile } from '../src/shore.js';
 import { SOCIAL, FIGHTERS } from '../src/social.js';
 import { PETS } from '../src/pets.js';
 import { CIV } from '../src/civilians.js';
@@ -2563,20 +2563,38 @@ const tests = {
     for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), limit).winner >= 0, 'seed ' + seed + ' failed to finish within ' + limit + 's');
   },
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {
-    const record = (g) => { const calls = []; const pen = { at(x, y, z) { calls.push(['at', x, y, z]); }, box(...a) { calls.push(['box', ...a]); }, put(...a) { calls.push(['put', ...a]); } }; shore(pen, g.map); return calls; };
-    for (let seed = 1; seed <= 10; seed++) { // at least eight maps
-      const g = new Sim({ seed }), calls = record(g);
-      assert.deepEqual(record(g), calls, 'shore placement is deterministic per seed');
-      const anchors = calls.filter(c => c[0] === 'at'), boxes = calls.length - anchors.length;
-      assert.ok(anchors.length >= 12 && anchors.length <= 60, `seed ${seed}: ${anchors.length} shore props`);
-      assert.ok(boxes >= 60 && boxes <= 170, `seed ${seed}: ${boxes} shore boxes within budget`);
-      for (const [, x, y, z] of anchors) {
-        assert.ok(x >= 0 && z >= 0 && x < W && z < H, 'shore prop inside the map');
-        assert.ok(y >= -0.45 && y <= 0.01, 'shore prop hugs the bank, never floats or sinks');
-        assert.ok(distToLane(x, z) >= 3.59, 'shore props stay clear of lanes and bridge decks');
-        assert.ok(Math.abs(x - riverX(z)) - bankHalf(z) >= -0.25, 'shore props never reach deep water');
+    const record = g => { const calls = []; const pen = { at(x,y,z) { calls.push(['at',x,y,z]); }, box(...a) { calls.push(['box',...a]); }, put(...a) { calls.push(['put',...a]); } }; shore(pen,g.map); return calls; };
+    let outer=0,inner=0,pond=0,outcrop=0;
+    for(let seed=1;seed<=10;seed++){
+      const g=new Sim({seed}),calls=record(g),anchors=calls.filter(c=>c[0]==='at'),pieces=calls.length-anchors.length;
+      assert.deepEqual(record(g),calls,'shore placement is deterministic per seed');
+      // Covers a much larger river and four island backwaters than the old 84-wide test;
+      // these bounds are well below the former 104–117 anchors and 548–630 pieces.
+      assert.ok(anchors.length>=30&&anchors.length<=80, `seed ${seed}: ${anchors.length} shore sites`);
+      assert.ok(pieces>=180&&pieces<=460,`seed ${seed}: ${pieces} pieces within budget`);
+      const rows=[new Set(),new Set()];
+      let thisInner=0;
+      for(const [,x,y,z] of anchors){
+        assert(x>=0&&z>=0&&x<W&&z<H,'shore prop inside map');
+        const d=shoreDist(x,z),t=Math.max(0,Math.min(1,(d+.7)/1.05)),ground=-.9*(1-t*t*(3-2*t));
+        assert(Math.abs(y-ground)<1e-8,'roots are on actual carved bank or river bottom');
+        assert(distToLane(x,z)>=3.59,'shore props stay clear of lanes and bridge decks');
+        assert(standEdge(x,z)>=.85,'shore props stay off muster stands');
+        assert(Math.hypot(x-ISLE.x,z-ISLE.y)>=ISLE.len+1.5,'shore props stay out of ring');
+        if(d<-.25){assert.equal(g.map.cells[idx(x|0,z|0)],WATER,'submerged outcrops on the real river bottom');outcrop++;}
+        else if(poolDist(x,z)<.75&&onIsland(x,z)){pond++;thisInner++;}
+        else if(onIsland(x,z)||(isleHalf(z)>0&&Math.abs(Math.abs(x-riverX(z))-isleHalf(z))<.85)){inner++;thisInner++;rows[x>riverX(z)?1:0].add(z|0);}
+        else {outer++;assert(Math.abs(x-riverX(z))-bankHalf(z)>=-.30,'outer banks never reach deep water');}
+      }
+      assert(thisInner>0,'each map has naturally dressed island edges or ponds');
+      assert(rows.every(set=>set.size<ISLAND.len*1.2),'island bank has genuine bare stretches');
+      for(const side of [-3,-1,1,3]){
+        const runs=Array.from({length:H},(_,z)=>shoreProfile(z,side,seed));
+        assert(runs.some(p=>p.reeds<.08)&&runs.some(p=>p.reeds>.50),'reed colonies have empty and dense habitat reaches');
+        assert(runs.some(p=>p.silt<.10)&&runs.some(p=>p.silt>.35),'deposits vary along banks');
       }
     }
+    assert(outer>0&&inner>0&&pond>0&&outcrop>0,'covers flowing outer shores, island edges, ponds and rooted outcrops');
   },
   'weather is seeded, repeatable and never touches the match'() {
     const src = readFileSync(new URL('../src/weather.js', import.meta.url), 'utf8'), view = readFileSync(new URL('../src/view.js', import.meta.url), 'utf8');
