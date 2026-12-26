@@ -614,7 +614,7 @@ export class Sim {
     }
     for (const S of this.sides) for (const m of [S.mine, S.gemMine, S.stoneMine]) mark(m.x, m.y, m.w, m.h, 2);
     for (const C of this.layout.court) for (const c of courtCells(C)) mark(c % W, (c / W) | 0, 1, 1, 1);
-    for (const c of [...this.layout.streets,...(this.layout.evilGraph?.floorCells||[]),...(this.layout.mineTracks||[]).flat(),...(this.layout.forestryTracks||[]).flat()]) ban[c] = 1;
+    for (const c of [...this.layout.streets,...(this.layout.evilGraph?.floorCells||[]),...(this.layout.mineTracks||[]).flat(),...(this.layout.forestryTracks||[]).flat(),...(this.layout.harbor||[]).flatMap(h=>h.track||[]),...(this.layout.campTrails||[]).flatMap(t=>t.cells||[])]) ban[c] = 1;
     for (let c = 0; c < W * H; c++) if (this.square[c] || this.streetParent[c] >= 0) ban[c] = 1;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const c = idx(x, y);
@@ -631,36 +631,55 @@ export class Sim {
     for (let h = 0; h < q.length; h++) { const c = q[h], x = c % W; for (const n of [c - W, c + W, x > 0 ? c - 1 : -1, x < W - 1 ? c + 1 : -1]) if (n >= 0 && n < W * H && !seen[n] && ok(n)) { seen[n] = 1; q.push(n); } }
     return { n: q.length, seen };
   }
-  // Where side s's next home would stand, or null: a free cell off every reservation (homeBan), on undisturbed ground
-  // (no worn path or cobbles), clear all round of any building, whose door (the cell south of it, as for every
-  // building) is open, off every plot, and on or beside a planned street or a worn path, within three cells of one of
-  // the town's own finished halls or its keep. Nearest a hall's door first, a little varied by the match's seed; taken
-  // only if, with every plot built and the home standing, nothing walkable before is cut off.
+  // Where side s's next home would stand: an unreserved dry cell in a finished civic neighborhood.
+  // Its door must reach an existing street/path by a short real walk (not through a prospective hall, water,
+  // forest, another home or its own footprint). The longer approach lets the winding Evil camp fill pockets away
+  // from its main gravel roads without inventing extra paved streets. Every reserved future plot still stays usable.
   homeSite(s) {
     const ban = this.homeBan(), pm = this.plotMask(), seed = this.map.seed >>> 0;
     const halls = this.buildings.filter(b => b.s === s && b.done && b.hp > 0 && b.type !== 'home' && b.type !== 'tower' && b.type !== 'farm');
+    const homes = this.buildings.filter(b => b.s === s && b.hp > 0 && b.type === 'home');
     if (!halls.length) return null;
     const way = c => this.street[c] || this.streetPlan[c] || this.square[c] || this.streetParent[c] >= 0 || this.tread[c] || this.paved[c];
+    const pathDist = (door, footprint) => {
+      const seen = new Set([door]), q = [[door,0]];
+      for (let h=0;h<q.length;h++) {
+        const [c,steps]=q[h],x=c%W;
+        if(way(c))return steps;
+        if(steps>=HOMES.approach)continue;
+        for(const n of [c-W,c+W,x>0?c-1:-1,x<W-1?c+1:-1]) {
+          if(n<0||n>=W*H||n===footprint||seen.has(n)||pm[n]||this.block[n]||this.map.cells[n]!==OPEN)continue;
+          seen.add(n);q.push([n,steps+1]);
+        }
+      }
+      return -1;
+    };
     const cands = [];
     for (let y = 1; y < H - 2; y++) for (let x = 1; x < W - 1; x++) {
-      const c = idx(x, y), d = c + W; if (ban[c] || pm[c] || !this.open(x, y) || this.tread[c] || this.paved[c]) continue;
-      if (!this.open(x, y + 1) || pm[d]) continue;
-      let free = true; for (let j = -1; j <= 1 && free; j++) for (let i = -1; i <= 1; i++) if (inside(x + i, y + j) && this.block[idx(x + i, y + j)]) { free = false; break; }
-      if (!free || !(way(d) || way(d - 1) || way(d + 1) || way(d + W))) continue;
-      let near = 1e9; for (const b of halls) {
-        const gx = Math.max(b.x - x, 0, x - (b.x + b.w - 1)), gy = Math.max(b.y - y, 0, y - (b.y + b.h - 1));
-        if (Math.max(gx, gy) > 3) continue; const o = this.door(b); near = Math.min(near, Math.hypot(o.x - x - 0.5, o.y - y - 0.5));
+      const c = idx(x, y), d = c + W;
+      if ((s===GOOD ? x>=TOWN.edge : x<W-TOWN.edge) || ban[c] || pm[c] || !this.open(x,y) || way(c) || !this.open(x,y+1) || pm[d]) continue;
+      let free = true; for (let j=-1;j<=1&&free;j++) for(let i=-1;i<=1;i++) if(inside(x+i,y+j)&&this.block[idx(x+i,y+j)]){free=false;break;}
+      if(!free)continue;
+      let near=1e9;
+      for(const b of halls){
+        const gx=Math.max(b.x-x,0,x-(b.x+b.w-1)),gy=Math.max(b.y-y,0,y-(b.y+b.h-1));
+        if(Math.max(gx,gy)>HOMES.near)continue;
+        const o=this.door(b);near=Math.min(near,Math.hypot(o.x-x-.5,o.y-y-.5));
       }
-      if (near > 1e8) continue;
-      const jit = ((Math.imul(seed ^ 0x9e3779b9, 31) ^ Math.imul(c + 1, 0x85ebca6b) ^ (s * 0x27d4eb2f)) >>> 0) / 4294967296;
-      const pit=s===EVIL&&this.layout.evilGraph?Math.min(...this.layout.evilGraph.pits.map(p=>Math.abs(Math.hypot(x+.5-p.x,y+.5-p.y)-p.r-1.4))):0;
-      cands.push({ x, y, c, v: near + (way(d) ? -1 : 0) + jit * 1.5 + pit*.65 });
+      if(near>1e8)continue;
+      const access=pathDist(d,c);if(access<0)continue;
+      const jit=((Math.imul(seed^0x9e3779b9,31)^Math.imul(c+1,0x85ebca6b)^(s*0x27d4eb2f))>>>0)/4294967296;
+      // Small neighborhoods, not a single strip of homes: prefer a civic door and already-walked access, then
+      // seeded variation and a modest penalty for too many other houses in one little cluster.
+      const close=homes.filter(b=>Math.hypot(b.x-x,b.y-y)<4).length;
+      const pit=s===EVIL&&this.layout.evilGraph?.pits?.length?Math.min(...this.layout.evilGraph.pits.map(p=>Math.abs(Math.hypot(x+.5-p.x,y+.5-p.y)-p.r-1.4))):0;
+      cands.push({x,y,c,v:near+access*.8+jit*1.5+Math.max(0,close-2)*1.1+pit*.32});
     }
-    cands.sort((a, b) => a.v - b.v || a.c - b.c);
-    const before = this.homeReach(s);
-    for (const k of cands.slice(0, 24)) {
-      if (!before.seen[k.c] || !before.seen[k.c + W]) continue;
-      if (this.homeReach(s, k.c).n === before.n - 1) return { x: k.x, y: k.y };
+    cands.sort((a,b)=>a.v-b.v||a.c-b.c);
+    const before=this.homeReach(s);
+    for(const k of cands.slice(0,48)){
+      if(!before.seen[k.c]||!before.seen[k.c+W])continue;
+      if(this.homeReach(s,k.c).n===before.n-1)return{x:k.x,y:k.y};
     }
     return null;
   }
@@ -674,7 +693,7 @@ export class Sim {
   // for (S.wants), no muster, more than the minimum workforce at work, the allowance not yet reached, HOMES.gap seconds
   // since the last one, and HOMES.spare still left over after paying. Returns the new site or null.
   raiseHome(S) {
-    const s = S.s; if (this.winner >= 0 || S.muster || S.wants || this.time < (S.homeAt || 0)) return null;
+    const s = S.s; if (this.winner >= 0 || S.muster || S.wants || this.time < Math.max(HOMES.warm,S.homeAt||0)) return null;
     const mine = this.buildings.filter(b => b.s === s && b.hp > 0);
     if (mine.some(b => !b.done) || mine.filter(b => b.type === 'home').length >= this.homeAllowance(s)) return null;
     if (this.units.filter(u => u.s === s && u.type === 'worker' && u.hp > 0 && u.state !== 'march').length <= WORKFORCE.min) return null;
@@ -684,8 +703,10 @@ export class Sim {
   }
   // The one paid way to start a home: pays HOMES in full once and opens a site for workers to raise. Refused (no site,
   // short of money, battle over): null, nothing paid.
-  buildHome(s, at = this.homeSite(s)) {
-    const S = this.sides[s]; if (!at || this.winner >= 0 || !canPay(S, HOMES)) return null;
+  buildHome(s) {
+    const S=this.sides[s];
+    if(this.winner>=0||!canPay(S,HOMES)||this.buildings.filter(b=>b.s===s&&b.type==='home'&&b.hp>0).length>=HOMES.most)return null;
+    const at=this.homeSite(s); if(!at)return null;
     pay(S, HOMES); S.homeAt = this.time + HOMES.gap;
     const max = this.buildingHp(s, 'home'), look = (Math.imul((this.map.seed >>> 0) + 7, 0x9e3779b1) ^ Math.imul(idx(at.x, at.y) + 1, 0x85ebca6b) ^ s) >>> 0;
     const b = { id: this.nextId++, s, type: 'home', slot: -1, x: at.x, y: at.y, w: 1, h: 1, hp: max * 0.1, max, done: false, progress: 0, train: null, timer: 0, cd: 0, flash: 0, alarm: -99, look };

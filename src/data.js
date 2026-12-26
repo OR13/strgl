@@ -157,14 +157,14 @@ export const MARKET = { keep: { gold: 320, wood: 240, grain: 90, gems: 6, stone:
 // A unique building that has been destroyed may be built again.
 export const REPEATABLE = ['farm', 'tower'];
 export const unique = type => !REPEATABLE.includes(type) && type !== 'home'; // small homes (HOMES) repeat too, up to HOMES.most
-// Small homes: as a town grows, a few cottages (Good) or hide huts (Evil) fill genuine gaps beside its halls and worn
+// Small homes: as a town grows, compact cottages (Good) or hide huts (Evil) fill genuine gaps in its neighborhoods and worn
 // streets. Not a hall: no plot in the town plan, no menu, no upgrade, and no beds (food 0), so neither the population
-// cap nor the army cap moves. The town orders one only from a surplus (`spare` left after paying), with no other site
-// open, nothing being saved for and no muster; workers raise it like any site, and it can be battered and razed like
+// cap nor the army cap moves. The modest offcut-sized price is paid only after the ordinary town decisions, with
+// `spare` left, no other site open, nothing being saved for and no muster. Workers raise it like any site; it can be razed like
 // any building. `every`: one home allowed per this many finished halls and farms beyond the opening keep and farm, up
 // to `most`; `gap`: seconds after one is ordered before the next may be. Where one stands is chosen when it is ordered
 // (Sim.homeSite), from the town as it actually stands: never on a reserved plot, street, road, doorstep or mine mouth.
-export const HOMES = { w: 1, h: 1, hp: 180, gold: 30, wood: 40, time: 8, food: 0, most: 5, every: 2, gap: 35, spare: { gold: 170, wood: 130 } };
+export const HOMES = { w: 1, h: 1, hp: 180, gold: 8, wood: 12, time: 6, food: 0, most: 12, every: 1, gap: 22, warm: 25, near: 6, approach: 3, spare: { gold: 20, wood: 18 } };
 export const BUILDINGS = {
   keep: {w:3,h:3,hp:2300,gold:0,wood:0,time:1,food:12},
   farm: {w:2,h:2,hp:260,gold:40,wood:40,time:9,food:7},

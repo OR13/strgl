@@ -3204,7 +3204,7 @@ const tests = {
         for (const t of TOWN_LOTS) g.place(s, t, 0, true); // a grown town: every hall and trade standing
         const S = g.sides[s];
         for (let k = 0; k < HOMES.most; k++) { S.gold = S.wood = 1e4; const b = g.buildHome(s); if (!b) break; Object.assign(b, { done: true, progress: 1, hp: b.max }); made[s].push(b); }
-        assert.ok(made[s].length >= 2, `side ${s} found room for only ${made[s].length} homes, seed ${seed}`);
+        assert.ok(made[s].length >= 8, `side ${s} found room for only ${made[s].length} homes, seed ${seed}`);
       }
       const rects = [], court = new Set(L.court.flatMap(C => [...courtCells(C)])), streets = new Set(L.streets);
       for (const s of [0, 1]) for (const [t, pts] of Object.entries(L.plots[s])) for (const [x, y] of pts) rects.push({ t, x, y, w: BUILDINGS[t].w, h: BUILDINGS[t].h });
@@ -3258,7 +3258,7 @@ const tests = {
       b.hp = 0; g.reap(); assert.ok(!g.buildings.includes(b) && g.open(b.x, b.y), 'a razed home leaves its ground');
     }
   },
-  'small homes: both towns raise a few, one at a time as they grow, through their own workers'() {
+  'small homes: both prosperous towns raise full neighborhoods, one at a time, through their own workers'() {
     for (const seed of [2, 6]) {
       const g = new Sim({ seed }); g.waveAt = 1e9;
       const seen = [new Set(), new Set()], last = [-1e9, -1e9], prog = new Map();
@@ -3282,7 +3282,28 @@ const tests = {
           }
         }
       }
-      for (const s of [0, 1]) { const n = g.buildings.filter(b => b.s === s && b.type === 'home' && b.done).length; assert.ok(n >= 2, `side ${s} raised ${n} homes, seed ${seed}`); }
+      for (const s of [0, 1]) { const n = g.buildings.filter(b => b.s === s && b.type === 'home' && b.done).length; assert.ok(n >= 7, `side ${s} raised ${n} homes, seed ${seed}`); }
+    }
+  },
+  'small homes: normal unboosted towns build visible neighborhoods without depleting resources or changing RNG selection'() {
+    for(const seed of [2,6,7]){
+      const g=new Sim({seed,startingHeroes:true}),pristine=new Sim({seed,startingHeroes:true});
+      // Merely looking for a legal site must not consume any of the battle's dice.
+      assert.deepEqual(g.homeSite(0),g.homeSite(0));
+      assert.deepEqual(g.homeSite(1),g.homeSite(1));
+      for(let i=0;i<4;i++)assert.equal(g.rand(),pristine.rand(),'housing selection changed the battle RNG');
+      // A new exact seed keeps the fully ordinary random sequence for this match.
+      const live=new Sim({seed,startingHeroes:true});
+      for(let i=0;i<360*20&&live.winner<0;i++){
+        live.step();live.events.length=0;
+        if(i%20===0)for(const S of live.sides)for(const k of RESOURCES)assert.ok(Number.isFinite(S[k])&&S[k]>=-1e-6,'negative town resource');
+      }
+      for(const s of [0,1]){
+        const homes=live.buildings.filter(b=>b.s===s&&b.type==='home'&&b.done);
+        assert.ok(homes.length>=3,`unboosted seed ${seed}, side ${s}: only ${homes.length} homes`);
+        assert.ok(homes.length<=HOMES.most);
+        assert.ok(homes.every(b=>live.block[idx(b.x,b.y)]===b.id&&live.open(b.x,b.y+1)));
+      }
     }
   },
   async 'small homes: seeded and repeatable, a stone cottage for Good and a round hide hut for Evil'() {
@@ -3299,6 +3320,22 @@ const tests = {
     const town = seed => { const g = quiet(seed); for (const s of [0, 1]) { for (const t of TOWN_LOTS) g.place(s, t, 0, true); g.sides[s].gold = g.sides[s].wood = 1e4; g.buildHome(s); g.buildHome(s); } return g.buildings.filter(b => b.type === 'home').map(b => [b.s, b.x, b.y, b.look]); };
     const a = town(5); assert.ok(a.filter(h => h[0] === 0).length === 2 && a.filter(h => h[0] === 1).length === 2, 'two homes a side: ' + JSON.stringify(a));
     assert.deepEqual(town(5), a, 'the same seed, the same homes'); assert.notDeepEqual(town(6), a, 'another seed, other homes');
+  },
+  async 'small homes: compact household geometry stays inside its own 1x1 occupancy cell'() {
+    const {Pen,drawBuilding,homeScale,homeVent}=await import('../src/models.js'),THREE=await import('../vendor/three.module.js');
+    for(const s of [0,1])for(let look=0;look<4096;look+=19){
+      const b={id:1,s,type:'home',x:10,y:10,w:1,h:1,hp:1,max:1,done:true,progress:1,flash:0,look};
+      const batch={add(m){
+        for(const x of [-.5,.5])for(const y of [-.5,.5])for(const z of [-.5,.5]){
+          const p=new THREE.Vector3(x,y,z).applyMatrix4(m);
+          assert.ok(p.x>=10-.001&&p.x<=11+.001&&p.z>=10-.001&&p.z<=11+.001,`home overhang s=${s}, look=${look}: ${p.toArray()}`);
+        }
+      }};
+      const batches=Object.fromEntries(['box','cone','pyr','blob','drum','glow'].map(k=>[k,batch]));
+      assert.ok(homeScale(b)>=.78&&homeScale(b)<.9);
+      const [x,y,z]=homeVent(b);assert.ok(Math.abs(x)<.5&&Math.abs(z)<.5&&y>0&&y<1.5);
+      drawBuilding(new Pen(batches),b,0,0);
+    }
   },
   'town defense: each side rallies its nearest free fighters to a raided training hall, keeps them on the raider without flip-flopping, and stands them down once safe'() {
     for (const s of [0, 1]) {

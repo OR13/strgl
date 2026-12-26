@@ -444,16 +444,24 @@ const hornPair = (p, y, z, spread, w, h, c = '#e3d9b8') => { horn(p, -spread, y,
 const boneArch = (p, y, z, w, h, c = '#cfc4a0') => p.box(-w / 2, y + h / 2, z, 0.07, h, 0.07, c).box(w / 2, y + h / 2, z, 0.07, h, 0.07, c).box(0, y + h, z, w + 0.07, 0.07, 0.07, c);
 const boneCrest = (p, y, z, w, n, c = '#d8cfae') => { for (let i = 0; i < n; i++) horn(p, -w / 2 + i * (w / (n - 1)), y, z, 0.06, 0.28 + (i % 2) * 0.08, 0, c); };
 
+// Compact residential models leave visible breathing room inside their unchanged walkability cell.
+export const homeScale=b=>.78+((b.look>>>8)&3)*.025;
+export function homeVent(b) {
+  const scale=homeScale(b),v=b.look>>>0,k=v&3;
+  return b.s ? [0,([1.16,.66,.94,1][k]+.065)*scale,-.02*scale]
+             : [(((v>>>4)&1)?.24:-.24)*scale,(1.37+(k===1?.06:0))*scale,-.2*scale];
+}
+
 export function drawBuilding(p, b, t, night) {
   const s = b.s, x = b.x + b.w / 2, z = b.y + b.h / 2, lit = night > 0.35 || s, win = s ? '#ff7a2a' : '#ffd873';
   p.flash = b.flash > 0 ? 0.14 : 0;
   if (!b.done) { // foundations rise inside scaffolding
     const g = Math.max(0.12, b.progress), w = b.w * 0.8, d = b.h * 0.8;
-    p.at(x, 0, z).box(0, 0.05, 0, b.w * 0.95, 0.12, b.h * 0.95, '#6a5240').box(0, g * 0.6, 0, w, g * 1.2, d, b.type === 'farm' ? WALL[s] : STONE[s]);
+    p.at(x, 0, z,0,b.type==='home'?homeScale(b):1).box(0, 0.05, 0, b.w * 0.95, 0.12, b.h * 0.95, '#6a5240').box(0, g * 0.6, 0, w, g * 1.2, d, b.type === 'farm' ? WALL[s] : STONE[s]);
     for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) p.box(i * b.w * 0.45, 0.8, j * b.h * 0.45, 0.1, 1.6, 0.1, '#a5794a');
     p.box(0, 1.1, b.h * 0.45, b.w * 0.95, 0.08, 0.1, '#a5794a').box(0, 1.1, -b.h * 0.45, b.w * 0.95, 0.08, 0.1, '#a5794a'); p.flash = 0; return;
   }
-  p.at(x, 0, z);
+  p.at(x,0,z,0,b.type==='home'?homeScale(b):1);
   // Art is drawn for a nominal footprint (2×2, keeps 3×3, barracks/stable 3×2, towers 1×1); scale safely onto the real w×h.
   const nom = b.type === 'keep' ? [3, 3] : (['barracks', 'stable', 'dock', 'shipyard'].includes(b.type)) ? [3, 2] : (b.type === 'tower' || b.type === 'home') ? [1, 1] : [2, 2];
   if (b.w !== nom[0] || b.h !== nom[1]) p.span(b.w / nom[0], b.h / nom[1]);
@@ -1228,6 +1236,21 @@ function home(p, b, t, lit, win) {
     if (k4 & 1) pane(k3 ? -.12 : .1, .62 + tall, .275, .09, .08); // a small window over the door
     p.box(k3 ? .17 : -.18, .5, .3, .17, .05, .06, '#5a3d28'); // window box
     for (const [dx, c] of [[-.05, '#e86a8a'], [0, '#f2c84b'], [.05, '#f6f1e2']]) p.put('blob', (k3 ? .17 : -.18) + dx, .55, .31, .06, .05, .06, c);
+    // Three restrained domestic trims, from Grok's original visual critique: sage shutters and herb pot,
+    // straw ridge and twig nest, or cornflower-blue painted door and a warm hanging lamp.
+    const porch=v>>>10&3, wx=k3?.17:-.18,dx=k3?-.12:.1;
+    if(porch===0){
+      for(const j of [-1,1])p.box(wx+j*.087,.6+tall/2,.289,.045,.16,.028,'#769072',0,j*.14,0);
+      p.put('drum',side*.28,.07,.34,.12,.12,.12,'#966045').put('blob',side*.28,.16,.34,.12,.11,.12,'#91a74b');
+    }else if(porch===1&&k1!==1){
+      p.box(0,ry+.42,-.05,.74,.035,.07,'#ceb172');
+      p.put('drum',.17,ry+.44,-.05,.16,.05,.14,'#78603b').put('blob',.17,ry+.48,-.05,.12,.04,.11,'#a88a53');
+    }else{
+      p.box(dx,.2,.3,.11,.23,.018,'#456b9b').box(dx+.035,.21,.312,.017,.018,.017,'#d2ac5e');
+      p.box(dx-.14,.44,.3,.05,.04,.055,'#564736');
+      p.box(dx-.14,.39,.32,.055,.07,.05,'#6f542a');
+      if(lit)p.glow(dx-.14,.395,.348,.033,.04,.02,'#f2c967');
+    }
     const gx = -side * .38; // a garden strip along one side wall: a bush, a row of greens and a short paling
     p.put('blob', gx, .14, -.2, .2, .2, .2, '#4f8a3a').put('blob', gx, .1, .05, .13, .1, .13, '#6aa24a');
     if (k2 & 1) for (const dz of [-.3, -.1, .1]) p.box(gx - side * .07, .12, dz, .04, .2, .04, '#c9a36a');
@@ -1253,6 +1276,15 @@ function home(p, b, t, lit, win) {
   for (let i = 0; i < stakes; i++) {
     const a = Math.PI * (.35 + 1.3 * i / Math.max(1, stakes - 1)) + (k4 >>> 1) * .15, sx = Math.cos(a) * .44, sz = -Math.sin(a) * .42;
     horn(p, sx, .18, sz, .06, .36, sx * .6, i % 2 ? bone : '#cfc4a0');
+  }
+  // Irregular scraps and talisman trims, each bound to its own roof/door rather than poles outside the tile.
+  const charm=(v>>>10)&3;
+  if(charm===0){
+    p.box(-.13,.3,.354,.075,.19,.023,'#7b2928',0,0,-.16).box(-.15,.2,.358,.036,.045,.021,'#a13b31',0,0,.12);
+  }else if(charm===1){
+    p.put('blob',side*.18,.36,.35,.11,.10,.09,'#b9ab89').box(side*.18,.35,.395,.047,.022,.017,'#3b3028');
+  }else{
+    p.box(0,top-.06,.08,.145,.04,.04,'#d8c5a0',0,0,side*.16).box(0,top-.02,.08,.035,.095,.033,'#52433b');
   }
   p.put('blob', side * .36, .1, .3, .16, .12, .14, '#5d5866').glow(side * .36, .2 + Math.sin(t * 7 + b.id) * .02, .3, .06, .05, .06, '#ff6a1c'); // a fire pit by the door
 }
