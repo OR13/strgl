@@ -1123,46 +1123,88 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         }
       }
       if(kind==='range'){
-        // archery ground: a backed weapon shelter under a tied pitched canopy, target butts on stands
-        const wood=GOOD?'#6b4a2c':'#2e2226', roof=GOOD?[['#687c86','#445c69'],['#577588','#384f61'],['#526a73','#3a4b57']][art.variant]:[['#85533c','#573238'],['#75463c','#4b3134'],['#80513a','#533b30']][art.variant];
-        for(const [px,pz] of [[-.85,-.85],[.85,-.85],[-.85,.05],[.85,.05]]) p.box(px,.7,pz,.11,1.4,.11,wood);
-        p.box(0,.78,-.9,1.65,1.0,.07,GOOD?'#8f6b43':'#403238');
-        p.box(0,1.36,-.85,1.85,.12,.12,wood).box(0,1.36,.05,1.85,.12,.12,wood);
-        for(const px of [-.85,.85]) p.box(px,1.36,-.4,.1,.1,1.05,wood).box(px,1.18,.05,.07,.42,.07,wood,0,0,px<0?.6:-.6);
-        if (s) hideCap(0, 1.43, -.35, 1.92, .55*art.pitch, 1.16, roof[0], roof[1]);
-        else gable(0,1.43,-.35,1.92,.58*art.pitch,1.22,roof[0],roof[1]);
+        // Open fletcher's court: a compact backed canopy, racks and two
+        // unmistakable practice butts, with a broad accessible middle aisle.
+        const wood=GOOD?'#765033':'#332729', roof=GOOD?[['#557691','#3d4f5e'],['#496781','#374a5b'],['#60768a','#3d4d5d']][art.variant]:[['#744237','#473037'],['#634039','#392b2e'],['#6b4739','#433032']][art.variant];
+        for(const [px,pz] of [[-.85,-.85],[.85,-.85],[-.85,-.12],[.85,-.12]]) {
+          p.box(px,.69,pz,.13,1.38,.13,wood);
+          p.box(px,.12,pz,.18,.19,.17,GOOD?'#918c79':'#66534a');
+        }
+        // Narrow timber-built back screen with honest supporting crossbars.
+        p.box(0,.70,-.88,1.62,.97,.075,GOOD?'#a67e50':'#4a3433');
+        for(const x of [-.61,-.20,.20,.61])p.box(x,.70,-.826,.048,1.00,.035,wood);
+        p.box(0,1.36,-.85,1.84,.12,.12,wood).box(0,1.36,-.12,1.84,.12,.12,wood);
+        for(const px of [-.85,.85])p.box(px,1.36,-.48,.10,.10,.80,wood)
+          .box(px,1.17,-.12,.08,.39,.08,wood,0,0,px<0?.60:-.60);
+        if(s)hideCap(0,1.43,-.48,1.92,.62*art.pitch,.96,roof[0],roof[1]);
+        else gable(0,1.43,-.48,1.92,.62*art.pitch,.98,roof[0],roof[1]);
         if(GOOD){
-          // bow rack: rail with three strung bows hanging against the timber back
-          p.box(0,1.05,-.88,1.5,.06,.06,wood);
-          for(const bx of [-.55,0,.55]){
-            p.box(bx,.72,-.86,.05,.52,.05,'#b0793e');
-            p.box(bx-.09,.92,-.86,.04,.24,.04,'#b0793e',0,0,.55); p.box(bx+.09,.92,-.86,.04,.24,.04,'#b0793e',0,0,-.55);
-            p.box(bx,.86,-.845,.016,.34,.016,'#e8e2cf');
+          // Curved bow staves and pale strings against the shelter's back.
+          p.box(0,1.05,-.82,1.46,.07,.07,wood);
+          for(const bx of [-.52,0,.52]){
+            const bow='#bf8a4c';
+            p.box(bx-.07,.78,-.78,.047,.34,.045,bow)
+              .box(bx,.99,-.78,.047,.25,.045,bow,0,0,-.52)
+              .box(bx,.57,-.78,.047,.25,.045,bow,0,0,.52)
+              .box(bx+.07,.78,-.75,.017,.62,.018,'#d7c5a3');
           }
-        } else {
-          // crossbow rack: rail with three prod-and-tiller crossbows
-          p.box(0,1.05,-.88,1.5,.06,.06,'#241e24');
-          for(const cx of [-.5,0,.5]){
-            p.box(cx,.74,-.87,.06,.5,.06,'#3a2c28');
-            p.box(cx,.9,-.87,.34,.05,.05,IRON);
-            p.box(cx,.9,-.83,.05,.05,.1,'#7c1717');
+        }else{
+          // Dark rack and visibly transverse crossbows (purely decorative).
+          p.box(0,1.05,-.82,1.46,.065,.07,'#241e24');
+          for(const cx of [-.5,0,.5])p.box(cx,.74,-.79,.06,.5,.06,'#50352b')
+            .box(cx,.91,-.76,.35,.055,.06,IRON)
+            .box(cx,.89,-.71,.055,.055,.10,'#8a3b2a');
+          for(const px of [-.85,.85]){
+            horn(p,px,1.47,-.12,.075,.50,px<0?.45:-.45,'#cdbb98');
+            p.box(px,1.25,-.08,.14,.37,.06,'#822b22');
           }
-          // the original bone stakes and ribbed crest now seat into the canopy frame and ridge
-          for(const [px,pz] of [[-.85,-.85],[.85,-.85],[-.85,.05],[.85,.05]]) horn(p,px,1.46,pz,.08,.5,px<0?.45:-.45,'#d8cfae');
-          for (const side of [-1, 1]) for (let i = 0; i < 3; i++) {
-            const a = .84 + i * .32;
-            p.put('cone', side * .94 * Math.sin(a), .27, .94 * Math.cos(a), .14, .46, .14, '#ae9270');
-          }
-          p.box(.85,1.3,.05,.16,.55,.03,'#8a1414');
         }
-        for(const tx of [-.62,.62]){
-          p.box(tx,.3,.55,.08,.6,.08,wood); // stand post
-          p.put('drum',tx,.66,.6,.5,.08,.5,GOOD?'#d8c9a3':'#4a3a3c',Math.PI/2);
-          p.put('drum',tx,.66,.65,.32,.05,.32,GOOD?'#2f5fa8':'#a33326',Math.PI/2);
-          p.put('drum',tx,.66,.68,.14,.05,.14,'#e8e2cf',Math.PI/2);
-          p.box(tx+.02,.72,.7,.02,.02,.14,'#6b432a',.4); // arrow lodged in the centre
+        // The former small vertical discs looked like thin ovals at the
+        // game's elevated camera. Angle larger straw/wood target faces toward
+        // the sky without detaching them from their braced timber stands.
+        const lean=1.04, ny=Math.cos(lean),nz=Math.sin(lean),r=.68;
+        for(const tx of [-.63,.63]){
+          const y=.67,z=.49;
+          p.box(tx,.29,z-.12,.10,.58,.10,wood)
+            .box(tx-.13,.22,z-.12,.075,.45,.085,wood,0,0,-.28)
+            .box(tx+.13,.22,z-.12,.075,.45,.085,wood,0,0,.28)
+            .box(tx,.12,z-.09,.38,.085,.22,wood);
+          if(GOOD){
+            p.put('drum',tx,y,z,r,.115,r,'#957345',lean)
+              .put('drum',tx,y+ny*.071,z+nz*.071,r*.93,.032,r*.93,'#d6bd83',lean)
+              .put('drum',tx,y+ny*.094,z+nz*.094,r*.66,.035,r*.66,'#537da8',lean)
+              .put('drum',tx,y+ny*.116,z+nz*.116,r*.40,.034,r*.40,'#e5d3ad',lean)
+              .put('drum',tx,y+ny*.137,z+nz*.137,r*.18,.026,r*.18,'#b04f3c',lean);
+          }else{
+            // Scarred rectangular wooden bolt screens with dark iron corners
+            // and broad ochre-red painted rings, not alternate blue targets.
+            p.box(tx,y,z,.64,.13,.58,'#614537',lean)
+              .box(tx,y+ny*.08,z+nz*.08,.57,.035,.50,'#4c3430',lean)
+              .put('drum',tx,y+ny*.105,z+nz*.105,.42,.034,.42,'#aa583a',lean)
+              .put('drum',tx,y+ny*.13,z+nz*.13,.25,.028,.25,'#d0b38b',lean)
+              .put('drum',tx,y+ny*.15,z+nz*.15,.12,.025,.12,'#713329',lean);
+            for(const a of [-1,1])p.box(tx+a*.255,y+ny*.1,z+nz*.1,.065,.044,.46,'#29292c',lean);
+          }
+          // A few grounded scattered reeds/straw or charcoal beside each
+          // target stand, and paint/stone practice marks on the outer ground.
+          p.put('blob',tx,.075,.83,.30,.13,.18,GOOD?'#bea573':'#705447');
+          p.box(tx,.044,.91,.32,.045,.035,GOOD?'#bbaa85':'#80614d');
         }
-        for(const tx of [-.68,.68])p.put('blob',tx,.10,.80,.29,.18,.25,GOOD?'#d0b47a':'#8f7060');
+        // Broad recognizable icon high on the front eave, outside the roof
+        // verge rather than lost inside the shelter. A flat plaque avoids a
+        // tower-like silhouette and stays clear of the open entrance.
+        const plaque=GOOD?'#91714d':'#66483b',crest=GOOD?'#d4bd7c':'#bd9b68';
+        p.box(0,1.46,.06,.44,.12,.31,plaque,.25);
+        if(GOOD){
+          p.box(-.065,1.535,.06,.052,.04,.21,crest,.25)
+            .box(0,1.54,-.055,.14,.045,.052,crest,.25,0,-.05)
+            .box(0,1.54,.175,.14,.045,.052,crest,.25,0,.05)
+            .box(.065,1.54,.06,.023,.04,.24,'#e8dec4',.25);
+        }else{
+          p.box(0,1.54,.06,.045,.045,.28,crest,.25)
+            .box(0,1.545,.02,.30,.05,.052,'#b4ac9a',.25)
+            .box(0,1.55,.15,.08,.045,.06,'#b04b37',.25);
+        }
         if(b.bench){ // the workshop: a bench under the canopy and a rack of finished bows (Evil: heavy bolts)
           p.box(-.45,.35,-.55,.7,.08,.3,WOOD).box(-.72,.18,-.55,.06,.3,.26,WOOD).box(-.18,.18,-.55,.06,.3,.26,WOOD);
           if(b.stave)p.box(-.45,.42,-.55,.6,.04,.05,GOOD?'#b0793e':'#5d5866');

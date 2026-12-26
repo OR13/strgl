@@ -62,6 +62,23 @@ for(const seed of [1,3,7,23,73,127]){
      assert(!(a.x<cx+.20&&z.x>cx-.20&&a.z<b.y+b.h-.08&&z.z>cz+.31&&a.y<1.01&&z.y>.17),tag+' blocked entrance '+o.k+' '+o.c);
     }
    }
+   if(type==='range'){
+    const ground=(_T,x,z)=>.16+.06*(x-(b.x+b.w*.5))+.03*(z-(b.y+b.h*.5)),base=buildingSupportY(g,b,ground),
+      anchored=buildingArt(b,seed,(x,z)=>ground(null,x,z),base);
+    const idle=capture(p=>drawBuilding(p,{...b,bench:false},1,0,anchored,base));
+    const stocked=capture(p=>drawBuilding(p,{...b,bench:true,stave:true,rack:2},1,0,anchored,base));
+    assert(stocked.length>idle.length&&stocked.length<=125,'existing fletcher workshop stock remains visible within budget');
+    const targetColors=s?['614537','aa583a','d0b38b','713329']:['957345','537da8','e5d3ad','b04f3c'];
+    for(const c of targetColors)assert.equal(idle.filter(o=>o.c===c).length,2,'two visibly layered target butts');
+    for(const o of idle.filter(o=>targetColors.includes(o.c))){
+      const mat=o.m.elements;assert(Math.abs(mat[5])>.006&&Math.abs(mat[6])>.02,'target face tilts up from actual grounded stand');
+    }
+    for(const stream of [idle,stocked])for(const o of stream)for(const i of [-.5,.5])for(const j of [-.5,.5])for(const k of [-.5,.5]){
+      const q=new THREE.Vector3(i,j,k).applyMatrix4(o.m);
+      assert(q.x>=b.x-.025&&q.x<=b.x+b.w+.025&&q.z>=b.y-.025&&q.z<=b.y+b.h+.025,tag+' raised or stocked art outside plot');
+      assert(q.y<=base+roofOf(b)+.025,tag+' highest part remains pickable');
+    }
+   }
    if(['guild','academy','bakery'].includes(type)){
     // The shared terrain base is applied identically to the body and
     // sampled foundation; the actual roof bounds agree with picking.
