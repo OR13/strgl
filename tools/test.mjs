@@ -172,6 +172,25 @@ const tests = {
     assert.notEqual(g.findTarget(u),K);g.time+=6;u.x=K.x-2;u.y=K.y+1;assert.equal(g.findTarget(u),K,'the grudge expires');
     assert.notEqual(g.findTarget(u,K),K);assert.ok(far);
   },
+  'a soldier wedged behind comrades standing and fighting files around them instead of shoving on the spot'(){
+    // Seed 3's 26s stall: a champion pressed between two archers firing from their slots, every way downhill held.
+    const P=[[40.10,6.95],[39.60,7.69]];
+    for(const [type,from] of [['champion','barracks'],['heavy','stable'],['melee','barracks']]){
+      const g=new Sim({seed:3});g.waveAt=1e9;const own=k=>g.place(0,k,0,true)||g.buildings.find(b=>b.s===0&&b.type===k);
+      const line=P.map(([x,y])=>Object.assign(g.spawn(0,'ranged',own('range')),{x,y,anchor:true}));
+      const u=g.spawn(0,type==='champion'?'melee':type,own(from));Object.assign(u,{type,r:UNITS[type].r,x:39.45,y:6.97,state:'march',still:0,lx:null});
+      const f=g.fieldTo({x:46,y:8});let past=-1;
+      for(let i=0;i<5*20&&past<0;i++){
+        if(i%6===0){if(u.lx==null||Math.hypot(u.x-u.lx,u.y-u.ly)>.35){u.lx=u.x;u.ly=u.y;u.still=0;}else u.still+=.3;} // as stepUnit's look
+        g.time+=.05;g.walk(u,f,.05);g.separate();line.forEach((a,k)=>{a.x=P[k][0];a.y=P[k][1];a.anchor=true;}); // the line holds its slots
+        assert.ok(g.open(u.x|0,u.y|0),'walked off open ground');if(u.x>41.5)past=i/20;
+      }
+      assert.ok(past>=0,`${type} still wedged at ${u.x.toFixed(2)},${u.y.toFixed(2)}`);assert.ok(past<4,`${type} took ${past}s to get round the line`);
+    }
+    // Walking freely, nobody detours: the way round is only for a soldier who has got nowhere.
+    const g=new Sim({seed:3}),u=g.spawn(0,'melee',g.place(0,'barracks',0,true));Object.assign(u,{x:39.45,y:6.97,state:'march',still:0});
+    for(let i=0;i<20;i++){g.time+=.05;g.walk(u,g.fieldTo({x:46,y:8}),.05);}assert.equal(u.round,undefined);assert.ok(u.x>40.5);
+  },
   'seeded battles keep moving: no stalled piles in three full matches'(){
     for(const seed of [3,7,11]){
       const g=new Sim({seed}),last=new Map();let stalled=0,total=0,worst=0,streak=new Map();

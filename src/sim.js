@@ -237,14 +237,22 @@ export class Sim {
   }
   walk(u, f, dt, wide = false) {
     const x = u.x | 0, y = u.y | 0, here = f[idx(x, y)];
-    let best = here, bx = -1, by = -1;
+    // A soldier who has got nowhere for a while is likely pressed against comrades standing and fighting. Cells they
+    // hold are passed over for the best free one, even a step uphill when every way down is held, so the soldier files
+    // around the firing line rather than shoving into it on the spot, and keeps doing so for a moment after getting
+    // going so as not to turn straight back in.
+    if (u.type !== 'worker' && u.still > 0.6) u.round = this.time + 1.5;
+    const held = this.time < (u.round || 0) ? this.units.filter(a => a !== u && a.s === u.s && a.anchor && a.hp > 0 && Math.abs(a.x - u.x) < 2.5 && Math.abs(a.y - u.y) < 2.5) : null;
+    let best = here, bx = -1, by = -1, free = here + 15, fx = -1, fy = -1;
     for (let k = 0; k < 8; k++) {
       const [dx, dy] = DIRS[k], nx = x + dx, ny = y + dy;
       if (!inside(nx, ny) || (k > 3 && !(this.open(nx, y) && this.open(x, ny)))) continue;
       const v = f[idx(nx, ny)];
       if (v < best) { best = v; bx = nx; by = ny; }
+      if (held && v < free && !held.some(a => Math.hypot(a.x - nx - 0.5, a.y - ny - 0.5) < 0.75)) { free = v; fx = nx; fy = ny; }
     }
     if (bx < 0) return;
+    if (held && fx >= 0 && (fx !== bx || fy !== by)) return this.steer(u, fx + 0.5, fy + 0.5, dt);
     if (wide && best > 0 && u.type !== 'worker') { // soldiers hold their own file across the road's width
       const px = -(by - y), py = bx - x, n = Math.hypot(px, py);
       for (const off of [u.jit * 4, u.jit * 2]) {
