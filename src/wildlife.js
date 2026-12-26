@@ -324,14 +324,14 @@ export class Wildlife {
     if(!this.feasts)return;
     for(const s of [0,1]){
       const f=this.feasts[s],u=f?.u;
-      if(f&&(this.sim.duel.phase!=='fight'||!u.watch||u.hp<=0||!this.sim.units.includes(u))){
+      if(f&&(!this.hunting||this.sim.duel.phase!=='fight'||!u.watch||u.hp<=0||!this.sim.units.includes(u))){
         if(f.meat>0)this.islandLedger[s].lost+=f.meat;
         this.feasts[s]=null;
       }
     }
   }
   watchFeast(u,dt) {
-    if(this.sim.duel.phase!=='fight'||!u.watch)return false;
+    if(!this.hunting||this.sim.duel.phase!=='fight'||!u.watch)return false;
     const s=u.s,L=this.islandLedger[s],S=this.sim.sides[s],d=Math.hypot(u.x-u.watch.x,u.y-u.watch.y);
     let f=this.feasts[s],sp=this.spits.find(p=>p.island&&p.s===s);
     if(!f&&['melee','pike','ranged'].includes(u.type)&&this.sim.time>=this.feastRetry[s]&&d<.23&&this.feastOpen(u.x|0,u.y|0,s)&&(!sp||(sp.raw<.01&&sp.ready<2))&&S.wood>=SPIT.wood) {
@@ -700,7 +700,7 @@ export class Wildlife {
     for (const p of this.spits) {
       const S = this.sim.sides[p.s], L = (p.island ? this.islandLedger : this.ledger)[p.s];
       if (!this.sim.open(p.x | 0, p.y | 0)) { p.gone = true; L.lost += p.raw; p.raw = 0; continue; } // built over: the fire is gone, and whatever was on it
-      const fuel = SPIT.fuel * dt; p.lit = p.raw > 0 && (!p.island || this.sim.duel.phase === 'fight') && S.wood >= fuel && this.sim.winner < 0;
+      const fuel = SPIT.fuel * dt; p.lit = p.raw > 0 && (!p.island || (this.hunting && this.sim.duel.phase === 'fight')) && S.wood >= fuel && this.sim.winner < 0;
       if (p.lit) { const n = Math.min(p.raw, SPIT.rate * dt); S.wood -= fuel; L.wood += fuel; p.raw -= n; if (p.raw < 1e-9) p.raw = 0; if (p.island) p.ready += n; else S.grain += n; L.cooked += n; p.cooked += n; p.turn += dt * 2.4; }
       p.heat = clamp(p.heat + (p.lit ? dt / 2 : -dt / 8), 0, 1);
     }
