@@ -138,7 +138,7 @@ export function drawUnit(p, u, x, y, z, dir, t) {
           if(hero)p.box(-.04,-.2,.31,.055,.28,.035,'#b9b0a0',0,0,.55).box(-.04,-.2,.315,.055,.28,.035,'#b9b0a0',0,0,-.55);
         }
       }
-      arm(1, 0.2 - 1.0 - sw * 1.6, evilAxe ? '#8e302b' : s ? skin : STEEL,s?skin:STEEL);
+      arm(1, 0.2 - 1.0 - sw * 1.6 - (evilAxe ? (1 - sw) * 0.30 : 0), evilAxe ? '#8e302b' : s ? skin : STEEL,s?skin:STEEL);
       if(u.type==='pike') {
         p.box(0,-.23,.7,.065,.065,1.75,WOOD).put('pyr',0,-.23,1.62,.16,.28,.12,STEEL,Math.PI/2);
         if(s)p.box(0,-.23,1.4,.12,.16,.16,IRON).box(-.14,-.23,1.4,.25,.3,.1,STEEL).put('pyr',-.3,-.23,1.4,.18,.14,.1,STEEL,0,0,Math.PI/2);
@@ -146,14 +146,20 @@ export function drawUnit(p, u, x, y, z, dir, t) {
         if(hero) p.box(0,-.24,.47,.08,.11,.82,'#eef2fa').put('pyr',0,-.24,.92,.15,.2,.12,'#eef2fa',Math.PI/2).box(0,-.24,.1,.36,.09,.09,T.trim).box(0,-.24,.02,.13,.15,.12,T.trim).box(0,-.24,.48,.025,.025,.62,'#f2c84b');
         else p.box(0,-.24,.42,.065,.09,.72,'#eef2fa').put('pyr',0,-.24,.82,.12,.16,.1,'#eef2fa',Math.PI/2).box(0,-.24,.1,.24,.08,.07,T.trim);
       } else {
-        if(hero) p.box(0,-.24,.44,.09,.09,.96,'#342b2c').box(0,-.24,.82,.15,.23,.18,IRON).box(-.17,-.24,.82,.36,.42,.13,'#b9c0cc').put('pyr',-.38,-.24,.82,.18,.25,.13,STEEL,0,0,Math.PI/2).box(-.18,-.43,.82,.27,.13,.13,STEEL).put('pyr',.23,-.24,.82,.3,.16,.13,IRON,0,0,-Math.PI/2).box(-.17,-.15,.89,.28,.055,.035,'#7c1717');
-        else {
-        // The haft passes through the hand; the broad bearded blade lies across it.
-        p.box(0,-.29,.37,.085,.085,.96,WOOD).box(0,-.29,.04,.11,.11,.18,'#4c3023').box(0,-.29,-.09,.12,.12,.10,IRON);
-        p.box(0,-.27,.79,.16,.22,.18,'#413843').box(.10,-.16,.79,.20,.16,.13,'#7f8794').box(.19,-.29,.79,.34,.20,.13,'#969daa').box(.25,-.44,.79,.30,.16,.13,'#a8afba');
-        p.box(.35,-.14,.79,.18,.10,.14,STEEL).box(.40,-.30,.79,.075,.28,.14,'#d5dae2').box(.36,-.48,.79,.15,.10,.14,STEEL);
-        p.box(-.09,-.27,.79,.12,.13,.14,IRON);
-        }
+        // The blade's long cutting edge follows the haft (local Z). A flared
+        // cheek and cut-back beard distinguish it from a sword or a mallet.
+        const AX = hero ? 1.18 : 1, ay = hero ? -.24 : -.29;
+        const ax = (x,z,w,h,d,c,ry=0) => p.box(x*AX,ay,z,w*AX,h,d,c,0,ry);
+        ax(0,.43,.09,.10,1.06,WOOD); ax(0,.045,.12,.12,.19,'#4c3023');
+        ax(0,.87,.15,.15,.17,'#413843'); // dark socket
+        ax(.14,.85,.25,.12,.20,'#78818d');
+        ax(.24,.76,.39,.13,.34,'#9ca8b5',-.13);
+        ax(.27,.59,.33,.12,.16,'#7e8995'); // beard reaches back down the haft
+        ax(.40,.90,.10,.15,.13,'#c3c9d6');
+        ax(.45,.76,.075,.15,.22,'#e3e8ef');
+        ax(.40,.61,.13,.15,.13,'#c3c9d6');
+        ax(.10,.58,.10,.105,.10,'#5d5866'); // inner hook, leaves a visible notch
+
       }
       if(hero){
         p.flat().box(-.27,.72,-.02,.25,.13,.38,s?IRON:T.trim).box(.27,.72,-.02,.25,.13,.38,s?'#2b2430':T.trim);
