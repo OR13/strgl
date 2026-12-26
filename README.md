@@ -11,7 +11,7 @@ STRGL is a pixel-art fantasy strategy game you can play or simply watch. Good an
 - **Two distinct cultures:** Good's cobbled streets, gardens, friendships and radiant magic contrast with Evil's tribal huts, fungal woods, fighting pits and shadow magic.
 - **A working economy:** villagers mine, harvest, hunt, fish, trade, construct and repair. Research unlocks buildings, military specialties and upgrades; the towns grow along routes their own workers make.
 - **Growing defenses:** workers spend resources to build, repair and rebuild Good’s stone curtain walls and Evil’s wooden palisades, leaving gated routes through the expanding settlements.
-- **Heroic rivalries:** heroes gain experience, hunt neutral camps and challenge one another on the central island. Victories unlock faction-specific god powers.
+- **Heroic rivalries:** heroes gain experience, hunt neutral camps and challenge one another on the central island. Victories unlock faction-specific god powers. Summoned archers and raised skeletons march into battle and stay alive until killed.
 - **Life between battles:** troops practise drills, villagers socialise, animals roam and hide, and meals, storms and changing landscapes give each match its own character.
 - **Land and sea:** armies cross bridges while coastal towns develop fishing docks, shipyards and naval forces.
 

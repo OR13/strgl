@@ -7,7 +7,7 @@ try{for(const name of ['desktop','android']){
  await p.goto('http://127.0.0.1:'+server.address().port+'/?seed=7');await p.waitForFunction(()=>globalThis.__strgl?.sim&&!__strgl.loading,null,{timeout:45000});
  await p.click('#watch');await p.waitForFunction(()=>!__strgl.loading&&!__strgl.paused,null,{timeout:45000});
  const data=await p.evaluate(async()=>{
-  const {W,H,BRIDGES,bridgeOpen}=await import('/src/map.js?v=0.2.16'),g=__strgl.sim,v=__strgl.view;
+  const {W,H,BRIDGES,bridgeOpen}=await import('/src/map.js?v=0.2.17'),g=__strgl.sim,v=__strgl.view;
   g.waveAt=1e9;g.social.quiet=true;g.civ.adults=false;
   for(const S of g.sides){S.think=1e9;for(const k of ['gold','wood','gems','stone','grain'])S[k]=10000;
     for(const type of ['dock','shipyard','navy','market'])g.standing(S.s,type)||g.place(S.s,type,0,true);
@@ -22,7 +22,7 @@ try{for(const name of ['desktop','android']){
  });
  await p.waitForTimeout(700);await p.screenshot({path:out+'/'+name+'-good-harbor.png'});
  await p.evaluate(()=>{const g=__strgl.sim,v=__strgl.view;const h=g.layout.harbor[1].berth;v.aim(h[0],h[1]+2,true)});await p.waitForTimeout(500);await p.screenshot({path:out+'/'+name+'-evil-harbor.png'});
- await p.evaluate(async()=>{const {W,H,BRIDGES}=await import('/src/map.js?v=0.2.16');const v=__strgl.view;v.setZoom(36);v.aim(BRIDGES[3][0],H-9,true)});await p.waitForTimeout(500);await p.screenshot({path:out+'/'+name+'-sea.png'});
+ await p.evaluate(async()=>{const {W,H,BRIDGES}=await import('/src/map.js?v=0.2.17');const v=__strgl.view;v.setZoom(36);v.aim(BRIDGES[3][0],H-9,true)});await p.waitForTimeout(500);await p.screenshot({path:out+'/'+name+'-sea.png'});
  assert.ok(data.ships.length>=4);assert.ok(data.broadside>0);assert.ok(data.landed>0);assert.ok(data.ledger.every(r=>r.food>0&&r.tradeGold>0));assert.deepEqual(data.bridges,[true,true,true,false]);assert.deepEqual(errors,[]);assert.ok(!warn.some(w=>w.includes('batch full')));
  console.log(name,JSON.stringify(data),'warnings',warn.slice(0,3));await ctx.close();
 }}finally{await browser.close();server.close();}
