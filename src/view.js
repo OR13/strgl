@@ -271,7 +271,9 @@ export class View {
             float pitD = distance(vWear.xz, vec2(${(courts[1].face-PIT.offset).toFixed(3)}, ${courts[1].axis.toFixed(3)}));
             float pitEdge = ${(PIT.radius-.38).toFixed(3)} + .035 * sin(vWear.x*23. + vWear.z*17.);
             if (pitD < pitEdge) { // round earthen floor, not the square corner pixels of the logical paving mask
-              diffuseColor.rgb *= .92 + .08 * n;
+              float chip = fract(sin(dot(floor(vWear.xz*14.),vec2(19.71,32.13)))*25753.5);
+              vec3 pitStone = mix(cobM[1]*.92,cobB[1]*1.1,.42+.4*chip);
+              diffuseColor.rgb = mix(diffuseColor.rgb*(.92+.08*n),pitStone,.24+step(.69,chip)*.35);
             } else if (e > .5 && (texture2D(streetMap, wuv).r > .5 || pitD < ${(PIT.radius+.85).toFixed(3)})) {
               // Evil lays packed gravel, not mason-cut flags. Fine mineral fragments and worn ruts sit on earthen fill.
               float loose = fract(sin(dot(floor(vWear.xz * 13.), vec2(48.27, 71.19))) * 31415.9265);
@@ -294,7 +296,7 @@ export class View {
               diffuseColor.rgb = mix(diffuseColor.rgb,gravel,max(connected,apron));
             } else if (texture2D(streetMap, wuv).r > .5) {
               // Good lays hand-set slabs: stagger, irregular width, chipped corners and darker mortar.
-              vec2 q = vWear.xz * vec2(1.85, 2.35);
+              vec2 q = vWear.xz * vec2(3.20, 4.05);
               float row = floor(q.y);
               q.x += mod(row, 2.) * .5 + .21 * fract(sin(row * 47.27) * 43758.54);
               q += vec2(sin(vWear.z * 12.3 + vWear.x * 3.1), sin(vWear.x * 14.7 + vWear.z * 2.8)) * .045;
@@ -304,7 +306,7 @@ export class View {
               float corner = min(j.x, 1. - j.x) + min(j.y, 1. - j.y);
               vec3 stone = mix(mix(cobA[0], cobA[1], e), mix(cobB[0], cobB[1], e), .17 + .66 * slab);
               vec3 mortar = mix(cobM[0], cobM[1], e) * .86;
-              vec3 laid = edge < .065 + n * .045 || corner < .15 + slab * .08
+              vec3 laid = edge < .054 + n * .042 || corner < .13 + slab * .075
                 ? mortar : stone * (.81 + .19 * n + .11 * smoothstep(.08, .2, j.y));
               // Worn shoulders feather where the next tile is still meadow or dirt; internal joints stay crisp.
               vec2 t = fract(vWear.xz), dir = vec2(t.x<.5?-1.:1.,t.y<.5?-1.:1.);

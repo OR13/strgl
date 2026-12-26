@@ -961,7 +961,27 @@ export function drawBuilding(p, b, t, night) {
     case 'tower': {
       p.box(0, 0.1, 0, 1, 0.2, 1, STONE2[s]).put('drum', 0, 1.05, 0, 0.8, 1.9, 0.8, STONE[s]).put('drum', 0, 2.05, 0, 1.05, 0.3, 1.05, STONE2[s]); window_(0, 1.4, 0.4, 0.13, 0.3);
       if (!s) { for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) p.box(i * 0.33, 2.4, j * 0.33, 0.09, 0.5, 0.09, WOOD); p.put('cone', 0, 2.95, 0, 1.25, 0.75, 1.25, ROOF[0]); }
-      else p.box(0, 2.48, 0, 0.66, 0.56, 0.6, '#e3d9b8').box(0, 2.15, 0.12, 0.4, 0.18, 0.44, '#cfc4a0').glow(-0.15, 2.5, 0.31, 0.16, 0.16, 0.04, '#ff5a1a').glow(0.15, 2.5, 0.31, 0.16, 0.16, 0.04, '#ff5a1a').put('cone', -0.4, 2.8, 0, 0.16, 0.5, 0.16, '#2b2430', 0, 0, 0.6).put('cone', 0.4, 2.8, 0, 0.16, 0.5, 0.16, '#2b2430', 0, 0, -0.6);
+      else {
+        // A sculpted skull on a tiered basalt parapet. The eyes are set into dark sockets,
+        // below ridged brows; split jaw, teeth, cheek plates, horns and iron bands stay legible at pixel scale.
+        p.put('drum',0,.34,0,.91,.14,.91,'#463a3c').put('drum',0,1.02,0,.86,.07,.86,'#29252d')
+          .put('drum',0,1.86,0,.94,.13,.94,'#4c444a').put('drum',0,2.13,0,1.06,.09,1.06,'#2a252b')
+          .box(0,.76,.405,.15,.55,.035,'#76242a').box(0,.91,.43,.17,.045,.035,'#9e3c35')
+          .put('blob',0,2.49,-.02,.74,.65,.66,'#ded0aa')
+          .box(0,2.45,.26,.59,.44,.19,'#bcab8a').box(0,2.25,.26,.42,.16,.28,'#9f8b70');
+        for(const j of [-1,1]){
+          p.put('blob',j*.205,2.36,.30,.22,.18,.17,'#e4d2af')
+            .box(j*.155,2.53,.365,.19,.16,.06,'#322824')
+            .glow(j*.155,2.52,.40,.095,.08,.035,'#f05224')
+            .box(j*.155,2.64,.37,.23,.065,.08,'#d7c39d',0,0,j*.10)
+            .put('cone',j*.34,2.86,-.04,.17,.51,.17,'#28242d',0,0,-j*.55)
+            .put('cone',j*.39,3.02,-.04,.10,.24,.10,'#6c5347',0,0,-j*.47);
+        }
+        p.put('pyr',0,2.41,.39,.10,.12,.06,'#342b26',Math.PI/2,0,0)
+          .box(0,2.31,.42,.34,.08,.035,'#332a26');
+        for(let j=0;j<4;j++)p.box(-.12+j*.08,2.29,.445,.052,.065,.045,'#e0d0aa');
+        for(const j of [-1,1])p.box(j*.35,.25,.19,.075,.24,.06,'#93806b');
+      }
     }
   }
   if (b.w > 1 && b.type !== 'keep' && b.type !== 'farm') streetProps(p.at(x, 0, z), b, t);
@@ -1121,9 +1141,9 @@ function fungalCrown(k, twist, side, blight) {
   return {
     form, x: side * (.14 + twist * .06),
     rim: 1.13 + k * .36 + twist * .09,
-    rise: [.28, .59, .18][form] + k * .08,
-    width: [1.36, 1.01, 1.48][form] + twist * .09,
-    skin: blight < .68 ? '#707044' : ['#a45433', '#704458', '#707044'][form],
+    rise: [.32, .82, .18][form] + k * .08,
+    width: [1.36, .80, 1.48][form] + twist * .09,
+    skin: blight < .68 ? ['#9e5c43','#806744','#707044'][form] : ['#a52c2f', '#95713e', '#707044'][form],
   };
 }
 
@@ -1195,17 +1215,31 @@ export function drawTree(p, x, z, ry, k, blight, y) {
 
     // Exposed ochre folds run downhill from the thin lip to the cap attachment.
     p.put('cone', cap.x, cap.rim - .105, 0, cap.width, .21, depth, flesh, Math.PI, Math.PI)
-      .put('cone', cap.x, cap.rim + cap.rise / 2, 0, cap.width, cap.rise, depth, cap.skin);
+      .put(cap.form===1?'blob':'cone', cap.x, cap.rim + cap.rise / 2, 0, cap.width, cap.rise, depth, cap.skin);
     for (let i = 0; i < 4; i++) {
       const angle = (i * 2) * Math.PI * 2 / 7;
       const dx = Math.sin(angle) * cap.width * .48, dz = Math.cos(angle) * depth * .48;
       p.box(cap.x + dx * .52, cap.rim - .108, dz * .52, .035, .034,
         Math.hypot(dx, dz, .21) * .91, '#79594d', -Math.atan2(.21, Math.hypot(dx, dz)), Math.atan2(dx, dz));
     }
-    // Concentric weathering on the rust parasol and the steep plum bell.
-    if (cap.form !== 2) {
-      p.put('drum', cap.x, cap.rim + cap.rise * .43, 0, cap.width * .62, cap.rise * .10, depth * .62,
-        cap.form === 1 ? '#805267' : '#b77042');
+    // Two unmistakable fungal silhouettes: a scarlet fly-agaric with bone-white warts and
+    // a tall morel with deep brown pits in a warm ochre honeycomb. All details cling to the
+    // seven-sided crown; no detached glowing dots or giant textures.
+    if (cap.form === 0) {
+      for (let i=0;i<3;i++){
+        const angle=(i*2.1+k)*Math.PI/2, r=.25+(i%2)*.13;
+        const spot=.12+(i%3)*.035;
+        p.put('drum',cap.x+Math.sin(angle)*cap.width*r,cap.rim+cap.rise*(1-2*r)+.025,Math.cos(angle)*depth*r,spot,.055,spot*.84,'#e8d8bf');
+      }
+      p.put('drum',cap.x,cap.rim+cap.rise+.02,0,.10,.05,.09,'#f0e3ca');
+    } else if (cap.form === 1) {
+      // Morel pockets: staggered dark recessed facets with raised lighter rims on the slope.
+      for(let i=0;i<6;i++){
+        const row=i%2, angle=(i*2.1+k);
+        const frac=row?.32:.41, yy=cap.rim+cap.rise*(row?.68:.39);
+        const xx=cap.x+Math.sin(angle)*cap.width*frac, zz=Math.cos(angle)*depth*frac;
+        p.put('blob',xx,yy,zz,.14,.20,.13,'#46301d',0,angle);
+      }
     } else {
       // Brackets grow directly from the concave side of the stalk.
       for (let i = 0; i < 2; i++) {
