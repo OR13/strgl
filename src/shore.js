@@ -32,7 +32,7 @@ export function shoreProfile(z,key,seed){
 }
 
 export function shore(p,map,elevation=bankY) {
-  const r = rng(map.seed + 4177), T = map.terrain, reedBeds=[];
+  const r = rng(map.seed + 4177), T = map.terrain, reedBeds=[], oldSites=[];
   // Camps and trails use a footprint margin; established road/deck clearance is unchanged.
   const clear = (x, y, pad) => {
     if (x < 0.5 || y < 0.5 || x > W - 0.5 || y > H - 0.5) return false;
@@ -54,6 +54,7 @@ export function shore(p,map,elevation=bankY) {
     const pad = type === 1 ? 0.5 : 0.38;
     if (!clear(x, z, pad)) return;
     if (map.cells[idx(x | 0, z | 0)] === WATER && shoreDist(x, z) < -0.2) return;
+    oldSites.push([x,z]);
     const base = elevation(x,z), C = ROCKS[evil], side = out;
     p.at(x, base, z);
     const gy = (dx, dz) => elevation(x + dx, z + dz) - base;
@@ -203,6 +204,41 @@ export function shore(p,map,elevation=bankY) {
         p.box(0,h*.5-.028,0,.047,h,.047,palette[1],.05,0,-.12);
         p.put('blob',.025,h-.025,0,.145,.10,.13,evil?'#96744c':herb>.86?'#d6c477':'#9e8ac0');
       }
+    }
+  }
+
+  // A few taller cattail colonies right at Good's wetted edge. Their narrow
+  // silhouettes break bare banks at a distance; leave wide reaches untouched.
+  // Separate stream: does not move the rocks, rushes or understory above.
+  const flag=rng(map.seed+57639), waterfront=[];
+  for(const [inner,lo,hi] of [[false,25,36],[false,46,57],[false,58,68],[true,28,39],[true,47,58]]){
+    const aim=lo+(hi-lo)*(.20+flag()*.60);
+    for(let attempt=0;attempt<6&&waterfront.length<16;attempt++){
+      const z=Math.max(lo,Math.min(hi,aim+(attempt?((attempt%2?1:-1)*attempt*.85):0)));
+      if(inner&&isleHalf(z)<1.5)continue;
+      let made=0;
+      for(let j=0;j<3&&waterfront.length<16;j++){
+        const zz=z+(j-1)*(.52+flag()*.20)+(flag()-.5)*.23,sd=.015+flag()*.20;
+        if(inner&&isleHalf(zz)<1.2)continue;
+        const xx=riverX(zz)-(inner?isleHalf(zz)-sd:bankHalf(zz)+sd),d=shoreDist(xx,zz);
+        if(d<-.12||d>.30||!clear(xx,zz,.50)||oldSites.some(a=>Math.hypot(a[0]-xx,a[1]-zz)<.46)
+          ||waterfront.some(a=>Math.hypot(a[0]-xx,a[1]-zz)<.45))continue;
+        if(map.cells[idx(xx|0,zz|0)]===WATER&&d<-.08)continue;
+        waterfront.push([xx,zz]);made++;
+        const base=elevation(xx,zz);p.at(xx,base,zz);
+        const n=3+((flag()*2)|0);
+        for(let i=0;i<n;i++){
+          const dx=(flag()-.5)*.35,dz=(flag()-.5)*.35,h=.78+flag()*.40,root=elevation(xx+dx,zz+dz)-base-.035;
+          const rz=(flag()-.5)*.28,rx=(flag()-.5)*.22,w=.053+flag()*.016;
+          p.box(dx,root+h*.50,dz,w,h,w,i%2?'#6f8a43':'#577b37',rx,0,rz);
+          if(i<2){
+            const tx=dx-Math.sin(rz)*h*.50,tz=dz+Math.sin(rx)*h*.50;
+            p.put('drum',tx,root+h*.5+Math.cos(rx)*Math.cos(rz)*h*.5+.035,tz,.12,.23,.12,'#845c3b',rx,0,rz);
+            p.box(dx+.06,root+h*.29,dz,.063,h*.52,.055,'#61813a',rx,.1,rz+.52);
+          }
+        }
+      }
+      if(made>=2)break;
     }
   }
 }

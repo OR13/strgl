@@ -2965,8 +2965,21 @@ const tests = {
       }
       const more=undergrowth[0].length+undergrowth[1].length;
       assert(more>=10&&more<=44&&undergrowth.every(a=>a.length>=2),'substantial faction-specific bank undergrowth, bounded and diverse');
-      assert.ok(anchors.length>=30&&anchors.length<=80, `seed ${seed}: ${anchors.length} shore sites`);
-      assert.ok(pieces>=180&&pieces<=460,`seed ${seed}: ${pieces} pieces within budget`);
+      const flags=[];let group=[];
+      for(const call of [...calls,['at']]){
+        if(call[0]!=='at'){group.push(call);continue;}
+        if(group.some(c=>c[0]==='box'&&['#6f8a43','#577b37'].includes(c[7])))flags.push(group);
+        group=[call];
+      }
+      const flagParts=flags.reduce((sum,g)=>sum+g.length-1,0);
+      assert(flags.length>=7&&flags.length<=16&&flagParts<=128,'bounded tall water-edge cattail colonies');
+      for(const group of flags){
+        const [,x,,z]=group[0],d=shoreDist(x,z);
+        assert(x<riverX(z)&&d>=-.12&&d<=.30,'tall cattails directly on real Good waterline');
+        assert(group.filter(c=>c[0]==='put'&&c[1]==='drum'&&c[8]==='#845c3b').length===2,'two visible brown cattail seed heads per anchor');
+      }
+      assert.ok(anchors.length-flags.length>=30&&anchors.length-flags.length<=80, `seed ${seed}: existing shore site budget`);
+      assert.ok(pieces-flagParts>=180&&pieces-flagParts<=460,`seed ${seed}: existing shore pieces within budget`);
       const rows=[new Set(),new Set()];
       let thisInner=0;
       for(const [,x,y,z] of anchors){
