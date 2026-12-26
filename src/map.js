@@ -1242,6 +1242,12 @@ function placeLandscapeBoulders(seed,layout,cells,lane,terrain,bridge,ruin,islan
     const picked=[];
     for(const t of spread(edgeSites[side],10,4)){
       if(n>=238)break;
+      // The mixed edge-candidate pass accepts talus steeper than a tree's stable rooted ledge.
+      // Retain only real safe shelves in both the physical range and its rendered erosion profile.
+      const base=(x,z)=>terrain.mountain(x,z),rockHeight=(x,z)=>base(x,z)+terrain.erosionRelief(x,z);
+      const slope=height=>Math.max(Math.abs(height(t.x+.45,t.z)-height(t.x-.45,t.z)),Math.abs(height(t.x,t.z+.45)-height(t.x,t.z-.45)));
+      const h=base(t.x,t.z),vis=rockHeight(t.x,t.z);
+      if(h<=.25||h>=5.8||vis<=.25||vis>=5.8||slope(base)>1.48||slope(rockHeight)>1.48)continue;
       const near=picked.filter(o=>Math.hypot(o.x-t.x,o.z-t.z)<3.4).length;
       if(near>=11||picked.some(o=>Math.hypot(o.x-t.x,o.z-t.z)<.72))continue;
       picked.push(t);groves.push({...t,light:n>=112});n++;

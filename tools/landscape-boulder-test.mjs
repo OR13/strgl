@@ -27,6 +27,8 @@ for(let seed=1;seed<=60;seed++){
    assert.equal(M.cells[i],ROCK,'decorative slope trees rooted on existing rock, not passable ground');
    assert.ok(T.rockCapeStrength(t.x,t.z)<.16&&h>.25&&h<5.8&&!tracks.has(i)&&!footprint.has(i),'slope canopy only on sheltered ground');
    assert.ok(Math.max(Math.abs(T.mountain(t.x+.45,t.z)-T.mountain(t.x-.45,t.z)),Math.abs(T.mountain(t.x,t.z+.45)-T.mountain(t.x,t.z-.45)))<=1.48,'not steep cliff');
+   const visual=(x,z)=>T.mountain(x,z)+T.erosionRelief(x,z),v=visual(t.x,t.z);
+   assert.ok(v>.25&&v<5.8&&Math.max(Math.abs(visual(t.x+.45,t.z)-visual(t.x-.45,t.z)),Math.abs(visual(t.x,t.z+.45)-visual(t.x,t.z-.45)))<=1.48,'tree still rooted on sheltered rendered ledge');
  }
  assert.ok(L.boulderClusters.filter(c=>c.zone==='island').length>=2,'boulders frame island wilderness');
  for(const a of g.wild.prey.filter(a=>a.bank===2))assert.ok(g.wild.pass(a.x,a.y,2),'island wildlife retains habitat');
