@@ -1231,6 +1231,12 @@ const tests = {
   },
   'fish keep to the river and leap only over open water'() {
     const g=new Sim({seed:5,wildlife:true}),w=g.wild,c=g.map.cells;g.waveAt=1e9;let leaps=0,under=0,rings=0;
+    for (const type of [1, 2]) {
+      const cells = Array.from(g.map.isle.keys()).filter(i => g.map.isle[i] === type);
+      assert.ok(cells.length, type === 1 ? 'expected island ground' : 'expected stepping stones');
+      for (const i of cells) assert.equal(w.swimmable(i % W + .5, Math.floor(i / W) + .5), false);
+    }
+    for (const f of w.fish) assert.ok(w.swimmable(f.x, f.y), 'fish spawned on land');
     assert.equal(w.fish.length,WILD.fish);const ids=w.fish.map(f=>f.id).join();
     for(let i=0;i<240*20;i++){
       const had=new Set(w.ripples),were=w.fish.map(f=>!!f.jump);g.step();g.events.length=0;
@@ -1272,9 +1278,12 @@ const tests = {
     const g=new Sim({seed:5}),w=g.wild,L=w.ledger,c=g.map.cells,phases=[new Set(),new Set()],M=g.plotMask(),was=new Map(),spitsSeen=new Set();let prev=null,arrows=0;
     const meat=s=>{const hs=g.units.filter(u=>u.s===s&&u.meat>0);return w.carcasses.filter(k=>k.s===s).reduce((n,k)=>n+k.meat,0)+hs.reduce((n,u)=>n+u.meat,0)+w.spits.filter(p=>p.s===s).reduce((n,p)=>n+p.raw,0);};
     assert.equal(g.sides[0].grain<w.larder(g.sides[0]),true,'a new town should want food');const lodgeAt=[0,0],paidFor=[null,null];
-    // A width-scaled travel budget: the actual 84-wide seed-5 Good hunter walks the second 12-meat load
-    // home at 200–220s, with all meat conserved; retain the same cooked targets and every per-tick invariant.
+    // Keep both larders low once their towns have researched and built the lodges.
+    const useFood = sim => {
+      for (const S of sim.sides) if (sim.hasLodge(S.s)) S.grain = Math.min(S.grain, 5);
+    };
     for(let i=0;i<Math.ceil(200*W/64)*20&&!(L[0].cooked>=12&&L[1].cooked>=8&&phases[0].size===3);i++){
+      useFood(g);
       const before={prey:w.prey.map(a=>a),grain:g.sides.map(S=>S.grain),wood:g.sides.map(S=>S.wood),cooked:L.map(l=>l.cooked),fish:g.sides.map(S=>S.econ.fishFood),killed:L.map(l=>l.killed),spits:w.spits.length,farms:g.sides.map(S=>g.buildings.filter(b=>b.s===S.s&&b.type==='farm'&&b.done&&b.hp>0).length*(g.active(S.s,'t1')?1.5:1.2)*.05)};
       g.step();g.events.length=0;
       for(const S of g.sides){const s=S.s,l=L[s];
@@ -1305,7 +1314,7 @@ const tests = {
     assert.ok(lodgeAt[0]>=BUILDINGS.lodge.time&&lodgeAt[1]>=BUILDINGS.lodge.time,'the lodges went up at '+lodgeAt);
     assert.deepEqual([...phases[0]].sort(),['fetch','haul','stalk']);assert.ok(L[0].cooked>=12&&L[1].cooked>=8,'too little was cooked: '+JSON.stringify(L));assert.ok(arrows>0);
     assert.ok(L[0].wood>=SPIT.wood,'fires burnt no wood');assert.equal(g.shots.filter(p=>p.t&&w.prey.includes(p.t)).length,0,'a soldier shot at game');
-    const again=new Sim({seed:5});for(let i=0;i<g.time*20-.5;i++){again.step();again.events.length=0;}assert.equal(JSON.stringify(again.wild.ledger),JSON.stringify(L),'hunting is not deterministic');
+    const again=new Sim({seed:5});for(let i=0;i<g.time*20-.5;i++){useFood(again);again.step();again.events.length=0;}assert.equal(JSON.stringify(again.wild.ledger),JSON.stringify(L),'hunting is not deterministic');
   },
   'a spit cooks raw meat into food over time, for wood, and holds only so much'() {
     const g=new Sim({seed:5}),w=g.wild,S=g.sides[0];S.wood=SPIT.wood-1;assert.equal(w.spitFor(S),null,'a spit was built without the wood for it');assert.equal(w.spits.length,0);
@@ -1389,8 +1398,8 @@ const tests = {
     assert.ok(tick(g,120,()=>hunters(g).some(u=>u.hunt.phase==='haul'&&u.meat>0)&&w.carcasses.some(k=>k.s===0&&k.meat>0)),'no deer was ever half carried home');
     const carrier=hunters(g).find(u=>u.meat>0),load=carrier.meat,left=w.carcasses.find(k=>k.s===0).meat,killed=L.killed,but=L.butchered,del=L.delivered,alive=w.prey.length;
     lodge.hp=0;g.reap();assert.equal(g.hasLodge(0),false);
-    // From here on the town is left to itself: while no finished lodge stands only those still carrying meat are out, nothing is shot or butchered, and a new lodge is paid for.
-    let again=null,repaid=null;const ruin=(secs,until,each)=>{for(let i=0;i<secs*20;i++){const gold=S.gold,wood=S.wood,had=g.standing(0,'lodge'),f=S.grain,c=L.cooked;S.grain=Math.min(S.grain,5);S.gold=Math.max(S.gold,200);S.wood=Math.max(S.wood,150);const paidFrom=[S.gold,S.wood];g.step();g.events.length=0;adds(g);
+    // Hold rebuilding funds until the carrier returns, so even a long rural route finishes during the outage.
+    let fundRebuild=false,again=null,repaid=null;const ruin=(secs,until,each)=>{for(let i=0;i<secs*20;i++){const gold=S.gold,wood=S.wood,had=g.standing(0,'lodge'),f=S.grain,c=L.cooked;S.grain=Math.min(S.grain,5);S.gold=fundRebuild?Math.max(S.gold,200):0;S.wood=Math.max(S.wood,150);const paidFrom=[S.gold,S.wood];g.step();g.events.length=0;adds(g);
       if(!had&&g.standing(0,'lodge')){assert.equal(again,null,'two lodges');again=g.standing(0,'lodge');repaid=[paidFrom[0]-S.gold,paidFrom[1]-S.wood];assert.ok(!again.done&&again.progress===0);}
       assert.ok(S.grain-Math.min(f,5)<=1.5*.05*5+(L.cooked-c)+1e-9,'food from nowhere');
       if(!g.hasLodge(0)){assert.ok(hunters(g).every(u=>u.hunt.phase==='haul'&&u.meat>0),'a hunt went on without a lodge');assert.equal(L.killed,killed,'killed without a lodge');assert.equal(L.butchered,but,'butchered without a lodge');assert.equal(w.arrows.filter(a=>a.s===0).length,0);}
@@ -1399,7 +1408,7 @@ const tests = {
     assert.ok(far<=UNITS.worker.speed*.05*1.5+1e-9,'the carrier jumped '+far.toFixed(3));assert.ok(L.delivered-del>=load-1e-9,'the load was not all delivered');assert.equal(g.hasLodge(0),false);
     g.stepWorker(carrier,.05);assert.notEqual(carrier.state,'hunt','the carrier went back for more without a lodge');assert.ok(w.carcasses.some(k=>k.s===0&&k.meat===left),'the carcass was touched');
     // What is on the fire still cooks into food; the town pays for a new lodge and builds it over time; then the hunt resumes.
-    const cooked0=L.cooked;assert.ok(ruin(150,()=>g.hasLodge(0)),'the lodge was not rebuilt');assert.ok(L.cooked>cooked0&&L.cooked<=L.delivered+1e-9,'the fire went out with meat on it');
+    fundRebuild=true;const cooked0=L.cooked;assert.ok(ruin(150,()=>g.hasLodge(0)),'the lodge was not rebuilt');assert.ok(L.cooked>cooked0&&L.cooked<=L.delivered+1e-9,'the fire went out with meat on it');
     assert.ok(again&&again!==lodge&&g.lodge(0)===again);assert.ok(repaid[0]>=BUILDINGS.lodge.gold-5&&repaid[1]>=BUILDINGS.lodge.wood-5,'the new lodge was not paid for: '+repaid);
     assert.ok(tick(g,120,()=>L.butchered>but||L.killed>killed),'the hunt did not resume');
     // A hunter cut down with meat on their back: the meat is lost, and the ledger says so.

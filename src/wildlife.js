@@ -109,6 +109,11 @@ export class Wildlife {
     for (const b of this.birds) { b.px = b.x; b.py = b.y; }
     for (let n = 0; n < WILD.fish; n++) {
       const y = 1.5 + (H - 3) * (n + r()) / WILD.fish, off = (r() - 0.5) * 1.5, f = { id: this.nextId++, y, off, vy: (r() < 0.5 ? -1 : 1) * (0.45 + r() * 0.45), x: riverX(y) + off, alt: -1, dir: 0, jump: null, next: 2 + r() * 14 };
+      // Island ground interrupts the river. Search at most one map height for a wet home.
+      for (let i = 0; i < H && !this.swimmable(f.x, f.y); i++) {
+        f.y = f.y > 1 ? f.y - 1 : H - 1;
+        f.x = riverX(f.y) + f.off;
+      }
       f.px = f.x; f.py = f.y; f.palt = f.alt; this.fish.push(f);
     }
   }
@@ -290,6 +295,11 @@ export class Wildlife {
   // bridges. Now and then one leaps: out and back in over open water only, leaving a ring where it left and where it lands.
   ripple(x, y) { if (this.ripples.length < WILD.ripples) this.ripples.push({ x, y, age: 0, life: 1.8 }); }
   wet(x, y) { return inside(x | 0, y | 0) && this.sim.map.cells[idx(x | 0, y | 0)] === WATER && Math.abs(x - riverX(y)) < riverHalf - 0.35; }
+  swimmable(x, y) {
+    if (x < 0 || x >= W || y < 0 || y >= H || Math.abs(x - riverX(y)) >= riverHalf) return false;
+    const i = idx(x | 0, y | 0), map = this.sim.map;
+    return map.cells[i] === WATER || !!map.bridge[i];
+  }
   stepFish(f, dt) {
     f.px = f.x; f.py = f.y; f.palt = f.alt;
     const j = f.jump, lim = riverHalf - 0.9; // far enough from the bank that the cell they are over is always water
@@ -297,12 +307,17 @@ export class Wildlife {
     if (f.hook) { // drawn toward the line in the water by the fisher's bank, thrashing at the surface; never out of the river
       const h = f.hook, dx = h.x - f.x, dy = h.y - f.y, d = Math.hypot(dx, dy), v = Math.min(d, WILD.hookPull * dt);
       if (d > 1e-6) { f.x += dx / d * v; f.y += dy / d * v; f.dir = Math.atan2(dx, dy) + Math.sin(this.sim.time * 14 + f.id) * 0.6; }
-      f.off = clamp(f.x - riverX(f.y), -lim, lim); f.x = riverX(f.y) + f.off; f.alt = -1; f.jump = null;
+      if (!this.wet(f.x, f.y)) { f.x = f.px; f.y = f.py; f.hook = null; }
+      f.off = f.x - riverX(f.y); f.alt = -1; f.jump = null;
       return;
     }
     if ((f.y < 1 && f.vy < 0) || (f.y > H - 1 && f.vy > 0)) f.vy = -f.vy;
     f.off = clamp(f.off + Math.sin(this.sim.time * 0.5 + f.id) * 0.12 * dt, -lim, lim);
-    f.y += f.vy * dt * (j ? 2.2 : 1); f.x = riverX(f.y) + f.off; f.dir = Math.atan2(f.x - f.px, f.y - f.py);
+    f.y += f.vy * dt * (j ? 2.2 : 1); f.x = riverX(f.y) + f.off;
+    if (!this.swimmable(f.x, f.y) || (j && !this.wet(f.x, f.y))) {
+      f.x = f.px; f.y = f.py; f.off = f.x - riverX(f.y); f.vy = -f.vy;
+    }
+    f.dir = Math.atan2(f.x - f.px, f.y - f.py);
     if (j) {
       j.k += dt / j.dur; f.alt = Math.sin(Math.min(1, j.k) * Math.PI) * 0.85;
       if (j.k >= 1) { f.jump = null; f.alt = -1; f.next = this.sim.time + 8 + this.rand() * 22; this.ripple(f.x, f.y); this.sim.emit('splash', { x: f.x, y: f.y }); }
@@ -322,7 +337,7 @@ export class Wildlife {
   bite(x, y, bank, reach) {
     let best = null, bd = reach;
     for (const f of this.fish) {
-      if (f.hook || f.jump || (f.x - riverX(f.y)) * (bank ? 1 : -1) < -0.05) continue;
+      if (!this.wet(f.x, f.y) || f.hook || f.jump || (f.x - riverX(f.y)) * (bank ? 1 : -1) < -0.05) continue;
       const d = Math.hypot(f.x - x, f.y - y); if (d < bd - 1e-9 || (best && Math.abs(d - bd) < 1e-9 && f.id < best.id)) { bd = d; best = f; }
     }
     return best;
@@ -410,10 +425,13 @@ export class Wildlife {
     if (h.phase === 'fetch') {
       const c = h.carcass; if (!c || c.gone || c.meat <= 0) return this.done(u);
       // Walk up to it. Under a tree the hunter cannot enter, they press in from the open ground beside it as far as they can get.
+      const distance = Math.hypot(c.x - u.x, c.y - u.y);
       const beside = Math.abs((c.x | 0) - (u.x | 0)) <= 1 && Math.abs((c.y | 0) - (u.y | 0)) <= 1;
-      if (Math.hypot(c.x - u.x, c.y - u.y) > 1.2 && !(beside && h.pressed)) {
-        h.work = 0; if ((h.stuck += dt) > 30) return this.done(u, true);
-        if (beside) { const x = u.x, y = u.y; sim.steer(u, c.x, c.y, dt); h.pressed = Math.hypot(u.x - x, u.y - y) < 0.01; } else { h.pressed = false; sim.approach(u, { x: c.x, y: c.y, r: 0 }, dt); }
+      if (distance > 1.2 && !(beside && h.pressed && distance < 1.75)) {
+        h.work = 0; if (h.stuck > 30) return this.done(u, true);
+        const x = u.x, y = u.y;
+        if (beside) { sim.steer(u, c.x, c.y, dt); h.pressed = Math.hypot(u.x - x, u.y - y) < 0.01; } else { h.pressed = false; sim.approach(u, { x: c.x, y: c.y, r: 0 }, dt); }
+        h.stuck = Math.hypot(u.x - x, u.y - y) < dt * 0.2 ? h.stuck + dt : 0;
         return true;
       }
       face(c); h.stuck = 0; h.work += dt;
