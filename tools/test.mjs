@@ -1538,7 +1538,7 @@ const tests = {
     // No food: no meal, no charge; the hero recovers slowly at their post instead.
     S.grain=TAVERN.food-1;assert.equal(g.mealDue(hero),false);for(const f of g.buildings)if(f.type==='farm')f.hp=0;g.reap();hero.x=T.x-1;hero.y=T.y+1;run(2);assert.equal(hero.meal,null);assert.ok(S.grain<TAVERN.food);
     // The tavern falls mid-meal: the meal ends, nothing is refunded, and the hero is not stranded.
-    S.grain=100;run(30,()=>!!hero.meal);assert.ok(hero.meal);const paid=S.grain;T.hp=0;run(.2);assert.equal(hero.meal,null);assert.equal(g.tavern(0),null);assert.equal(S.grain,paid);
+    S.grain=100;run(30,()=>!!hero.meal);assert.ok(hero.meal);const paid=S.grain,rot=S.econ.spoiled,harvest=S.econ.harvestDelivered;T.hp=0;run(.2);assert.equal(hero.meal,null);assert.equal(g.tavern(0),null);assert.ok(Math.abs(S.grain-paid+(S.econ.spoiled-rot)-(S.econ.harvestDelivered-harvest))<1e-9,'a destroyed tavern neither refunds nor charges food; independent spoilage and delivered harvest still apply');
     hero.hp=hero.max*.3;hero.rest=true;hero.hungry=true;const hp=hero.hp;run(6);assert.ok(hero.hp>hp&&hero.hp<hp+hero.max*.2,'slow recovery without a tavern');assert.ok(hero.post||hero.target||true);
     // A hero at the table is not swept off by the wave; a healthy one marches.
     const T2=g.place(0,'tavern',0,true);S.grain=100;hero.mealAt=0;run(30,()=>!!hero.meal);assert.ok(hero.meal&&hero.meal.at===T2);g.launchWave();assert.equal(hero.state,'guard');
@@ -2437,6 +2437,9 @@ const tests = {
       tick(30);assert.equal(S.econ.served,1,'one loaf per soldier');g.stepUnit(sol,dt);assert.equal(sol.loaf,1,'kept while barely wounded');
       sol.hp=sol.max-J.heal;const h2=sol.hp;g.stepUnit(sol,dt);assert.equal(sol.loaf,0);assert.ok(Math.abs(sol.hp-(h2+J.heal))<.2,'one loaf heals exactly');assert.equal(S.econ.eaten,1);
       g.stepUnit(sol,dt);assert.ok(sol.hp<=sol.max);
+      // Let the real baker finish the partly kneaded replacement loaf before resetting this independent scenario.
+      // Otherwise discarding the counter stock but not the already-paid dough silently changes the opening ledger.
+      tick(120,()=>b.stock===J.stock&&!b.dough&&!u.cargo);assert.equal(b.stock,J.stock);assert.ok(!b.dough&&!u.cargo);
       // Withdrawn with flour: the sack goes back into store. Killed with a loaf: it is lost, once.
       b.stock=0;S.grain=50;g0=50+J.flour*S.econ.served;tick(60,()=>u.cargo&&u.cargo.kind==='flour');assert.equal(S.grain,50-J.flour);g.release(u);assert.equal(S.grain,50);assert.equal(u.state==='job'||!!u.cargo,false);
       u.state='job';u.job=b;b.stock=1;g0+=J.flour;sol.calm=g.time-10;tick(20,()=>u.cargo&&u.cargo.kind==='loaf');assert.equal(b.stock,0);const lost=S.econ.lost;u.hp=0;g.reap();assert.equal(S.econ.lost,lost+1);assert.equal(b.stock,0);
@@ -2456,10 +2459,11 @@ const tests = {
       const g=new Sim({seed:9,human:s}),S=g.sides[s],J=JOBS.orchard,dt=.05;
       const mill=g.place(s,'mill',0,true),b=g.place(s,'orchard',0,true),u=g.spawn(s,'worker',S.keep);u.state='job';u.job=b;
       const step=n=>{for(let i=0;i<n;i++){g.time+=dt;g.stepUnit(u,dt);}};
-      S.grain=0;step(160);const t0=b.grow;assert.ok(t0>0&&t0<1,'tending');
+      S.grain=0;for(let i=0;i<30/dt&&!(b.grow>0);i++)step(1);const t0=b.grow;assert.ok(t0>0&&t0<1&&g.dist(u,b)<=.35,'arrived and began tending the crop after the actual rural walk');
       g.release(u);step(200);assert.equal(b.grow,t0,'the crop does not ripen untended');assert.equal(S.grain,0);
-      u.state='job';u.job=b;let n=0,first=-1;for(let i=0;i<120/dt;i++){const before=S.grain;g.time+=dt;g.stepUnit(u,dt);if(S.grain!==before){assert.equal(S.grain-before,J.basket,'one basket, one credit');n++;if(first<0)first=g.time;assert.ok(Math.hypot(u.x-g.cx(mill),u.y-g.cy(mill))<2.5,'credited at the mill');}}
-      assert.ok(n>=3&&n<=Math.floor(120/J.grow),n+' baskets');assert.equal(S.econ.picked,n);assert.equal(S.econ.fruit,n*J.basket);
+      // The new rural mill/cellar route takes ~47s per full tend/haul/return cycle on this seed's Evil side.
+      const window=150;u.state='job';u.job=b;let n=0,first=-1;for(let i=0;i<window/dt;i++){const before=S.grain;g.time+=dt;g.stepUnit(u,dt);if(S.grain!==before){assert.equal(S.grain-before,J.basket,'one basket, one credit');n++;if(first<0)first=g.time;assert.ok(Math.hypot(u.x-g.cx(mill),u.y-g.cy(mill))<2.5,'credited at the mill');}}
+      assert.ok(n>=3&&n<=Math.floor(window/J.grow),n+' baskets');assert.equal(S.econ.picked,n);assert.equal(S.econ.fruit,n*J.basket);
       // A basket set down when called away goes back on the trees; one lost with its carrier is gone.
       // Catch a fresh pickup at the orchard, even if the previous run ended mid-delivery.
       for(let i=0;i<60/dt&&u.cargo;i++)step(1);
@@ -2928,7 +2932,7 @@ const tests = {
       for (const T of g.sides) T.think = 1e9; g.waveAt = 1e9; for (const b of g.buildings) if (b.type === 'farm') b.done = false; // nothing else feeds the store
       const b = g.place(s, 'fishery', 0, true); for (let i = 0; i < 3; i++) g.spawn(s, 'worker', S.keep);
       g.assignJobs(S, g.units.filter(a => a.s === s && a.type === 'worker')); const u = g.staff(b); assert.ok(u, 'the post is filled from the workforce');
-      const g0 = S.grain, seen = new Set(); let reels = 0, wasHook = null, maxLoad = 0;
+      const g0 = S.grain, rot0 = S.econ.spoiled, seen = new Set(); let reels = 0, wasHook = null, maxLoad = 0;
       for (let i = 0; i < 20 * 420 && S.econ.landed < 2 * J.haul; i++) {
         g.step(dt); g.events.length = 0;
         const c = idx(u.x | 0, u.y | 0); assert.notEqual(g.map.cells[c], WATER, 'never in the water'); assert.equal(bankOf(u.x, u.y), s, 'never across the river');
@@ -2936,7 +2940,7 @@ const tests = {
         maxLoad = Math.max(maxLoad, u.cargo ? u.cargo.n : 0);
         assert.equal(w.fish.length + w.fishDue.length, WILD.fish, 'every fish in the river or owed back'); assert.ok(w.fish.length <= WILD.fish);
         assert.equal(S.econ.caught, S.econ.landed + (u.cargo ? u.cargo.n : 0) + S.econ.fishLost, 'every fish accounted for');
-        assert.ok(Math.abs(S.grain - g0 - S.econ.fishFood) < 1e-9, 'food only from fish landed at the house');
+        assert.ok(Math.abs(S.grain - g0 - S.econ.fishFood + (S.econ.spoiled-rot0)) < 1e-9, 'food only from fish landed at the house, less independently spoiled stored food');
       }
       assert.ok(S.econ.landed >= 2 * J.haul, `landed ${S.econ.landed} (side ${s})`); assert.equal(S.econ.fishFood, S.econ.landed * J.food); assert.ok(maxLoad >= 1 && maxLoad <= J.haul, 'never more than a creel');
       assert.equal(b.landed, S.econ.landed); assert.ok(reels >= S.econ.caught && seen.size >= 1); assert.equal(w.angled[s].caught, S.econ.caught);
