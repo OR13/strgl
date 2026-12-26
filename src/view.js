@@ -3,6 +3,7 @@ import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
 import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawMountain, drawTree, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
+import { drawMountainGoats } from './mountain-goats.js';
 import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, COURT, PIT, GARDEN, courtCells, RIVER, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
 import { GOOD, EVIL, RULES } from './data.js';
 import { dress } from './dress.js';
@@ -1036,7 +1037,10 @@ export class View {
       drawKid(p, k, x, 0, z, k.face, t);
       if (k.it && k.state === 'play') p.at(x, 0.95 + Math.sin(t * 6 + k.id) * 0.05, z, t * 3).glow(0, 0, 0, 0.09, 0.09, 0.09, k.s ? '#ff6a32' : '#fcc84a'); // "it"
     }
-    if (sim.wild) drawWildlife(this, sim.wild, p, alpha, dt, t, lamps);
+    if (sim.wild) {
+      drawWildlife(this, sim.wild, p, alpha, dt, t, lamps);
+      drawMountainGoats(p, sim.wild.mountainGoats, alpha, (x,z) => groundY(sim.map.terrain,x,z));
+    }
     // Units
     for (const u of sim.units) {
       const x = lerp(u.px, u.x, alpha), z = lerp(u.py, u.y, alpha), i = idx(Math.max(0, Math.min(W - 1, x | 0)), Math.max(0, Math.min(H - 1, z | 0)));
