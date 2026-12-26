@@ -2307,15 +2307,16 @@ export class View {
   sigil(x,z,r,c,core,life,o={}) {this.shape({k:'sigil',x,z,r,c,core,life,sides:4,...o});}
   rune(x,z,r,c,core,life,pattern,o={}) {this.shape({k:'rune',x,z,r,c,core,life,pattern,...o});}
   crystals(x,z,r,c,core,life,o={}) {this.shape({k:'crystals',x,z,r,c,core,life,n:5,...o});}
-  // Short, legible sealed glyph on the actual researched building; no passive particles or invented unlocks.
+  // Short, legible halo on the actual researched building; no passive particles or invented unlocks.
   researchFlare(e) {
     const S=this.sim?.sides?.[e.s],P=FX[e.s];if(!P||!S)return;
     const b=e.type==='tech'?(this.sim.standing?.(e.s,TECH[e.id]?.at)||S.keep):
       this.sim.buildings?.find(b=>b.s===e.s&&b.done&&Math.abs(b.x+b.w/2-e.x)<1e-6&&Math.abs(b.y+b.h/2-e.y)<1e-6);
     const x=e.x??(b?.x+b?.w/2),z=e.y??(b?.y+b?.h/2);if(!Number.isFinite(x)||!Number.isFinite(z))return;
     const good=e.s===GOOD,r=e.type==='tech'?.75:.57,lift=b?this.roofY(b)+.42:.6;
-    // Set the crest above the roofline: a ground decal inside a building could never be seen.
-    this.sigil(x,z,r,good?P.alt:P.main,good?P.main:P.alt,.86,{sides:good?4:3,broken:!good,spin:good?.25:-.25,lift});
+    // A curved expanding halo at the absolute roof height, not a square or triangular
+    // outline over the building. Do not add terrain support again to this roof anchor.
+    this.ring(x,z,r*.42,r,good?P.alt:P.main,.86,{spin:good?.25:-.25,lift});
     this.crystals(x,z,r*.78,good?P.alt:P.deep,good?P.core:P.alt,.72,{n:good?4:3,lift});
     this.burst(5,x,lift+.12,z,.65,{c:good?P.main:P.alt,k:'glow',g:-1.2,life:.65,size:.07});
     if(!good)this.burst(4,x,lift-.05,z,.6,{c:P.smoke,g:-.6,life:.8,size:.13});
@@ -2341,8 +2342,8 @@ export class View {
       const calm=this.weatherOpts?.reducedMotion;
       if (f.k === 'ring') {
         const r = calm?f.r1:lerp(f.r0, f.r1, 1 - (1 - k) * (1 - k)), n = Math.max(10, Math.min(28, Math.round(r * 9)));
-        p.at(f.x, f.y, f.z);
-        for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + (f.spin || 0) * f.age, dx=Math.cos(a)*r,dz=Math.sin(a)*r; p.put('glow',dx,f.grounded&&this.sim?.map?.terrain?Math.max(0,groundY(this.sim.map.terrain,f.x+dx,f.z+dz)):this.unitGroundSampler?this.fxLift(f.x+dx,f.z+dz):0,dz, 6.2832 * r / n * 0.62, 0.05 + 0.06 * fade, 0.09 * fade + 0.02, f.c, 0, -a - 1.5708, 0); }
+        p.at(f.x, f.lift??f.y, f.z);
+        for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + (f.spin || 0) * f.age, dx=Math.cos(a)*r,dz=Math.sin(a)*r; p.put('glow',dx,f.lift!=null?0:f.grounded&&this.sim?.map?.terrain?Math.max(0,groundY(this.sim.map.terrain,f.x+dx,f.z+dz)):this.unitGroundSampler?this.fxLift(f.x+dx,f.z+dz):0,dz, 6.2832 * r / n * 0.62, 0.05 + 0.06 * fade, 0.09 * fade + 0.02, f.c, 0, -a - 1.5708, 0); }
       } else if(f.k==='sigil'){
         // Already sampled on the actual analytic ground (or an absolute roof lift).
         // Future meadow relief belongs in groundY itself; do not add fxLift again.

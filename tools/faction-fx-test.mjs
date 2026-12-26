@@ -45,10 +45,23 @@ const vRise=collect(g,()=>{g.hurt(units[0],1e6,1);g.reap();return g.units.some(u
 assert.ok(vRise.fx.some(f=>f.k==='sigil'&&f.sides===3));
 for(const s of [0,1]){
  const S=g.sides[s],v=collect(g,()=>g.buyTech(s,'a1'));
- assert.ok(v.fx.some(f=>f.k==='sigil'&&f.sides===(s?3:4)&&f.lift>1.9),'visible research crest above roof');
+ assert.ok(v.fx.some(f=>f.k==='ring'&&f.lift>1.9)&&!v.fx.some(f=>f.k==='sigil'||f.k==='rune'),'visible circular research halo above roof');
  const host=g.standing(s,TECH.a1.at)||S.keep;assert.ok(v.fx.every(f=>Math.hypot(f.x-g.cx(host),f.z-g.cy(host))<1e-8),'actual research host');
  const b=g.place(s,'forge',0,true); const v2=collect(g,()=>g.buyUpgrade(s,b,'forge'),true);
  assert.ok(v2.fx.every(f=>f.spin===0));assert.ok(v2.flashes.every(f=>f.power<=2));assert.ok(geometry(v2)>0);
+ for(const [q,building] of [[v,host],[v2,b]]){
+   assert.ok(q.fx.every(f=>f.k==='ring'||f.k==='crystals'),'no purchase draws a square or triangle');
+   const halo=q.fx.find(f=>f.k==='ring');assert.ok(halo&&halo.lift===q.roofY(building)+.42);
+   assert.equal(halo.c,s?'#dd372d':'#7cc4ff');
+   assert.ok(halo.r0<halo.r1&&halo.r1<=.75,'compact expanding circle');
+   const ringOnly=make(g);ringOnly.fx=[{...halo,age:0}];ringOnly.unitGroundSampler=()=>.35;ringOnly.look={x:halo.x,y:halo.z};
+   let count=0,origin;
+   ringOnly.drawShapes({at(x,y,z){origin=[x,y,z];return this;},put(k,dx,dy,dz){
+     assert.equal(k,'glow');assert.equal(origin[1],halo.lift);assert.equal(dy,0,'absolute roof is not lifted twice');
+     assert.ok(Math.hypot(dx,dz)>halo.r0&&Math.hypot(dx,dz)<halo.r1);count++;return this;
+   }},.23);assert.ok(count>=10&&count<=28);
+ }
+
 }
 // Receive actual spell impact events from the previously accepted and paid casts, rather than
 // presenting a false contact at the warning. Blizzard fragments and the meteor rock have distinct geometry.
