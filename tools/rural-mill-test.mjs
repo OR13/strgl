@@ -20,4 +20,4 @@ for(let seed=1;seed<=24;seed++){
  const R=g.region();for(const b of g.buildings){const d=g.door(b);assert.ok(g.open(d.x|0,d.y|0)&&R[idx(d.x|0,d.y|0)]===g.mainRegion,`reachable ${b.type}, seed ${seed}`);}
 }
 assert.equal(FARM_YIELD.mill,FARM_YIELD.base*1.25,'no free increase from decorative crops');
-console.log(`24 fully built valleys; mill-to-nearest-farm ${minFarm.toFixed(2)}–${maxFarm.toFixed(2)} cells, all cotton/vegetable/fungus beds and mill dirt routes genuinely open, no civic mill paving.`);
+console.log(`24 fully built valleys; mill-to-nearest-farm ${minFarm.toFixed(2)}–${maxFarm.toFixed(2)} cells, all grain/vegetable/fungus beds and mill dirt routes genuinely open, no civic mill paving.`);
