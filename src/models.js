@@ -166,19 +166,19 @@ export function drawUnit(p, u, x, y, z, dir, t, alpha = 1) {
         if(hero) p.box(0,-.24,.47,.08,.11,.82,'#eef2fa').put('pyr',0,-.24,.92,.15,.2,.12,'#eef2fa',Math.PI/2).box(0,-.24,.1,.36,.09,.09,T.trim).box(0,-.24,.02,.13,.15,.12,T.trim).box(0,-.24,.48,.025,.025,.62,'#f2c84b');
         else p.box(0,-.24,.42,.065,.09,.72,'#eef2fa').put('pyr',0,-.24,.82,.12,.16,.1,'#eef2fa',Math.PI/2).box(0,-.24,.1,.24,.08,.07,T.trim);
       } else {
-        // The blade's long cutting edge follows the haft (local Z). A flared
-        // cheek and cut-back beard distinguish it from a sword or a mallet.
+        // Turn the cheek down around the arm-local haft so it stays clear
+        // of the hand and reads as an axe from the overhead camera.
         const AX = hero ? 1.18 : 1, ay = hero ? -.24 : -.29;
-        const ax = (x,z,w,h,d,c,ry=0) => p.box(x*AX,ay,z,w*AX,h,d,c,0,ry);
-        ax(0,.43,.09,.10,1.06,WOOD); ax(0,.045,.12,.12,.19,'#4c3023');
-        ax(0,.87,.15,.15,.17,'#413843'); // dark socket
+        const ax = (x,z,w,h,d,c,rx=0) => p.box(0,ay-x*AX,z,h,w*AX,d,c,rx);
+        p.box(0,ay,.43,.09,.10,1.06,WOOD).box(0,ay,.045,.12,.12,.19,'#4c3023');
+        p.box(0,ay,.87,.15,.15,.17,'#413843');
         ax(.14,.85,.25,.12,.20,'#78818d');
         ax(.24,.76,.39,.13,.34,'#9ca8b5',-.13);
-        ax(.27,.59,.33,.12,.16,'#7e8995'); // beard reaches back down the haft
+        ax(.27,.59,.33,.12,.16,'#7e8995');
         ax(.40,.90,.10,.15,.13,'#c3c9d6');
         ax(.45,.76,.075,.15,.22,'#e3e8ef');
         ax(.40,.61,.13,.15,.13,'#c3c9d6');
-        ax(.10,.58,.10,.105,.10,'#5d5866'); // inner hook, leaves a visible notch
+        ax(.10,.58,.10,.105,.10,'#5d5866');
 
       }
       if(hero){
