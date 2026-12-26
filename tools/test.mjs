@@ -7,6 +7,7 @@ import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane
 import { WILD, HUNT, SPIT, bankOf } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
 import { SOCIAL } from '../src/social.js';
+import { PETS } from '../src/pets.js';
 import { readFileSync, readdirSync } from 'node:fs';
 
 const run = (g, secs) => { for (let i = 0; i < secs * 20 && g.winner < 0; i++) { g.step(); g.events.length = 0; } return g; };
@@ -1202,6 +1203,63 @@ const tests = {
     // Too few hands or soldiers: no duel.
     const h=new Sim({seed:5}),hs=h.social;h.waveAt=1e9;for(let i=0;i<60;i++)h.step();for(const u of h.units)if(u.s===1){u.socialAt=0;u.carry=0;}
     assert.ok(h.units.filter(u=>u.s===1&&u.type==='worker').length<SOCIAL.minWorkers);for(let i=0;i<40;i++){hs.next[1]=0;hs.plan(1);}assert.equal(hs.stats.duels,0);
+  },
+  // ---------- town pets (src/pets.js) ----------
+  'pets: each finished keep and tavern stocks its faction\'s pair once; they persist, are never units, roll their own dice and stay near home'(){
+    const g=new Sim({seed:9});g.waveAt=1e9;g.social.quiet=true;assert.equal(g.pets.list.length,0);g.step();
+    const kinds=s=>g.pets.list.filter(p=>p.s===s).map(p=>p.kind).sort().join();
+    assert.equal(kinds(0),'cat,dog');assert.equal(kinds(1),'bat,wolf');
+    g.place(0,'tavern',0,true);g.step();assert.equal(kinds(0),'cat,cat,dog,dog');assert.equal(g.pets.list.length,6);
+    const ids=g.pets.list.map(p=>p.id).join(),rand=g.rand;let rolled=0;g.rand=()=>{rolled++;return rand();};g.pets.step(.05);g.rand=rand;assert.equal(rolled,0,'pets rolled the sim\'s dice');
+    for(let i=0;i<60*20;i++){g.step();g.events.length=0;for(const p of g.pets.list)assert.ok(Math.hypot(p.x-p.hx,p.y-p.hy)<PETS.near*2+PETS.home+1,p.kind+' strayed from home');}
+    for(const p of g.pets.list)p.next=1e9;for(let i=0;i<30*20;i++){g.step();g.events.length=0;} // no more visits: everyone drifts back home
+    for(const p of g.pets.list)assert.ok(Math.hypot(p.x-p.hx,p.y-p.hy)<PETS.home+1,p.kind+' never came home');
+    assert.equal(g.pets.list.map(p=>p.id).join(),ids,'pets persist with stable ids');assert.ok(g.units.every(u=>!['dog','cat','wolf','bat'].includes(u.type)));
+    for(const p of g.pets.list)assert.ok(g.open(p.x|0,p.y|0),p.kind+' inside a wall');
+  },
+  'pets: three visits to one eligible person bond for good with a 5% perk; loyalty fades to a stray; the person\'s death leaves the pet pining with a cooldown'(){
+    const g=new Sim({seed:5}),P=g.pets;g.waveAt=1e9;g.social.quiet=true;for(let i=0;i<40;i++)g.step();g.events.length=0;
+    const dog=P.list.find(p=>p.kind==='dog'),w=g.units.find(u=>u.s===0&&u.type==='worker'&&u.state==='gather');
+    Object.assign(dog,{state:'roam',with:0,fond:0,loyalty:0,owner:0});const ev=[];
+    for(let n=0;n<3;n++){ // walk up, nuzzle, part: the real visit, three times
+      w.social=null;w.x=dog.hx+1.5;w.y=dog.hy;w.px=w.x;w.py=w.y;dog.x=dog.hx;dog.y=dog.hy;dog.next=0;assert.ok(P.choose(dog));assert.equal(dog.with,w.id);
+      for(let i=0;i<20*20&&dog.state!=='roam';i++){w.state='gather';P.visit(dog,.05);g.time+=.05;for(const e of g.events)ev.push(e.type);g.events.length=0;}
+      assert.equal(dog.state,'roam');
+    }
+    assert.equal(ev.filter(e=>e==='petted').length,3);assert.equal(ev.filter(e=>e==='bonded').length,1);
+    assert.equal(dog.owner,w.id);assert.equal(w.pet,dog.id);assert.equal(P.perk(w),PETS.perk);assert.ok(Math.abs(g.social.labour(w)-PETS.perk*g.social.mood({...w,pet:0}))<1e-9);
+    const v=g.units.find(u=>u.s===0&&u.type==='worker'&&u!==w);assert.equal(P.perk(v),1,'only the bonded person gains');
+    const cat=P.list.find(p=>p.kind==='cat');v.pet=0;cat.fond=v.id;cat.loyalty=1-1e-12;w.state='gather';P.settle(cat,w);assert.ok(!w.pet||w.pet===dog.id,'one pet per person');
+    // a bonded pet visits only its own person, and its loyalty fades without visits
+    dog.next=0;w.state='idle';assert.equal(P.choose(dog),false);w.state='gather';
+    dog.loyalty=PETS.fade*.01;g.step();assert.equal(dog.owner,0);assert.equal(w.pet,0);assert.equal(P.perk(w),1);assert.ok(g.events.some(e=>e.type==='strayed'));
+    // bonded again, then the person dies for real
+    dog.fond=w.id;dog.loyalty=1;P.settle(dog,w);assert.equal(dog.owner,w.id);g.events.length=0;
+    w.hp=0;g.reap();assert.equal(dog.owner,0);assert.equal(dog.loyalty,0);assert.ok(g.events.some(e=>e.type==='pine'));assert.ok(dog.next>=g.time+PETS.pine-1e-9);
+    const u=g.units.find(u=>u.s===0&&u.type==='worker'&&u.state==='gather');u.x=dog.x+1;u.y=dog.y;assert.ok(g.time<dog.next);
+    const pined=dog.next;for(let i=0;i<20*20;i++){g.step();g.events.length=0;if(g.time<pined)assert.ok(dog.state==='roam'||dog.state==='home','a pining pet went visiting');}
+  },
+  'pets: never heroes, duellists, talkers or anyone on duty or of the other side; a raid sends every pet home'(){
+    const g=new Sim({seed:5}),P=g.pets;g.waveAt=1e9;g.social.quiet=true;for(let i=0;i<40;i++)g.step();
+    const dog=P.list.find(p=>p.s===0),w=g.units.find(u=>u.s===0&&u.type==='worker'&&u.state==='gather'),e=g.units.find(u=>u.s===1&&u.type==='worker');
+    assert.ok(P.eligible(dog,w));assert.ok(!P.eligible(dog,e),'other side');
+    for(const st of ['build','repair','idle']){w.state=st;assert.ok(!P.eligible(dog,w),st);}w.state='gather';
+    w.social={kind:'talk'};assert.ok(!P.eligible(dog,w),'mid-conversation');w.social=null;w.errand=1;assert.ok(!P.eligible(dog,w));w.errand=0;
+    const bk=g.place(0,'barracks',0,true)||Object.assign(g.standing(0,'barracks'),{done:true,progress:1}),m=g.spawn(0,'melee',bk);m.state='march';assert.ok(!P.eligible(dog,m),'marching');m.state='guard';m.target=e;assert.ok(!P.eligible(dog,m),'fighting');
+    g.sides[0].losses.melee=99;bk.train='champion';const h=g.spawn(0,'champion',bk);bk.train=null;h.state='guard';h.target=null;assert.ok(!P.eligible(dog,h),'a hero');
+    for(const p of P.list){p.x=p.hx+2.5;p.y=p.hy;p.state='visit';p.with=w.id;}
+    const raider=g.spawn(1,'worker',g.sides[1].keep);raider.x=g.cx(g.sides[0].keep)+3;raider.y=g.cy(g.sides[0].keep);raider.state='idle';
+    const d0=dog.x-dog.hx;for(let i=0;i<40;i++){raider.x=g.cx(g.sides[0].keep)+3;raider.y=g.cy(g.sides[0].keep);raider.hp=raider.max;P.step(.05);}
+    assert.equal(dog.state,'home');assert.ok(dog.x-dog.hx<d0-1,'the pet ran home');assert.ok(P.list.filter(p=>p.s===1).every(p=>p.state!=='home'),'only the raided town hides its pets');
+  },
+  'social effects: hearts ride on conversation events (fond between friends); only duel blows are flagged for red sparks'(){
+    const g=new Sim({seed:5}),so=g.social;g.waveAt=1e9;so.quiet=true;for(let i=0;i<60;i++)g.step();g.events.length=0;
+    const [a,b]=g.units.filter(u=>u.s===0&&u.type==='worker'&&u.state==='gather');a.x=b.x+.5;a.y=b.y;a.carry=b.carry=0;
+    const chats=()=>{const p=so.start('talk',a,b);p.phase='talk';p.until=g.time+1;p.sayAt=0;so.step(.05);const c=g.events.filter(e=>e.type==='chat');so.end(p,'done');g.events.length=0;return c;};
+    let c=chats();assert.equal(c.length,1);assert.equal(c[0].fond,false);a.friend=b.id;b.friend=a.id;c=chats();assert.equal(c[0].fond,true);
+    const bk=g.place(1,'barracks',0,true)||Object.assign(g.standing(1,'barracks'),{done:true,progress:1}),x=g.spawn(1,'melee',bk),y=g.spawn(1,'melee',bk);y.x=x.x+.3;y.y=x.y;const p=so.start('duel',x,y,false);p.phase='fight';
+    g.events.length=0;so.strike(p,x,y);const hit=g.events.find(e=>e.type==='hit');assert.equal(hit.duel,true);assert.ok(y.hp<y.max);
+    g.events.length=0;g.attack(x,g.sides[0].keep);assert.ok(g.events.filter(e=>e.type==='hit').every(e=>!e.duel),'ordinary blows carry no duel flag');
   },
   // ---------- hero rivalry ----------
   'heroes hunt camps first; with none left a fit hero seeks the enemy hero, they really fight, the badly hurt one breaks off for the tavern, and nobody dives under towers'(){

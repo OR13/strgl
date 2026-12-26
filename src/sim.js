@@ -3,6 +3,7 @@ import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, 
 import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
+import { Pets } from './pets.js';
 
 const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const SOLDIERS = ['melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy', 'bard'];
@@ -23,6 +24,7 @@ export class Sim {
     this.animals = []; this.arand = rng(seed * 31 + 977); // farm animals wander on their own dice, so they never change a battle
     this.fields = new Map(); this.waveAt = R.waveFirst; this.waveNo = 0;
     this.social = new Social(this, seed); // friendships and feuds, on their own dice (see social.js)
+    this.pets = new Pets(this, seed);     // dogs and cats, wolves and bats, on their own dice (see pets.js)
     this.map.cells.forEach((c, i) => { if (c === TREE) this.wood.set(i, 70); });
     this.sides = [0, 1].map(s => ({
       s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
@@ -442,7 +444,7 @@ export class Sim {
     this.separate();
     for (const b of this.buildings) if (b.hp > 0) this.stepBuilding(b, dt);
     this.stepShots(dt); this.stepFires(dt);
-    this.reap(); this.stepAnimals(dt);
+    this.reap(); this.stepAnimals(dt); this.pets.step(dt);
     if (this.wild) this.wild.step(dt);
   }
 
@@ -1082,7 +1084,7 @@ export class Sim {
     let dead = this.units.filter(u => u.hp <= 0);
     for (let guard = 0; dead.length && guard < 4; guard++) { // corpse explosions may chain
       for (const u of dead) {
-        u.gone = true; this.social.died(u);
+        u.gone = true; this.social.died(u); this.pets.died(u);
         if (u.meat > 0 && this.wild) { this.wild.ledger[u.s].lost += u.meat; u.meat = 0; } // a hunter cut down on the way home: the meat is lost, and counted
         if(u.s===2){
           if(u.by===0||u.by===1){this.sides[u.by].gold+=u.type==='troll'?35:18;this.sides[u.by].gems+=u.type==='troll'?1:.35;}

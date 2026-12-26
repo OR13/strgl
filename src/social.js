@@ -37,7 +37,7 @@ export class Social {
   span([a, b]) { return a + this.rand() * (b - a); }
 
   // ---------- what a relationship is worth ----------
-  mood(u) { return u.friend ? K.friend : u.grief > this.sim.time ? K.grief : 1; }
+  mood(u) { return (u.friend ? K.friend : u.grief > this.sim.time ? K.grief : 1) * (u.pet ? this.sim.pets.perk(u) : 1); } // pets.js: a bonded pet's small lift rides along
   power(u) { return this.mood(u) * (u.blood && u.type !== 'worker' ? 1 + K.bloodDmg * u.blood : 1); }   // damage and healing
   labour(u) { return this.mood(u) * (u.blood ? 1 + K.bloodWork * u.blood : 1); }                         // a worker's load
   feuding(u) { return !!u.social && u.social.kind === 'duel'; } // clerics let a duel run its course
@@ -75,7 +75,7 @@ export class Social {
       if (!this.holds(p) || (p.kind === 'talk' && this.emergency(p.s))) { this.end(p, 'broken'); continue; }
       if (p.phase === 'talk' && t >= p.sayAt) { // they take turns
         p.sayAt = t + K.sayEvery; p.speaker = p.speaker === p.a ? p.b : p.a; p.speaker.swing = 0.35;
-        g.emit('chat', { s: p.s, x: p.speaker.x, y: p.speaker.y });
+        g.emit('chat', { s: p.s, x: p.speaker.x, y: p.speaker.y, fond: p.a.friend === p.b.id });
       }
       if (t < p.until) continue;
       if (p.phase === 'talk') this.befriend(p);
@@ -151,7 +151,7 @@ export class Social {
     const g = this.sim, d = g.dmg(u) * (u.type === 'pike' && o.type === 'heavy' ? 2 : 1);
     u.cd = g.cooldown(u); u.swing = 0.35;
     g.hurt(o, d, u.s); o.by = -1;
-    g.emit('hit', { x: (u.x + o.x) / 2, y: (u.y + o.y) / 2, heavy: u.type === 'heavy' });
+    g.emit('hit', { x: (u.x + o.x) / 2, y: (u.y + o.y) / 2, heavy: u.type === 'heavy', duel: true });
     if (o.hp <= 0) {
       o.feud = u.id; u.blood = Math.min(K.maxBlood, (u.blood || 0) + 1); this.stats.slain++;
       g.emit('blooded', { s: u.s, unit: u.type, x: u.x, y: u.y, blood: u.blood });

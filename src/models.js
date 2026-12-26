@@ -494,6 +494,26 @@ export function drawAnimal(p, a, x, y, z, dir, t) {
   p.flat();
 }
 
+// Town pets (sim.pets): Good dogs and cats, Evil wolves and bats. Origin at their feet, facing +z.
+export function drawPet(p, a, x, y, z, dir, t) {
+  const go = a.moving ? Math.sin(t * 12 + a.id) : 0, wag = Math.sin(t * (a.state === 'nuzzle' ? 16 : 5) + a.id);
+  if (a.kind === 'bat') {
+    const flap = Math.sin(t * 14 + a.id), h = 1.05 + Math.sin(t * 3 + a.id) * 0.12 + (a.state === 'nuzzle' ? 0.35 : 0);
+    p.at(x, y + h, z, dir, 1).box(0, 0, 0, .12, .12, .18, '#2b2430').box(0, .05, .1, .1, .1, .09, '#3a3646').glow(-.03, .07, .15, .025, .025, .02, '#ff5a1a').glow(.03, .07, .15, .025, .025, .02, '#ff5a1a');
+    p.bend(-.06, 0, 0, 0, 0, flap * .9).box(-.14, 0, 0, .24, .02, .16, '#48205a'); p.flat(); p.at(x, y + h, z, dir, 1).bend(.06, 0, 0, 0, 0, -flap * .9).box(.14, 0, 0, .24, .02, .16, '#48205a');
+    p.flat(); return;
+  }
+  const C = { dog: ['#a0703c', '#7a4e2c', '#2b2430'], cat: ['#d98a3a', '#f6e7b0', '#3a3646'], wolf: ['#5a566c', '#7c7a8a', '#252231'] }[a.kind];
+  const big = a.kind === 'wolf' ? 1.35 : a.kind === 'dog' ? 1.1 : 0.85, ear = a.kind === 'dog' ? .03 : .05;
+  p.at(x, y + Math.abs(go) * .02, z, dir, big).box(0, .2, 0, .17, .15, .36, C[0]).box(0, .27, .22, .16, .14, .15, C[0]).box(0, .23, .31, .09, .07, .08, C[1]).box(0, .25, .35, .04, .035, .02, C[2]);
+  p.box(-.05, .36, .2, .045, ear * 2, .04, C[0]).box(.05, .36, .2, .045, ear * 2, .04, C[0]);
+  if (a.kind === 'wolf') p.glow(-.04, .3, .3, .025, .02, .02, '#ffb02a').glow(.04, .3, .3, .025, .02, .02, '#ffb02a');
+  p.bend(0, .25, -.18, a.kind === 'cat' ? -.9 : -.5, 0, wag * .5).box(0, 0, -.1, .045, .045, .2, a.kind === 'cat' ? C[0] : C[1]); p.flat();
+  p.at(x, y + Math.abs(go) * .02, z, dir, big);
+  for (const [lx, lz, k] of [[-.055, .12, 1], [.055, .12, -1], [-.055, -.12, -1], [.055, -.12, 1]]) p.bend(lx, .13, lz, go * k * .7).box(0, -.06, 0, .045, .13, .045, C[0]);
+  p.flat();
+}
+
 export function drawMine(p, m, s, t) {
   p.at(m.x + 1, 0, m.y + 1).put('blob', -0.2, 0.5, -0.2, 2.1, 1.9, 1.8, '#7c7468').put('blob', 0.55, 0.35, 0.2, 1.3, 1.2, 1.3, '#655d55').put('blob', -0.6, 0.3, 0.4, 1.1, 1.0, 1.0, '#8a8174');
   p.box(0, 0.4, 0.82, 0.8, 0.8, 0.2, '#6b432a').box(0, 0.36, 0.9, 0.56, 0.66, 0.16, '#100c12');

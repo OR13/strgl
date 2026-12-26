@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal, treeTop } from './models.js';
+import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal, treeTop, drawPet } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
 import { W, H, TREE, idx, rng, distToLane, riverX, riverHalf, LANES } from './map.js';
 import { GOOD, RULES } from './data.js';
@@ -162,7 +162,7 @@ export class View {
   onEvent(e) {
     const hot = k => e.x != null && this.heat.push({ x: e.x, y: e.y, k, t: this.t });
     switch (e.type) {
-      case 'hit': hot(1); this.burst(3, e.x, 0.8, e.y, 2, { c: e.wood ? '#cba56b' : '#fff0a0', life: 0.3, size: 0.09 }); break;
+      case 'hit': hot(1); this.burst(3, e.x, 0.8, e.y, 2, { c: e.wood ? '#cba56b' : '#fff0a0', life: 0.3, size: 0.09 }); if (e.duel) this.burst(4, e.x, 0.9, e.y, 1.4, { c: '#e2553a', k: 'glow', life: 0.28, size: 0.07 }); break; // a duel blow: a brief puff of red sparks, nothing more
       case 'shoot': hot(0.4); break;
       case 'slam': this.shake = Math.max(this.shake, 0.12); this.burst(12, e.x, 0.2, e.y, 3, { c: e.s ? '#f58a4c' : '#fff0a0', k: 'glow', life: 0.4 }); this.light(e.x, 1, e.y, e.s ? '#ff7a30' : '#ffe9a0', 9, 0.3); break;
       case 'boom': hot(2); this.shake = Math.max(this.shake, e.big ? 0.3 : 0.05);
@@ -188,13 +188,18 @@ export class View {
         break;
       case 'drill': for (let i = 0; i < 4; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.4, y: 1.3 + i * 0.12, z: e.y + 0.2, vy: 1.1, life: 0.6, c: e.unit === 'wizard' ? '#ff9a3a' : '#fff0a0', k: 'glow', size: 0.08 }); break;
       // Social life (social.js): talk, friendship, grief, duels.
-      case 'chat': for (let i = 0; i < 3; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.2, y: 1.75 + i * 0.1, z: e.y + 0.1, vy: 0.9, vx: (Math.random() - 0.5) * 0.6, life: 0.7, c: '#f6f4ea', size: 0.08 }); break;
+      case 'chat': this.heart(e.x + (Math.random() - 0.5) * 0.3, 2.25, e.y, e.fond ? 0.07 : 0.05); for (let i = 0; i < 3; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.2, y: 1.75 + i * 0.1, z: e.y + 0.1, vy: 0.9, vx: (Math.random() - 0.5) * 0.6, life: 0.7, c: '#f6f4ea', size: 0.08 }); break;
       case 'friends': for (const [x, y] of [[e.x, e.y], [e.tx, e.ty], [(e.x + e.tx) / 2, (e.y + e.ty) / 2]]) for (let i = 0; i < 2; i++) this.heart(x + (Math.random() - 0.5) * 0.5, 1.6 + Math.random() * 0.6, y, 0.075); this.light((e.x + e.tx) / 2, 1.4, (e.y + e.ty) / 2, '#ffb0c8', 10, 0.8); break;
       case 'grief': this.burst(12, e.x, 1.5, e.y, 1.3, { c: '#6fa8ff', life: 0.9, size: 0.09 }); this.burst(5, e.x, 1.6, e.y, 0.6, { c: '#3a3646', g: -0.6, life: 1.6, size: 0.26 }); break;
       case 'solace': this.burst(6, e.x, 1.3, e.y, 0.9, { c: '#fff0a0', k: 'glow', g: -2, life: 0.7, size: 0.08 }); break;
       case 'challenge': for (const [x, y] of [[e.x, e.y], [e.tx, e.ty]]) { this.burst(8, x, 1.5, y, 1.6, { c: '#ff3a20', k: 'glow', life: 0.5, size: 0.1 }); this.bit({ x, y: 2.1, z: y, vy: 0.5, life: 1.1, c: '#ff3a20', k: 'glow', size: 0.14, bang: true }); } break;
       case 'blooded': hot(2); this.burst(18, e.x, 0.5, e.y, 2.4, { c: '#ff3a20', k: 'glow', g: -2, life: 1 }); this.burst(8, e.x, 0.8, e.y, 1.8, { c: '#8f1a14', life: 0.9, size: 0.16 }); this.light(e.x, 1.5, e.y, '#ff3a20', 12, 0.9); break;
       case 'yield': this.burst(7, e.x, 1.2, e.y, 1.1, { c: '#d8cfae', life: 0.6, size: 0.1 }); break;
+      // Pets (pets.js): a nuzzle, a bond for good, a pet pining for its lost person, a pet that wandered off.
+      case 'petted': this.heart(e.x, 2.15, e.y, 0.06); this.heart(e.px, e.kind === 'bat' ? 1.7 : 0.9, e.py, 0.05); break;
+      case 'bonded': for (let i = 0; i < 5; i++) this.heart(e.x + (Math.random() - 0.5) * 0.6, 1.8 + Math.random() * 0.6, e.y, 0.075); this.light(e.x, 1.4, e.y, '#ffb0c8', 10, 0.8); break;
+      case 'pine': this.burst(6, e.x, 0.6, e.y, 0.7, { c: '#6fa8ff', life: 0.8, size: 0.07 }); break;
+      case 'strayed': this.burst(5, e.x, 0.2, e.y, 0.8, { c: '#8a6b4c', life: 0.5, size: 0.1 }); break;
       case 'chop': this.burst(2, e.x, 0.8, e.y, 1.5, { c: e.gold ? '#fcc84a' : '#cba56b', life: 0.4, size: 0.08 }); break;
       case 'timber': this.burst(12, e.x, 1, e.y, 1.8, { c: '#6fa548', life: 0.8 }); this.plant(); break;
       default: wildEvent(this, e);
@@ -251,6 +256,12 @@ export class View {
     for (const a of sim.animals) {
       const x = lerp(a.px, a.x, alpha), z = lerp(a.py, a.y, alpha); let turn = a.dir - (a.face ??= a.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); a.face += turn * Math.min(1, dt * 8);
       drawAnimal(p, a, x, 0, z, a.face, t);
+    }
+    // Town pets
+    for (const a of sim.pets.list) {
+      const x = lerp(a.px, a.x, alpha), z = lerp(a.py, a.y, alpha); let turn = a.dir - (a.face ??= a.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); a.face += turn * Math.min(1, dt * 10);
+      drawPet(p, a, x, 0, z, a.face, t);
+      if (a.owner && a.state === 'nuzzle' && Math.random() < dt * 1.2) this.heart(x, a.kind === 'bat' ? 1.7 : 0.8, z, 0.045);
     }
     if (sim.wild) drawWildlife(this, sim.wild, p, alpha, dt, t, lamps);
     // Units
