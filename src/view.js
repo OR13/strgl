@@ -23,6 +23,16 @@ export function gardenCells(court) {
   }
   return out;
 }
+// Decorative land immediately outside each keep, respecting actual reserved future lots and street/door access.
+export function keepYardCells(sim,s) {
+  const out=new Set(),k=sim.sides[s].keep,pm=sim.plotMask(),M=sim.map,door=sim.door(k);
+  for(let y=Math.max(0,k.y-3);y<Math.min(H,k.y+k.h+3);y++)for(let x=Math.max(0,k.x-3);x<Math.min(W,k.x+k.w+3);x++){
+    const i=idx(x,y),cx=x+.5,cy=y+.5,dx=Math.max(k.x-cx,0,cx-k.x-k.w),dy=Math.max(k.y-cy,0,cy-k.y-k.h);
+    if(M.cells[i]!==0||pm[i]||M.lane[i]<1.25||Math.hypot(dx,dy)>2.8||Math.hypot(cx-door.x,cy-door.y)<1.35||sim.streetParent?.[i]>=0||sim.street?.[i])continue;
+    out.add(i);
+  }
+  return out;
+}
 function townPavement(sim) {
   const mask = new Uint8Array(W * H), garden = gardenCells(sim.layout.court[0]);
   for (let i = 0; i < mask.length; i++) mask[i] = sim.street[i] && !garden.has(i) ? 255 : 0;
@@ -141,7 +151,7 @@ export function backdropGeometry(T) {
     const m = T.mountain(x, z), evil = x > riverX(z);
     if (m > 0.05) c.copy(m > 9 + n ? snow : n > 0.4 ? crag : scree);
     else if (T.sea(x, z)) c.copy(deep);
-    else if (T.beach(x, z)) c.copy(sand);
+    else if (T.beach(x, z)) c.copy(sand).lerp(rot2,smooth(-2,11,x-riverX(z))*.88);
     else if (riverDist(x, z) < 1.2) c.copy(evil ? rot2 : pine2);
     else { c.copy(evil ? (n > 0 ? rot : rot2) : (n > 0 ? pine : pine2)); y += 0.55 + 0.25 * n; } // the canopy of the wild wood
     if (inner(x, z)) y -= 1.2;
@@ -259,6 +269,7 @@ export class View {
     const g = cv.getContext('2d'), im = g.createImageData(gw, gh), hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
     const grass = ['#4b8038', '#558b3c', '#437534', '#639a44'].map(hex), ash = ['#54423f', '#5e4a44', '#4a3a3a', '#6b5349'].map(hex);
     const moss = ['#3d7133', '#497e38', '#355f2d', '#568640'].map(hex), meadow = ['#668b3e', '#759848', '#597c37', '#829e4d'].map(hex);
+    const swamp=['#49433a','#514d3c','#373a33','#5a5641'].map(hex),slime=['#546332','#69774a','#37452d','#5f6839'].map(hex);
     const peat = ['#443b3b', '#514343', '#393538', '#5c4945'].map(hex), dust = ['#66564e', '#725e53', '#594a47', '#7b6658'].map(hex);
     const dirt = ['#a37c4e', '#96703f', '#b08a5a'].map(hex), clay = ['#7a5146', '#6d473f', '#875c4e'].map(hex), sand = ['#c4a872', '#b4965f'].map(hex), gravel = ['#a89468', '#93805a', '#b5a170'].map(hex);
     const wet = ['#756d55', '#84775b', '#696650'].map(hex), mire = ['#61584d', '#6d6152', '#514c46'].map(hex);
@@ -289,6 +300,7 @@ export class View {
     };
     const pick = (set, k) => set[Math.min(k, set.length - 1)];
     const flag = [['#aaa193', '#948a7c', '#71695f'], ['#77716c', '#655e59', '#4b4542']].map(l => l.map(hex)), courts = this.sim.layout.court;
+    const yards=[keepYardCells(this.sim,0),keepYardCells(this.sim,1)];
     const pixels = im.data, GW = W + PAD * 2, GH = H + PAD * 2;
     // Road distance is exact only near a road: one sample per tile first, and a tile more than 2.6 cells off every road
     // keeps that sample (it moves at most 0.71 within the tile and the wobble at most 0.47, while the widest road blending radius is 1.34).
@@ -368,7 +380,18 @@ export class View {
         // High rocky range, warm estuary sand, and a garden lawn where the gate opens.
         const high=T.mountain(x,y);
         if(high>.2){c=mix(c,high>9+broadNoise?[221,226,228]:[115,109,100],smooth(.1,1.4,high));turf=128;}
-        else if(T.beach(x,y)){c=mix(c,pick(sand,k),smooth(0,2,y-(T.shoreY(x)-T.beachW(x))));turf=180;}
+        else if(T.beach(x,y)){
+          const blend=smooth(0,2,y-(T.shoreY(x)-T.beachW(x))), bog=smooth(-2,11,x-riverX(y));
+          const wetPatch=habitat+tuft*.18+Math.sin(x*.35-y*.9)*.18;
+          const mud=pick(wetPatch>.60?slime:swamp,k);
+          c=mix(c,pick(sand,k),blend*(1-bog));c=mix(c,mud,blend*bog);turf=180;
+        }
+        const xi=Math.floor(x),yi=Math.floor(y);
+        if(xi>=0&&xi<W&&yi>=0&&yi<H){
+          const ci=idx(xi,yi);
+          if(yards[0].has(ci)){c=mix(c,pick(habitat>.1?meadow:moss,k),.94);turf=255;}
+          if(yards[1].has(ci)){c=mix(c,pick(habitat>.25?swamp:ash,k),.9);turf=128;}
+        }
         const u=(x-courts[0].face)*courts[0].dir,v=Math.abs(y-courts[0].axis);
         if(u>=0&&u<GARDEN.depth&&v>GARDEN.walk&&v<COURT.half)c=pick(meadow,k);
         const eu=(x-courts[1].face)*courts[1].dir,ev=Math.abs(y-courts[1].axis);
@@ -518,7 +541,7 @@ export class View {
     this.tops = forest(p, this.sim.map); // cell -> where the top of its tree really is, for perching birds
     const r = rng(this.sim.map.seed + 1741), oak = ['#805334', '#8a5d38', '#91643e', '#795037', '#865b39'], wear = ['#67452f', '#9a6b42', '#765035'];
     for (const [x, y, span=8] of BRIDGES) {
-      p.at(x, 0, y).span((span+1.2)/8.76,1);
+      p.at(x, 0, y).span((span+3.6)/8.76,1); // deck and rails extend 1.8 cells onto each bank
       // Separate boards and flush grain strips keep the walking surface exactly at its old 0.14 height.
       for (let i = -18; i <= 18; i++) {
         const w = 0.241, edge = 0.018 + r() * 0.008, d = 2.9, dz = 0; // contiguous deck, weathered seams without see-through gaps
@@ -587,6 +610,40 @@ export class View {
     const reserved = new Uint8Array(this.sim.plotMask());
     for (let i = 0; i < reserved.length; i++) {
       if (standEdge(i % W + 0.5, Math.floor(i / W) + 0.5) < 0.8 || map.isle[i]) reserved[i] = 1;
+    }
+    for(const s of [0,1]){
+      const yard=keepYardCells(this.sim,s),dice=rng(map.seed+1117+s*347);
+      for(const i of yard){
+        reserved[i]=1;if(dice()<.20)continue;
+        const x=i%W+.5,z=(i/W|0)+.5;
+        p.at(x,0,z,dice()*6.28);
+        if(s===0){
+          p.box(0,.035,0,.72,.07,.65,'#65573c').put('blob',0,.19,0,.53,.32,.48,'#36663b');
+          for(const [dx,dz]of [[-.13,.12],[.19,-.08],[-.17,-.15]])p.put('blob',dx,.30,dz,.11,.12,.11,dice()<.5?'#d9a94f':'#c87aa0');
+        }else{
+          p.put('blob',0,.038,0,.81,.09,.72,'#3e3632');
+          p.put('blob',.03,.17,.06,.27,.19,.23,'#bdb18f').box(.03,.12,.19,.16,.07,.09,'#b7a482');
+          p.box(-.04,.16,.18,.035,.04,.026,'#3d3430').box(.09,.16,.18,.035,.04,.026,'#3d3430');
+          for(let k=0;k<3;k++)p.box((dice()-.5)*.5,.10,(dice()-.5)*.5,.34,.065,.09,k%2?'#b6a88c':'#d0c3a0',0,dice()*6.28);
+        }
+      }
+    }
+    // Tidal marsh: muddy hummocks, rotten snag roots and weed ribbons beside the Evil sea. Pure dress, kept away
+    // from active roads/sites; depth varies with the actual shoreline so none hangs in space.
+    const marshR=rng(map.seed+6917),T=map.terrain;
+    for(let x=Math.ceil(MID+9);x<W-1;x+=1.25){
+      const q=marshR(),z=T.shoreY(x)-(.4+marshR()*T.beachW(x)*.85),cell=idx(x|0,z|0);
+      if(z<0||z>=H||map.cells[cell]!==0||map.lane[cell]<3.4||reserved[cell])continue;
+      p.at(x,groundY(T,x,z),z,marshR()*6.28);
+      p.put('blob',0,.03,0,.9,.11,.48,q>.37?'#393b2e':'#535f30');
+      for(let n=0;n<4;n++){const dx=(marshR()-.5)*.65,dz=(marshR()-.5)*.42,h=.16+marshR()*.46;p.box(dx,h*.48,dz,.06,h,.065,n%2?'#56653b':'#444b29',.18,0,(marshR()-.5)*.7);}
+      if(q>.72){
+        p.box(0,.46,0,.19,.95,.21,'#493937',0,.2,.29);
+        p.box(-.14,.89,.03,.45,.10,.10,'#4d3c38',0,0,.58);
+        p.box(.21,.65,-.04,.39,.085,.08,'#5b4a3c',0,0,-.49);
+        p.box(-.23,1.03,.02,.10,.31,.10,'#5a4136',0,0,.45);
+        for(const side of [-1,1])p.box(side*.19,.09,.05,.42,.12,.13,'#3b342c',0,side*.25,side*.18);
+      }
     }
     dress(p, map, { plotMask: () => reserved });
     for (const m of this.sim.layout.mountains ?? []) drawMountain(p, m.x - 1, m.y - 1, m.height, m.seed, m.x >= MID ? 1 : 0);
