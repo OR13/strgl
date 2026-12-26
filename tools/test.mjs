@@ -566,7 +566,8 @@ const tests = {
   'street crews: a real worker walks to the stone, hammers each tile for PAVE.secs, and the street grows connected from the square to the door, both banks, deterministically'(){
     const play=()=>{
       const g=street(3),log=[],taps=[0,0];
-      for(let t=0;t<150*20&&g.sides.some(S=>S.paveQ.length);t++){
+      // Gate paths are now queued when a town is founded. The fixture is allowed to finish the entire paid branch.
+      for(let t=0;t<300*20&&g.sides.some(S=>S.paveQ.length);t++){
         const pre=g.sides.map(S=>S.laid),crews=g.sides.map(S=>g.units.filter(u=>u.s===S.s&&u.state==='pave'));
         g.step();
         for(const S of g.sides){
@@ -644,8 +645,9 @@ const tests = {
     for(let t=0;t<40*20&&!g.street[tile];t++){g.step();g.events.length=0;}
     assert.equal(g.street[tile],1,'work safely resumes');assert.equal(g.streetLog.filter(c=>c===tile).length,1);
     // Restart: a fresh battle opens with the squares only.
-    const r=new Sim({seed:7}),court=new Set(r.layout.court.flatMap(c=>[...courtCells(c)]));
-    for(let i=0;i<W*H;i++)assert.equal(r.street[i],court.has(i)?1:0);assert.equal(r.streetLog.length,0);assert.ok(r.sides.every(S=>!S.paveQ.length));
+    const r=new Sim({seed:7}),court=new Set(r.layout.court.flatMap(c=>[...courtCells(c)].filter(i=>(i%W+.5-c.face)*c.dir>=GARDEN.depth)));
+    for(let i=0;i<W*H;i++)assert.equal(r.street[i],court.has(i)?1:0);assert.equal(r.streetLog.length,0);
+    for(const S of r.sides){assert.ok(S.paveQ.length>0,'gate approach starts queued, not paved');const prior=new Set(court);for(const c of S.paveQ){assert.equal(r.street[c],0);assert.ok(prior.has(r.streetParent[c]),'gate path queues in connected order');prior.add(c);}}
   },
   'mining sites: gold mine, gem mine and stone quarry are three distinct blocked 2x2 sites with stable ids; stone is the fifth resource'(){
     assert.deepEqual(RESOURCES,['gold','wood','grain','gems','stone']);assert.equal(LABELS.stone,'Stone');assert.equal(RULES.startStone,24);assert.equal(PAVE.stone,1);
@@ -1052,6 +1054,8 @@ const tests = {
     for(let seed=1;seed<=20;seed++){const g=new Sim({seed});for(const [k,n] of Object.entries(tally(g)))assert.ok(n===1,'opening town has '+n+' of '+k);}
     for(const s of [0,1]){
       const g=new Sim({seed:5,human:s}),S=g.sides[s];for(const k of RESOURCES)S[k]=1e5;
+      // Forestry requires its research before purchase, in either town. Exercise that gate before the uniqueness loop.
+      for(const side of [0,1]){const town=g.sides[side];for(const k of RESOURCES)town[k]=1e5;const saved=RESOURCES.map(k=>town[k]);assert.equal(g.canBuild(side,'forestry'),false);assert.equal(g.build(side,'forestry'),null);assert.deepEqual(RESOURCES.map(k=>town[k]),saved);assert.ok(g.buyTech(side,'t1')&&g.buyTech(side,'t8'));}
       const res=()=>RESOURCES.map(k=>S[k]);
       assert.equal(g.canBuild(s,'keep'),false);assert.equal(g.build(s,'keep'),null);assert.equal(g.build(s,'nonsense'),null);
       for(const type of uniques){
@@ -1099,9 +1103,15 @@ const tests = {
   },
   'research shares buildings instead of duplicating them'(){
     // Forge serves three upgrades, armory and guild two each: learning them all still asks for one of each.
-    const g=new Sim({seed:2,human:0}),S=g.sides[0];for(const k of RESOURCES)S[k]=1e5;S.built.add('musichall');
-    for(let pass=0;pass<3;pass++)for(const id of TECH_IDS)if(g.techState(0,id)==='ready')assert.ok(g.buyTech(0,id));
-    for(let i=0;i<200*20;i++){g.step();g.events.length=0;S.gold=S.wood=1e5;}
+    const g=new Sim({seed:2,human:0,wildlife:false}),S=g.sides[0];g.waveAt=1e9;g.sides[1].think=1e9;
+    // Naval and music research genuinely unlock after their prerequisite buildings finish.
+    // Supply resources for this independent sharing check, but wait for paid real construction.
+    for(let i=0;i<720*20;i++){
+      for(const k of RESOURCES)S[k]=1e5;
+      if(i%20===0)for(const id of TECH_IDS)if(g.techState(0,id)==='ready')assert.ok(g.buyTech(0,id));
+      g.step();g.events.length=0;
+      if(TECH_IDS.every(id=>id==='h2'||g.active(0,id)))break;
+    }
     assert.ok(S.tech.has('a3')&&!S.tech.has('h2'),'cavalry, bought first, forfeits pikes');
     for(const t of new Set(TECH_IDS.map(id=>TECH[id].building).filter(Boolean)))assert.equal(g.buildings.filter(b=>b.s===0&&b.type===t&&b.hp>0).length,t==='pikehall'?0:1,t);
     for(const id of TECH_IDS)assert.equal(g.active(0,id),id!=='h2',id+' should be operational');
