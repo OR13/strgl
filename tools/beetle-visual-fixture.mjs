@@ -7,7 +7,7 @@ try{
 for(const name of ['desktop','android']){
  const ctx=await browser.newContext(devices[name]),page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:'+server.address().port+'/?seed=7');await pressControl(page,'#sides [data-side="1"]',!!devices[name].hasTouch);
- const q=await page.evaluate(async()=>{const {TREE,OPEN,idx,W,H}=await import('/src/map.js?v=0.2.17'),g=__strgl.sim,v=__strgl.view;g.waveAt=1e9;for(const S of g.sides)S.think=1e9;g.wild.hunting=false;v.auto=false;
+ const q=await page.evaluate(async()=>{const {TREE,OPEN,idx,W,H}=await import('/src/map.js?v=0.2.18'),g=__strgl.sim,v=__strgl.view;g.waveAt=1e9;for(const S of g.sides)S.think=1e9;g.wild.hunting=false;v.auto=false;
  const bugs=g.wild.prey.filter(a=>a.kind==='beetle'&&a.bank===1);
  const a=bugs[0]; if(!a)throw Error('missing Evil beetle');
  // Use an adjacent open cell near the actual animal's woodland, and only for this visual fixture.
