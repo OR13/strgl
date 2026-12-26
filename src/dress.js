@@ -60,6 +60,80 @@ export function dress(p, map, sim) {
       if (r() < 0.22) p.box(0, h * 0.8, 0, w * 0.55, h * 0.6, d * 0.55, cs[(r() * cs.length) | 0], 0, r() * 6.28, 0);
     }
   };
+  // ---- Evil remains ----
+  // A deliberately sparse, seeded, bounded set of fallen-figure and bone props on the
+  // blighted side only. Pure ground decor: no cells, sim state, pathing or roofline is
+  // touched. Placement reuses the tuft masks (plots, roads, water, court) plus a wide
+  // prop reach, so nothing lands on a plot, door, path, muster yard or the river.
+  const BONE = ['#e3d9b8', '#d8cfae', '#c9bd98', '#b3a684'];
+  const bcol = q => BONE[(q() * BONE.length) | 0];
+  const skull = (p, x, y, z, s, c) => {
+    p.put('blob', x, y, z, 0.19 * s, 0.17 * s, 0.21 * s, c);
+    p.box(x, y - 0.05 * s, z + 0.1 * s, 0.11 * s, 0.06 * s, 0.09 * s, c);
+  };
+  const fallen = (p, cx, cy, ry, s, q) => {
+    p.at(cx, 0.015, cy, ry, s);
+    const c1 = bcol(q), c2 = bcol(q);
+    skull(p, 0, 0.11, 0.46, 1, c1); // head at the far end
+    p.box(0, 0.05, 0.32, 0.16, 0.05, 0.05, c2); // collar
+    for (let i = 0; i < 5; i++) p.box(0, 0.055, 0.18 - i * 0.13, 0.07, 0.06, 0.13, i % 2 ? c1 : c2); // spine
+    for (let i = 0; i < 4; i++) { // ribs arcing over the spine
+      const z = 0.12 - i * 0.13, w = 0.22 - i * 0.02;
+      p.box(-w * 0.45, 0.13, z, w, 0.035, 0.04, c1, 0, 0, 0.55);
+      p.box(w * 0.45, 0.13, z, w, 0.035, 0.04, c1, 0, 0, -0.55);
+    }
+    p.box(0, 0.07, -0.36, 0.21, 0.09, 0.11, c2); // pelvis
+    p.box(-0.22, 0.05, 0.1, 0.26, 0.04, 0.05, c1, 0, 0.5, 0); // arms flung out
+    p.box(0.19, 0.05, 0.18, 0.24, 0.04, 0.05, c2, 0, -0.4, 0);
+    p.box(-0.09, 0.05, -0.55, 0.05, 0.04, 0.3, c1, 0, 0.18, 0); // legs
+    p.box(0.1, 0.05, -0.56, 0.05, 0.04, 0.28, c2, 0, -0.22, 0);
+  };
+  const bonepile = (p, cx, cy, ry, s, q) => {
+    p.at(cx, 0.01, cy, ry, s);
+    for (let i = 0; i < 4; i++) { // scattered long bones
+      const a = q() * 6.28;
+      p.box((q() - 0.5) * 0.3, 0.03 + q() * 0.03, (q() - 0.5) * 0.3, 0.16 + q() * 0.24, 0.035, 0.04, bcol(q), 0, a, (q() - 0.5) * 0.3);
+    }
+    skull(p, (q() - 0.5) * 0.2, 0.1, (q() - 0.5) * 0.2, 0.85, bcol(q));
+    if (q() < 0.55) for (let i = 0; i < 3; i++) // half-buried rib arc
+      p.box(-0.08 + i * 0.08, 0.09, -0.05, 0.04, 0.13, 0.04, bcol(q), 0, 0, 0.35 - i * 0.35);
+  };
+  const skullsite = (p, cx, cy, ry, s, q) => {
+    p.at(cx, 0.01, cy, ry, s);
+    skull(p, 0, 0.1, 0, 0.9, bcol(q));
+    for (let i = 0; i < 2; i++) {
+      const a = q() * 6.28;
+      p.box((q() - 0.5) * 0.5, 0.03, (q() - 0.5) * 0.5, 0.15 + q() * 0.18, 0.03, 0.035, bcol(q), 0, a, (q() - 0.5) * 0.3);
+    }
+  };
+  const rr = rng(seed + 2711), spots = [];
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const v = cells[idx(x, y)];
+    if (block[idx(x, y)] || v === TREE || v === WATER) continue;
+    const cx = x + 0.5, cy = y + 0.5;
+    if (blightAt(cx, cy) <= 0.55) continue; // Evil ground only
+    if (Math.abs(cx - riverX(cy)) - riverHalf < 1.5) continue; // off the sand band
+    if (distToLane(cx, cy) < 3.2) continue; // off roads
+    if (map.layout.court.some(c => (cx - c.face) * c.dir >= 0 && (cx - c.face) * c.dir <= COURT.depth && Math.abs(cy - c.axis) <= COURT.half)) continue;
+    if (Math.min(...map.layout.court.map(c => Math.hypot(cx - c.face, cy - c.axis))) < 4.4) continue; // muster yards
+    spots.push([cx, cy]);
+  }
+  // Shuffle the eligible cells, then take a fixed, bounded slice, so the count stays
+  // stable per match while the arrangement still varies with the seed. 14 remains is a
+  // deliberately sparse scatter, never a carpet.
+  for (let i = spots.length - 1; i > 0; i--) { const j = (rr() * (i + 1)) | 0; [spots[i], spots[j]] = [spots[j], spots[i]]; }
+  const pick = [];
+  for (const sp of spots) { // keep the scatter spread out rather than clumping
+    if (pick.length >= 14) break;
+    if (pick.some(q => Math.abs(q[0] - sp[0]) < 2.2 && Math.abs(q[1] - sp[1]) < 2.2)) continue;
+    pick.push(sp);
+  }
+  for (const [cx, cy] of pick) {
+    const ry = rr() * 6.28, s = 0.85 + rr() * 0.35, k = rr();
+    if (k < 0.5) fallen(p, cx, cy, ry, s, rr);
+    else if (k < 0.75) bonepile(p, cx, cy, ry, s, rr);
+    else skullsite(p, cx, cy, ry, s, rr);
+  }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const v = cells[idx(x, y)];
     if (block[idx(x, y)] || v === TREE || v === WATER) continue;

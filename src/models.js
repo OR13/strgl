@@ -290,6 +290,12 @@ export function drawUnit(p, u, x, y, z, dir, t) {
 // ---------- buildings (origin = footprint centre, front faces +z / camera) ----------
 const STONE = ['#9da1ac', '#5a4f55'], STONE2 = ['#7d818f', '#443a41'], ROOF = ['#2f63cc', '#8a231c'], ROOF2 = ['#1f469c', '#5a1717'], WALL = ['#d9c79c', '#6b4a35'], BEAM = ['#6b432a', '#2e2226'];
 const spikes = (p, y, r, n = 4) => { for (let i = 0; i < n; i++) { const a = i / n * 6.283 + 0.78; p.put('cone', Math.cos(a) * r, y, Math.sin(a) * r, 0.2, 0.7, 0.2, '#e3d9b8', Math.sin(a) * -0.3, 0, Math.cos(a) * -0.3); } };
+// Evil silhouette vocabulary: curved bone horns, twin tusks and a bone lintel. Small static hunks that read as
+// tusks/gothic crests at normal zoom and never change a footprint or a roofline used for picking.
+const horn = (p, x, y, z, w, h, lean = 0.6, c = '#e3d9b8') => p.put('cone', x, y, z, w, h, w, c, 0, 0, lean);
+const hornPair = (p, y, z, spread, w, h, c = '#e3d9b8') => { horn(p, -spread, y, z, w, h, 0.55, c); horn(p, spread, y, z, w, h, -0.55, c); };
+const boneArch = (p, y, z, w, h, c = '#cfc4a0') => p.box(-w / 2, y + h / 2, z, 0.07, h, 0.07, c).box(w / 2, y + h / 2, z, 0.07, h, 0.07, c).box(0, y + h, z, w + 0.07, 0.07, 0.07, c);
+const boneCrest = (p, y, z, w, n, c = '#d8cfae') => { for (let i = 0; i < n; i++) horn(p, -w / 2 + i * (w / (n - 1)), y, z, 0.06, 0.28 + (i % 2) * 0.08, 0, c); };
 
 export function drawBuilding(p, b, t, night) {
   const s = b.s, x = b.x + b.w / 2, z = b.y + b.h / 2, lit = night > 0.35 || s, win = s ? '#ff7a2a' : '#ffd873';
@@ -326,7 +332,9 @@ export function drawBuilding(p, b, t, night) {
         for (const k of [-0.6, 0, 0.6]) p.box(g * 1.74, 1.84, k, 0.26, 0.24, 0.3, STONE[s]);
         p.box(g * 1.5, 2.3, 0, 0.07, 1.1, 0.07, '#3a2c28').box(g * 1.5 + 0.2, 2.62 + Math.sin(t * 5) * 0.04, 0, 0.36, 0.3, 0.06, TEAM[s].main);
       }
-      if (s) { spikes(p, 1.9, 1.75); p.box(0, 1.6, 1.14, 0.6, 0.5, 0.2, '#e3d9b8').glow(-0.14, 1.64, 1.26, 0.13, 0.13, 0.04, '#ff5a1a').glow(0.14, 1.64, 1.26, 0.13, 0.13, 0.04, '#ff5a1a'); }
+      if (s) { spikes(p, 1.9, 1.75); p.box(0, 1.6, 1.14, 0.6, 0.5, 0.2, '#e3d9b8').glow(-0.14, 1.64, 1.26, 0.13, 0.13, 0.04, '#ff5a1a').glow(0.14, 1.64, 1.26, 0.13, 0.13, 0.04, '#ff5a1a');
+        hornPair(p, 3.86, -0.1, 0.44, 0.13, 0.85); p.put('cone', 0, 4.02, -0.1, 0.07, 0.7, 0.07, IRON).glow(0, 4.4, -0.1, 0.1, 0.1, 0.1, '#ff6a1c'); // black-iron spire
+        boneArch(p, 0, 1.12, 1.0, 1.15); p.box(-1.5, 1.4, 0.77, 0.44, 0.5, 0.03, '#8a1414'); }
       break;
     }
     case 'farm': {
@@ -341,7 +349,13 @@ export function drawBuilding(p, b, t, night) {
       for (const i of [-1.18, -0.4, 0.4, 1.18]) p.box(i, 0.7, 0.52, 0.12, 1.2, 0.1, BEAM[s]);
       gable(0, 1.28, -0.15, 2.75, 0.95, 1.7, ROOF[s], ROOF2[s]); door(0, 0.52, 0.55, 0.8); window_(-0.8, 0.8, 0.53); window_(0.8, 0.8, 0.53); flag(-1.2, 1.9, -0.15);
       p.box(1.2, 0.5, 0.8, 0.08, 0.9, 0.08, WOOD).box(1.2, 0.65, 0.84, 0.42, 0.42, 0.1, TEAM[s].main).box(1.2, 0.65, 0.88, 0.15, 0.15, 0.1, s ? '#e3d9b8' : '#f2c84b');
-      if (s) for (const i of [-1.4, 1.4]) p.put('cone', i, 1.0, 0.6, 0.25, 1.5, 0.25, '#e3d9b8', 0, 0, -i * 0.2);
+      if (s) {
+        for (const i of [-1.4, 1.4]) p.put('cone', i, 1.0, 0.6, 0.25, 1.5, 0.25, '#e3d9b8', 0, 0, -i * 0.2);
+        boneCrest(p, 2.24, -0.15, 2.3, 5); // gothic bone crest along the ridge
+        p.box(0, 0.98, 0.53, 0.18, 0.2, 0.08, '#e3d9b8'); // skull trophy above the door
+        p.glow(-0.045, 0.98, 0.575, 0.028, 0.028, 0.02, '#ff5a1a').glow(0.045, 0.98, 0.575, 0.028, 0.028, 0.02, '#ff5a1a');
+        p.box(-1.18, 1.5, 0.52, 0.14, 0.6, 0.03, '#8a1414'); // crimson pennant
+      }
       break;
     }
     case 'temple': {
@@ -352,6 +366,9 @@ export function drawBuilding(p, b, t, night) {
       } else {
         p.box(0, 0.12, 0, 1.95, 0.24, 1.95, STONE2[1]).box(0, 0.36, 0, 1.4, 0.26, 1.4, STONE[1]).box(0, 0.62, 0, 0.8, 0.3, 0.8, '#2b2430');
         for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) p.put('cone', i * 0.75, 1.05, j * 0.75, 0.36, 1.9, 0.36, '#3b2a4a', j * -0.18, 0, i * 0.18).glow(i * 0.75, 0.6, j * 0.75 + 0.18, 0.08, 0.2, 0.04, '#c050d8');
+        for (const [i, j] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) horn(p, i * 0.98, 0.62, j * 0.98, 0.12, 1.0, -i * 0.5, '#cfc4a0'); // leaning bone tusks
+        p.box(0, 0.05, 0, 1.95, 0.1, 0.07, '#8a1414').box(0, 0.05, 0, 0.07, 0.1, 1.95, '#8a1414'); // crimson cross on the plinth
+        hornPair(p, 1.28, 0.18, 0.34, 0.09, 0.5, '#e3d9b8');
         const f = 1 + Math.sin(t * 9 + b.id) * 0.18; p.glow(0, 0.95 * f, 0, 0.5, 0.5 * f, 0.5, '#ff6a1c').glow(0, 1.25 * f, 0, 0.3, 0.4 * f, 0.3, '#ffc23a');
       }
       break;
@@ -360,7 +377,12 @@ export function drawBuilding(p, b, t, night) {
       p.box(0, 0.05, 0, 2.95, 0.1, 1.95, s ? '#3f2c26' : '#9a7a48').box(-0.4, 0.65, -0.3, 2.0, 1.15, 1.1, WALL[s]);
       gable(-0.4, 1.2, -0.3, 2.3, 0.8, 1.5, ROOF[s], ROOF2[s]); door(-0.85, 0.26, 0.5, 0.75); door(0.05, 0.26, 0.5, 0.75);
       for (let i = 0; i < 4; i++) p.box(0.75 + i * 0.2, 0.35, 0.85, 0.07, 0.6, 0.07, WOOD); p.box(1.05, 0.45, 0.85, 0.8, 0.07, 0.07, WOOD);
-      p.box(1.05, 0.25, -0.1, 0.5, 0.4, 0.5, s ? '#8f8674' : '#e0b740'); if (s) p.box(-0.4, 1.5, 0.5, 0.44, 0.36, 0.2, '#e3d9b8').put('cone', -0.7, 1.7, 0.5, 0.16, 0.5, 0.16, '#e3d9b8', 0, 0, 0.7).put('cone', -0.1, 1.7, 0.5, 0.16, 0.5, 0.16, '#e3d9b8', 0, 0, -0.7);
+      p.box(1.05, 0.25, -0.1, 0.5, 0.4, 0.5, s ? '#8f8674' : '#e0b740');
+      if (s) { // skull over the stall, bone crest along the ridge, a crimson blanket
+        p.box(-0.4, 1.5, 0.5, 0.44, 0.36, 0.2, '#e3d9b8').put('cone', -0.7, 1.7, 0.5, 0.16, 0.5, 0.16, '#e3d9b8', 0, 0, 0.7).put('cone', -0.1, 1.7, 0.5, 0.16, 0.5, 0.16, '#e3d9b8', 0, 0, -0.7);
+        boneCrest(p, 1.98, -0.3, 2.0, 4);
+        p.box(1.05, 0.44, 0.16, 0.52, 0.03, 0.44, '#8a1414');
+      }
       break;
     }
     case 'range':
@@ -383,6 +405,11 @@ export function drawBuilding(p, b, t, night) {
         p.box(0,.95,-.7,1.3,.06,.06,WOOD);
         for(let i=0;i<4;i++){p.box(-.5+i*.35,.7,-.7,.05,1.15,.05,WOOD);p.box(-.5+i*.35,1.32,-.7,.1,.18,.06,STEEL);}
         p.box(0,.35,.75,1.2,.1,.1,WOOD);
+        if(!GOOD){ // tusk gate at the pavilion mouth, bone crest and a crimson banner
+          for(const px of [-.8,.8]) horn(p,px,1.62,.8,.1,.55,px<0?.5:-.5,'#d8cfae');
+          boneCrest(p,2.18,0,1.6,5);
+          p.box(.8,1.32,-.8,.16,.55,.03,'#8a1414');
+        }
       }
       if(kind==='range'){
         // archery ground: posts + canopy, target butts on stands, weapon racks along the back
@@ -407,6 +434,10 @@ export function drawBuilding(p, b, t, night) {
             p.box(cx,.9,-.87,.34,.05,.05,IRON);
             p.box(cx,.9,-.83,.05,.05,.1,'#7c1717');
           }
+          // bone stakes at the canopy corners, a ribbed crest above the iron-red plate, a crimson pennant
+          for(const [px,pz] of [[-.85,-.85],[.85,-.85],[-.85,.05],[.85,.05]]) horn(p,px,1.46,pz,.08,.5,px<0?.45:-.45,'#d8cfae');
+          boneCrest(p,1.62,-.4,1.4,5);
+          p.box(.85,1.3,.05,.16,.55,.03,'#8a1414');
         }
         for(const tx of [-.55,0,.55]){
           p.box(tx,.3,.55,.08,.6,.08,wood); // stand post
@@ -430,6 +461,7 @@ export function drawBuilding(p, b, t, night) {
         for(let i=0;i<4;i++){const a=t*.9+i*Math.PI/2;p.box(Math.sin(a)*.42,1.9+Math.cos(a)*.42,.68,.13,.8,.06,GOOD?'#e8e2cf':'#c9b28a',0,0,-a);}
         p.put('blob',.6,.35,.55,.44,.4,.44,GOOD?'#a8895c':'#7d6a4a');
         p.put('blob',.35,.3,.72,.36,.32,.36,GOOD?'#a8895c':'#7d6a4a');
+        if(s){ hornPair(p,2.32,0,.3,.08,.5); p.put('drum',0,1.74,0,1.24,.08,1.24,'#8a1414'); } // tusk cap and a crimson collar
       }
       if(kind==='forge'){
         // low hall + tall stone chimney, glowing furnace, brick stacks, anvil
@@ -442,6 +474,11 @@ export function drawBuilding(p, b, t, night) {
         p.box(.2,.16,.8,.5,.14,.3,GOOD?'#b3552f':'#7e2f22');
         p.box(.25,.3,.8,.4,.14,.26,GOOD?'#b3552f':'#7e2f22');
         p.box(.6,.24,.72,.18,.14,.16,IRON);p.box(.6,.38,.72,.32,.12,.18,IRON);
+        if(s){ // bone crest on the hall ridge, tusks on the chimney crown, a crimson banner
+          boneCrest(p,1.56,-.2,1.0,4);
+          hornPair(p,3.04,-.55,.2,.07,.45,'#cfc4a0');
+          p.box(.62,2.0,-.37,.2,.6,.03,'#8a1414');
+        }
       }
       if(kind==='armory'){
         // secure crenellated store with shield and weapon racks
@@ -456,6 +493,11 @@ export function drawBuilding(p, b, t, night) {
         p.box(0,.8,.9,.14,.14,.05,STEEL);
         p.box(-.55,.6,.84,.06,.9,.06,WOOD);p.box(-.55,1.05,.84,.2,.12,.05,STEEL);
         door(0,.83,.48,.55);window_(.45,.95,.83);
+        if(s){ // skull trophy over the door, bone tusks at the front corners, a crimson pennant
+          p.box(0,1.18,.85,.2,.22,.06,'#e3d9b8').glow(-.05,1.18,.885,.03,.03,.02,'#ff5a1a').glow(.05,1.18,.885,.03,.03,.02,'#ff5a1a');
+          for(const px of [-.72,.72]) horn(p,px,1.36,.84,.09,.5,px<0?.5:-.5,'#d8cfae');
+          p.box(.86,.95,.3,.03,.55,.16,'#8a1414');
+        }
       }
       if(kind==='guild'){
         // astral observatory: drum + dome, telescope, orbiting starlight
@@ -466,6 +508,10 @@ export function drawBuilding(p, b, t, night) {
         const a=t*.8;
         p.glow(Math.cos(a)*.95,1.75,Math.sin(a)*.95,.09,.09,.09,GOOD?'#8fe3d2':'#e0b06a');
         window_(0,.85,.66);
+        if(s){ // tusks on the dome crown and a crimson pennant on the drum
+          hornPair(p,2.02,0,.5,.09,.55,'#e3d9b8');
+          p.box(-.62,1.75,-.35,.03,.55,.18,'#8a1414');
+        }
       }
       if(kind==='academy'){
         // tall arcane spire with floating rune lights
@@ -474,6 +520,10 @@ export function drawBuilding(p, b, t, night) {
         p.glow(0,3.25,0,.14,.14,.14,GOOD?'#b48ce8':'#e06a4a');
         for(let i=0;i<3;i++){const ra=t*1.1+i*2.09;p.glow(Math.cos(ra)*.8,1.2+i*.55,Math.sin(ra)*.8,.07,.07,.07,GOOD?'#9f7fe0':'#d05a3a');}
         door(0,.76,.40,.5);
+        if(s){ // bone tusks around the spire base, a crimson lintel band
+          for(const [px,pz] of [[-.6,-.6],[.6,-.6],[-.6,.6],[.6,.6]]) horn(p,px,1.12,pz,.08,.55,px<0?.5:-.5,'#d8cfae');
+          p.box(0,1.04,.77,.5,.12,.03,'#8a1414');
+        }
       }
       break;
     }
@@ -520,6 +570,10 @@ export function drawBuilding(p, b, t, night) {
         const k = 1 + beat * .08;
         p.box(.45, .5, .7, .07, 1, .07, WOOD).box(1.0, .5, .7, .07, 1, .07, WOOD).box(.72, .98, .7, .62, .07, .07, WOOD)
           .put('drum', .72, .55, .7, .46 * k, .24, .46 * k, '#7a4e2c', Math.PI / 2).put('drum', .72, .55, .83, .42 * k, .02, .42 * k, '#e3d3a8', Math.PI / 2);
+        // skull over the door, a bone crest on the drum frame, a crimson pennant
+        p.box(-.45, .92, .43, .18, .2, .08, '#e3d9b8').glow(-.495, .92, .475, .028, .028, .02, '#ff5a1a').glow(-.405, .92, .475, .028, .028, .02, '#ff5a1a');
+        boneCrest(p, 1.04, .7, .5, 4);
+        p.box(.15, 1.16, .4, .16, .55, .03, '#8a1414');
       }
       break;
     }
@@ -556,6 +610,10 @@ export function drawBuilding(p, b, t, night) {
         p.box(0, .06, 0, 1.95, .12, 1.95, '#2c2224').box(-.25, .55, -.3, 1.3, 1.0, 1.1, '#3e3238').put('pyr', -.25, 1.35, -.3, 1.5, .62, 1.3, '#2b2430');
         door(-.55, .26, .4, .6);
         p.put('blob', .6, .45, .1, .8, .8, .9, '#4a3f48').box(.6, .3, .56, .34, .3, .06, '#120d12').box(.6, 1.25, -.2, .24, 1.1, .24, '#2b2430');
+        // bone crest on the oven roof, tusks on the chimney, a crimson banner
+        boneCrest(p, 1.69, -.3, 1.0, 4);
+        hornPair(p, 1.83, -.2, .11, .06, .34, '#cfc4a0');
+        p.box(.6, 1.05, -.07, .18, .5, .03, '#8a1414');
       }
       if (fire) p.glow(.6, .3, .6, .26 * fire, .22 * fire, .04, s ? '#ff5a1a' : '#ff9a3a');
       p.box(-.3, .3, .66, 1.0, .08, .3, BEAM[s]); // the counter
@@ -568,6 +626,10 @@ export function drawBuilding(p, b, t, night) {
       for (const i of [-.75, .75]) p.box(i, .8, .45, .08, 1.5, .08, s ? '#d8cfae' : WOOD).box(i, .8, -.25, .08, 1.5, .08, s ? '#d8cfae' : WOOD);
       for (let i = 0; i < 5; i++) p.box(-.64 + i * .32, 1.55, .1, .32, .08, .95, s ? (i % 2 ? '#5a4238' : '#8a231c') : (i % 2 ? '#f6f4ea' : TEAM[0].main), -.18);
       p.box(-.55, .2, -.6, .4, .35, .4, '#8a5a30').box(.1, .18, -.65, .36, .3, .36, '#7a4e2c'); // crates behind the stall
+      if (s) { // a row of bone tips along the hide awning and a crimson rag on a pole
+        boneCrest(p, 1.6, .58, 1.3, 4);
+        p.box(-.75, 1.3, .45, .14, .4, .03, '#8a1414');
+      }
       if (G) { p.box(0, .82, .2, .5, .14, .34, G[0]).box(0, .92, .2, .3, .08, .22, G[1]); if (b.stall === 'gems') p.glow(0, .95, .2, .1, .08, .1, '#8fd0ff'); }
       break;
     }
@@ -586,6 +648,9 @@ export function drawBuilding(p, b, t, night) {
           const k = .3 + ripe * .7; p.box(mx, .12 * k, mz, .05, .24 * k, .05, '#cfc4a0').put('blob', mx, .26 * k + .04, mz, .22 * k, .1 * k, .22 * k, '#7c3f8a');
           if (ripe > .5) p.glow(mx, .3 * k, mz, .06, .04, .06, '#c070ff');
         }
+        // bone stakes ring the dug cellar, a crimson rag marks the crop
+        for (const [hx, hz] of [[-.85, -.8], [.85, -.8], [-.85, .8], [.85, .8]]) horn(p, hx, .2, hz, .07, .55, hx < 0 ? .45 : -.45, '#cfc4a0');
+        p.box(.88, .45, .1, .03, .6, .16, '#8a1414');
       }
       break;
     }
@@ -619,7 +684,7 @@ function streetProps(p, b, t) {
 export function drawAnimal(p, a, x, y, z, dir, t) {
   const go = a.moving ? Math.sin(t * 9 + a.id) : 0, dip = a.peck ? Math.max(0, Math.sin(t * (a.kind === 'pig' ? 3 : 9) + a.id)) : 0;
   if (a.kind === 'pig') {
-    const c = a.s ? ['#8f6a62', '#a98078', '#6e4f49', '#5d423d'] : ['#be8179', '#e3a39a', '#bd7672', '#815951'];
+    const c = a.s ? ['#d9788a', '#efa2ad', '#c96b7d', '#a8505e'] : ['#be8179', '#e3a39a', '#bd7672', '#815951'];
     p.at(x, y, z, dir, 1.15).box(0, .2, 0, .26, .24, .4, c[0]).box(0, .21 - dip * .07, .25, .2, .18, .16, c[1]).box(0, .18 - dip * .09, .35, .11, .08, .06, c[2]).box(-.07, .32 - dip * .05, .2, .05, .06, .05, c[2]).box(.07, .32 - dip * .05, .2, .05, .06, .05, c[2]).box(0, .26, -.22, .04, .04, .06, c[2]);
     for (const [lx, lz, k] of [[-.09, .13, 1], [.09, .13, -1], [-.09, -.13, -1], [.09, -.13, 1]]) p.bend(lx, .1, lz, go * k * .6).box(0, -.04, 0, .07, .13, .07, c[3]);
   } else {
