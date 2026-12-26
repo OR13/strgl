@@ -38,6 +38,33 @@ export function keepYardCells(sim,s) {
   }
   return out;
 }
+// Small beds follow the castle walls rather than tracing a circle. Their
+// physical placements are independent of the terrain paint and must never
+// occupy a paid/planned street, actual gate throat or future lot.
+export function keepGardenPockets(sim,s){
+  const K=sim.sides[s].keep,cx=K.x+K.w*.5,cz=K.y+K.h*.5,
+    R=rng(sim.map.seed*991+731+s*3449),out=[];
+  const tracks=new Set([...(sim.layout.mineTracks||[]).flat(),...(sim.layout.forestryTracks||[]).flat(),
+    ...(sim.layout.millTracks||[]).flat(),...(sim.layout.harbor||[]).flatMap(h=>[...(h.track||[]),...(h.boardwalk||[])])]);
+  const groups=[[],[],[],[]];
+  for(const i of keepYardCells(sim,s)){
+    const x=i%W+.5,z=(i/W|0)+.5,dx=x-cx,dz=z-cz;
+    if(Math.min(Math.abs(dx),Math.abs(dz))<1.15||Math.hypot(dx,dz)>GARDEN.radius-.54||sim.block[i]||sim.street[i]||sim.streetPlan[i]||sim.square[i]||sim.streetParent[i]>=0||tracks.has(i))continue;
+    // Favor wall-aligned corner beds. Irregular choice/spacing leaves open
+    // grass or mud between them; no line of objects follows the old radius.
+    const q=(dx>0?1:0)+(dz>0?2:0),score=Math.abs(Math.min(Math.abs(dx),Math.abs(dz))-2)+R()*.85;
+    groups[q].push({i,x,z,dx,dz,score,seed:R()});
+  }
+  for(const group of groups){
+    group.sort((a,b)=>a.score-b.score);
+    for(const t of group){
+      if(out.filter(p=>(p.dx>0)===(t.dx>0)&&(p.dz>0)===(t.dz>0)).length>=2)break;
+      if(out.some(p=>Math.hypot(p.x-t.x,p.z-t.z)<1.28))continue;
+      out.push({...t,ry:Math.abs(t.dx)>Math.abs(t.dz)?Math.PI/2:0});
+    }
+  }
+  return out;
+}
 // Fine planted pockets occupy only existing protected garden land, never a
 // gate, future plot, drill square or a worker's paid/planned street.
 export function civicPockets(sim){
@@ -1224,40 +1251,9 @@ export class View {
           const toe=smooth(.025,.70,cape+.13*detail+.11*broadNoise);
           c=mix(c,exposed,toe);if(cape>.35)turf=128;
         }
-        // A true round garden with four radial walks, surrounded by living meadow.
-        // Each path tapers beyond its gate; the front walk gradually flares into the
-        // civic approach, rather than laying a rectangular grass pad beside it.
-        for(const side of [0,1]){
-          const keep=this.sim.sides[side].keep,C=courts[side],cx=keep.x+keep.w*.5,cz=keep.y+keep.h*.5;
-          const dx=Math.abs(x-cx),dz=Math.abs(y-cz),rad=Math.hypot(dx,dz),u=(x-cx)*C.dir;
-          if(rad>8.7||rad<1.72)continue;
-          const irregular=.045*detail+.055*broadNoise,gateDist=Math.min(dx,dz)+irregular;
-          const inner=smooth(2.09,2.32,rad),outer=1-smooth(GARDEN.radius-.06,GARDEN.radius+.43,rad+irregular);
-          const radial=1-smooth(.52,.91,gateDist);
-          const edge=(1-smooth(.045,.26,Math.min(Math.abs(rad-GARDEN.radius),Math.abs(rad-2.24))+irregular))*outer;
-          const arc=inner*outer*(1-radial)*(1-edge);
-          const rear=dz<dx&&u<0;
-          const c0=side?pick(swamp,k):pick(meadow,k),path=rear?pick(side?clay:dirt,k):side?pick(mire,k):pick(gravel,k);
-          if(arc>.01)c=mix(c,c0,arc*.95);
-          const extra=rear?.68:.86,tip=GARDEN.radius+extra;
-          const neck=(1-smooth(GARDEN.radius-.34,tip,rad))*(1-smooth(.47,.86,gateDist));
-          // The single central throat widens smoothly into the civic apron.
-          // Side exits terminate on the ring and its dirt paths, not separate
-          // painted strips; the rear remains ordinary dirt under real footsteps.
-          const frontWidth=.67+1.28*smooth(4.1,6.9,u);
-          const fan=smooth(3.72,4.23,u)*(1-smooth(7.2,8.6,u))*(1-smooth(frontWidth*.66,frontWidth+.49,dz+irregular));
-          const shoulder=Math.max(radial*outer,edge,neck,fan);
-          if(shoulder>.01){c=mix(c,path,shoulder*.82);if(shoulder>.48)turf=200;}
-          if(!side){
-            // A translucent fringe of worn grass, gravel and fine dust bridges
-            // the ring and growing street without another artificial paved strip.
-            const verge=(1-smooth(frontWidth+.18,frontWidth+1.33,dz+irregular*2.8))*smooth(3.2,4.3,u)*(1-smooth(7.1,8.6,u))*(1-fan*.52);
-            const edgeD=(1-smooth(.03,.60,Math.abs(rad-GARDEN.radius)+irregular*.6))*smooth(.67,1.0,gateDist);
-            const worn=mix(pick(vergeSoil,k),pick(gravel,k),.36+.17*detail);
-            c=mix(c,worn,Math.max(verge*.54,edgeD*.32));
-          }
-          if(edge>.01&&radial<.45)c=mix(c,side?[78,67,63]:[156,150,125],edge*(1-radial)*.65);
-        }
+        // The castle sits on the same living terrain as the surrounding
+        // town. No artificial circular apron or prepainted radial road:
+        // the street and worker wear textures provide actual approaches.
         // Leave the cleared mining corridors as living meadow and scree. Actual worker tread produces
         // their visible dirt over time. Only the excavated mouths show exposed earth at match start.
         if(x>=0&&x<W&&y>=0&&y<H){
@@ -1396,19 +1392,8 @@ export class View {
             float civicD = e>.5?pitD:distance(vWear.xz,vec2(${(courts[0].face+9.2).toFixed(3)},${courts[0].axis.toFixed(3)}));
             ${(map.layout.evilGraph?.pits||[]).filter(p=>!p.main).map(p=>`if(e>.5)civicD=min(civicD,distance(vWear.xz,vec2(${p.x.toFixed(3)},${p.y.toFixed(3)}))+.8);`).join('\n')}
             float civic = 1.-smoothstep(4.8,16.,civicD+.8*sin(vWear.x*.8+vWear.z*.37));
-            // The planted annulus and rounded plaza corners clip paid square cells visually.
-            // Neither the payment state nor actual walkable routes are altered.
-            vec2 gardenP=vWear.xz-vec2(${(this.sim.sides[0].keep.x+1.5).toFixed(2)},${(this.sim.sides[0].keep.y+1.5).toFixed(2)});
-            float gardenR=length(gardenP),gateDist=min(abs(gardenP.x),abs(gardenP.y));
-            float gardenAnnulus=smoothstep(2.08,2.36,gardenR)*(1.-smoothstep(4.15,4.63,gardenR));
-            float gateThroat=1.-smoothstep(.51,.94,gateDist+(n-.5)*.12);
-            float gardenClip=1.-gardenAnnulus*(1.-gateThroat);
-            float frontThroat=1.-smoothstep(.70,1.65,abs(gardenP.y));
-            float sideApron=smoothstep(4.20,4.7,gardenR)*(1.-smoothstep(6.5,8.0,gardenR));
-            // On the outer ring, laid stone breaks up into old flags and soil,
-            // with tapered corners rather than an isolated rectangular strip.
-            float ringWeather=.46+.54*smoothstep(.16,.78,texture2D(streetSoft,wuv).r+(n-.5)*.09);
-            float gardenWeather=mix(1.,mix(ringWeather,1.,frontThroat),sideApron);
+            // The actual paid soft street mask owns the pavers. No radial
+            // clipping or ring weather around the castle's garden pockets.
             vec2 plazaP=abs(vWear.xz-vec2(${(courts[0].face+(GARDEN.depth+COURT.depth)/2).toFixed(3)},${courts[0].axis.toFixed(3)}));
             vec2 plazaQ=plazaP-vec2(${((COURT.depth-GARDEN.depth)/2-1.45).toFixed(3)},${(COURT.half-1.45).toFixed(3)});
             float plazaD=length(max(plazaQ,0.))+min(max(plazaQ.x,plazaQ.y),0.)-1.45;
@@ -1491,7 +1476,7 @@ export class View {
               float border=smoothstep(.20,.83,softPaid+warp+(slab-.5)*.18);
               float full=smoothstep(.44,.89,softPaid+warp);
               vec3 paved=mix(shoulder,aged,max(fx*fy*.48,border));
-              float coverage=gardenClip*civicClip*gardenWeather*(.32+.68*border);
+              float coverage=civicClip*(.32+.68*border);
               // Sparse gravel/grass between worn pavers, not seed-colored squares.
               paved=mix(paved,mix(shoulder,wearA[0],.34),(.12+.11*n)*(1.-full)*(1.-step(.95,n)));
               diffuseColor.rgb=mix(diffuseColor.rgb,paved,coverage);
@@ -1864,33 +1849,36 @@ export class View {
       if (standEdge(x,z)<.8 || map.isle[i] || islandScorch(x,z,map.seed)>.09) reserved[i]=1;
     }
     for(const s of [0,1]){
-      const yard=keepYardCells(this.sim,s),keep=this.sim.sides[s].keep,cx=keep.x+1.5,cz=keep.y+1.5,dice=rng(map.seed+1117+s*347);
+      const yard=keepYardCells(this.sim,s),dice=rng(map.seed+1117+s*347);
+      // Keep all four established walkways clear of incidental stone props.
       for(const i of yard)reserved[i]=1;
-      for(let k=0;k<40;k++){
-        const a=(k+.5)/40*Math.PI*2;
-        if(Math.min(Math.abs(Math.sin(a)),Math.abs(Math.cos(a)))<.19)continue; // four deliberate entrances
-        for(const rad of [2.28,4.12]){
-          const x=cx+Math.cos(a)*rad,z=cz+Math.sin(a)*rad;const cell=idx(x|0,z|0);
-          if(!yard.has(cell))continue;
-          p.at(x,0,z,-a);
-          if(!s){
-            p.box(0,.06,0,.15,.12,.52,'#817d67');
-            if(rad>3)p.put('blob',-.045,.17,0,.38,.29,.52,'#3d6736');
+      for(const t of keepGardenPockets(this.sim,s)){
+        const {x,z,ry,seed}=t;
+        p.at(x,0,z,ry+(dice()-.5)*.13);
+        if(!s){
+          // Short wall-aligned hedge/flower plots, set into native grass,
+          // not a continuous retaining wall or ring of tinted ground.
+          const w=.54+.20*seed;
+          p.put('blob',0,.021,0,w,.038,.64,'#6b6447',0,.07);
+          if(seed>.42){
+            p.put('blob',0,.13,0,w*.85,.24,.50,'#365e35');
+            p.put('blob',-.12,.22,.07,.29,.24,.31,'#4b773e');
+            p.put('blob',.12,.24,-.08,.28,.27,.34,'#426e36');
           }else{
-            p.box(0,.09,0,.21,.18,.54,'#4d4240');
-            if(k%4===0&&rad>3)p.put('blob',0,.22,0,.25,.19,.24,'#baad8f');
+            for(let j=0;j<3;j++){
+              const a=j*2.09+seed*3,dx=Math.cos(a)*.16,dz=Math.sin(a)*.17;
+              p.put('blob',dx,.085,dz,.20,.14,.20,'#47763a');
+              p.put('blob',dx,.17,dz,.085,.058,.085,['#d4abac','#f1d581','#f0e6c6'][j]);
+            }
           }
-        }
-        const rad=3.17,x=cx+Math.cos(a)*rad,z=cz+Math.sin(a)*rad;
-        if(!yard.has(idx(x|0,z|0)))continue;
-        p.at(x,0,z,-a);
-        if(s===0){
-          p.put('blob',0,.18,0,.55,.30,.45,'#396638');
-          for(const off of [-.12,.12])p.put('blob',.03,.34,off,.11,.10,.11,k%2?'#d6bb64':'#c77a9c');
-        }else if(k%2===0){
-          p.put('blob',0,.05,0,.54,.11,.48,'#59443b');
-          p.put('blob',.03,.17,.06,.23,.18,.21,'#baad8b').box(.02,.11,.16,.13,.065,.08,'#aa9d82');
-          for(let n=0;n<2;n++)p.box((dice()-.5)*.24,.09,(dice()-.5)*.22,.26,.055,.065,'#c6b99b',0,dice()*6.28);
+          for(const sign of [-1,1])p.put('blob',sign*w*.39,.04,.17,.13,.075,.15,'#938874',0,sign*.15);
+        }else{
+          // A sparse tribal refuse/honor pocket; bones and splintered stakes
+          // rest on the existing blighted ground with no circular mud decal.
+          p.put('blob',.02,.025,0,.52,.05,.55,'#59463d');
+          p.put('blob',.02,.15,.03,.22,.19,.24,'#baad8b').box(.02,.08,.14,.14,.06,.08,'#aa9d82');
+          for(let j=0;j<2;j++)p.box((dice()-.5)*.26,.085,(dice()-.5)*.27,.23,.052,.065,'#c6b99b',0,dice()*6.28);
+          if(seed>.55)p.box(-.22,.21,-.08,.09,.38,.10,'#4a3833',0,.4,.18).put('blob',-.22,.41,-.08,.12,.14,.13,'#9a6348');
         }
       }
     }
