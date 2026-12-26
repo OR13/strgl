@@ -25,8 +25,11 @@ export class Batch {
 export function makeBatches(scene, max) {
   const lit = new THREE.MeshLambertMaterial({ flatShading: true }), glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.9, 1.9) }), flat = new THREE.MeshBasicMaterial();
   const cone = new THREE.ConeGeometry(0.7071, 1, 4); cone.rotateY(Math.PI / 4);
+  const cube = new THREE.BoxGeometry(1, 1, 1);
+  const crystal = new THREE.MeshLambertMaterial({ transparent: true, opacity: .76, depthWrite: false });
   return {
-    box: new Batch(scene, new THREE.BoxGeometry(1, 1, 1), lit, max),
+    box: new Batch(scene, cube, lit, max),
+    crystal: new Batch(scene, cube, crystal, Math.min(64, max >> 1), false),
     pyr: new Batch(scene, cone, lit, max >> 1),
     cone: new Batch(scene, new THREE.ConeGeometry(0.5, 1, 7), lit, max >> 1),
     drum: new Batch(scene, new THREE.CylinderGeometry(0.5, 0.5, 1, 8), lit, max >> 1),
@@ -1045,7 +1048,65 @@ export function drawKid(p, k, x, y, z, dir, t) {
   p.flat();
 }
 
+// x,z are the minimum world coordinates of the 2×2 footprint. height is peak
+// height in world units (clamped to .65–1.65, default 1.2). seed is numeric.
+// side is optional: GOOD (0, default) or EVIL (1). Ground level is y=0.
+export function drawMountain(p, x, z, height = 1.2, seed = 0, side = GOOD) {
+  const h = Number.isFinite(height) ? Math.max(.65, Math.min(1.65, height)) : 1.2;
+  const turn = Math.sin(Number.isFinite(seed) ? seed : 0);
+  const evil = side !== GOOD;
+  const foot = evil ? '#39353c' : '#666856', face = evil ? '#565156' : '#898777';
+  const seam = evil ? '#755d58' : '#b2a994', crust = evil ? '#964f3b' : '#758651';
+  p.at(x + 1, 0, z + 1, turn * Math.PI);
+  // The bedding planes taper toward an offset crest. A lower spur breaks the skyline.
+  p.put('blob', 0, .15*h, 0, 1.92, .53*h, 1.53, foot)
+    .put('blob', -.09, .35*h, -.03, 1.65, .33*h, 1.33, seam)
+    .put('blob', -.10, .43*h, -.04, 1.60, .46*h, 1.32, face)
+    .put('pyr', -.19, .74*h, -.09, 1.08, .52*h, .80, face, 0, .14)
+    .put('pyr', .42, .45*h, .10, .68, .53*h, .68, foot, 0, -.22)
+    .put('blob', -.28, .46*h, .43, .62, .12*h, .45, crust)
+    .put('blob', .41, .32*h, .36, .35, .08*h, .31, crust);
+}
+
+function drawGemMine(p) {
+  p.put('blob', -.08, .32, -.14, 1.93, 1.48, 1.64, '#65576c')
+    .put('blob', .48, .24, .32, .97, .85, .99, '#4b485a')
+    .box(0, .33, .61, .72, .66, .20, '#211929');
+  for (const x of [-.39, .39]) p.box(x, .34, .73, .13, .68, .16, '#71513e');
+  p.box(0, .71, .73, .99, .16, .19, '#987657');
+  // Cool dark prisms with light-catching terminal facets, rooted in the scree.
+  for (const [x,y,z,w,h,lean,body,tip] of [
+    [-.58,.14,.47,.22,.70,.29,'#7659ae','#c89be6'],
+    [-.68,.12,.57,.16,.43,-.20,'#399e9e','#91ded3'],
+    [.58,.37,.53,.21,.49,-.24,'#8462b9','#d0acec'],
+    [.70,.25,.46,.14,.37,-.39,'#398b92','#8ed4d2'],
+  ]) {
+    p.bend(x,y,z,0,.20,lean).put('crystal',0,h/2,0,w,h,w,body)
+      .put('pyr',0,h+w*.55,0,w,w*1.1,w,tip)
+      .box(-w*.31,h*.53,w*.5,w*.12,h*.76,.008,tip);
+    p.flat();
+  }
+}
+
+function drawStoneQuarry(p) {
+  // Split beds at the back, dressed stone stacked at the foot of the staging.
+  p.put('blob', -.10,.24,-.18,1.92,1.02,1.54,'#656862')
+    .put('blob', -.20,.55,-.24,1.62,.39,1.27,'#b1ab96')
+    .put('blob', -.24,.69,-.26,1.50,.53,1.23,'#86887c')
+    .put('blob', .53,.28,.10,.89,.89,1.17,'#777a72');
+  for (const x of [-.67,.13]) {
+    p.box(x,.31,.45,.10,.62,.11,'#70533b')
+      .box(x,.31,.78,.10,.62,.11,'#806145');
+  }
+  p.box(-.27,.32,.78,.085,.98,.07,'#95775a',0,0,-.94);
+  for (const z of [.46,.62,.78]) p.box(-.27,.65,z,1.04,.08,.15,'#a18463');
+  p.box(.48,.13,.62,.54,.26,.44,'#a0a193')
+    .box(.50,.36,.62,.44,.20,.38,'#b9b8a8',0,.08);
+}
+
 export function drawMine(p, m, s, t) {
+  if (m.kind === 'gem') return drawGemMine(p.at(m.x + 1, 0, m.y + 1));
+  if (m.kind === 'stone') return drawStoneQuarry(p.at(m.x + 1, 0, m.y + 1));
   p.at(m.x + 1, 0, m.y + 1).put('blob', -0.2, 0.5, -0.2, 2.1, 1.9, 1.8, '#7c7468').put('blob', 0.55, 0.35, 0.2, 1.3, 1.2, 1.3, '#655d55').put('blob', -0.6, 0.3, 0.4, 1.1, 1.0, 1.0, '#8a8174');
   p.box(0, 0.4, 0.82, 0.8, 0.8, 0.2, '#6b432a').box(0, 0.36, 0.9, 0.56, 0.66, 0.16, '#100c12');
   const g = Math.sin(t * 3 + s) > 0.6; p.box(-0.7, 0.75, 0.75, 0.26, 0.22, 0.2, '#e8a92c').box(0.75, 0.6, 0.72, 0.3, 0.24, 0.24, '#fcc84a').box(0.2, 1.3, 0.4, 0.24, 0.2, 0.24, '#e8a92c'); if (g) p.glow(0.75, 0.74, 0.8, 0.1, 0.1, 0.1, '#fff0a0');
