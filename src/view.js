@@ -375,7 +375,7 @@ export class View {
           const worn = travelled * smooth(0.45, 1.35, broadNoise * 0.35 + detail) * 0.13;
           c = mix(c, evil ? dust[0] : sand[1], worn);
         }
-        if (x >= 0 && x < W && y >= 0 && y < H && pavement[idx(Math.floor(x), Math.floor(y))]) {
+        if (!evil && x >= 0 && x < W && y >= 0 && y < H && pavement[idx(Math.floor(x), Math.floor(y))]) {
           const row = Math.floor(y*2), brick = x*1.6 + (row & 1)*0.5;
           const joint = brick%1 < 0.13 || (y*2)%1 < 0.16;
           c = flag[evil ? 1 : 0][joint ? 2 : (Math.floor(brick) + row) & 1];
@@ -466,9 +466,15 @@ export class View {
               if (texture2D(streetMap,wuv).r > .5) {
                 float sx = texture2D(streetMap,wuv+vec2(edgeDir.x/${W}.,0.)).r;
                 float sy = texture2D(streetMap,wuv+vec2(0.,edgeDir.y/${H}. )).r;
-                connected = (sx > .5 ? 1. : smoothstep(.01,.23,edgex+(n-.5)*.10)) *
-                            (sy > .5 ? 1. : smoothstep(.01,.23,edgey+(n-.5)*.10));
+                connected = (sx > .5 ? 1. : smoothstep(.02,.48,edgex+(n-.5)*.21)) *
+                            (sy > .5 ? 1. : smoothstep(.02,.48,edgey+(n-.5)*.21));
               }
+              // Suppress the square corner imprint around the circular pit; radial path throats remain, with a broad
+              // broken ash-and-gravel halo blending into the terrain rather than a hard geometric apron.
+              vec2 pd=abs(vWear.xz-vec2(${(courts[1].face-PIT.offset).toFixed(3)},${courts[1].axis.toFixed(3)}));
+              float throat=1.-smoothstep(.58,1.2,min(pd.x,pd.y)+(n-.5)*.16);
+              float nearPit=1.-smoothstep(${(PIT.radius+1.5).toFixed(3)},${(PIT.radius+3.3).toFixed(3)},pitD);
+              connected*=mix(1.,throat,nearPit);
               diffuseColor.rgb = mix(diffuseColor.rgb,gravel,max(connected,apron));
             } else if (texture2D(streetMap, wuv).r > .5) {
               // Good lays hand-set slabs: stagger, irregular width, chipped corners and darker mortar.
