@@ -64,8 +64,9 @@ async function suite(name, opts) {
       await page.keyboard.press('t'); // second press on the selected node: buys it
       const R = await page.evaluate(async gold => {
         const g = __strgl.sim, S = g.sides[0], fx = __fx, out = { bought: S.tech.has('l1'), techPaid: gold - S.gold, before: g.hasLodge(0) };
-        const g0 = S.gold, w0 = S.wood; g.runTown(S); // one decision of the real town AI: it opens the site and books a builder
-        const site = g.standing(0, 'lodge'); out.site = !!site && !site.done; out.paid = [g0 - S.gold, w0 - S.wood].map(Math.round); out.builders = g.units.filter(u => u.state === 'build' && u.site === site).length;
+        const g0 = S.gold, w0 = S.wood; g.runTown(S); // first town decision opens the site; its building snapshot predates the new site
+        const site = g.standing(0, 'lodge'); out.site = !!site && !site.done; out.paid = [g0 - S.gold, w0 - S.wood].map(Math.round); g.runTown(S); // next scheduled decision sees the new site and books its builder
+        out.builders = g.units.filter(u => u.state === 'build' && u.site === site).length;
         const z = [S.gold, S.wood]; out.twin = [g.build(0, 'lodge'), g.place(0, 'lodge', 0, true), g.canBuild(0, 'lodge')]; out.twinFree = z[0] === S.gold && z[1] === S.wood;
         out.plot = [site.x, site.y]; out.door = g.door(site); out.doorOpen = g.open(out.door.x | 0, out.door.y | 0);
         return out;
