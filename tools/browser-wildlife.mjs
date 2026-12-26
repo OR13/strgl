@@ -22,7 +22,7 @@ async function suite(name, opts) {
     const step = async (label, f) => { try { await f(); done.push(label); } catch (e) { e.message = `[${label}] ${e.message}`; throw e; } };
     // Advance the real match in whole ticks until `until` holds (an expression over g = sim, w = sim.wild), at most `secs`.
     const advance = (secs, until = 'false') => page.evaluate(([secs, until]) => { const g = __strgl.sim, f = new Function('g', 'w', 'return ' + until); for (let i = 0; i < secs * 20; i++) { if (f(g, g.wild)) return true; g.step(); g.events.length = 0; } return !!f(g, g.wild); }, [secs, until]);
-    const look = (x, y, zoom) => page.evaluate(([x, y, zoom]) => { const v = __strgl.view; v.auto = false; v.setZoom(zoom); v.aim(x, y, true); }, [x, y, zoom * (touch ? 1.75 : 1)]);
+    const look = async (x, y, zoom) => { await page.evaluate(([x, y, zoom]) => { const v = __strgl.view; v.auto = false; v.setZoom(zoom); v.aim(x, y, true); }, [x, y, zoom * (touch ? 1.75 : 1)]); await frames(3); };
     const onScreen = async (x, h, y, what) => { const [sx, sy] = await page.evaluate(([x, h, y]) => __strgl.view.screen(x, h, y), [x, h, y]); assert.ok(sx > 8 && sx < VW - 8 && sy > 50 && sy < VH - 30, `${what} is off screen at ${sx | 0},${sy | 0}`); };
     await page.goto(url); await page.waitForFunction(() => globalThis.__strgl?.sim);
     await (touch ? page.tap('#sides [data-side="0"]') : page.click('#sides [data-side="0"]')); await page.waitForFunction(() => __strgl.sim.time > 0.2);
