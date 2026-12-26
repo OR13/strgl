@@ -7,9 +7,13 @@ const Sim0=Sim;
 function feastAudience(g){for(const S of g.sides){S.grain=Math.max(S.grain,25);const b=g.standing(S.s,'barracks')||g.place(S.s,'barracks',0,true);for(let i=0;i<2;i++){const u=g.spawn(S.s,'melee',b),p=g.standSlots(S.s)[i];Object.assign(u,{x:p.x,y:p.y,state:'guard'});}}}
 // Directly placed duel fixtures still exchange the same taunts before testing a sanctioned fight.
 function awaitRitual(g){
-  // These direct-position combat fixtures still need two real paid meals per side before the seal opens.
-  const guests=[],hunt=g.wild?.hunting;if(g.wild)g.wild.hunting=false;for(const S of g.sides){S.grain=Math.max(S.grain,20);for(let i=0;i<2;i++){const u=g.spawn(S.s,'melee',g.standing(S.s,'barracks')||g.place(S.s,'barracks',0,true)),p=g.standSlots(S.s)[i];Object.assign(u,{x:p.x,y:p.y,watch:p,state:'march'});g.packDuelMeal(u);guests.push(u);}}
-  for(let i=0;i<(DUEL_RITUAL.max+6)*20&&g.duel.phase==='prepare';i++){g.time+=.05;for(const u of guests)g.watchStep(u,.05);g.stepDuel();}
+  // Real paid feast participants are positioned at their stands for focused combat-rule fixtures.
+  // The heroes themselves traverse from the arena to their assigned seats, dine and return.
+  const guests=[],hunt=g.wild?.hunting;if(g.wild)g.wild.hunting=false;
+  for(const S of g.sides){S.grain=Math.max(S.grain,25);const hero=g.duel.seat[S.s];g.packDuelMeal(hero);
+    const slots=g.standSlots(S.s).filter(p=>p.key!==hero.watch?.key);
+    for(let i=0;i<2;i++){const u=g.spawn(S.s,'melee',g.standing(S.s,'barracks')||g.place(S.s,'barracks',0,true)),p=slots[i];Object.assign(u,{x:p.x,y:p.y,watch:p,state:'march'});g.packDuelMeal(u);guests.push(u);}}
+  for(let i=0;i<(DUEL_RITUAL.max+160)*20&&g.duel.phase==='prepare';i++){g.time+=.05;g.stepChallenge();for(const h of g.duel.seat)if(h)g.stepUnit(h,.05);for(const u of guests)g.watchStep(u,.05);g.stepDuel();}
   if(g.wild)g.wild.hunting=hunt;
 }
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, LABELS, FARM_YIELD, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
@@ -2343,7 +2347,7 @@ const tests = {
     // off or mends mid-fight, one falls, and that real kill is exactly one duel win. Nobody dives under the enemy guns.
     for(const towers of [true,false]){const g=make();clear(g);for(const s of [0,1]){g.place(s,'tavern',0,true);if(towers){g.place(s,'tower',0,true);g.place(s,'tower',1,true);}}
       const a=hero(g,0,'champion',20,18.5),b=hero(g,1,'champion',W-20,18.5);feastAudience(g);let hits=0,maxStep=0,dive=0,fought=false,early=0;
-      for(let i=0;i<150*20&&a.hp>0&&b.hp>0;i++){
+      for(let i=0;i<(94+DUEL_RITUAL.max+95+120)*20&&a.hp>0&&b.hp>0;i++){
         const at=[a,b].map(u=>[u.x,u.y]),hp=[a.hp,b.hp],was=g.duel.phase;g.step();[a,b].forEach((u,k)=>{if(u.hp>0)maxStep=Math.max(maxStep,Math.hypot(u.x-at[k][0],u.y-at[k][1]));});
         hits+=g.events.filter(e=>e.type==='hit').length;g.events.length=0;
         if(was!=='fight'&&g.duel.phase!=='fight'&&(a.hp<hp[0]||b.hp<hp[1]))early++; // blows before both stand on the islet
@@ -3037,9 +3041,9 @@ const tests = {
     assert.ok(!g.findTarget(m) || !g.findTarget(m).w, 'a marcher picks no building in the truce');
     const x0 = m.x; for (let i = 0; i < 20; i++) { m.look = 1; m.target = null; g.stepUnit(m, 0.05); } assert.ok(Math.abs(m.x - x0) < 1e-9, 'the wave halts short of the enemy guns');
     g.duel.truce = false; for (let i = 0; i < 20; i++) { m.look = 1; m.target = null; g.stepUnit(m, 0.05); } assert.ok(m.x > x0 + 0.2, 'and marches on when the truce ends'); g.stepDuel(); assert.ok(g.duel.truce);
-    m.hp = 0; g.reap(); b.hp = b.max; b.rest = false; feastAudience(g);
-    for (let i = 0; i < 20 * 150 && g.duel.phase !== 'fight'; i++) { g.step(); g.events.length = 0; }
-    assert.equal(g.duel.phase, 'fight', 'the rival came to the isle and the 1v1 began'); assert.ok(g.duel.truce); assert.equal(a.target, b); assert.equal(b.target, a);
+    m.hp = 0; g.reap(); b.hp = b.max; b.rest = false;
+    assert.ok(g.callDuel(0),'the fit rival can now be formally challenged');awaitRitual(g);
+    assert.equal(g.duel.phase, 'fight', JSON.stringify({t:g.time,ritual:g.duel.challenge?.ritual,consumers:g.duel.challenge?.consumers?.map(c=>[...c]),seats:g.duel.seat.map(h=>h&&[h.id,h.x,h.y,h.watch]),heroes:[a,b].map(h=>[h.id,h.x,h.y,h.hp,h.state,h.duelRation])})); assert.ok(g.duel.truce); assert.equal(a.target, b); assert.equal(b.target, a);
     assert.equal(g.hurt(K, 50, 0),0, 'the duel itself keeps the truce');
   },
   'duel isle: sealed duellists — no third party strikes, heals, wards or curses them, and they touch nobody else'() {
@@ -3093,7 +3097,7 @@ const tests = {
     const locked = () => GOD_POWER_IDS.every(id => !g.powerState(GOD_POWERS[id].side, id).unlocked);
     assert.ok(locked());
     let fought = false, wins = 0;
-    for (let i = 0; i < 20 * 200 && a.hp > 0 && b.hp > 0; i++) {
+    for (let i = 0; i < 20 * (94+DUEL_RITUAL.max+95+120) && a.hp > 0 && b.hp > 0; i++) {
       const hp = [a.hp, b.hp], was = g.duel.phase; g.step();
       wins += g.events.filter(e => e.type === 'duelWin').length; g.events.length = 0;
       if (g.duel.phase !== 'fight') continue;
@@ -3459,8 +3463,8 @@ const tests = {
     }
     for (let i = 0; i < all.length; i++) for (let j = i + 1; j < all.length; j++) assert.ok(Math.hypot(all[i].x - all[j].x, all[i].y - all[j].y) >= all[i].r + all[j].r - 0.02, 'spaced ranks, nobody overlapping');
     // The rival answers: the 1v1 is fought out while the stands look on, and its win is scored as ever.
-    b.hp = b.max; b.rest = false;
-    for (let i = 0; i < 20 * 150 && g.duel.phase !== 'fight'; i++) { g.step(); g.events.length = 0; }
+    b.hp = b.max; b.rest = false;g.wild.hunting=false;
+    for (let i = 0; i < 20 * (94+DUEL_RITUAL.max+95) && g.duel.phase !== 'fight'; i++) { g.step(); g.events.length = 0; }
     assert.equal(g.duel.phase, 'fight', JSON.stringify({ b: [b.x, b.y, b.state, b.hp / b.max, b.rest, b.flee, !!b.target, b.target?.type, b.hunt, g.isleSpot(b)], seat: g.duel.seat.map(h => h?.type) }));
     assert.equal(a.target, b); assert.equal(b.target, a);
     let retreat=false;for (let i = 0; i < 20 * 120 && g.duel.phase === 'fight'; i++) { g.step(); retreat ||= g.events.some(e=>e.type==='duelOutcome'&&e.retreat);g.events.length = 0; assert.ok(g.duel.phase!=='fight'||all.every(u => u.watch && !(u.target && u.target.w)), 'the stands stay put and lay no hand on a building'); }

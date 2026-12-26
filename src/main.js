@@ -191,7 +191,7 @@ function refresh() {
   if (armed && !mayCast(armed)) cancelPower();
   drawPowers(sim, started && speed && !over && !menuUp() ? me : -1, armed);
   updateHud(sim); // health, resource balances and learned upgrades
-  const left = Math.max(0, Math.ceil(sim.waveAt - sim.time)); setText($('#wave'), `${left / 60 | 0}:${String(left % 60).padStart(2, '0')}`);
+  const left = Math.max(0, Math.ceil(sim.waveAt - sim.time)), duelCount=sim.duelCountdown?.(); setText($('#wave'), duelCount?'DUEL '+duelCount:`${left / 60 | 0}:${String(left % 60).padStart(2, '0')}`);
   // One exclamation mark per own finished building with an upgrade the town can buy there right now.
   view.cues.clear(); if (me >= 0 && !over) for (const b of sim.buildings) if (sim.canUpgrade(me, b)) view.cues.add(b.id);
   radial.update();

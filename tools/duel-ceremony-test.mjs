@@ -15,29 +15,33 @@ for(const noFeast of [false,true]){
  }
  // Starting on the correct arena seats is a deterministic fixture; all actual ceremony movement is simulated.
  heroes.forEach(u=>Object.assign(u,{x:ISLE.x+(u.s?.45:-.45),y:ISLE.y,state:'guard',rest:false,flee:false,hunt:null}));
- assert.ok(g.callDuel(0));const start=g.time,hp=heroes.map(h=>h.hp),spoken=[],walk=[0,0],visitors=new Map(),ate=[0,0];
+ assert.ok(g.callDuel(0));const start=g.time,hp=heroes.map(h=>h.hp),spoken=[],walk=[0,0],visitors=new Map(),ate=[0,0],heroMeals=new Set(),counts=[];let finishedAt=null;
  let fought=false;
- for(let k=0;k<(DUEL_RITUAL.max+7)*20&&!fought;k++){
+ for(let k=0;k<(DUEL_RITUAL.max+95)*20&&!fought;k++){
   const before=heroes.map(u=>[u.x,u.y]);g.step();
   for(const e of g.events){
+   if(e.type==='duelMeal'&&heroes.some(h=>h.id===e.unit)){const h=heroes.find(h=>h.id===e.unit);assert.ok(h.watch&&Math.hypot(h.x-h.watch.x,h.y-h.watch.y)<.38,'hero ate at their own real stand');heroMeals.add(e.unit);}
+   if(e.type==='duelFeastComplete'){finishedAt=g.time;assert.equal(heroMeals.size,2);}
+   if(e.type==='duelCountdown'){assert.ok(finishedAt!=null&&g.time>finishedAt,'countdown follows complete feast');counts.push(e.value);}
    if(e.type==='duelTaunt')spoken.push({pattern:e.pattern,s:e.s,t:g.time});
    if(e.type==='duelWorkerInvite'){const u=g.units.find(u=>u.id===e.unit);assert.ok(u&&u.feastWorker&&u.watch&&!u.carry&&!u.cargo&&!u.meat);visitors.set(u.id,{u,kind:u.kind,x:u.x,y:u.y,walk:0});}
    if(e.type==='duelWorkerFeast')ate[e.s]++;
   }
   g.events.length=0;
   if(g.duel.phase==='fight'){fought=true;break;}
-  for(const u of heroes){const [x,y]=before[u.s];walk[u.s]+=Math.hypot(u.x-x,u.y-y);assert.equal(u.hp,hp[u.s]);assert.ok(g.onIsle(u)&&g.sealed(u));assert.ok(Math.hypot(u.x-x,u.y-y)<.18,'hero walked, did not teleport');}
+  for(const u of heroes){const [x,y]=before[u.s];walk[u.s]+=Math.hypot(u.x-x,u.y-y);assert.equal(u.hp,hp[u.s],JSON.stringify({t:g.time,phase:g.duel.phase,stage:g.duel.challenge?.ritual?.stage,seat:g.duel.seat.map(v=>v?.id),hero:u.id,at:[u.x,u.y],fed:g.duel.challenge?.consumers?.map(x=>[...x])}));if(['taunt','align','countdown'].includes(g.duel.challenge?.ritual?.stage))assert.ok(g.onIsle(u)&&g.sealed(u));assert.ok(Math.hypot(u.x-x,u.y-y)<.45,'hero walked, did not teleport');}
   for(const p of visitors.values()){const u=p.u;assert.equal(u.kind,p.kind);assert.ok(!u.carry&&!u.cargo&&!u.meat);p.walk+=Math.hypot(u.x-p.x,u.y-p.y);p.x=u.x;p.y=u.y;}
   for(const S of g.sides)assert.ok(g.census(S.s).town>=WORKFORCE.min,'the town keeps its working reserve');
  }
  assert.ok(fought,'real hunted or packed food completes a ritual');
- const ceremony=g.time-start;assert.ok(ceremony>=DUEL_RITUAL.min&&ceremony<=DUEL_RITUAL.max+6);
+ const ceremony=g.time-start;assert.ok(ceremony>=DUEL_RITUAL.min&&ceremony<=DUEL_RITUAL.max+95);
+ assert.equal(heroMeals.size,2);assert.deepEqual(counts,[4,3,2,1]);assert.ok(finishedAt!=null&&g.time-finishedAt>DUEL_RITUAL.countdown);
  assert.equal(spoken.length,8);assert.equal(new Set(spoken.map(x=>x.pattern)).size,8);
  for(let i=1;i<spoken.length;i++){assert.ok(spoken[i].t-spoken[i-1].t>5.8);assert.notEqual(spoken[i].s,spoken[i-1].s);}
  assert.ok(walk.every(n=>n>8),'heroes really paced their halves');
  assert.equal(visitors.size,4,'two spare workers per side, no more');assert.ok([...visitors.values()].every(p=>p.walk>15),'workers walked to the actual stand');
  assert.ok(ate.every(n=>n>0),'real workers ate hunted or paid food: '+ate);
- assert.ok(g.duel.challenge.consumers.every(x=>x.size>=2),'two distinct diners per faction before combat');
+ assert.ok(g.duel.challenge.consumers.every((x,s)=>x.size>=2&&x.has(heroes[s].id)),'hero and at least one other distinct diner per faction before combat');
  assert.ok(!g.wild||g.wild.feasts.every(f=>!f)&&g.wild.spits.filter(p=>p.island).every(p=>p.raw<=.01),'hunting and cooking finished before combat');
  const L=g.wild?.islandLedger; if(L)for(const p of L)assert.ok(p.eaten<=p.cooked+1e-9);
  if(noFeast)g.closeChallenge(false);else{g.hurt(heroes[1],1e6,0,1,heroes[0]);g.reap();assert.equal(g.sides[0].duelWins,1);assert.equal(g.duel.phase,'idle');}
@@ -65,7 +69,7 @@ for(const noFeast of [false,true]){
  // A crowd that has not arrived cannot freeze a ceremony forever.
 {
  const g=new Sim({seed:9,wildlife:false}),h=g.units.filter(u=>u.type==='champion');
- h.forEach(u=>Object.assign(u,{x:ISLE.x+(u.s?.45:-.45),y:ISLE.y,state:'guard'}));assert.ok(g.callDuel(0));
+ h.forEach(u=>Object.assign(u,{x:ISLE.x+(u.s?.45:-.45),y:ISLE.y,state:'guard'}));assert.ok(g.callDuel(0));for(const u of h){u.x=u.watch.x;u.y=u.watch.y;}g.stepDuel();
  const a=g.spawn(0,'melee',g.place(0,'barracks',0,true));a.watch=g.standSlots(0)[0];a.state='march'; // still in town
  const epoch=g.time;while(g.duel.challenge&&g.time-epoch<DUEL_RITUAL.max+6){g.time+=RULES.tick;g.stepChallenge();g.stepDuel();}
  assert.equal(g.duel.phase,'idle');assert.equal(g.duel.challenge,null);assert.ok(g.time-epoch>=DUEL_RITUAL.max&&g.time-epoch<=DUEL_RITUAL.max+.2);

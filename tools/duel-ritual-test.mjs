@@ -6,21 +6,21 @@ for(const seed of [3,7,19]){
  const {g,heroes}=make(seed),crowds=[0,1].map(s=>{const b=g.place(s,'barracks',0,true);return Array.from({length:4},(_,i)=>{const u=g.spawn(s,'melee',b),p=g.standSlots(s)[i];Object.assign(u,{x:p.x,y:p.y,px:p.x,py:p.y,state:'guard'});return u;});});
  const caller=seed%2;assert(g.callDuel(caller));assert.equal(g.duel.phase,'prepare');g.planWatch();assert(crowds.flat().every(u=>u.watch));
  const hp=heroes.map(u=>u.hp),taunts=[],grain=g.sides.map(S=>S.grain);let time=0;
- while(g.duel.phase==='prepare'&&time<DUEL_RITUAL.max+7){g.step();time+=.05;taunts.push(...g.events.filter(e=>e.type==='duelTaunt'));g.events.length=0;
+ while(g.duel.phase==='prepare'&&time<DUEL_RITUAL.max+100){g.step();time+=.05;taunts.push(...g.events.filter(e=>e.type==='duelTaunt'));g.events.length=0;
    if(g.duel.phase==='prepare'){assert.deepEqual(heroes.map(u=>u.hp),hp);assert.equal(g.hurt(heroes[0],20,1,1,heroes[1]),0);assert.equal(g.hurt(g.sides[0].keep,20,1),0);}
    for(const u of crowds.flat())assert(g.hurt(u,10,1-u.s)===0,'spectators protected');
  }
- assert.equal(g.duel.phase,'fight');assert(time>=DUEL_RITUAL.min&&time<=DUEL_RITUAL.max+6);assert.deepEqual(taunts.map(e=>e.s),[caller,1-caller,caller,1-caller,caller,1-caller,caller,1-caller]);
+ assert.equal(g.duel.phase,'fight');assert(time>=DUEL_RITUAL.min&&time<=DUEL_RITUAL.max+100);assert.deepEqual(taunts.map(e=>e.s),[caller,1-caller,caller,1-caller,caller,1-caller,caller,1-caller]);
  const ledger=g.wild.islandLedger;console.log(seed,time.toFixed(1),ledger.map(L=>({killed:L.killed,cooked:L.cooked,eaten:L.eaten})));
  assert(ledger.every(L=>L.killed>=L.cooked&&L.cooked>=L.eaten));
- assert(g.duel.challenge.consumers.every(c=>c.size>=2),'two distinct characters actually ate before combat');
+ assert(g.duel.challenge.consumers.every((c,s)=>c.size>=2&&c.has(heroes[s].id)),'hero and another distinct character actually ate before combat');
  assert(g.wild.feasts.every(f=>!f)&&g.wild.spits.filter(p=>p.island).every(p=>p.raw<=.01));
  assert(g.sides.every((S,s)=>S.grain>=grain[s]));
  g.hurt(heroes[0],1e6,1,1,heroes[1]);g.reap();assert.equal(g.sides[1].duelWins,1);assert(!g.duel.truce);g.wild.checkFeasts();assert.deepEqual(g.wild.feasts,[null,null]);
 }
 {
- const {g}=make(5);g.wild.prey=[];assert(g.callDuel(0));let t=0;
- while(g.duel.challenge&&t<DUEL_RITUAL.max+7){g.step();t+=.05;}
+ const {g,heroes}=make(5);g.wild.prey=[];g.units=g.units.filter(u=>u.type!=='worker');assert(g.callDuel(0));for(const h of heroes){h.x=h.watch.x;h.y=h.watch.y;}g.stepDuel();let t=0;
+ while(g.duel.challenge&&t<DUEL_RITUAL.max+100){g.step();t+=.05;}
  assert.equal(g.duel.phase,'idle');assert(t>=DUEL_RITUAL.max&&t<DUEL_RITUAL.max+1);assert(g.wild.islandLedger.every(L=>!L.cooked));
 }
 console.log('Challengers trade eight alternating abstract taunts; heroes hold for real spectators and paid hunted feasts; no resource shortcuts; bounded no-crowd cancellation.');

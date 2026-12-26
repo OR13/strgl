@@ -21,7 +21,7 @@ export const DEFEND = { every: 0.5, reach: 20, strike: 1.5, per: 2, extra: 1, mo
 // Watching a duel from the stands (planWatch). front: the front rank's distance from the stand's middle toward the
 // isle; gap: the space between files and between ranks; files: files each side of the middle one; ranks: the most a
 // stand lays out; spill: how far past the stand's own edge the rear ranks may stand when it is full.
-export const DUEL_RITUAL = { min: 50, max: 105, tauntEvery: 6, crowd: .75, workerMax: 2, workerInvite: 2.5 };
+export const DUEL_RITUAL = { min: 50, max: 105, tauntEvery: 6, feastMin: 24, countdown: 8, crowd: .75, crowdHold: 75, workerMax: 2, workerInvite: 2.5 };
 const DUEL_TAUNTS = 8; // purely abstract speech marks; no readable insults
 const DUEL_PACE = [[1.15,-1.75],[2.25,0],[1.4,1.75],[.9,.20]]; // mirrored pacing around the duellists’ own half
 export const WATCH = { front: 2.2, gap: 0.92, files: 3, ranks: 9, spill: 2.6 };
@@ -1003,10 +1003,11 @@ export class Sim {
     const S = this.sides[u.s], foe = this.sides[1 - u.s], fight = this.duelFight(u);
     if (this.duel.challenge && this.duel.seat[u.s]===u && !fight) {
       u.target=null;u.slot=null;u.hunt=null;u.anchor=false;u.drill=null;u.still=0;
-      const R=this.duel.challenge.ritual,o=this.duel.seat[1-u.s],sign=u.s?1:-1;
+      const C=this.duel.challenge,R=C.ritual,o=this.duel.seat[1-u.s],sign=u.s?1:-1;
+      if(!R||R.stage==='feast'){if(u.watch)return this.watchStep(u,dt);return;}
       let p={x:ISLE.x+sign*.45,y:ISLE.y,r:0};
-      if(R&&!R.closing){const [dx,dy]=DUEL_PACE[(Math.floor((this.time-R.at)/7.5)+(u.s?1:0))%DUEL_PACE.length];p={x:ISLE.x+sign*dx,y:ISLE.y+sign*dy,r:0};}
-      if(Math.hypot(u.x-p.x,u.y-p.y)>.17)this.approach(u,p,dt*(R&&!R.closing?.58:1));
+      if(R.stage==='taunt'){const [dx,dy]=DUEL_PACE[(Math.floor((this.time-R.tauntAt)/7.5)+(u.s?1:0))%DUEL_PACE.length];p={x:ISLE.x+sign*dx,y:ISLE.y+sign*dy,r:0};}
+      if(Math.hypot(u.x-p.x,u.y-p.y)>.17)this.approach(u,p,dt*(R.stage==='taunt'?.58:1));
       else if(o){u.dir=Math.atan2(o.x-u.x,o.y-u.y);u.anchor=true;}
       else u.dir=u.s?-Math.PI/2:Math.PI/2;
       return;
@@ -1310,7 +1311,7 @@ export class Sim {
     const D=this.duel,C=D.challenge,retreat=!!won&&this.duelRand()<.47,heroes=D.seat.filter(h=>h&&h.hp>0);
     for(const u of this.units){if(u.duelPackFor===C)u.duelPackFor=null;if(u.feastWorker)this.endWatch(u);} // spectators always go back to work, even if their army presses on
     D.challenge=null;D.cooldown=this.time+(won?38:18);D.nextChallenge=D.cooldown;D.waitSince=null;
-    for(const h of D.seat)if(h){h.isled=false;h.target=null;h.slot=null;h.taunt=null;h.isleAt=D.cooldown;}
+    for(const h of D.seat)if(h){h.isled=false;h.target=null;h.slot=null;h.taunt=null;h.watch=null;h.isleAt=D.cooldown;}
     D.seat=[null,null];D.phase='idle';D.truce=false;
     if(retreat){
       for(const u of this.units)if(u.s<2&&u.hp>0&&!u.summon&&(u.state==='march'||heroes.includes(u))){
@@ -1332,44 +1333,77 @@ export class Sim {
 
   // Every meal is either finite hunted meat or a ration paid and carried from town. Distinct participants
   // are tracked for this challenge, never counted twice just because they eat a second helping.
-  duelMeals(C=this.duel.challenge){if(C){C.consumers||=[new Set(),new Set()];C.packed||=[[0,0],[0,0]];}return C;}
+  duelMeals(C=this.duel.challenge){if(C){C.consumers||=[new Set(),new Set()];C.packed||=[[0,0,0],[0,0,0]];C.lastMeal||=[-Infinity,-Infinity];}return C;}
   packDuelMeal(u){
-    const C=this.duelMeals(),S=this.sides[u.s],role=u.type==='worker'?1:0;
-    if(!C||u.duelPackFor===C||C.packed[u.s][role]>=2)return;
+    const C=this.duelMeals(),S=this.sides[u.s],role=HEROES[u.type]?2:u.type==='worker'?1:0;
+    if(!C||u.duelPackFor===C||C.packed[u.s][role]>=(role===2?1:2))return;
     if(u.duelRation){u.duelPackFor=C;C.packed[u.s][role]++;return;}
     if(S.grain<17)return; // keep a real food reserve for recruits
     S.grain--;u.duelRation=1;u.duelPackFor=C;C.packed[u.s][role]++;this.emit('duelRationPack',{s:u.s,unit:u.id,amount:1});
   }
   duelMeal(u,source){
-    const C=this.duelMeals();if(C&&this.duel.phase==='prepare')C.consumers[u.s].add(u.id);
+    const C=this.duelMeals();if(C&&this.duel.phase==='prepare'){C.consumers[u.s].add(u.id);C.lastMeal[u.s]=this.time;}
     if(u.feastWorker){u.feastFed=true;this.emit('duelWorkerFeast',{s:u.s,unit:u.id,x:u.x,y:u.y,source});}
+    u.duelMealUntil=this.time+1.2;u.duelMealSource=source;
     this.emit('duelMeal',{s:u.s,unit:u.id,x:u.x,y:u.y,source});
   }
 
-  // Hold the seal for the full ceremony, and then until each side has actually shared a feast and the
-  // active cooking/hunting is complete. A failed feast cancels the challenge rather than pretending it happened.
+  // Both heroes dine at the same stands as their own people. The challenge reserves genuine stand
+  // places and uses ordinary movement from town (or the arena if a hero was already waiting there).
+  reserveHeroFeast(C){
+    if(C.heroSeats)return;
+    C.heroSeats=[];
+    for(const h of this.duel.seat){
+      if(!h)continue;
+      const taken=new Set(this.units.filter(u=>u.s===h.s&&u.watch&&u!==h).map(u=>u.watch.key));
+      const p=this.standSlots(h.s).find(q=>!taken.has(q.key));
+      if(!p){C.failed=true;continue;}
+      C.heroSeats[h.s]=p;h.watch=p;this.packDuelMeal(h);
+    }
+  }
+  duelCountdown(){const R=this.duel.challenge?.ritual;return R?.stage==='countdown'?Math.max(0,Math.ceil((R.countAt+DUEL_RITUAL.countdown-this.time)/2)):0;}
+  // A feast must finish before the heroes leave their stands. Failed attendance/food or a blocked
+  // procession has a finite cancellation deadline; no countdown or combat cheats its way around it.
   ritualReady() {
     const D=this.duel,C=this.duelMeals();if(!C)return false;
+    this.reserveHeroFeast(C);
+    const atStand=h=>h?.watch&&Math.hypot(h.x-h.watch.x,h.y-h.watch.y)<.38,
+      arrived=()=>D.seat.every((u,s)=>u&&Math.hypot(u.x-(ISLE.x+(s?.45:-.45)),u.y-ISLE.y)<.6&&this.onIsle(u));
+    if(C.failed){if(!C.ritual)C.ritual={at:this.time,stage:'feast'};C.ritual.cancelled=true;return false;}
     if(!C.ritual) {
-      if(D.seat.some((u,s)=>Math.hypot(u.x-(ISLE.x+(s?.45:-.45)),u.y-ISLE.y)>.6))return false;
-      C.ritual={at:this.time,spoken:0};C.until=this.time+DUEL_RITUAL.max+8;
+      if(!D.seat.every(atStand))return false;
+      C.ritual={at:this.time,spoken:0,stage:'feast'};C.until=this.time+DUEL_RITUAL.max+8;
     }
-    const R=C.ritual,age=this.time-R.at,arrived=()=>D.seat.every((u,s)=>Math.hypot(u.x-(ISLE.x+(s?.45:-.45)),u.y-ISLE.y)<.6);
-    if(R.closing)return arrived()||age>=DUEL_RITUAL.max+5;
-    if(R.spoken<DUEL_TAUNTS&&age>=R.spoken*DUEL_RITUAL.tauntEvery){
-      const s=(C.by+R.spoken)%2,u=D.seat[s],pattern=R.spoken;
-      u.taunt={pattern,until:this.time+DUEL_RITUAL.tauntEvery-.4};u.swing=.28;
-      this.emit('duelTaunt',{s,unit:u.id,pattern,x:u.x,y:u.y});R.spoken++;
+    const R=C.ritual,age=this.time-R.at;
+    if(R.stage==='feast'){
+      const ready=age>=DUEL_RITUAL.feastMin&&[GOOD,EVIL].every(s=>{
+        const hero=D.seat[s],crowd=this.units.filter(u=>u.s===s&&u.hp>0&&u.watch),seated=crowd.filter(atStand);
+        if(!atStand(hero)||!C.consumers[s].has(hero.id)||seated.filter(u=>C.consumers[s].has(u.id)).length<2)return false;
+        if((age<DUEL_RITUAL.crowdHold&&seated.length<Math.ceil(crowd.length*DUEL_RITUAL.crowd))||this.time-C.lastMeal[s]<1.2)return false;
+        const sp=this.wild?.spits.find(p=>p.island&&p.s===s&&!p.gone);
+        return !this.wild?.feasts[s]&&!(sp?.raw>.01);
+      });
+      if(ready){R.stage='parade';R.finishedAt=this.time;for(const h of D.seat)h.watch=null;C.until=this.time+95;this.emit('duelFeastComplete',{s:C.by,consumers:C.consumers.map(v=>v.size),x:ISLE.x,y:ISLE.y});}
+      else if(age>=DUEL_RITUAL.max)R.cancelled=true;
+      return false;
     }
-    const ready=age>=DUEL_RITUAL.min&&R.spoken>=DUEL_TAUNTS&&[GOOD,EVIL].every(s=>{
-      const crowd=this.units.filter(u=>u.s===s&&u.hp>0&&u.watch), seated=crowd.filter(u=>Math.hypot(u.x-u.watch.x,u.y-u.watch.y)<.38);
-      if(seated.length<Math.ceil(crowd.length*DUEL_RITUAL.crowd))return false;
-      if(seated.filter(u=>C.consumers[s].has(u.id)).length<2)return false;
-      const sp=this.wild?.spits.find(p=>p.island&&p.s===s&&!p.gone);
-      return !this.wild?.feasts[s]&&!(sp?.raw>.01); // all real hunting, hauling and cooking finishes before combat
-    });
-    if(ready){R.closing=true;return arrived();}
-    if(age>=DUEL_RITUAL.max)R.cancelled=true;
+    if(R.stage==='parade'){if(arrived()){R.stage='taunt';R.tauntAt=this.time;}return false;}
+    if(R.stage==='taunt'){
+      const elapsed=this.time-R.tauntAt;
+      if(R.spoken<DUEL_TAUNTS&&elapsed>=R.spoken*DUEL_RITUAL.tauntEvery){
+        const s=(C.by+R.spoken)%2,u=D.seat[s],pattern=R.spoken;
+        u.taunt={pattern,until:this.time+DUEL_RITUAL.tauntEvery-.4};u.swing=.28;
+        this.emit('duelTaunt',{s,unit:u.id,pattern,x:u.x,y:u.y});R.spoken++;
+      }
+      if(elapsed>=DUEL_TAUNTS*DUEL_RITUAL.tauntEvery){R.stage='align';for(const h of D.seat)h.taunt=null;}
+      return false;
+    }
+    if(R.stage==='align'){if(arrived()){R.stage='countdown';R.countAt=this.time;R.lastCount=0;}return false;}
+    if(R.stage==='countdown'){
+      if(!arrived()){R.stage='align';return false;}
+      const value=this.duelCountdown();if(value&&value!==R.lastCount){R.lastCount=value;this.emit('duelCountdown',{value,x:ISLE.x,y:ISLE.y});}
+      return this.time-R.countAt>=DUEL_RITUAL.countdown;
+    }
     return false;
   }
   // ---------- the duel isle ----------
@@ -1381,7 +1415,7 @@ export class Sim {
   onIsle(u) { return inside(u.x | 0, u.y | 0) && this.map.isle[idx(u.x | 0, u.y | 0)] === 1; }
   sealed(u) { return !!u && (u.s === GOOD || u.s === EVIL) && this.duel.seat[u.s] === u && !!u.isled; }
   apart(a, b) {
-    if(this.duel.challenge&&(a?.watch||b?.watch))return true;
+    if(this.duel.challenge&&(a?.watch||b?.watch||this.duel.phase!=='fight'&&((a&&this.duel.seat[a.s]===a)||(b&&this.duel.seat[b.s]===b))))return true;
     const sa = this.sealed(a), sb = this.sealed(b); return sa !== sb || (sa && this.duel.phase !== 'fight'); } // a and b may not touch
   duelFight(u) { return this.duel.phase === 'fight' && this.sealed(u); } // in a sanctioned 1v1 right now: fought to a death, no retreat or mending
   // u and e hold the two seats and are not both on the islet yet: they keep their fight for the isle and do not seek each
@@ -1407,7 +1441,7 @@ export class Sim {
     for (const h of D.seat) if (h) h.isled = this.onIsle(h) || (was === 'fight' && h.isled && Math.hypot(h.x - ISLE.x, h.y - ISLE.y) < ISLE.len + 1); // jostled to the shore mid-fight is still the fight
     const [a, b] = D.seat, n = (a?.isled ? 1 : 0) + (b?.isled ? 1 : 0);
     if(n===2&&!D.challenge&&was!=='fight')D.challenge={by:this.duelRand()<.5?0:1,at:this.time,until:this.time+94};
-    D.phase = n === 2 ? (was==='fight'||this.ritualReady()?'fight':'prepare') : n ? 'wait' : 'idle'; D.truce = n === 1 || !!D.challenge;
+    D.phase = D.challenge&&was!=='fight' ? (this.ritualReady()?'fight':'prepare') : n === 2 ? 'fight' : n ? 'wait' : 'idle'; D.truce = n === 1 || !!D.challenge;
     if(D.phase==='fight'&&was!=='fight')for(const h of D.seat)if(h)h.taunt=null;
     if(D.phase==='wait'&&was!=='wait')D.waitSince=this.time;else if(D.phase!=='wait')D.waitSince=null;
     if (D.phase === was) return;
@@ -1444,7 +1478,7 @@ export class Sim {
     return list;
   }
   canWatch(u) {
-    return (u.state === 'march'||(this.duel.challenge&&this.duel.phase!=='fight'&&u.state==='guard'&&!u.social&&!this.mealDue(u))) && u.type !== 'worker' && u.type !== 'bard' && !HEROES[u.type] && !u.summon && !u.defend && !this.engaged(u)
+    return (u.state === 'march'||(this.duel.challenge&&this.duel.phase!=='fight'&&(!this.duel.challenge.ritual||this.duel.challenge.ritual.stage==='feast')&&u.state==='guard'&&!u.social&&!this.mealDue(u))) && u.type !== 'worker' && u.type !== 'bard' && !HEROES[u.type] && !u.summon && !u.defend && !this.engaged(u)
       && !this.covered(1 - u.s, u.x, u.y) && this.regionAt(u.x, u.y) === this.mainRegion;
   }
   planWatch() {
@@ -1453,12 +1487,13 @@ export class Sim {
       return;
     }
     this.watched = true;
-    const C=this.duel.challenge,invite=C&&this.duel.phase!=='fight'&&!C.ritual?.closing&&this.time>=(C.nextInvite||0);
+    const C=this.duel.challenge,invite=C&&this.duel.phase!=='fight'&&(!C.ritual||C.ritual.stage==='feast')&&this.time>=(C.nextInvite||0);
     if(invite)C.nextInvite=this.time+DUEL_RITUAL.workerInvite;
     for (const s of [GOOD, EVIL]) {
       let slots = null, taken = null;
       for (const u of this.units) {
         if (u.s !== s || u.hp <= 0) continue;
+        if(C&&this.duel.seat[s]===u)continue; // hero's reserved feast seat is not a marching formation slot
         if (u.watch) { if (u.state !== 'march') u.watch = null; else if(this.duel.challenge){u.target=null;u.slot=null;this.packDuelMeal(u);} continue; }
         if (!this.canWatch(u)) continue;
         slots ||= this.standSlots(s); taken ||= new Set(this.units.filter(a => a.s === s && a.watch).map(a => a.watch.key));
@@ -1491,9 +1526,10 @@ export class Sim {
     if (d > 0.15) { this.approach(u, p, dt); return; }
     const C=this.duelMeals();
     const age=C?.ritual?this.time-C.ritual.at:0,sp=this.wild?.spits.find(v=>v.island&&v.s===u.s&&!v.gone);
-    if(C?.ritual&&this.duel.phase==='prepare'&&age>=30&&u.duelRation&&!C.consumers[u.s].has(u.id)&&
+    if(C?.ritual?.stage==='feast'&&this.duel.phase==='prepare'&&age>=24&&!C.consumers[u.s].has(u.id)&&
       (age>=65||(!this.wild?.feasts[u.s]&&!(sp?.raw>0)&&!(sp?.ready>=1)))){
-      u.duelRation=0;u.swing=.32;this.duelMeal(u,'ration');this.emit('ration',{s:u.s,x:u.x,y:u.y});
+      const donor=u.duelRation?u:HEROES[u.type]?this.units.find(a=>a.s===u.s&&a.duelRation&&a.watch&&Math.hypot(a.x-a.watch.x,a.y-a.watch.y)<.38):null;
+      if(donor){donor.duelRation=0;u.swing=.32;this.duelMeal(u,'ration');this.emit('ration',{s:u.s,x:u.x,y:u.y});}
     }
     if (d > 0.02) this.steer(u, p.x, p.y, dt * 0.5); // settling in: a last shuffle onto the spot
     u.still = 0; u.anchor = true; u.dir = Math.atan2(ISLE.x - u.x, ISLE.y - u.y); // in place, facing the isle
