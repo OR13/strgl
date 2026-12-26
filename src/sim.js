@@ -1176,12 +1176,12 @@ export class Sim {
     if(this.challengeState(0).ready)this.callDuel(this.duelRand()<.5?0:1);
   }
   closeChallenge(won) {
-    const D=this.duel,C=D.challenge,retreat=!!won&&this.duelRand()<.47;
+    const D=this.duel,C=D.challenge,retreat=!!won&&this.duelRand()<.47,heroes=D.seat.filter(h=>h&&h.hp>0);
     D.challenge=null;D.cooldown=this.time+(won?38:18);D.nextChallenge=D.cooldown;D.waitSince=null;
     for(const h of D.seat)if(h){h.isled=false;h.target=null;h.slot=null;h.isleAt=D.cooldown;}
     D.seat=[null,null];D.phase='idle';D.truce=false;
     if(retreat){
-      for(const u of this.units)if(u.s<2&&u.hp>0&&!u.summon&&u.state==='march'){
+      for(const u of this.units)if(u.s<2&&u.hp>0&&!u.summon&&(u.state==='march'||heroes.includes(u))){
         u.state='return';u.target=null;u.slot=null;u.defend=null;u.still=0;u.lx=null;u.returnSpot=null;
       }
       this.waveAt=Math.max(this.waveAt,this.time+55);
