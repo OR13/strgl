@@ -288,6 +288,9 @@ async function begin(side, restart = false) {
   loading = true;
   $('#title').inert = true; $('#field').inert = true;
   loadScreen.hidden = false; loadScreen.focus({ preventScroll:true });
+  // A different hint per new battle, never a timer or an artificial wait.
+  const tips = $$('.load-tip'), active = tips.findIndex(tip => !tip.hidden);
+  tips.forEach((tip, i) => { tip.hidden = i !== (active + 1) % tips.length; });
   wake(); // preserve the user's gesture for audio
   if (restart) resetMatchAudio();
   started = true;

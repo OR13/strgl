@@ -80,18 +80,80 @@
 <!-- Present in the initial HTML, so the loading screen works during module downloads too. -->
 <div id="loading" role="dialog" aria-modal="true" aria-labelledby="load-name" tabindex="-1" data-stage="0">
   <div class="load-stone">
-    <h2 id="load-name">strgl</h2>
-    <div class="load-message">
-      <p id="load-status" role="status" aria-live="polite" aria-atomic="true">Loading renderer</p>
-      <p id="load-detail">Preparing the battlefield.</p>
+    <div class="load-hero">
+      <div class="load-heading"><h2 id="load-name">strgl</h2><span id="load-version"></span></div>
+      <!-- Original pixel geometry: a little carved panorama of the two sides
+           and their central river. It exists before any game assets arrive. -->
+      <svg class="load-valley" aria-hidden="true" viewBox="0 0 256 90" shape-rendering="crispEdges">
+        <path fill="#1b1d2e" d="M0 0h256v90H0z"/>
+        <path fill="#303b50" d="M0 31h9V20h12V10h7V4h5v6h6v9h13v10h9v-8h10V10h11V2h7v8h12v15h12v9h15v-8h11V12h10V5h8v7h9v8h14v9h8V20h9V11h7V6h7v8h13v15h9l15 8v17H0z"/>
+        <path fill="#677886" d="M14 24h7V10h7V4h5v6h6v9h5v4H33v-4h-9v4h-6v7h-4zM67 20h4V10h11V2h7v8h12v10h-4v-6H83v9h-7v-5h-5zM137 21h2v-9h10V5h8v7h9v8h-6v-5h-12v6h-6v6h-5zM197 21v-10h7V6h7v8h13v12h-8v-6h-11v5z"/>
+        <path fill="#a9afb1" d="M27 10h2V4h4v6h6v5h-5v-3h-7zM81 10V2h8v8h8v4h-8v-3h-6v5h-5v-6zM149 5h8v7h8v4h-8v-4h-8zM204 6h7v8h7v4h-8v-4h-6z"/>
+        <path fill="#35503f" d="M0 34l20-5h18l17 6h18l18-6 16 9 17 1 7 15-14 21H0z"/>
+        <path fill="#54403c" d="M256 32l-17-5h-18l-18 7-18-4-14 8-16-5-21 9-8 13 9 35h121z"/>
+        <path fill="#244136" d="M0 54h22v-5h14v7h15v-7h16v4h17l12-8h12l7 18L94 83H0z"/>
+        <path fill="#46333c" d="M256 47h-26v5h-16v-7h-11v7h-17v-5h-13l-20 3 4 21-10 19h109z"/>
+        <!-- Water forks around the central duel island; the left stream is
+             clear blue, the right poisoned olive, mirroring the live map. -->
+        <path fill="#2d6077" d="M114 19h9l4 15-9 13-5 11 4 12-12 20H83l19-22-3-12 10-17z"/>
+        <path fill="#58684a" d="M123 19h7l7 17 9 11 7 11-2 12 15 20h-31l-9-13 12-14-5-10-12-10z"/>
+        <path fill="#8eb0a0" d="M113 32h3v7h-3zM104 49h3v8h-3zM108 71h3v5h-3zM96 83h7v2h-7zM142 50h3v6h-3zM148 76h4v3h-4z"/>
+        <path fill="#536344" d="M124 49h9l5 6 1 8-6 7h-12l-5-6v-8z"/>
+        <path fill="#ae9266" d="M123 53h10l3 5-2 6h-10l-4-4zM71 65h28v4H71zM150 65h35v4h-35z"/>
+        <path fill="#a78a63" d="M98 62h18v5H98zM139 62h14v5h-14z"/>
+        <path fill="#55483d" d="M98 62h18v1H98zM139 62h14v1h-14z"/>
+        <!-- Good: blue roofs, pale masonry, gate and standard. -->
+        <path fill="#1b262b" d="M10 69h83v4H10z"/>
+        <path fill="#7d806f" d="M22 43h9v-6h9v6h7v-8h15v8h7v-6h10v7h9v25H22z"/>
+        <path fill="#c9c0a2" d="M25 43h7v-4h6v4h9v-6h15v6h9v-4h6v4h8v22H25z"/>
+        <path fill="#e0d5b6" d="M25 45h60v3H25zM42 52h28v2H42zM24 63h62v2H24zM30 55h9v2h-9zM70 59h10v2H70z"/>
+        <path fill="#244b70" d="M18 42h26v-3h-4v-6H22v6h-4zM43 34h25v-4h-4v-8H47v8h-4zM66 42h26v-3h-4v-6H70v6h-4z"/>
+        <path fill="#5792bd" d="M22 33h18v3H22zM47 22h17v4H47zM70 33h18v3H70z"/>
+        <path fill="#192334" d="M49 56h15v13H49zM30 49h5v7h-5zM76 49h5v7h-5zM53 40h7v9h-7z"/>
+        <path fill="#ac8656" d="M46 56h21v2H46zM46 58h3v11h-3zM64 58h3v11h-3z"/>
+        <path fill="#2470a7" d="M56 17h2v-3h14v10h-5v-2h-9v13h-2z"/>
+        <path fill="#d7c47d" d="M60 16h2v5h-2zM66 16h2v5h-2z"/>
+        <!-- Evil: dark irregular stronghold, crimson hides and bone spires. -->
+        <path fill="#2d242e" d="M170 69h78v5h-78z"/>
+        <path fill="#513737" d="M174 45h9V34h11v10h7V31h20v13h7v-9h10v10h8v24h-72z"/>
+        <path fill="#8e593e" d="M179 46h13v-3h13v-5h10v6h12v-3h13v25h-61z"/>
+        <path fill="#3c2832" d="M182 37h12v-4h-3v-6h-6v6h-3zM199 34h24v-6h-4v-5h-4v-8h-8v8h-4v5h-4zM228 39h13v-4h-3v-6h-6v6h-4z"/>
+        <path fill="#a04237" d="M179 41h18v-4h-18zM197 35h29v-5h-29zM226 43h17v-4h-17zM178 51h62v3h-62z"/>
+        <path fill="#ad9575" d="M181 28h3v-6h3v5h3v5h-9zM239 30h3v-7h3v6h2v6h-8zM199 28h3v-6h3v5h-1v5h-5zM218 25h3v-7h3v7h1v5h-7z"/>
+        <path fill="#211b28" d="M203 55h15v14h-15zM185 48h5v6h-5zM231 48h5v6h-5zM209 40h7v8h-7z"/>
+        <path fill="#d28f49" d="M186 50h2v3h-2zM233 50h2v3h-2zM211 42h3v4h-3z"/>
+        <path fill="#a44335" d="M211 15h2V9h14v10h-6v-3h-8v12h-2z"/>
+        <!-- Native woodland and mushroom silhouettes at either bank. -->
+        <path fill="#18342f" d="M0 43h8v-5h3v-6h4v6h4v6h5v12H0zM4 67h5v-5h3v-6h4v6h4v6h4v12H4zM85 41h4v-6h3v-6h4v7h4v5h4v9H85zM75 74h4v-6h3v-5h4v5h5v6h4v9H75z"/>
+        <path fill="#66814f" d="M9 38h3v-6h3v6h3v3H9zM13 61h3v-5h3v5h3v3h-9zM92 30h4v6h3v3h-8z"/>
+        <path fill="#7b563e" d="M251 48h3v13h-3zM162 70h3v10h-3zM246 71h3v10h-3z"/>
+        <path fill="#9d5949" d="M247 44h3v-3h6v3h3v6h-12zM157 66h4v-4h6v4h3v5h-13zM243 67h3v-3h6v3h4v5h-13z"/>
+        <path fill="#c5ab87" d="M252 44h2v2h-2zM162 64h2v2h-2zM248 66h2v2h-2z"/>
+        <path fill="#171d2a" d="M0 86h82l7-3h15v7H0zM160 87h11l10-3h75v6h-96z"/>
+      </svg>
     </div>
-    <ol class="load-stages" aria-label="Loading stages">
-      <li aria-current="step"><i aria-hidden="true"></i>Renderer</li>
-      <li><i aria-hidden="true"></i>Valley</li>
-      <li><i aria-hidden="true"></i>World</li>
-      <li><i aria-hidden="true"></i>Ready</li>
-    </ol>
-    <button type="button" id="load-retry" hidden>Reload game</button>
+    <div class="load-body">
+      <div class="load-message">
+        <p id="load-status" role="status" aria-live="polite" aria-atomic="true">Loading renderer</p>
+        <p id="load-detail">Preparing the battlefield.</p>
+      </div>
+      <ol class="load-stages" aria-label="Loading stages">
+        <li aria-current="step"><i aria-hidden="true"></i>Renderer</li>
+        <li><i aria-hidden="true"></i>Valley</li>
+        <li><i aria-hidden="true"></i>World</li>
+        <li><i aria-hidden="true"></i>Ready</li>
+      </ol>
+      <aside class="load-hint" aria-label="Gameplay hint">
+        <span>Field notes</span>
+        <p class="load-tip">Tap a building to see its upgrades. Tap a ready upgrade again to buy it.</p>
+        <p class="load-tip" hidden>Win a hero duel to unlock your faction’s powers beneath the health statue.</p>
+        <p class="load-tip" hidden>Just Watch lets both towns run themselves. Open Menu to take either side.</p>
+        <p class="load-tip" hidden>The main menu pauses battle. Building upgrade menus keep the world moving.</p>
+        <p class="load-tip" hidden>Workers gather and carry resources on their own. Research improves their work.</p>
+        <p class="load-tip" hidden>Read the Guide to discover which buildings unlock soldiers and heroes.</p>
+      </aside>
+      <button type="button" id="load-retry" hidden>Reload game</button>
+    </div>
   </div>
 </div>
 <noscript><style>#loading, #title { display: none; }</style>strgl needs JavaScript and WebGL.</noscript>
@@ -103,8 +165,14 @@
   const gameVersion = new URL(gameModule.src).searchParams.get('v');
   if (gameVersion && /^\d+\.\d+\.\d+$/.test(gameVersion)) {
     document.getElementById('game-version').textContent = gameVersion;
+    document.getElementById('load-version').textContent = gameVersion;
     document.title = 'strgl · ' + gameVersion;
   }
+  // Select one hint for this visit; it stays readable for the whole load,
+  // and does not use the simulation's seeded random stream or a timer.
+  const tips = document.querySelectorAll('.load-tip');
+  const firstTip = Math.floor(Date.now() / 1000) % tips.length;
+  tips.forEach((tip, i) => { tip.hidden = i !== firstTip; });
   // A network/module failure can happen before main.js has installed its own error handling.
   document.getElementById('load-retry').onclick = () => location.reload();
   gameModule.addEventListener('error', () => {
