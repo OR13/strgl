@@ -1,0 +1,32 @@
+import assert from 'node:assert/strict';
+import * as THREE from '../vendor/three.module.js';
+import {Pen,drawBuilding,homeDimensions,homeVent,homeRoofHeight} from '../src/models.js';
+import {Sim,TOWN_LOTS} from '../src/sim.js';
+import {idx} from '../src/map.js';
+function inspect(b){
+ const parts=[],batches=Object.fromEntries(['box','cone','pyr','blob','drum','glow'].map(k=>[k,{add(m){parts.push({k,m:m.clone()});}}]));
+ drawBuilding(new Pen(batches),b,0,0);
+ const D=homeDimensions(b),cx=b.x+b.w/2,cz=b.y+b.h/2,front=parts.find(({k,m})=>{
+   if(k!=='box')return false;const p=new THREE.Vector3(),q=new THREE.Quaternion(),scale=new THREE.Vector3();m.decompose(p,q,scale);
+   return Math.abs(scale.x-D.doorWidth)<1e-5&&Math.abs(scale.y-D.doorHeight)<1e-5&&Math.abs(p.x-cx)<1e-5&&p.z>cz&&p.z<cz+b.h/2;
+ });assert(front,'adult opening centred on its actual south entrance');
+ const roof=parts.filter(({m})=>m.elements[13]>D.eave+.12).map(({k,m})=>[k,...m.elements.map(n=>Math.round(n*1000))]);
+ const [vx,vy,vz]=homeVent(b);assert.ok(Math.abs(vx)<b.w/2&&Math.abs(vz)<b.h/2&&vy<=homeRoofHeight(b)+.05);
+ return JSON.stringify(roof);
+}
+for(const s of [0,1])for(const [w,h] of [[2,1],[1,2]]){
+ const shapes=new Set(),heights=new Set(),ridgeOffsets=new Set();
+ for(let i=0;i<64;i++){const look=i*73;
+   const b={id:1,s,w,h,type:'home',x:10,y:10,done:true,hp:100,max:100,look,flash:0};
+   shapes.add(inspect(b));heights.add(homeDimensions(b).ridge);ridgeOffsets.add(homeDimensions(b).shift);
+ }
+ assert.ok(shapes.size>=16,'geometry variation, not just palette');assert.equal(heights.size,4);assert.ok(ridgeOffsets.size>=4);
+}
+for(const seed of [1,2,3,4,5,6,7,8]){
+ const g=new Sim({seed,startingHeroes:false});for(const s of [0,1]){
+   for(const t of TOWN_LOTS)g.place(s,t,0,true);g.sides[s].gold=g.sides[s].wood=1e4;
+   const b=g.buildHome(s);assert.ok(b);Object.assign(b,{done:true,hp:b.max});
+   const d=g.door(b);assert.equal(d.x,b.x+b.w/2);assert.equal(d.y,b.y+b.h+.5);assert.ok(Number.isFinite(g.streetSteps(idx(d.x|0,d.y|0))));inspect(b);
+ }
+}
+console.log('256 geometry signatures, four distinct roof heights per faction/orientation, centred adult openings, 16 real streetfront lots.');

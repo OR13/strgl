@@ -450,14 +450,17 @@ const boneCrest = (p, y, z, w, n, c = '#d8cfae') => { for (let i = 0; i < n; i++
 export const homeScale=b=>.88+((b.look>>>8)&3)*.018;
 export function homeDimensions(b) {
   const v=b.look>>>0,k=v&3,fill=homeScale(b),width=b.w*fill,depth=b.h*fill;
-  const eave=b.s?1.04:1.18+(k===1?.04:0);
-  const rise=b.s?[.62,.53,.72,.65][k]:.72+(k===1?.07:0);
-  return{width,depth,eave,rise,ridge:eave+rise,longX:b.w>=b.h,doorWidth:b.s?.47:.49,doorHeight:b.s?.96:1.03};
+  const eave=b.s?[1.02,1.08,1.04,1.10][k]:[1.18,1.23,1.15,1.20][k];
+  const rise=b.s?[.61,.52,.74,.66][k]:[.65,.85,.62,.75][k];
+  const longX=b.w>=b.h,side=(v>>>4)&1?1:-1,short=longX?depth:width;
+  // The ridge is never centred identically: old timbers and different slopes preserve the exact lot.
+  const shift=side*short*[.06,.11,.15,.09][k];
+  return{width,depth,eave,rise,ridge:eave+rise,longX,shift,doorWidth:b.s?.47:.49,doorHeight:b.s?.96:1.03};
 }
 export function homeVent(b) {
-  const {width,depth,ridge,longX}=homeDimensions(b),side=(b.look>>>4)&1?1:-1;
-  if(b.s)return[0,ridge+.045,0];
-  return[side*width*(longX?.27:.23),ridge+.20,-depth*(longX?.25:.29)];
+  const {width,depth,ridge,longX,shift}=homeDimensions(b),side=(b.look>>>4)&1?1:-1;
+  if(b.s)return[longX?0:shift,ridge+.045,longX?shift:0];
+  return[longX?side*width*.27:shift*.45,ridge+.20,longX?shift*.45:-side*depth*.29];
 }
 export const homeRoofHeight=b=>homeDimensions(b).ridge+.23;
 
@@ -1239,8 +1242,8 @@ export function drawBuilding(p, b, t, night) {
 // a narrow 1x2 cottage keeps its roof ridge along depth. Both have adult-sized entrances.
 function home(p,b,t,lit,win) {
   const v=b.look>>>0,k1=v&3,k2=v>>>2&3,k3=v>>>4&1,k4=v>>>5&3,side=k3?1:-1;
-  const {width,depth,eave,rise,ridge,longX,doorWidth,doorHeight}=homeDimensions(b);
-  const dw=doorWidth,dh=doorHeight,wallW=width*.85,wallD=depth*.83,front=wallD*.5-.025;
+  const {width,depth,eave,rise,ridge,longX,shift,doorWidth,doorHeight}=homeDimensions(b);
+  const dw=doorWidth,dh=doorHeight,wallW=width*[.85,.81,.75,.88][k1],wallD=depth*[.83,.84,.78,.84][k1],front=wallD*.5-.025;
   const pane=(x,y,z,w,h)=>lit?p.glow(x,y,z,w,h,.035,win):p.box(x,y,z,w,h,.035,'#26283a');
   if(!b.s){
     const stone=['#a9a69a','#9b9789','#b3ab97','#a1998a'][k2],daub=['#e0d2ac','#d6c49a','#e6dcc0','#d9caa6'][k4],beam='#5e3d27';
@@ -1249,6 +1252,13 @@ function home(p,b,t,lit,win) {
     p.box(0,.06,0,width,.12,depth,'#7d818f')
       .box(0,.22,0,wallW,.20,wallD,stone)
       .box(0,(.32+eave)/2,0,wallW,eave-.32,wallD,daub);
+    // An unequal bay on only one end gives the old cottage a lived-in outline, rather than
+    // moving the doorway or pretending that a decorative notch is walkable.
+    if(k1===2||k1===3){
+      const offset=side*(longX?width:depth)*.29,bayLong=(longX?width:depth)*.36,bayShort=(longX?depth:width)*.72;
+      p.box(longX?offset:0,.56,longX?0:offset,longX?bayLong:bayShort,.86,longX?bayShort:bayLong,daub);
+      p.box(longX?offset:0,1.05,longX?0:offset,longX?bayLong*.98:bayShort*.98,.12,longX?bayShort*.98:bayLong*.98,roof[1]);
+    }
     for(const j of [-1,1]){
       p.box(j*(wallW*.5-.025),(eave-.22)*.5+.16,front,.055,eave-.16,.055,beam);
       p.box(j*(wallW*.5-.025),.23,front+.025,.12,.07,.035,'#8d897d');
@@ -1274,12 +1284,33 @@ function home(p,b,t,lit,win) {
         p.box(sx,.57,z,.055,.055,.29,beam);
       }
     }
-    // The long ridge follows whichever orientation actually fitted the two open cells.
-    for(let i=0;i<5;i++){
-      const f=1-i/5.35,h=rise/5;
-      p.box(0,eave+h*(i+.5),0,longX?width-.03*i:width*f,h+.018,longX?depth*f:depth-.03*i,i%2?roof[0]:roof[1]);
+    // Different cottage silhouettes: a low pantile gable, steep slate hip, offset shingle ridge,
+    // and rambling thatch. Stepped layers read as pixels, not perfectly repeated identical triangles.
+    const layers=[5,6,4,6][k1],long=longX?width:depth,short=longX?depth:width;
+    for(let i=0;i<layers;i++){
+      const q=i/layers,f=1-q*.94,h=rise/layers,skew=shift*q;
+      const hip=[.08,.32,.16,.25][k1],length=long*(1-hip*q),offset=side*long*.025*q;
+      p.box(longX?offset:skew,eave+h*(i+.5),longX?skew:offset,longX?length:short*f,h+.018,longX?short*f:length,i%2?roof[0]:roof[1]);
+      // Short weathered eave shingles on one irregularly patched slope, all within footprint.
+      if(i<layers-1&&((i+k2)%3===0)){
+        const a=(i%2?1:-1)*length*.26,edge=skew-side*short*f*.42;
+        p.box(longX?a:edge,eave+h*(i+.82),longX?edge:a,longX?length*.20:.045,.045,longX?.045:length*.20,roof[1]);
+      }
     }
-    p.box(0,ridge,0,longX?width-.10:.08,.05,longX?.08:depth-.10,roof[1]);
+    const cap=(1-[.08,.32,.16,.25][k1])*long;
+    p.box(longX?side*long*.025:shift,ridge,longX?shift:side*long*.025,longX?cap:.08,.05,longX?.08:cap,roof[1]);
+    // Timber awnings, doors and side trims vary independently of the roof; the actual south door never moves.
+    const entry=v>>>10&3,awningZ=Math.min(depth*.5-.075,front+.055);
+    if(entry===1||entry===3){
+      p.box(0,1.17,awningZ,dw+.19,.075,.13,entry===1?roof[0]:beam,-.12,0,0);
+      for(const j of [-1,1])p.box(j*(dw*.5+.06),.62,awningZ+.015,.035,1.04,.035,beam);
+    }else if(entry===2)p.box(0,1.17,front+.045,dw+.21,.12,.07,stone);
+    if(longX){
+      const xx=side*(wallW*.5-.09),wx=side*(dw*.5+.20);
+      p.box(xx,.48,front+.02,.058,.30,.045,stone);
+      p.box(wx,.88,front+.035,.24,.055,.045,beam);
+      if(k4&1)p.box(-xx,.54,front+.021,.08,.38,.035,beam,0,0,side*.15);
+    }else p.box(side*(wallW*.5+.015),.93,-depth*.20,.035,.07,depth*.35,beam);
     const [vx,vy,vz]=homeVent(b);
     p.box(vx,ridge-.015,vz,.14,.40,.14,'#857c70').box(vx,vy-.025,vz,.17,.055,.17,'#6e665c');
     const porch=v>>>10&3;
@@ -1291,18 +1322,34 @@ function home(p,b,t,lit,win) {
     }
     // A single narrow pot/flower box is anchored inside the occupied sill, never out in the lane.
     const gx=side*(width*.5-.10),gz=Math.min(depth*.5-.08,front+.035);
-    p.put('drum',gx,.09,gz,.12,.13,.12,'#966045').put('blob',gx,.18,gz,.15,.13,.14,porch===0?'#91a74b':'#e6b35d');
+    if(porch===0||porch===2)p.put('drum',gx,.09,gz,.12,.13,.12,'#966045').put('blob',gx,.18,gz,.15,.13,.14,porch===0?'#91a74b':'#e6b35d');
+    else if(porch===3)p.box(gx,.11,gz,.12,.18,.12,'#8a6a45').box(gx,.16,gz,.10,.025,.13,beam);
     return;
   }
   const hide=['#7a5e44','#6b5240','#8a6a4c','#5f4a3a'][k2],dark=['#4e3b2c','#45352a','#5a4430','#3d3027'][k2],bone='#e3d9b8',cord='#2f2420';
   p.put('drum',0,.055,0,width,.11,depth,'#3f3329');
   // Adult-sized shelter wall and roof. Elliptical hides follow the actual parcel orientation.
   p.put('drum',0,.53,0,wallW,1.00,wallD,hide).put('drum',0,1.00,0,wallW*1.04,.065,wallD*1.04,'#74312d');
-  const lean=k1===3?side*.10:0;
-  if(k1===1)p.put('blob',0,eave+rise*.30,0,width*.94,rise*1.35,depth*.94,dark);
-  else {
-    p.put('cone',0,eave+rise*.5,0,width*.96,rise,depth*.96,dark,0,0,lean);
-    if(k1===2)p.put('cone',0,ridge-.13,0,width*.47,.31,depth*.47,hide);
+  if(k1!==0){
+    const bump=(longX?width:depth)*side*.23,bw=longX?width*.45:width*.60,bd=longX?depth*.60:depth*.45;
+    p.put('drum',longX?bump:0,.39,longX?0:bump,bw,.73,bd,k1===2?dark:hide);
+    p.put('blob',longX?bump:0,.76,longX?0:bump,bw*.96,.25,bd*.96,dark);
+  }
+  const lean=k1===3?side*.08:0,rx=longX?0:shift,rz=longX?shift:0;
+  // Crooked lashed roofs differ in shape as well as colour: low rounded hide, tall layered
+  // conical camp tent, asymmetric overlap of skins, and a bent old frame.
+  if(k1===1){
+    p.put('blob',rx*.42,eave+rise*.29,rz*.42,width*.89,rise*1.32,depth*.89,dark);
+    p.put('blob',rx,eave+rise*.59,rz,width*.42,rise*.66,depth*.42,hide);
+  }else{
+    p.put('cone',0,eave+rise*.5,0,width*.91,rise,depth*.91,dark,0,0,lean);
+    p.put('cone',rx*.6,ridge-.17,rz*.6,width*[.44,.40,.53,.40][k1],.31,depth*[.44,.40,.53,.40][k1],hide,0,0,lean*.4);
+    if(k1===2)p.put('drum',-rx*.35,eave+.075,-rz*.35,width*.94,.12,depth*.94,'#643932');
+  }
+  // Uneven hems and leather repairs on one side, not an ornamental repeated ring.
+  for(let i=0;i<3;i++){
+    const u=-.18+i*.17,xx=longX?u*width:side*width*.31,zz=longX?side*depth*.31:u*depth;
+    p.box(xx,.35+i*.065,zz,longX?width*.13:.055,.15+i*.055,longX?.055:depth*.13,i===1?'#935241':dark,0,0,side*.08);
   }
   // One lashed entrance at the front wall, with a substantial upright dark flap and warm interior.
   p.box(0,.10+dh*.5,front+.04,dw+.085,dh+.06,.075,'#422a28')
@@ -1311,10 +1358,10 @@ function home(p,b,t,lit,win) {
   for(const j of [-1,1])p.box(j*(dw*.5+.045),.57,front+.06,.045,1.02,.055,cord);
   p.box(0,1.10,front+.07,dw+.10,.065,.07,'#9b653d');
   p.put('blob',0,1.14,front+.095,.12,.10,.07,bone);
-  for(const r of [-.5,.5])p.box(lean*.85,ridge+.06,0,.035,.29,.035,cord,r*.7,0,r);
-  p.glow(0,ridge-.015,0,.10,.04,.09,'#ff6a1c');
+  for(const r of [-.5,.5])p.box(rx,ridge+.055,rz,.035,.26+(r>0?.035:0),.035,cord,r*.7,0,r);
+  p.glow(rx,ridge-.015,rz,.10,.04,.09,'#ff6a1c');
   // Irregular binding, hides and bone stakes hug the sides of the shelter, not the road.
-  for(const j of [-1,1]){const sx=j*(width*.5-.09),sz=-depth*.22;horn(p,sx,.27,sz,.06,.47,-j*.26,bone);}
+  for(const j of [-1,1]){const sx=j*(width*.5-.105),sz=-depth*(j===side?.22:.11),h=j===side?.47:.34;horn(p,sx,h*.5+.04,sz,.06,h,-j*.22,bone);}
   const charm=v>>>10&3;
   if(charm===0)p.box(-side*(dw*.5+.11),.77,front+.033,.10,.23,.025,'#943b30',0,0,-side*.12);
   else if(charm===1)p.put('blob',side*(width*.5-.12),.49,front*.65,.105,.095,.065,'#b9ab89');
