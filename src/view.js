@@ -233,18 +233,24 @@ export function mountainRGB(h,x,z,seed,grain=0) {
 export function backdropGeometry(T) {
   const s = BACK.step, x0 = -BACK.x, z0 = -BACK.z, nx = Math.round((W + 2 * BACK.x) / s) + 1, nz = Math.round((H + 2 * BACK.z) / s) + 1;
   const inner = (x, z) => x > -PAD && x < W + PAD && z > -PAD && z < H + PAD;
-  const pos = new Float32Array(nx * nz * 3), col = new Float32Array(nx * nz * 3), c = new THREE.Color();
+  const pos = new Float32Array(nx * nz * 3), col = new Float32Array(nx * nz * 3), c = new THREE.Color(),bed=new THREE.Color();
   const pine = new THREE.Color('#25502c'), pine2 = new THREE.Color('#1c4227'), rot = new THREE.Color('#4a3d3d'), rot2 = new THREE.Color('#3a3034');
   const scree = new THREE.Color('#77716a'), crag = new THREE.Color('#5d5a57'), snow = new THREE.Color('#e9edf2'), sand = new THREE.Color('#c9ae78'), deep = new THREE.Color('#2f5a62');
   for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
     const x = x0 + i * s, z = z0 + j * s, k = (j * nx + i) * 3, n = Math.sin(x * 0.71 + z * 0.37) + Math.sin(x * 0.23 - z * 0.61 + 1.3);
     let y = groundY(T, x, z);
-    const m = T.mountain(x, z), evil = x > riverX(z),cape=T.rockCapeStrength?.(x,z)||0;
-    if (m > 0.05||cape>.2){const rgb=mountainRGB(Math.max(m,cape*3.5),x,z,T.seed,n*.4);c.setRGB(rgb[0]/255,rgb[1]/255,rgb[2]/255,THREE.SRGBColorSpace);}
-    else if (T.sea(x, z)) c.copy(deep);
-    else if (T.beach(x, z)) c.copy(sand).lerp(rot2,smooth(-2,11,x-riverX(z))*.88);
-    else if (riverDist(x, z) < 1.2) c.copy(evil ? rot2 : pine2);
-    else { c.copy(evil ? (n > 0 ? rot : rot2) : (n > 0 ? pine : pine2)); y += 0.55 + 0.25 * n; } // the canopy of the wild wood
+    const m=T.mountain(x,z), evil=x>riverX(z),cape=T.rockCapeStrength?.(x,z)||0;
+    const coast=T.shoreY(x),delta=z-coast,land=1-smooth(-T.beachW(x)-1.8,-T.beachW(x)+1.2,delta+n*.42);
+    const rock=Math.max(smooth(.04,2.2,m+n*.13),smooth(.04,.65,cape));
+    c.copy(evil?(n>0?rot:rot2):(n>0?pine:pine2));
+    if(T.sea(x,z))c.copy(deep);
+    else{
+      const coastal=evil?rot2:sand;
+      c.lerp(coastal,(1-land)*(1-smooth(.08,.65,cape)));
+      const hinter=land*(1-rock)*smooth(.7,2.6,riverDist(x,z));
+      y+=(.55+.25*n)*hinter; // fade the distant canopy into scree and sand
+    }
+    if(rock>.001){const rgb=mountainRGB(Math.max(m,cape*3.5),x,z,T.seed,n*.4);bed.setRGB(rgb[0]/255,rgb[1]/255,rgb[2]/255,THREE.SRGBColorSpace);c.lerp(bed,rock);}
     if (inner(x, z)) y -= 1.2;
     pos[k] = x; pos[k + 1] = y; pos[k + 2] = z; col[k] = c.r; col[k + 1] = c.g; col[k + 2] = c.b;
   }
@@ -260,6 +266,13 @@ export function backdropGeometry(T) {
   return geo;
 }
 const blightAt = (x, y) => smooth(-2.5, 3.5, x - riverX(y));
+// Terrain ecotones are weathered belts, not a second geometry grid. Low-frequency
+// drift modulates their width and the amount of dust/moss, while keeping strong
+// regional colours on each side well outside the belt.
+export function terrainTransition(distance,inner,outer,drift=0){
+  return 1-smooth(inner,outer,distance+drift);
+}
+
 // A crooked charcoal belt follows the ruined frontier through the island, governing soil and trees.
 export function islandScorch(x,z,seed) {
   if (!onIsland(x,z) || riverDist(x,z) < .22) return 0;
@@ -511,6 +524,10 @@ export class View {
     // bright turf and masonry; there is no hard bright-green strip hugging the flagstones.
     const vergeSoil=['#857a57','#796f4f','#908368','#706b55'].map(hex);
     const vergeAsh=['#645c50','#736659','#554e4a','#857463'].map(hex);
+    const talusMoss=['#747b59','#85876a','#666b52','#98987b'].map(hex);
+    const talusAsh=['#70665b','#868072','#5d5854','#918375'].map(hex);
+    const dampSand=['#a88d69','#938362','#b49b73'].map(hex),tidalSilt=['#544e3d','#494c35','#646247','#3b4035'].map(hex);
+    const bankRGB=[0,0,0];
     const litter = [['#82974d', '#3b6a31'], ['#79695a', '#49413f']].map(l => l.map(hex));
     const cinder = ['#343135', '#3d3739', '#2c2b2e', '#4a4140'].map(hex);
     // Packed basalt chips and old ash in the contested dueling floor. This palette
@@ -546,9 +563,34 @@ export class View {
     const mineApron=new Set((map.layout.mineAprons||[]).flat()),forestryTrack=new Set((map.layout.forestryTracks||[]).flat());
     const mineHeads=[map.layout.mine,map.layout.gemMine,map.layout.stoneMine].flat().map(([x,y])=>[x+1,y+2.8]);
     const pixels = im.data, GW = W + PAD * 2, GH = H + PAD * 2;
-    // Road distance is exact only near a road: one sample per tile first, and a tile more than 2.6 cells off every road
-    // keeps that sample (it moves at most 0.71 within the tile and the wobble at most 0.47, while the widest road blending radius is 1.34).
+    const coastByColumn=Float32Array.from({length:gw},(_,i)=>T.shoreY(i/K-PAD+.5/K));
+    const beachByColumn=Float32Array.from({length:gw},(_,i)=>T.beachW(i/K-PAD+.5/K));
+    const marshByColumn=Float32Array.from({length:gw},(_,i)=>marshProfile(i/K-PAD+.5/K,map.seed));
+    // Road distance is exact only near a road: one sample per tile first, and a tile more than 3.5 cells off every road
+    // keeps that sample (it moves at most 0.71 within the tile and the wobble at most 0.47, while the widest road blending radius is 2.72).
     const coarse = new Float32Array(GW * GH); for (let b = 0; b < GH; b++) for (let a = 0; a < GW; a++) coarse[b * GW + a] = distToLane(a - PAD + 0.5, b - PAD + 0.5);
+    // Distance to the actual raised terrain at tile-centres, interpolated at texel
+    // scale. This produces a scree apron in the valley beside slopes without added
+    // per-pixel map-height evaluations or artificial circular pads.
+    const talusDist=new Float32Array(GW*GH);
+    for(let by=0;by<GH;by++)for(let ax=0;ax<GW;ax++)talusDist[by*GW+ax]=T.mountain(ax-PAD+.5,by-PAD+.5)>.75?0:16;
+    for(let by=0;by<GH;by++)for(let ax=0;ax<GW;ax++){
+      const j=by*GW+ax;let d=talusDist[j];
+      if(ax>0)d=Math.min(d,talusDist[j-1]+1);
+      if(by>0){d=Math.min(d,talusDist[j-GW]+1);if(ax>0)d=Math.min(d,talusDist[j-GW-1]+1.414);if(ax<GW-1)d=Math.min(d,talusDist[j-GW+1]+1.414);}
+      talusDist[j]=d;
+    }
+    for(let by=GH-1;by>=0;by--)for(let ax=GW-1;ax>=0;ax--){
+      const j=by*GW+ax;let d=talusDist[j];
+      if(ax<GW-1)d=Math.min(d,talusDist[j+1]+1);
+      if(by<GH-1){d=Math.min(d,talusDist[j+GW]+1);if(ax>0)d=Math.min(d,talusDist[j+GW-1]+1.414);if(ax<GW-1)d=Math.min(d,talusDist[j+GW+1]+1.414);}
+      talusDist[j]=d;
+    }
+    // Bilinear texel sampling of the coarse foot-distance, not nearest grid cells.
+    const foot=(x,y)=>{
+      const fx=Math.max(0,Math.min(GW-1.001,x+PAD-.5)),fy=Math.max(0,Math.min(GH-1.001,y+PAD-.5)),i=fx|0,j=fy|0,u=fx-i,v=fy-j,a=j*GW+i;
+      return lerp(lerp(talusDist[a],talusDist[a+1],u),lerp(talusDist[a+GW],talusDist[a+GW+1],u),v);
+    };
     this.pavement = townPavement(this.sim);
     this.streetTex?.dispose();
     this.streetTex = new THREE.DataTexture(this.pavement.mask, W, H, THREE.RedFormat);
@@ -562,13 +604,16 @@ export class View {
       const shoreBands=[shoreProfile(y,-1,map.seed),shoreProfile(y,1,map.seed),shoreProfile(y,-3,map.seed),shoreProfile(y,3,map.seed)];
       for (let i = 0; i < gw; i++) {
         const x = i / K - PAD + 0.5 / K, q = r(), wob = baseNoise(i, j) * 0.18 + (q - 0.5) * 0.16;
-        const evil = smooth(-2.5, 3.5, x - rowRiverX) + (q - 0.5) * 0.3 > 0.5, lane = (coarse[cb + Math.min(GW - 1, (i / K) | 0)] > 2.6 ? 3 : distToLane(x, y)) + wob, shore = (y<=ALPINE_SOURCE?riverDist(x,y):Math.max(Math.abs(x - rowRiverX) - outerBank, innerBank > 0 ? innerBank - Math.abs(x - rowRiverX) : -Infinity)) + wob * 0.6;
+        const evil = smooth(-2.5, 3.5, x - rowRiverX) + (q - 0.5) * 0.3 > 0.5, lane = (coarse[cb + Math.min(GW - 1, (i / K) | 0)] > 3.5 ? 4 : distToLane(x, y)) + wob, shore = (y<=ALPINE_SOURCE?riverDist(x,y):Math.max(Math.abs(x - rowRiverX) - outerBank, innerBank > 0 ? innerBank - Math.abs(x - rowRiverX) : -Infinity)) + wob * 0.6;
         // Broad, interlocking habitats sit under the fine pixel grain: lush moss and dry meadow on
         // Good's side, peat and powdery dead soil on Evil's. One seeded sample per texel keeps this stable.
         const broadNoise = broad(i, j), detail = fine(i, j), habitat = broadNoise + detail * 0.32;
-        let set = evil ? habitat > 0.48 ? peat : habitat < -0.85 ? dust : ash : habitat > 0.62 ? moss : habitat < -0.9 ? meadow : grass;
-        const tuft = tufts(i, j); let k = q < 0.025 ? 2 : q > 0.975 ? set.length - 1 : tuft > 0.72 ? 1 : tuft < -0.85 ? 2 : 0;
-        let c = pick(set, k), turf = 255; // alpha marks ground that can still be worn bare (never 0: a canvas drops the colour of clear pixels)
+        const tuft=tufts(i,j);let k=q<.025?2:q>.975?3:tuft>.72?1:tuft<-.85?2:0;
+        // Smooth habitat succession across broad fields keeps the regional palette
+        // but avoids synthetic solid-green/sand/ash patches with exact boundaries.
+        let c=mix(pick(evil?ash:grass,k),pick(evil?dust:meadow,k),1-smooth(-1.23,-.60,habitat));
+        c=mix(c,pick(evil?peat:moss,k),smooth(.23,.92,habitat));
+        let turf=255; // alpha marks ground that can still be worn bare
         if (q > 0.991 && tuft > -0.25 && detail > -0.65) c = litter[evil ? 1 : 0][q > 0.996 ? 1 : 0]; // clustered leaves / chips, not uniform confetti
         // The sediment width breathes with the same low-frequency habitat field used to place
         // reeds, gravel outcrops and muddy banks. No constant tan fringe or continuous wall.
@@ -587,8 +632,13 @@ export class View {
           const d=d0+.14*detail+.14*broadNoise;
           const width=.38+1.56*eco.silt+.30*eco.rock;
           if(d<width+.36){
-            const bank=evil?(d<.22?wet:eco.silt>.52?mire:peat):(d<.17?wet:eco.silt>.51?(d<.38?gravel:sand):eco.rock>.52?gravel:wet);
-            c=mix(c,pick(bank,k),(1-smooth(.13,width+.36,d))*(.76+.22*q));
+            const depthMix=smooth(.06,.67,d),fineSilt=smooth(.23,.78,eco.silt),coarseRock=smooth(.20,.70,eco.rock);
+            const wet0=pick(wet,k),mud0=pick(mire,k),peat0=pick(peat,k),sand0=pick(sand,k),gravel0=pick(gravel,k);
+            for(let cc=0;cc<3;cc++){
+              const bank0=evil?lerp(peat0[cc],mud0[cc],fineSilt):lerp(lerp(wet0[cc],gravel0[cc],Math.max(coarseRock,.38)),sand0[cc],fineSilt*smooth(.2,.85,d));
+              bankRGB[cc]=Math.round(lerp(wet0[cc],bank0,depthMix));
+            }
+            c=mix(c,bankRGB,(1-smooth(.10,width+.48,d))*(.82+.14*q));
             if(d<width*.65)turf=200;
           }
         }
@@ -597,6 +647,9 @@ export class View {
           const ad=Math.hypot(x-ISLE.x,y-ISLE.y);
           if(ad<ISLE.len+.8){const wear=(1-smooth(ISLE.len-.8,ISLE.len+.8,ad))*.91;c=mix(c,pick(dirt,k),wear);turf=200;}
           const burn=islandScorch(x,y,map.seed);
+          const seam=rowRiverX+Math.sin(y*.52+map.seed*.025)*1.55+.7*Math.sin(y*1.27);
+          const charMargin=terrainTransition(Math.abs(x-seam),3.0,5.9,.26*broadNoise+.15*detail)*smooth(.25,.9,shore);
+          if(charMargin>.01)c=mix(c,pick(vergeAsh,k),charMargin*.76);
           if(burn>.01) {
             const char=smooth(.01,.35,burn);
             c=mix(c,pick(cinder,k),char);
@@ -610,14 +663,14 @@ export class View {
           }
         }
         const yard = standEdge(x, y) + broadNoise * 0.33;
-        if (yard < 0.55) c = mix(c, pick(evil ? clay : dirt, k), 0.85 * (1 - smooth(-0.35, 0.55, yard)));
+        if(yard<1.03)c=mix(c,pick(evil?clay:dirt,k),.84*(1-smooth(-.40,1.03,yard)));
         let road = 0;
-        if (lane < 1.58) {
-          const sh = shoulders(i, j), ragged = lane + sh * 0.075 + detail * 0.025;
-          const verge = smooth(0.52, 0.94, ragged) * (1 - smooth(1.0, 1.52, ragged));
+        if (lane < 1.98) {
+          const sh = shoulders(i, j), ragged = lane + sh*.055 + detail*.025 + broadNoise*.11;
+          const verge = smooth(.53,1.06,ragged)*(1-smooth(1.02,1.89,ragged));
           const trample = verge * (evil ? 0.76 : 0.5) * (0.72 + 0.28 * smooth(-0.8, 0.8, tuft));
           c = mix(c, evil ? cinder[k] : dirt[1], trample);
-          road = 1 - smooth(0.62, 1.14, ragged);
+          road=1-smooth(.55,1.29,ragged);
           c = mix(c, pick(evil ? clay : dirt, k), road);
           const rutLine = 0.54 + broadNoise * 0.027 + sh * 0.016;
           const rut = (1 - smooth(0.05, 0.18, Math.abs(lane - rutLine + detail * 0.008))) * smooth(-0.5, 0.75, broadNoise * 0.55 + detail * 0.45);
@@ -667,20 +720,36 @@ export class View {
           c=mix(c,stones,rim*(.62+.3*q));if(q>.8&&rim>.48)c=mix(c,gravel[k%gravel.length],.24);
           if(floor>.3||rim>.5)turf=128;
         }
-        // High rocky range, warm estuary sand, and a garden lawn where the gate opens.
+        // Land, scree and tidal sediments occupy adjoining ecotones rather than
+        // hard "high > threshold" colour classes. The mountain foot actually extends
+        // a short way into the meadow as mossy stone chips; the cape stays bedrock.
         const high=T.mountain(x,y),cape=T.rockCapeStrength(x,y);
-        if(high>.2){c=mix(c,mountainRGB(high,x,y,map.seed,detail+(q-.5)*.8),smooth(.1,1.4,high));turf=128;}
-        else if(T.beach(x,y)&&cape<.55){
-          const blend=smooth(0,2,y-(T.shoreY(x)-T.beachW(x))), bog=smooth(-2,11,x-riverX(y));
-          const coastY=T.shoreY(x),delta=y-coastY,wetPatch=habitat+tuft*.18+Math.sin(x*.35-y*.9)*.18;
-          const mats=marshProfile(x,map.seed),wrack=.68*Math.sin(x*1.1+delta*2.6)+.32*Math.sin(x*.42-delta*3.3);
-          const mud=pick(wetPatch+.45*mats+wrack*.19>.65?slime:swamp,k);
-          c=mix(c,pick(sand,k),blend*(1-bog));c=mix(c,mud,blend*bog);
-          if(bog>.25&&delta<.55&&delta>-3.0){
-            const saturated=(1-smooth(.0,2.85,-delta))*(.56+.43*mats)*bog;
-            c=mix(c,pick(wrack > .22?slime:swamp,k),saturated*.70);
+        const coastY=coastByColumn[i],delta=y-coastY,beachWidth=beachByColumn[i];
+        const coastFade=smooth(-beachWidth-1.25,-beachWidth+1.35,delta+.29*broadNoise+.14*detail);
+        if(coastFade>.01&&cape<.93){
+          const bog=smooth(-2,11,x-rowRiverX),mats=marshByColumn[i],wrack=.63*Math.sin(x*.75+delta*1.75)+.37*Math.sin(x*.36-delta*2.1);
+          const wetPatch=habitat+tuft*.12+.35*mats+.21*wrack;
+          const wetEdge=(1-smooth(.0,2.8,-delta))*smooth(-.5,.35,delta+1.6);
+          const mudGate=coastFade*(1-smooth(.26,.95,cape)),slimeGate=smooth(.24,.93,wetPatch);
+          c=mix(c,pick(sand,k),mudGate*(1-bog));
+          c=mix(c,pick(dampSand,k),mudGate*(1-bog)*wetEdge*.72);
+          c=mix(c,pick(swamp,k),mudGate*bog);
+          c=mix(c,pick(slime,k),mudGate*bog*slimeGate*.76);
+          c=mix(c,pick(tidalSilt,k),mudGate*bog*wetEdge*.57);
+          if(mudGate>.38)turf=180;
+        }
+        if(coastFade<.85 && shore>.28 && cape<.22){
+          const j0=(Math.min(GH-1,(j/K)|0))*GW+Math.min(GW-1,(i/K)|0);
+          if(talusDist[j0]<4.5){
+            const d=foot(x,y),halo=terrainTransition(d,.45,3.15,.40*broadNoise+.15*detail)*(1-smooth(.20,1.1,high));
+            if(halo>.01)c=mix(c,pick(evil?talusAsh:talusMoss,k),halo*.75);
           }
-          turf=180;
+        }
+        if(high>.045){
+          const rock=smooth(.06,1.78,high+.13*broadNoise+.07*detail);
+          const rocky=mountainRGB(high,x,y,map.seed,detail+(q-.5)*.58);
+          c=mix(c,rocky,rock);
+          if(rock>.40)turf=128;
         }
         if(cape>.015){
           const shoreGap=Math.abs(y-T.shoreY(x)),wet=1-smooth(.15,2.3,shoreGap);
