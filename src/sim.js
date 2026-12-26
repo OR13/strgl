@@ -2596,7 +2596,7 @@ export class Sim {
     const mark=(x,y,w,h,r=0)=>{for(let j=-r;j<h+r;j++)for(let i=-r;i<w+r;i++)if(inside(x+i,y+j))reserve.add(idx(x+i,y+j));};
     for(const C of this.layout.court)for(const i of courtCells(C))reserve.add(i);
     for(const S of this.sides)for(const [t,plots]of Object.entries(this.layout.plots[S.s]))for(const [x,y]of plots){
-      const d=BUILDINGS[t],door=this.door({type:t,x,y,w:d.w,h:d.h});mark(x,y,d.w,d.h);mark(door.x|0,door.y|0,1,2,1);
+      const d=BUILDINGS[t],door=this.door({type:t,x,y,w:d.w,h:d.h});mark(x,y,d.w,d.h);mark(door.x|0,door.y|0,1,2,1);mark(x+Math.floor(d.w/2),y-1,1,1,1);
     }
     for(const u of this.units)reserve.add(idx(u.x|0,u.y|0));
     for(const S of this.sides){
