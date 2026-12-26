@@ -490,6 +490,23 @@ export function makeMap(seed) {
   for (const c of CAMPS) clear(Math.floor(c.x) - 1, Math.floor(c.y) - 1, 3, 3);
   // A trail from each camp to the middle road, so no camp is sealed in by forest.
   for (const c of CAMPS) for (let y = Math.min(c.y | 0, H >> 1); y <= Math.max(c.y | 0, H >> 1); y++) clear(c.x | 0, y, 1, 1);
+  // A planted river island remains one walkable glade. Thin only the few trees that enclose an isolated
+  // dry pocket beside a pond, using a deterministic minimum-cost path back to the middle road.
+  const islandEdge=new Set();
+  for(let i=0;i<island.length;i++)if(!island[i])islandEdge.add(i);
+  for(let pass=0;pass<32;pass++){
+    const seen=new Uint8Array(W*H),q=[];
+    for(let i=0;i<island.length;i++)if(island[i]&&cells[i]===OPEN&&lane[i]<1.2){seen[i]=1;q.push(i);}
+    for(let h=0;h<q.length;h++){
+      const i=q[h],x=i%W,y=i/W|0;
+      for(const [dx,dy] of DIRS8.slice(0,4)){const nx=x+dx,ny=y+dy,j=idx(nx,ny);
+        if(inside(nx,ny)&&island[j]&&cells[j]===OPEN&&!seen[j]){seen[j]=1;q.push(j);}
+      }
+    }
+    let closed=-1;for(let i=0;i<island.length;i++)if(island[i]&&cells[i]===OPEN&&!seen[i]){closed=i;break;}
+    if(closed<0)break;
+    if(!carve(cells,[closed],i=>seen[i]===1,islandEdge))throw new Error('Isolated island clearing, seed '+seed);
+  }
   allocateResources(seed, layout, cells, lane, terrain);
   placeShoreRocks(seed, layout, cells, lane, terrain);
   placeTowers(seed, layout, cells, lane);
