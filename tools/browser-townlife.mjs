@@ -117,7 +117,7 @@ async function suite(name, opts) {
       if (!hero) { const b = g.buildings.find(b => b.s === 0 && b.type === 'barracks' && b.done), was = b.train, need = S.losses.melee; S.losses.melee = 99; b.train = 'champion'; hero = g.spawn(0, 'champion', b); b.train = was; S.losses.melee = need; }
       // Reuse a possible naturally spawned champion, but start this independent camp-and-meal fixture healthy and without
       // a previous meal, ration, duel seat or cooldown from the earlier battle scenarios.
-      g.unseat(hero); Object.assign(hero, {state:'guard', hp:hero.max, meal:null, mealAt:0, meals:0, rest:false, flee:false, loaf:0, target:null, hunt:null, look:0, level:1, xp:0, kills:0});
+      g.unseat(hero); Object.assign(hero, {state:'guard', hp:g.maxHp(hero.s,hero.type), max:g.maxHp(hero.s,hero.type), meal:null, mealAt:0, meals:0, rest:false, hungry:false, flee:false, loaf:0, target:null, hunt:null, look:0, level:1, xp:0, kills:0, assists:0});
       S.grain = Math.max(S.grain, 200);
       // The prior wave fixture leaves armies on the battlefield. Park recruitment and remove those unrelated
       // combatants/projectiles for this isolated hero-vs-camp and paid-tavern scenario; workers and creeps persist.
@@ -125,7 +125,12 @@ async function suite(name, opts) {
       g.units = g.units.filter(u => u === hero || u.s === 2 || u.type === 'worker');
       g.shots.length = 0; g.fires.length = 0;
       const c = g.huntCamp(hero);
-      const [x, y] = g.openNear(c.x - 5, c.y);
+      // A southern camp can now sit close to a different camp. Choose an
+      // actual reachable approach from which this is still the nearest camp,
+      // and keep the hero outside striking distance so the walk is exercised.
+      const spot=Array.from({length:16},(_,i)=>g.openNear(c.x+Math.cos(i*Math.PI/8)*3.5,c.y+Math.sin(i*Math.PI/8)*3.5)).find(p=>p&&g.huntCamp({...hero,x:p[0],y:p[1]})===c&&g.units.filter(u=>u.s===2&&u.camp===c&&u.hp>0).every(u=>Math.hypot(p[0]-u.x,p[1]-u.y)>g.range(hero)+.75));
+      if(!spot)throw Error('no reachable hunt approach near the chosen camp');
+      const [x,y]=spot;
       Object.assign(hero, { x, y, px: x, py: y });
       for (const u of g.units) if (u.s === 2 && u.camp === c) u.hp = Math.min(u.hp, 30); // a weakened camp, so the hunt ends in a clear rather than a retreat
       return { hero: hero.id, camp: c.id, cx: c.x, cy: c.y, tx: T.x + 1, ty: T.y + 1, copies: g.units.filter(u => u.s === 0 && u.type === 'champion').length };
