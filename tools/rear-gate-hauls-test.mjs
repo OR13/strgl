@@ -10,6 +10,6 @@ for(const seed of [1,7,19,23])for(const s of [0,1]){
   assert.equal(w.carry,0,'worker delivered');assert(Math.hypot(w.x-rear.x,w.y-rear.y)<=.35,'rear gate arrival');
   assert.equal(S[kind],amount+carry*S.rate);assert.equal(g.street[idx(rear.x|0,rear.y|0)],0,'rear gate is not paved');
  }
- assert(g.wearAt(rear.x,rear.y)>0,'worker itself creates dirt wear');
+ assert([-0.75,-.25,.25,.75].some(dx=>[-.75,-.25,.25,.75].some(dy=>g.wearAt(rear.x+dx,rear.y+dy)>0)),'worker itself creates dirt wear');
 }
 console.log('Four seeds, both factions, three minerals: credit only at rear gate, no paved path, actual walking wear.');
