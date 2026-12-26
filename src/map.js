@@ -119,7 +119,7 @@ function townShape(seed) {
 // both, including the same two acceptable gold-run distances.
 // Every site lies inside its clearing with a street around it and room before its door, off the roads and the
 // forecourt, and every door can be walked to with the whole town built.
-export function makeLayout(seed) {
+function makeTownLayout(seed) {
   const out = [];
   for (const s of [0, 1]) {
     const town = townShape(sideSeed(seed, s)), G = new Uint8Array(W * H), LD = new Float32Array(W * H); // open ground and distance to a road, in Good's frame
@@ -340,7 +340,7 @@ function tryLayout(r, ground, LD, south, otherColumn) {
 export function makeMap(seed) {
   const r = rng(seed * 7919 + 13);
   const cells = new Uint8Array(W * H), bridge = new Uint8Array(W * H), isle = new Uint8Array(W * H), lane = new Float32Array(W * H), dice = new Float32Array(W * H);
-  const towns = [townShape(sideSeed(seed, 0)), townShape(sideSeed(seed, 1))], layout = makeLayout(seed), groves = new Set(layout.groves);
+  const towns = [townShape(sideSeed(seed, 0)), townShape(sideSeed(seed, 1))], layout = makeTownLayout(seed), groves = new Set(layout.groves);
   // River, roads and wild forest are turned half a circle onto Evil's bank, as they always were; only the two town
   // clearings and their copses differ.
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
@@ -369,5 +369,65 @@ export function makeMap(seed) {
   for (const c of CAMPS) for (let y = Math.min(c.y | 0, H >> 1); y <= Math.max(c.y | 0, H >> 1); y++) clear(c.x | 0, y, 1, 1);
   // The riverside strip beside each run of stones stays open ground, so the stones are always reached from the bank.
   for (let x = 1; x < W - 1; x++) if (isle[idx(x, ISLE.row)] === 2) for (const dx of [-1, 1]) { const j = idx(x + dx, ISLE.row); if (!isle[j] && cells[j] === TREE) cells[j] = OPEN; }
+  allocateResources(seed, layout, cells, lane);
   return { cells, bridge, isle, lane, seed, layout };
+}
+
+// Public layout callers get the same sites as makeMap, including terrain-dependent hills.
+export function makeLayout(seed) {
+  return makeMap(seed).layout;
+}
+
+function allocateResources(seed, layout, cells, lane) {
+  layout.gemMine = [];
+  layout.stoneMine = [];
+  layout.mountains = [];
+  for (const side of [0, 1]) {
+    const random = rng(seed * 107 + 237); // Use matching rural frontages on the two banks.
+    const tile = (x, y) => side ? idx(W - 1 - x, H - 1 - y) : idx(x, y);
+    // Opposite shoulders of the middle road, beyond all town plots and before
+    // the camp trails. Keep a walkable ring even after the economy blocks the site.
+    for (const [kind, sign] of [['gemMine', -1], ['stoneMine', 1]]) {
+      let best, bestScore = Infinity;
+      for (let x = TOWN.edge + 2; x <= TOWN.edge + 6; x++) {
+        for (let offset = 1; offset <= 7; offset++) {
+          const y = Math.floor(H / 2) + sign * offset;
+          const footprint = [tile(x,y), tile(x+1,y), tile(x,y+1), tile(x+1,y+1)];
+          if (footprint.some(i => lane[i] < 2.1)) continue;
+          // Require direct cardinal access to a guaranteed open road tile.
+          const approachY = sign < 0 ? y + 2 : y - 1;
+          if (Math.min(lane[tile(x,approachY)], lane[tile(x+1,approachY)]) >= 2.1) continue;
+          const score = footprint.filter(i => cells[i] !== OPEN).length + random() * 2 + (x - TOWN.edge) * 0.5;
+          if (score < bestScore) { best = [x,y]; bestScore = score; }
+        }
+      }
+      if (!best) throw new Error('No rural road frontage for ' + kind);
+      const [x,y] = best;
+      layout[kind].push(side ? [W-x-2,H-y-2] : best);
+      for (let dy = -1; dy <= 2; dy++) for (let dx = -1; dx <= 2; dx++) cells[tile(x+dx,y+dy)] = OPEN;
+    }
+
+    // Each peak has world-space center x,y, unsigned variation seed, and
+    // height in tile units. Three peaks share one isolated forest pocket.
+    let pocket = [], bestScore = Infinity;
+    const isolated = (x,y) => {
+      const i = tile(x,y), cx = i % W + 0.5, cy = Math.floor(i / W) + 0.5;
+      if ([layout.gemMine[side], layout.stoneMine[side]].some(([mx,my]) => Math.hypot(cx-mx-1,cy-my-1) < 5)) return false;
+      return lane[i] >= 3.5 && DIRS8.every(([dx,dy]) =>
+        !inside(x+dx,y+dy) || cells[tile(x+dx,y+dy)] === TREE);
+    };
+    for (let y = 0; y < H; y++) for (let x = TOWN.edge + 2; x < MID - 8; x++) {
+      if (!isolated(x,y)) continue;
+      const group = [tile(x,y)];
+      for (let dx = 1; dx < 3 && isolated(x+dx,y); dx++) group.push(tile(x+dx,y));
+      const score = -group.length * 2 + random() + (cells[group[0]] === OPEN ? 0 : 0.5);
+      if (score < bestScore) { pocket = group; bestScore = score; }
+    }
+    for (const i of pocket) cells[i] = OPEN;
+    for (let n = 0; n < 3 && pocket.length; n++) {
+      const i = pocket[Math.floor(n * pocket.length / 3)];
+      layout.mountains.push({ x: i % W + 0.28 + n * 0.19, y: Math.floor(i / W) + (n === 1 ? 0.32 : 0.65),
+        seed: Math.floor(random() * 4294967296), height: 0.8 + random() * 0.8 });
+    }
+  }
 }
