@@ -274,10 +274,30 @@ export class View {
   plant() {
     const p = this.fpen;
     this.tops = forest(p, this.sim.map); // cell -> where the top of its tree really is, for perching birds
+    const r = rng(this.sim.map.seed + 1741), oak = ['#805334', '#8a5d38', '#91643e', '#795037', '#865b39'], wear = ['#67452f', '#9a6b42', '#765035'];
     for (const [x, y] of BRIDGES) {
       p.at(x, 0, y);
-      for (let i = -11; i <= 11; i++) p.box(i * 0.24, 0.08, 0, 0.25, 0.12, 2.9, i % 3 ? '#8a5d38' : '#75492c');
-      for (const s of [-1, 1]) { p.box(0, 0.52, s * 1.42, 5.4, 0.1, 0.1, '#6a432b'); for (let i = -2; i <= 2; i++) p.box(i * 1.25, 0.2, s * 1.42, 0.17, 0.85, 0.17, '#5a3825'); }
+      // Separate boards and flush grain strips keep the walking surface exactly at its old 0.14 height.
+      for (let i = -11; i <= 11; i++) {
+        const w = 0.241, edge = 0.018 + r() * 0.008, d = 2.9, dz = 0; // contiguous deck, weathered seams without see-through gaps
+        p.box(i * 0.24 - edge / 2, 0.08, dz, w - edge, 0.12, d, oak[(r() * oak.length) | 0]);
+        p.box(i * 0.24 + (w - edge) / 2, 0.08, dz, edge, 0.12, d, wear[(r() * wear.length) | 0]);
+      }
+      for (const s of [-1, 1]) {
+        p.box(0, -0.035, s * 1.08, 5.42, 0.17, 0.2, '#483128'); // longitudinal bearer
+        p.box(0, 0.57, s * 1.42, 5.42, 0.16, 0.16, '#70492f');
+        p.box(0, 0.31, s * 1.42, 5.3, 0.12, 0.13, '#7b5334');
+        p.box(-1.25, -0.15, s * 1.2, 0.18, 0.48, 0.18, '#352a25').box(1.25, -0.15, s * 1.2, 0.18, 0.48, 0.18, '#352a25');
+        for (let i = -2; i <= 2; i++) {
+          p.box(i * 1.25, 0.21, s * 1.42, 0.22, 1.08, 0.22, '#53382a');
+          p.box(i * 1.25, 0.77, s * 1.42, 0.27, 0.08, 0.26, '#8a5d38');
+          p.box(i * 1.25, 0.57, s * 1.539, 0.065, 0.065, 0.022, '#3a3030');
+        }
+        for (const e of [-1, 1]) {
+          p.box(e * 2.5, -0.02, s * 1.42, 0.42, 0.18, 0.26, '#625450');
+          p.box(e * 2.5, 0.075, s * 1.42, 0.3, 0.07, 0.22, '#85756c');
+        }
+      }
     }
     dress(p, this.sim.map, this.sim);
     shore(p, this.sim.map);

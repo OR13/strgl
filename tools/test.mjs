@@ -368,10 +368,10 @@ const tests = {
     }
   },
   async 'trees, bridges and ground dress for the wide map fit their batches'(){
-    const {forest,FIXED_CAP}=await import('../src/view.js'),{dress}=await import('../src/dress.js');
+    const {View,FIXED_CAP}=await import('../src/view.js');
     for(const seed of [1,7,12]){
       const g=new Sim({seed}),n={box:0,cone:0,pyr:0,drum:0,blob:0,glow:0,flat:0},p={at(){return p;},bend(){return p;},flat(){return p;},box(){n.box++;return p;},glow(){n.glow++;return p;},put(k){n[k]++;return p;}};
-      forest(p,g.map);dress(p,g.map,g);shore(p,g.map);n.box+=3*(23+12)+2*60; // bridges and forecourt markers
+      View.prototype.plant.call({sim:g,fpen:p,fixed:{}}); // actual forest, bridge, shore, dress and court geometry; no estimated counts
       assert.ok(n.box<FIXED_CAP*.9,'boxes '+n.box);for(const k of ['cone','pyr','drum','blob'])assert.ok(n[k]<(FIXED_CAP>>1)*.9,k+' '+n[k]);
       if(seed===1)console.log('    fixed instances, seed 1:',JSON.stringify(n),'cap',FIXED_CAP);
     }
