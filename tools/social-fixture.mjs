@@ -41,6 +41,22 @@ const HELPERS = () => {
       const u = g.spawn(s, type, b); b.train = null;
       return Object.assign(u, { x, y, px: x, py: y, cd: 0.2, jit: 0, jit2: 0, look: 0, state: type === 'worker' ? 'gather' : 'guard', socialAt: 1e9 }, type === 'worker' ? { kind: 'gold' } : {}, more);
     },
+    mineSpots(s) {
+      const g=__strgl.sim,M=g.sides[s].mine,spots=[];
+      for(let dy=-8;dy<=8;dy++)for(let dx=-8;dx<=8;dx++){
+        const p=[M.x+dx+.5,M.y+dy+.5];
+        if(g.open(p[0]|0,p[1]|0)&&g.regionAt(...p)===g.mainRegion)spots.push(p);
+      }
+      const wide=(a,b)=>Array.from({length:12},(_,i)=>i/11).every(t=>[-.35,0,.35].every(dx=>[-.35,0,.35].every(dy=>g.open(Math.floor(a[0]+(b[0]-a[0])*t+dx),Math.floor(a[1]+(b[1]-a[1])*t+dy)))));
+      for(const a of spots)for(const b of spots){
+        const d=Math.hypot(a[0]-b[0],a[1]-b[1]);
+        if(d>3.3&&d<4.5&&wide(a,b)){
+          const c=spots.find(p=>Math.hypot(p[0]-a[0],p[1]-a[1])>2&&Math.hypot(p[0]-b[0],p[1]-b[1])>2);
+          if(c)return [a,b,c];
+        }
+      }
+      throw Error('No reachable conversation space by mine');
+    },
     seen: new WeakSet(), drawn: new WeakSet(), // events stay queued until the game's own loop draws them: count each once
     events(types) { const g = __strgl.sim, n = {}; for (const e of g.events) if (types.includes(e.type) && !this.seen.has(e)) { this.seen.add(e); n[e.type] = (n[e.type] || 0) + 1; } return n; },
   };
@@ -78,8 +94,9 @@ async function suite(name, opts) {
     await step('Good: the planner pairs two idle peasants; they walk together, face each other, talk under a speech bubble and become friends', async () => {
       const A = await until(async () => {
         const g = __strgl.sim, fx = __fx, so = g.social;
-        const a = fx.unit('worker', 0, 6.5, 8.5, { socialAt: 0 }), b = fx.unit('worker', 0, 8.5, 12.0, { socialAt: 0 }), c = fx.unit('worker', 0, 7.5, 10.2);
-        globalThis.__s = { a, b, c }; fx.look(7.5, 10.5);
+        const [pa,pb,pc]=fx.mineSpots(0);
+        const a = fx.unit('worker',0,...pa,{socialAt:0}), b = fx.unit('worker',0,...pb,{socialAt:0}), c=fx.unit('worker',0,...pc);
+        globalThis.__s={a,b,c,spots:[pa,pb,pc]};fx.look((a.x+b.x)/2,(a.y+b.y)/2);
         const gap = Math.hypot(a.x - b.x, a.y - b.y);
         so.quiet = false; so.plan(0); so.quiet = true;
         const p = __s.p = so.pairs[0]; if (!p) return { paired: false };
@@ -102,7 +119,7 @@ async function suite(name, opts) {
     await step('Good: while the friend lives a peasant really carries 8% more gold than the friendless one beside them', async () => {
       const R = await until(async () => {
         const g = __strgl.sim, fx = __fx, { a, b, c } = __s, got = new Map(), gold0 = g.sides[0].gold;
-        await fx.run(600, () => { for (const u of [a, b, c]) if (u.carry) got.set(u, u.carry); return got.size === 3 && ![a, b, c].some(u => u.carry); }, 30);
+        await fx.run(1200, () => { for (const u of [a, b, c]) if (u.carry) got.set(u, u.carry); return got.size === 3 && ![a, b, c].some(u => u.carry); }, 30);
         return { a: got.get(a), b: got.get(b), c: got.get(c), banked: g.sides[0].gold - gold0 };
       });
       assert.ok(Math.abs(R.a / R.c - 1.08) < 1e-9 && Math.abs(R.b / R.c - 1.08) < 1e-9, JSON.stringify(R)); assert.ok(R.banked >= R.a + R.b + R.c, 'and it reaches the keep');
@@ -122,7 +139,10 @@ async function suite(name, opts) {
       assert.ok(A.dead && A.death === 1 && A.grief === 1, JSON.stringify(A)); assert.equal(A.bonds, 0); assert.equal(A.friend, 0); assert.ok(Math.abs(A.left - 22) < 1e-9, String(A.left)); assert.equal(A.labour, 0.85); assert.ok(A.mourning && A.stood < 0.3, 'stands and mourns');
       await shot('3-good-grief');
       const B = await until(async () => {
-        const g = __strgl.sim, fx = __fx, so = g.social, { a, c, t0 } = __s, got = new Map(); let solace = 0, early = 0;
+        const g = __strgl.sim, fx = __fx, so = g.social, { a, c, t0, spots } = __s, got = new Map(); let solace = 0, early = 0;
+        // The expanded rear makes a full round trip longer than grief. Arrange
+        // the two actual workers by the mine to test the debuff within 22s.
+        for(const [u,p] of [[a,spots[0]],[c,spots[2]]])Object.assign(u,{x:p[0],y:p[1],px:p[0],py:p[1],carry:0,timer:0,kind:'gold',state:'gather'});
         await fx.run(600, () => { // through the whole grief: every load taken while grieving is the smaller one
           solace += fx.events(['solace']).solace || 0;
           if (g.time < t0 + 21) { if (so.labour(a) !== 0.85) early++; for (const u of [a, c]) if (u.carry) got.set(u, u.carry); }
@@ -136,20 +156,19 @@ async function suite(name, opts) {
       await shot('4-good-grief-expired');
     });
 
-    await step('Evil: the planner sets two idle swordsmen from the ranks at each other; a real duel to the death, in the open, hurts nobody else', async () => {
+    await step('Evil: the planner sets two idle swordsmen from the ranks at each other; a nonlethal peer brawl in the open hurts nobody else', async () => {
       const A = await until(async () => {
-        const g = __strgl.sim, fx = __fx, so = g.social;
-        const squad = [0, 1, 2, 3, 4].map(i => fx.unit('melee', 1, 47 - (i % 2) * 0.9, 17.2 + i * 0.6));
-        const creep = g.units.find(u => u.s === 2 && u.type === 'bandit' && u.camp.x > 32); // a neutral, walked past the ranks
-        Object.assign(creep, { x: 45.2, y: 20.6, px: 45.2, py: 20.6 });
-        fx.look(46, 18.5);
+        const g = __strgl.sim, fx = __fx, so = g.social,{W}=await import('./src/map.js');
+        const C=g.sides[1].court;const squad=[0,1,2,3,4].map(i=>fx.unit('melee',1,C.face+C.dir*(3+(i%2)*.9),C.axis-1.2+i*.6));
+        const creep = g.units.find(u => u.s === 2 && u.type === 'bandit' && u.camp.x > W/2); // a neutral, walked past the ranks
+        const spot=g.openNear(C.face+C.dir*7,C.axis+2);Object.assign(creep,{x:spot[0],y:spot[1],px:spot[0],py:spot[1]});
+        fx.look(C.face+C.dir*5,C.axis);
         await fx.run(700, () => g.sides[1].drill.phase === 'dress' && squad.every(u => u.drill === 'dress'), 30); // fallen in and standing easy
         const [a, b] = squad; a.socialAt = b.socialAt = 0;
         const watch = g.units.filter(u => u !== a && u !== b), hp = new Map(watch.map(u => [u, u.hp]));
         const S = g.sides[1], before = { kills: g.sides.map(X => X.kills), losses: JSON.stringify(S.losses), gold: S.gold, wood: S.wood, gems: S.gems, grain: S.grain, dmg: g.dmg(a) };
         so.quiet = false; so.plan(1); so.quiet = true;
         const p = so.pairs[0]; if (!p) return { paired: false, phase: g.sides[1].drill.phase, drill: squad.map(u => u.drill) };
-        p.mortal = true; // the one die this fixture pins: this duel is to the death
         globalThis.__d = { a, b, squad, p, watch, hp, before, creep, hits: 0 };
         await fx.run(300, () => { __d.hits += fx.events(['hit']).hit || 0; return p.phase === 'fight' && Math.min(a.hp / a.max, b.hp / b.max) < 0.7; }); fx.look((a.x + b.x) / 2, (a.y + b.y) / 2 - 0.5, 10); await fx.frame();
         const turn = (u, o) => { const d = Math.atan2(o.x - u.x, o.y - u.y) - u.dir; return Math.abs(Math.atan2(Math.sin(d), Math.cos(d))); };
@@ -160,44 +179,45 @@ async function suite(name, opts) {
       const B = await until(async () => {
         const g = __strgl.sim, fx = __fx, so = g.social, { a, b, p, watch, hp, before, creep } = __d, S = g.sides[1]; let blooded = 0, death = 0, harmed = null;
         await fx.run(700, () => { const e = fx.events(['blooded', 'death']); blooded += e.blooded || 0; death += e.death || 0; for (const u of watch) if (u.hp < hp.get(u) - 1e-9) harmed = u.type + ' of side ' + u.s; return p.over; }, 12);
-        const w = a.hp > 0 ? a : b, l = w === a ? b : a; __d.w = w;
+        const w = a; __d.w = w;
         fx.look(w.x, w.y - 0.5, 10); await fx.run(5); await fx.frame();
-        return { why: p.why, blooded, death, harmed, loserGone: l.hp <= 0 && !g.units.includes(l), blood: w.blood, dmg: g.dmg(w) / before.dmg, armour: so.armour(w), labour: so.labour(w), creepHp: creep.hp / creep.max,
+        return { why: p.why, blooded, death, harmed, bothAlive:[a,b].every(u=>u.hp>0&&g.units.includes(u)), blood: [a.blood,b.blood], dmg: g.dmg(w) / before.dmg, armour: so.armour(w), labour: so.labour(w), creepHp: creep.hp / creep.max,
           kills: g.sides.map(X => X.kills), kills0: before.kills, losses: JSON.stringify(S.losses) === before.losses, paid: [S.gold - before.gold, S.wood - before.wood, S.gems - before.gems], free: !w.social };
       });
-      assert.equal(B.why, 'death'); assert.ok(B.loserGone && B.death === 1 && B.blooded === 1, JSON.stringify(B)); assert.equal(B.harmed, null, 'an unselected unit was hurt'); assert.equal(B.creepHp, 1);
-      assert.equal(B.blood, 1); assert.ok(Math.abs(B.dmg - 1.3) < 1e-9, JSON.stringify(B)); assert.ok(Math.abs(B.armour - 0.87) < 1e-9, JSON.stringify(B)); assert.deepEqual(B.kills, B.kills0); assert.ok(B.losses, 'a duel death counted toward a hero'); assert.deepEqual(B.paid, [0, 0, 0]); assert.ok(B.free);
+      assert.equal(B.why,'yield'); assert.ok(B.bothAlive&&B.death===0&&B.blooded===2,JSON.stringify(B)); assert.equal(B.harmed, null, 'an unselected unit was hurt'); assert.equal(B.creepHp, 1);
+      assert.deepEqual(B.blood,[.5,.5]); assert.ok(Math.abs(B.dmg - 1.15) < 1e-9, JSON.stringify(B)); assert.ok(Math.abs(B.armour - .935) < 1e-9, JSON.stringify(B)); assert.deepEqual(B.kills, B.kills0); assert.ok(B.losses, 'a brawl counted toward a hero'); assert.deepEqual(B.paid, [0, 0, 0]); assert.ok(B.free);
       await shot('6-evil-blooded');
     });
 
-    await step('Evil: the blooded swordsman really hits an enemy 30% harder than a comrade does, and is hurt 13% less, for the rest of their life', async () => {
+    await step('Evil: the blooded swordsman really hits an enemy 15% harder than a comrade does, and is hurt 6.5% less, for the rest of their life', async () => {
       const R = await until(async () => {
-        const g = __strgl.sim, fx = __fx, { w, squad } = __d, plain = squad.find(u => u.hp > 0 && u !== w);
+        const g = __strgl.sim, fx = __fx, { w, squad } = __d, plain = squad.find(u => u.hp > 0 && !u.blood);
         for (const u of [w, plain]) u.hp = u.max;
-        Object.assign(w, { x: 44, y: 28.6, px: 44, py: 28.6 }); Object.assign(plain, { x: 50, y: 28.6, px: 50, py: 28.6 });
-        const v1 = fx.unit('melee', 0, 44.9, 28.6), v2 = fx.unit('melee', 0, 50.9, 28.6), first = new Map(), last = new Map([w, plain, v1, v2].map(u => [u, u.hp]));
-        fx.look(47, 28.6);
+        const C=g.sides[1].court,x=C.face+C.dir*5,y=C.axis;
+        const p1=g.openNear(x,y-3),p2=g.openNear(x,y+3);if(!p1||!p2)throw Error('no valid combat fixture points');
+        Object.assign(w,{x:p1[0],y:p1[1],px:p1[0],py:p1[1],cd:0});Object.assign(plain,{x:p2[0],y:p2[1],px:p2[0],py:p2[1],cd:0});
+        const v1=fx.unit('melee',0,p1[0]+.9,p1[1]),v2=fx.unit('melee',0,p2[0]+.9,p2[1]),first=new Map(),last=new Map([w,plain,v1,v2].map(u=>[u,u.hp]));fx.look(x,y);
         await fx.run(200, () => { for (const u of [w, plain, v1, v2]) { if (u.hp < last.get(u) - 1e-9 && !first.has(u)) first.set(u, last.get(u) - u.hp); last.set(u, u.hp); } return first.size === 4; });
         await fx.frame(); const out = { dealt: first.get(v1), plainDealt: first.get(v2), taken: first.get(w), plainTaken: first.get(plain), blood: w.blood };
         for (const u of [v1, v2]) u.hp = 0; await fx.run(3); // the sparring partners leave the field
         await fx.run(400, null, 30); fx.look(w.x, w.y - 0.5, 10); await fx.run(12); await fx.frame(); return { ...out, still: w.blood, alive: w.hp > 0 };
       });
-      assert.ok(Math.abs(R.dealt / R.plainDealt - 1.3) < 1e-9 && Math.abs(R.taken - R.plainTaken * 0.87) < 0.01, JSON.stringify(R)); // both blows land in a tick that also regenerates 0.075 assert.ok(R.alive && R.still === 1, 'the bonus is for life');
+      assert.ok(Math.abs(R.dealt / R.plainDealt - 1.15) < 1e-9 && Math.abs(R.taken - R.plainTaken * .935) < 0.01, JSON.stringify(R)); // both blows land in a tick that also regenerates 0.075
+      assert.ok(R.alive && R.still === .5, 'the bonus is for life');
       await shot('7-evil-blooded-later');
     });
 
-    await step('Evil: two thralls duel; the winner is blooded as a worker (heavier loads, no combat bonus)', async () => {
+    await step('Evil: two thralls brawl; both are blooded as workers (heavier loads, no combat bonus)', async () => {
       const R = await until(async () => {
         const g = __strgl.sim, fx = __fx, so = g.social, S = g.sides[1];
-        const a = fx.unit('worker', 1, 58.6, 25.4), b = fx.unit('worker', 1, 56.2, 24.2), c = fx.unit('worker', 1, 57.6, 26.6);
-        fx.look(58, 26);
+        const [pa,pb,pc]=fx.mineSpots(1),a=fx.unit('worker',1,...pa),b=fx.unit('worker',1,...pb),c=fx.unit('worker',1,...pc);fx.look((a.x+b.x)/2,(a.y+b.y)/2);
         const p = so.start('duel', a, b, true);
         await fx.run(900, () => p.over, 20);
-        const w = a.hp > 0 ? a : b, got = new Map();
+        const w=a,got=new Map();
         await fx.run(700, () => { for (const u of [w, c]) if (u.carry) got.set(u, u.carry); return got.size === 2; }, 30); fx.look(w.x, w.y - 0.5, 10); await fx.frame();
-        return { why: p.why, blood: w.blood, power: so.power(w), armour: so.armour(w), labour: so.labour(w), load: got.get(w) / got.get(c), cHp: c.hp / c.max };
+        return { why: p.why, bothAlive:a.hp>0&&b.hp>0,blood:[a.blood,b.blood], power: so.power(w), armour: so.armour(w), labour: so.labour(w), load: got.get(w) / got.get(c), cHp: c.hp / c.max };
       });
-      assert.equal(R.why, 'death'); assert.equal(R.blood, 1); assert.equal(R.power, 1); assert.equal(R.armour, 1); assert.ok(Math.abs(R.labour - 1.3) < 1e-9); assert.ok(Math.abs(R.load - 1.3) < 1e-9, JSON.stringify(R)); assert.equal(R.cHp, 1);
+      assert.equal(R.why,'yield');assert.ok(R.bothAlive); assert.deepEqual(R.blood,[.5,.5]); assert.equal(R.power, 1); assert.equal(R.armour, 1); assert.ok(Math.abs(R.labour - 1.15) < 1e-9); assert.ok(Math.abs(R.load - 1.15) < 1e-9, JSON.stringify(R)); assert.equal(R.cHp, 1);
       await shot('8-evil-thrall-blooded');
     });
 
