@@ -113,7 +113,7 @@ export const onIsland = (x, y) => Math.abs(x - riverX(y)) < isleHalf(y);
 // ---------- the duel arena ----------
 // A round, raised stone floor on the island's south half, well off the middle road. Only heroes go there, to fight one
 // another alone (see Sim.duel). ISLE.len is its radius; its cells are map.isle === 1.
-export const ISLE = { y: H / 2 + 9, len: 4.45, half: 4.45 };
+export const ISLE = { y: H / 2 + 3.6, len: 4.45, half: 4.45 };
 ISLE.x = riverX(ISLE.y); ISLE.row = Math.floor(ISLE.y);
 export const inArena = (x, y) => Math.hypot(x - ISLE.x, y - ISLE.y) < ISLE.len;
 // The spectator banks: a grassy terrace for each army either side of the arena, on the island, far enough apart that
@@ -132,7 +132,10 @@ export const YT = 17.5; // the high road's crossing; the low road crosses at H -
 const mouth = [west(20.5), H / 2], eastMouth = [W - mouth[0], mouth[1]];
 const crossW = riverX(YT) - bankHalf(YT) - 3, crossE = riverX(YT) + bankHalf(YT) + 3;
 const top = [mouth, [west(27), TY + 5.5], [west(33), TY + 5.9], [west(40), TY + 0.4], [west(48), 21], [crossW, YT], [crossE, YT], [east(48), 21.4], [east(40), TY + 0.9], [east(33), TY + 6.08], [east(27), TY + 6.5], eastMouth];
-const middle = [mouth, [west(29), H / 2], [west(41), H / 2 - 1.2], [west(49), H / 2], [east(49), H / 2], [east(41), H / 2 + 1.2], [east(29), H / 2], eastMouth];
+const midY=H/2, islandLip=isleHalf(midY)-1.25;
+const middle = [mouth,[west(29),midY],[west(41),midY-1.2],[west(49),midY],
+ [MID-islandLip,midY],[MID-10,midY-5.0],[MID,midY-6.3],[MID+10,midY-5.0],[MID+islandLip,midY],
+ [east(49),midY],[east(41),midY+1.2],[east(29),midY],eastMouth];
 export const LANES = [top, middle, spin(top).reverse()];
 // The bridges, west to east, north to south: [x, y, span, lane]. span: the open water the deck must cross.
 const midIn = isleHalf(H / 2), midOut = bankHalf(H / 2);
@@ -492,8 +495,8 @@ export function makeMap(seed) {
       if (poolDist(cx, cy) < 0) cells[i] = WATER; // the island's backwaters
       else if (inArena(cx, cy)) isle[i] = 1; // the duel floor
       else if (d>4.5 && standEdge(cx,cy)>1.8 && Math.hypot(cx-ISLE.x,cy-ISLE.y)>ISLE.len+1.7 &&
-               shoreDist(cx,cy)>1.35 && shoreDist(cx,cy)<3.6 &&
-               dice[i]<.34*(.58+.42*Math.sin(cx*.59+cy*.42)**2)) cells[i]=TREE; // seeded riparian copses, outside all assembly areas
+               shoreDist(cx,cy)>1.35 && (shoreDist(cx,cy)<3.6||Math.abs(cy-H/2)>10) &&
+               dice[i]<(.33+.18*(Math.abs(cy-H/2)>10))*(.58+.42*Math.sin(cx*.59+cy*.42)**2)) cells[i]=TREE; // seeded riparian copses, outside all assembly areas
       continue;
     }
     if (cy < terrain.ridge(cx)||terrain.flank(cx,cy)>.7) { cells[i] = ROCK; continue; } // north and outer mountain flanks
@@ -513,10 +516,23 @@ export function makeMap(seed) {
   for (const c of CAMPS) clear(Math.floor(c.x) - 1, Math.floor(c.y) - 1, 3, 3);
   // A trail from each camp to the middle road, so no camp is sealed in by forest.
   for (const c of CAMPS) for (let y = Math.min(c.y | 0, H >> 1); y <= Math.max(c.y | 0, H >> 1); y++) clear(c.x | 0, y, 1, 1);
+  // A small ruined watchpost at the north/south forest seam. A stable seeded search keeps its smoke out of the
+  // arena, spectator stands and road; render-only debris, compact footprint, reachable approaches.
+  let ruin=null,best=Infinity;
+  for(let y=Math.floor(midY-14);y<Math.floor(midY-8);y++)for(let x=Math.floor(MID-7);x<Math.ceil(MID+7);x++){
+    const cx=x+.5,cy=y+.5,i=idx(x,y);
+    if(!island[i]||cells[i]===WATER||distToLane(cx,cy)<2.6||shoreDist(cx,cy)<2.1||standEdge(cx,cy)<2||Math.hypot(cx-ISLE.x,cy-ISLE.y)<ISLE.len+3)continue;
+    if([[-1,0],[1,0],[0,1],[0,-1]].some(([dx,dy])=>cells[idx(x+dx,y+dy)]===WATER))continue;
+    const score=Math.abs(x+.5-riverX(cy))+.35*Math.abs(cy-(midY-11))+dice[i];
+    if(score<best){best=score;ruin=[x,y];}
+  }
+  if(ruin){const [x,y]=ruin;layout.islandRuin={x:x+.5,y:y+.5};cells[idx(x,y)]=ROCK;
+   for(const [dx,dy]of DIRS8)if(island[idx(x+dx,y+dy)]&&cells[idx(x+dx,y+dy)]===TREE)cells[idx(x+dx,y+dy)]=OPEN;
+  }
   // A planted river island remains one walkable glade. Thin only the few trees that enclose an isolated
   // dry pocket beside a pond, using a deterministic minimum-cost path back to the middle road.
   const islandEdge=new Set();
-  for(let i=0;i<island.length;i++)if(!island[i])islandEdge.add(i);
+  for(let i=0;i<island.length;i++)if(!island[i]||cells[i]===ROCK)islandEdge.add(i);
   for(let pass=0;pass<32;pass++){
     const seen=new Uint8Array(W*H),q=[];
     for(let i=0;i<island.length;i++)if(island[i]&&cells[i]===OPEN&&lane[i]<1.2){seen[i]=1;q.push(i);}

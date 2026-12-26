@@ -206,9 +206,10 @@ export function forest(p, map) {
   for (let y = -PAD; y < H + PAD; y++) for (let x = -PAD; x < W + PAD; x++) {
     const a = r(), b = r(), c = r(), d = r(), out = x < 0 || y < 0 || x >= W || y >= H;
     if (out ? bare(x + 0.5, y + 0.5) || a < 0.62 : cells[idx(x, y)] !== TREE) continue;
-    drawTree(p, x + 0.5 + (b - 0.5) * 0.45, y + 0.5 + (c - 0.5) * 0.45, d * 6.28, a * 0.999, (map.island?.[idx(x,y)] ? .08 : blightAt(x, y)) + (d - 0.5) * 0.4, 0);
+    const island=!!map.island?.[idx(x,y)],mixed=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
+    drawTree(p, x + 0.5 + (b - 0.5) * 0.45, y + 0.5 + (c - 0.5) * 0.45, d * 6.28, a * 0.999, mixed + (d - 0.5) * 0.4, 0);
     if (!out) {
-      const [dx, by, dz] = treePerch(a * .999, (map.island?.[idx(x,y)] ? .08 : blightAt(x, y)) + (d - .5) * .4, d * 6.28);
+      const [dx, by, dz] = treePerch(a * .999, mixed + (d - .5) * .4, d * 6.28);
       tops.set(idx(x, y), [x + .5 + (b - .5) * .45 + dx, by, y + .5 + (c - .5) * .45 + dz]);
     }
   }
@@ -346,7 +347,7 @@ export class View {
         // Evil's verges are charred and dark, never the pale gravel used on Good's bank.
         if (Math.abs(x - rowRiverX) < innerBank) {
           const ed=innerBank-Math.abs(x-rowRiverX);
-          c=mix(pick(gravel,k),pick(habitat>.47?moss:grass,k),smooth(.22,2.7,ed)*.83);
+          c=mix(pick(gravel,k),pick(evil?(habitat>.4?peat:ash):(habitat>.47?moss:grass),k),smooth(.22,2.7,ed)*.83);
           const ad=Math.hypot(x-ISLE.x,y-ISLE.y);
           if(ad<ISLE.len+.8){const wear=(1-smooth(ISLE.len-.8,ISLE.len+.8,ad))*.91;c=mix(c,pick(dirt,k),wear);turf=200;}
         }
@@ -639,6 +640,22 @@ export class View {
         p.box(0, 0.23, 0, 0.17, 0.46, 0.17, side ? '#514044' : '#796048');
         p.box(0, 0.46, 0, 0.20, 0.07, 0.20, side ? '#96665c' : '#a6aa80');
       }
+    }
+    const R=this.sim.layout.islandRuin;
+    if(R){
+      const rr=rng(this.sim.map.seed+9507),stone=['#77736b','#5a5953','#8e8678','#6a635f'];
+      p.at(R.x,0,R.y,.12);
+      p.box(0,.065,0,1.45,.13,1.24,'#635e54');
+      for(const [side,high]of [[-1,1.08],[1,.62]])for(let j=0;j<5;j++){
+        const H0=high*(.5+.5*rr()),z=(j-2)*.24;
+        p.box(side*.52,H0/2,z,.23,H0,.25,stone[j%4]);
+        if(j%2===0)p.box(side*.52,H0,z,.29,.09,.29,'#8c8271');
+      }
+      for(let j=0;j<4;j++)p.box((j-1.5)*.26,.28,-.51,.29,.56+.12*rr(),.23,stone[j%4]);
+      p.box(.27,.75,-.25,.32,1.5,.30,'#57524c').box(.27,1.53,-.25,.42,.15,.40,'#383631');
+      p.box(-.18,.35,.14,.85,.12,.54,'#594439',.23,-.3,.62);
+      for(let j=0;j<7;j++)p.put('blob',(rr()-.5)*1.15,.13,(rr()-.5)*1.05,.20+.16*rr(),.16+.17*rr(),.23,stone[j%4]);
+      p.put('blob',.08,.11,.40,.28,.16,.23,'#483424');
     }
     // Forward watchtower plots out on the roads: a packed-earth pad pegged at its corners, the pegs capped in the
     // owner's colour, so the post can be seen waiting long before it is bought and raised.
@@ -1098,6 +1115,8 @@ export class View {
         if (Math.random() < dt * 40) this.bit({ x, y, z, vy: good ? 0.2 : 0.5, life: 0.4, c: good ? P.main : (Math.random() < 0.5 ? P.alt : P.smoke), k: good || Math.random() < 0.5 ? 'glow' : 'flat', size: b * 0.45 }); lamps.push({ x, y, z, c: good ? '#ffe08a' : '#b040ff', power: b * 30 });
       }
     }
+    const ruin=sim.layout.islandRuin;
+    if(ruin&&Math.random()<dt*1.5)this.bit({x:ruin.x+.27,y:1.62,z:ruin.y-.25,vy:.55,vx:.06,life:2.7,c:'#77716e',size:.12,wind:1});
     for (const f of sim.fires) { const P = FX[f.s] || FX[1], good = f.s === GOOD; if (Math.random() < dt * 26) { const a = Math.random() * 6.28, q = Math.random() * f.r; this.bit({ x: f.x + Math.cos(a) * q, y: 0.1, z: f.y + Math.sin(a) * q, vy: good ? 1.6 : 1.1, life: 0.5, c: Math.random() < 0.4 ? P.alt : P.main, k: 'glow', size: good ? 0.12 : 0.17 }); } lamps.push({ x: f.x, y: 0.6, z: f.y, c: good ? '#ffd870' : '#a030e0', power: 5 }); } // consecrated ground (Good) or hellfire (Evil)
     this.drawShapes(p, dt);
     // Particles
