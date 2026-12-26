@@ -36,6 +36,19 @@ export function keepYardCells(sim,s) {
   }
   return out;
 }
+// Fine planted pockets occupy only existing protected garden land, never a
+// gate, future plot, drill square or a worker's paid/planned street.
+export function civicPockets(sim){
+  const C=sim.layout.court[0],mask=sim.plotMask(),r=rng(sim.map.seed*4591+81),out=[];
+  const K=sim.sides[0].keep,cx=K.x+K.w*.5,cz=K.y+K.h*.5;
+  for(const i of gardenCells(C)){
+    const x=i%W+.5,z=(i/W|0)+.5,u=(x-C.face)*C.dir,v=Math.abs(z-C.axis),rad=Math.hypot(x-cx,z-cz);
+    if(u<2.3||u>=GARDEN.depth-1.6||v<1.55||v>COURT.half-.35||rad<GARDEN.radius-.2||
+      mask[i]||sim.map.cells[i]!==0||sim.block[i]||sim.street[i]||sim.streetPlan[i]||sim.streetParent[i]>=0||sim.square[i])continue;
+    out.push({cell:i,x:x+(r()-.5)*.14,z:z+(r()-.5)*.14,seed:r(),v});
+  }
+  return out;
+}
 function townPavement(sim) {
   const mask = new Uint8Array(W * H), garden = new Set(sim.layout.court.flatMap(c=>[...gardenCells(c)]));
   for (let i = 0; i < mask.length; i++) mask[i] = sim.street[i] ? 255 : 0;
@@ -1148,7 +1161,15 @@ export class View {
           const frontWidth=.67+1.28*smooth(4.1,6.9,u);
           const fan=smooth(3.72,4.23,u)*(1-smooth(7.2,8.6,u))*(1-smooth(frontWidth*.66,frontWidth+.49,dz+irregular));
           const shoulder=Math.max(radial*outer,edge,neck,fan);
-          if(shoulder>.01){c=mix(c,path,shoulder*.94);if(shoulder>.48)turf=200;}
+          if(shoulder>.01){c=mix(c,path,shoulder*.82);if(shoulder>.48)turf=200;}
+          if(!side){
+            // A translucent fringe of worn grass, gravel and fine dust bridges
+            // the ring and growing street without another artificial paved strip.
+            const verge=(1-smooth(frontWidth+.18,frontWidth+1.33,dz+irregular*2.8))*smooth(3.2,4.3,u)*(1-smooth(7.1,8.6,u))*(1-fan*.52);
+            const edgeD=(1-smooth(.03,.60,Math.abs(rad-GARDEN.radius)+irregular*.6))*smooth(.67,1.0,gateDist);
+            const worn=mix(pick(vergeSoil,k),pick(gravel,k),.36+.17*detail);
+            c=mix(c,worn,Math.max(verge*.54,edgeD*.32));
+          }
           if(edge>.01&&radial<.45)c=mix(c,side?[78,67,63]:[156,150,125],edge*(1-radial)*.65);
         }
         // Leave the cleared mining corridors as living meadow and scree. Actual worker tread produces
@@ -1363,17 +1384,26 @@ export class View {
               float dx = min(t.x,1.-t.x), dy = min(t.y,1.-t.y);
               float nx = texture2D(streetMap,wuv+vec2(dir.x/${W}.,0.)).r;
               float ny = texture2D(streetMap,wuv+vec2(0.,dir.y/${H}.)).r;
-              float width = .15 + .10 * slab;
+              float width = .24 + .15 * slab;
               float fx = nx>.5 ? 1. : smoothstep(.005,width,dx+(n-.5)*.10);
               float fy = ny>.5 ? 1. : smoothstep(.005,width,dy+(n-.5)*.10);
-              vec3 shoulder=mix(wearB[0],cobM[0],.24+.25*slab);
+              vec3 shoulder=mix(wearB[0],cobM[0],.45+.24*slab);
               if (n < .17) shoulder *= .77;
               // Whole pavers survive near the square and increasingly broken individual flags farther out.
               float survivors = smoothstep(.02,.22,(.18+.82*civic)-slab+.13);
               vec3 wornDirt = mix(wearB[0],wearC[0],.34+.31*n);
               vec3 aged = mix(wornDirt,laid,max(civic*.62,survivors));
-              vec3 paved=mix(shoulder,aged,max(fx*fy*.72,paidEdge));
-              diffuseColor.rgb=mix(diffuseColor.rgb,paved,gardenClip*civicClip*gardenWeather);
+              // Interlock chipped flags, dusty mortar and dry grassy verge.
+              // The signed distance is continuous in the soft mask and noise
+              // jitters whole little stones, never a crisp square tile edge.
+              float warp=.11*sin(vWear.x*2.2+sin(vWear.z*1.8)*1.5)+.07*sin(vWear.z*4.2-vWear.x*1.8);
+              float border=smoothstep(.20,.83,softPaid+warp+(slab-.5)*.18);
+              float full=smoothstep(.44,.89,softPaid+warp);
+              vec3 paved=mix(shoulder,aged,max(fx*fy*.48,border));
+              float coverage=gardenClip*civicClip*gardenWeather*(.32+.68*border);
+              // Sparse gravel/grass between worn pavers, not seed-colored squares.
+              paved=mix(paved,mix(shoulder,wearA[0],.34),(.12+.11*n)*(1.-full)*(1.-step(.95,n)));
+              diffuseColor.rgb=mix(diffuseColor.rgb,paved,coverage);
             } else {
               float w = texture2D(wearMap, wuv).r;
               float eaten=texture2D(pastureMap,wuv).r;
@@ -1397,9 +1427,10 @@ export class View {
               // Bilinear street coverage feathers diagonal corners as well as cardinal
               // neighbours. Unpaid terrain stays earth; a few sparse mineral chips
               // soften the flag/grass boundary without painting another street tile.
-              float fringe=smoothstep(.025,.44,softPaid+(n-.5)*.035);
-              vec3 dusty=mix(mix(wearB[0],wearB[1],e),mix(cobM[0],cobM[1],e),.24+.28*n);
-              diffuseColor.rgb=mix(diffuseColor.rgb,dusty,fringe*.85);
+              float warp=.07*sin(vWear.x*2.2+sin(vWear.z*1.8)*1.5)+.04*sin(vWear.z*4.2-vWear.x*1.8);
+              float fringe=smoothstep(.035,.57,softPaid+(n-.5)*.035+warp*step(.02,softPaid)*(1.-e));
+              vec3 dusty=mix(mix(wearB[0],wearB[1],e),mix(cobM[0],cobM[1],e),.39+.22*n);
+              diffuseColor.rgb=mix(diffuseColor.rgb,dusty,fringe*.71);
               if(fringe>.18&&n>.92)diffuseColor.rgb=mix(diffuseColor.rgb,mix(cobA[0],cobA[1],e),fringe*.41);
             }
           } diffuseColor.a = 1.; }`);
@@ -1767,6 +1798,17 @@ export class View {
           for(let n=0;n<2;n++)p.box((dice()-.5)*.24,.09,(dice()-.5)*.22,.26,.055,.065,'#c6b99b',0,dice()*6.28);
         }
       }
+    }
+    for(const t of civicPockets(this.sim)){
+      reserved[t.cell]=1;
+      p.at(t.x,0,t.z,t.seed*6.28);
+      p.put('blob',0,.018,0,.60,.035,.43,'#786c4d');
+      for(let k=0;k<4;k++){
+        const a=t.seed*10+k*1.9,r=.14+.05*(k%2),x=Math.sin(a)*r,z=Math.cos(a)*r;
+        p.put('blob',x,.095,z,.23,.18,.17,k%2?'#416932':'#62803c');
+        p.put('blob',x,.196,z,.09,.063,.09,['#e1d0a0','#c57a91','#d4b95b','#f0e6b8'][(k+Math.floor(t.seed*4))%4]);
+      }
+      p.put('blob',-.23,.035,.04,.19,.065,.16,'#938a72').put('blob',.18,.032,-.14,.23,.061,.16,'#a49b82');
     }
     // Rooted marsh ecology follows the true tidal line, clustered by the same habitat
     // profile as the water's offshore sediment and algae plume. Clear of active port berths.
