@@ -133,13 +133,14 @@ async function suite(name, opts) {
     });
 
     await step('learned upgrades appear beside the orbs; a full set still leaves the map and keep free', async () => {
-      await page.waitForFunction(() => document.querySelectorAll('#ups0 li').length === __strgl.sim.sides[0].tech.size);
+      await page.evaluate(() => { __strgl.sim.sides[1].tech.add('l1'); });
+      await page.waitForFunction(() => [0,1].every(s=>document.querySelectorAll('#ups'+s+' li').length===__strgl.sim.sides[s].tech.size));
       let U = await page.evaluate(() => [0, 1].map(s => ({ ids: [...document.querySelectorAll(`#ups${s} li`)].map(li => li.dataset.id).join(), tech: [...__strgl.sim.sides[s].tech].join(), named: [...document.querySelectorAll(`#ups${s} li`)].every(li => li.title && li.querySelector('.sr').textContent.startsWith(li.title)),
         drawn: [...document.querySelectorAll(`#ups${s} canvas`)].every(c => c.getBoundingClientRect().width >= 16 && c.getContext('2d').getImageData(0, 0, 12, 12).data.some(v => v)), dormant: [...document.querySelectorAll(`#ups${s} li.dormant`)].map(li => li.dataset.id).join(), want: [...__strgl.sim.sides[s].tech].filter(id => !__strgl.sim.active(s, id)).join() })));
-      assert.equal(U[0].ids, 't1,m2,a1'); for (const u of U) { assert.equal(u.ids, u.tech, 'icons must be exactly the learned upgrades'); assert.ok(u.named && u.drawn, 'upgrade icon missing or unnamed'); assert.equal(u.dormant, u.want, 'an upgrade whose building is not standing shows dormant'); }
+      assert.equal(U[0].ids, 't1,m2,a1'); assert.ok(U[1].ids.includes('l1'),'opponent learned icon must be visible'); for (const u of U) { assert.equal(u.ids, u.tech, 'icons must be exactly the learned upgrades'); assert.ok(u.named && u.drawn, 'upgrade icon missing or unnamed'); assert.equal(u.dormant, u.want, 'an upgrade whose building is not standing shows dormant'); }
       await shot('5-upgrades');
       await page.evaluate(async () => { const { TECH_IDS } = await import('./src/data.js'); for (const S of __strgl.sim.sides) for (const id of TECH_IDS) S.tech.add(id); }); // fixture: the most icons the HUD will ever hold
-      await page.waitForFunction(() => document.querySelectorAll('#ups0 li').length === 14 && document.querySelectorAll('#ups1 li').length === 14);
+      await page.waitForFunction(() => [0,1].every(s=>document.querySelectorAll('#ups'+s+' li').length===__strgl.sim.sides[s].tech.size));
       const L = await page.evaluate(() => { const r = s => { const b = document.querySelector(s).getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }; return { u0: r('#ups0'), u1: r('#ups1'), o0: r('#orb0'), o1: r('#orb1'), clock: r('#clock'), vw: innerWidth, vh: innerHeight, tiles: [...document.querySelectorAll('.ups li')].map(li => { const b = li.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }) }; });
       assert.ok(L.u0[0] >= L.o0[2] && L.u0[2] <= L.clock[0] + 1 && L.u1[0] >= L.clock[2] - 1 && L.u1[2] <= L.o1[0], 'upgrades sit between their orb and the clock: ' + JSON.stringify(L));
       assert.ok(L.tiles.every(t => t[0] >= 0 && t[2] <= L.vw && t[3] < L.vh * 0.14 && (t[2] <= L.clock[0] + 1 || t[0] >= L.clock[2] - 1)), 'an upgrade tile overflows the HUD band');
