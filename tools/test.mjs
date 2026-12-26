@@ -209,11 +209,12 @@ const tests = {
         const setback = S.s ? W - S.keep.x - S.keep.w : S.keep.x;
         assert.ok(setback >= REAR + 4 && setback <= REAR + 6);
         let meadow=0,geology=0,ruralWork=0;
+        const clear=new Set();
         const boulders=new Set(g.layout.boulderClusters.flatMap(b=>b.cells));
         const mouths=[S.mine,S.gemMine,S.stoneMine];
         for (let col = 5; col < REAR; col++) for (let dy = -3; dy <= 3; dy++) {
           const x=S.s?W-1-col:col,y=Math.floor(S.court.axis)+dy,i=idx(x,y),T=g.map.terrain;
-          if(g.open(x,y)){reachable(x,y,'rear meadow');meadow++;continue;}
+          if(g.open(x,y)){reachable(x,y,'rear meadow');meadow++;clear.add(i);continue;}
           // The expanded rear flank is no longer an empty rectangular lawn: mills/farms and the
           // mountain itself intentionally occupy part of it. Every other meadow cell must remain open.
           const b=g.buildings.find(b=>b.id===g.block[i]);
@@ -224,7 +225,31 @@ const tests = {
         }
         const area=(REAR-5)*7;
         assert.equal(meadow+geology+ruralWork,area,'every cell is a reachable meadow, documented rock or real rural footprint');
-        assert.ok(meadow>=area*.75,'broad connected countryside retained despite rocky toes and rural work '+meadow);
+        // The mountain shoulder advances inward to shorten actual ore hauls. A prescribed fraction
+        // of this fixed rectangle would count genuine mountain as lost meadow. Measure usable
+        // countryside instead: a broad internally connected clearing, not several thin trails.
+        // The largest rural hall (mill) needs its footprint plus one clear cell on each side.
+        assert.ok(meadow>=(area-geology)*.75,`at least three quarters of genuine non-rock countryside stays clear and walkable: ${meadow}/${area-geology}, seed ${seed}, faction ${S.s}`);
+        const w=BUILDINGS.mill.w+2,h=BUILDINGS.mill.h+2;
+        let largest=new Set();
+        while(clear.size){
+          const first=clear.values().next().value,q=[first],component=new Set(q);clear.delete(first);
+          for(let k=0;k<q.length;k++){
+            const i=q[k],x=i%W,y=i/W|0;
+            for(const [a,b] of [[x-1,y],[x+1,y],[x,y-1],[x,y+1]]){
+              if(!inside(a,b))continue;
+              const n=idx(a,b);if(clear.delete(n)){component.add(n);q.push(n);}
+            }
+          }
+          if(component.size>largest.size)largest=component;
+        }
+        assert.ok(largest.size>=3*w*h,`connected rear meadow has room equivalent to three full rural hall-and-apron plots: ${largest.size}, seed ${seed}, faction ${S.s}`);
+        const hasClearPlot=(ww,hh)=>[...largest].some(i=>{
+          const x=i%W,y=i/W|0;
+          for(let dy=0;dy<hh;dy++)for(let dx=0;dx<ww;dx++)if(!inside(x+dx,y+dy)||!largest.has(idx(x+dx,y+dy)))return false;
+          return true;
+        });
+        assert.ok(hasClearPlot(w,h)||hasClearPlot(h,w),`broad clear mill-and-apron sized meadow, not a chain of single-file paths, seed ${seed}, faction ${S.s}`);
       }
       for (const [x, y] of [...OPEN_LANES.flatMap(i=>LANES[i]), ...BRIDGES.filter((_,i)=>bridgeOpen(i))]) reachable(Math.floor(x), Math.floor(y), 'open road');
       for(const [x,y] of BRIDGES.filter((_,i)=>!bridgeOpen(i)))assert.equal(g.map.cells[idx(Math.floor(x),Math.floor(y))],WATER,'ruined bridge stays closed');
