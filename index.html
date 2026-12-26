@@ -39,7 +39,7 @@
     <div class="gd-scroll"><div id="gd-page" class="gd-paper" role="tabpanel" tabindex="0"></div></div>
   </div>
 </div>
-<div id="title" class="open">
+<div id="title" class="open" inert>
   <div class="card menu-pages" data-page="home">
     <section class="menu-page" id="menu-home" data-page="home" aria-label="Main menu">
       <h1>strgl</h1>
@@ -77,7 +77,36 @@
     </section>
   </div>
 </div>
-<noscript>strgl needs JavaScript and WebGL.</noscript>
-<script type="module" src="src/main.js?v=0.2.14"></script>
+<!-- Present in the initial HTML, so the loading screen works during module downloads too. -->
+<div id="loading" role="dialog" aria-modal="true" aria-labelledby="load-name" tabindex="-1" data-stage="0">
+  <div class="load-stone">
+    <h2 id="load-name">strgl</h2>
+    <div class="load-message">
+      <p id="load-status" role="status" aria-live="polite" aria-atomic="true">Loading renderer</p>
+      <p id="load-detail">Preparing the battlefield.</p>
+    </div>
+    <ol class="load-stages" aria-label="Loading stages">
+      <li aria-current="step"><i aria-hidden="true"></i>Renderer</li>
+      <li><i aria-hidden="true"></i>Valley</li>
+      <li><i aria-hidden="true"></i>World</li>
+      <li><i aria-hidden="true"></i>Ready</li>
+    </ol>
+    <button type="button" id="load-retry" hidden>Reload game</button>
+  </div>
+</div>
+<noscript><style>#loading, #title { display: none; }</style>strgl needs JavaScript and WebGL.</noscript>
+<script type="module" id="game-module" src="src/main.js?v=0.2.14"></script>
+<script>
+  // A network/module failure can happen before main.js has installed its own error handling.
+  document.getElementById('load-retry').onclick = () => location.reload();
+  document.getElementById('game-module').addEventListener('error', () => {
+    const screen = document.getElementById('loading');
+    if (screen.dataset.stage === 'error') return;
+    screen.dataset.stage = 'error';
+    document.getElementById('load-status').textContent = 'Could not load the game';
+    document.getElementById('load-detail').textContent = 'Check your connection and reload to try again.';
+    const retry = document.getElementById('load-retry'); retry.hidden = false; retry.focus();
+  });
+</script>
 </body>
 </html>

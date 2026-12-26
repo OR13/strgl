@@ -14,6 +14,49 @@ const readSpeed=()=>{try{const n=Number(localStorage.getItem('strgl.speed'));ret
 let sim, me = -1, speed = readSpeed(), lastSpeed = speed, acc = 0, rate = 1, started = false, alarmed = -99, over = false;
 
 let view;
+const loadScreen = $('#loading'), loadStatus = $('#load-status'), loadDetail = $('#load-detail');
+const loadStages = $$('.load-stages li');
+const stageText = [
+  ['Loading renderer', 'Preparing the battlefield.'],
+  ['Generating valley', 'Carving mountains, rivers and towns.'],
+  ['Placing world', 'Building terrain, settlements and wildlife.'],
+  ['Ready', 'The valley awaits.']
+];
+let loading = true;
+// Give the browser a real paint between expensive synchronous phases. Two
+// animation frames are not a fake timer: the first commits the stage, and the
+// next starts work. In the background, there is no visible paint to wait for.
+const afterPaint = () => new Promise(done => {
+  if (document.hidden) setTimeout(done, 0);
+  else requestAnimationFrame(() => requestAnimationFrame(done));
+});
+async function showStage(n) {
+  loadScreen.dataset.stage = String(n);
+  [loadStatus.textContent, loadDetail.textContent] = stageText[n];
+  for (const [i,el] of loadStages.entries()) {
+    el.classList.toggle('done', i < n);
+    if (i === n) el.setAttribute('aria-current','step');
+    else el.removeAttribute('aria-current');
+  }
+  await afterPaint();
+}
+function showLoadError(error, renderer = false) {
+  console.error('strgl: loading failed', error);
+  loadScreen.dataset.stage = 'error';
+  loadStatus.textContent = 'Could not load the valley';
+  loadDetail.textContent = renderer ? 'This game needs WebGL. Enable hardware acceleration and reload.' : 'The world could not be prepared. Reload to try again.';
+  $('#load-retry').hidden = false;
+  $('#load-retry').focus({ preventScroll:true });
+}
+function endLoading() {
+  loading = false;
+  loadScreen.hidden = true;
+  $('#title').inert = false;
+  then = null; acc = 0; // discard both the load time and any paused frame debt
+  (menuUp() ? $('#setup-open') : $('#menu')).focus({ preventScroll:true });
+}
+loadScreen.focus({ preventScroll:true });
+await showStage(0);
 mountHud();
 let armed = null;
 const cue = $('#power-cue');
@@ -54,13 +97,13 @@ function castAt(id, event) {
   }
   refresh();
 }
-try { view = new View($('#view')); } catch (e) { $('#lead').textContent = 'strgl needs WebGL, which this browser has turned off.'; throw e; }
+try { view = new View($('#view')); } catch (e) { showLoadError(e, true); throw e; }
 // Tapping a building opens its radial menu: that building's own upgrades, bought there and nowhere else. It never pauses.
 const radial = makeRadial({ root: $('#radial'), view, sim: () => sim, me: () => me, over: () => over,
   buy: (b, id) => { const ok = sim.buyAt(me, b, id); if (!ok) play('no'); refresh(); return ok; } });
 // The Main Menu owns the one real pause: no simulation tick runs while it is up, nor while its Guide is open over it.
 const menuNav=menuPages();
-const menuUp = () => $('#title').classList.contains('open'), paused = () => started && menuUp();
+const menuUp = () => $('#title').classList.contains('open'), paused = () => loading || started && menuUp();
 // The Guide: read-only documentation scrolls (research, recruiting, heroes) opened from the Main Menu, before a match or
 // while one is paused. Back returns to the menu, still paused; only Resume restarts the battle. Nothing is bought there.
 const guide = makeGuide({ root: $('#guide'), sim: () => sim, me: () => me, live: () => started,
@@ -76,7 +119,7 @@ function laterInMatch(callback, delay) {
   const timer = setTimeout(() => { matchTimers.delete(timer); callback(); }, delay);
   matchTimers.add(timer);
 }
-function start(side, restart = false) {
+async function start(side, restart = false) {
   cancelPower();
   const fixed = +new URLSearchParams(location.search).get('seed');
   let seed = !restart && fixed > 0 ? fixed | 0 : (Math.random() * 1e6) | 0; // ?seed=N replays one battlefield
@@ -85,13 +128,17 @@ function start(side, restart = false) {
   matchTimers.clear();
   keys.clear(); fingers.clear(); swallowed.clear(); tap = null; moving = false;
   me = side; over = false; acc = 0; alarmed = -99;
-  sim = new Sim({ seed, human: side, rates: side < 0 ? [1, 1] : [0, 1].map(s => s === side ? 1 : rate) });
-  view.me = side; view.load(sim); setFollow(restart ? view.auto : true); setSpeed(speed); $('#log').replaceChildren(); // the menu's speed (0 included) carries into every new match
+  await showStage(1);
+  const next = new Sim({ seed, human: side, rates: side < 0 ? [1, 1] : [0, 1].map(s => s === side ? 1 : rate) });
+  await showStage(2);
+  view.me = side; view.load(next); sim = next; setFollow(restart ? view.auto : true); setSpeed(speed); $('#log').replaceChildren(); // the menu's speed (0 included) carries into every new match
   document.documentElement.classList.toggle('evil', side === 1);
   frameSide(side, true);
   radial.close(); if (guide.isOpen()) guide.close(); refresh();
   if (started) log(side < 0 ? 'Tap any building to see its upgrades' : 'Tap your buildings to upgrade them · Menu pauses', 'u');
   window.strgl = { sim, view }; // handy in the console
+  view.render(0, 0); // include first-frame shader compilation before declaring the world ready
+  await showStage(3);
 }
 // Open on the player's own town; on a narrow (portrait) screen slide toward the keep so it is on screen to tap.
 function frameSide(side, snap) {
@@ -226,21 +273,27 @@ for (const [id, key, label, on, apply] of [['#weather', 'weather', 'Weather', wp
 $('#menu').onclick = () => openMenu('Paused. The towns run themselves; tap a building to choose what it learns.');
 const pickDiff = b => { rate = +b.dataset.rate; $$('#diff button').forEach(x => x.setAttribute('aria-checked', x === b)); };
 $$('#diff button').forEach(b => b.onclick = () => pickDiff(b)); pickDiff($('#diff [data-rate="1"]'));
-function begin(side, restart = false) {
-  wake();
+async function begin(side, restart = false) {
+  if (loading) return; // synchronous gate blocks double taps and overlapping restarts
+  loading = true;
+  $('#title').inert = true; $('#field').inert = true;
+  loadScreen.hidden = false; loadScreen.focus({ preventScroll:true });
+  wake(); // preserve the user's gesture for audio
   if (restart) resetMatchAudio();
-  $('#title').classList.remove('open');
-  $('#field').inert = false;
   started = true;
-  start(side, restart);
-  tune(side < 0 ? 0 : side, true);
+  try {
+    await start(side, restart);
+    resume();
+    tune(side < 0 ? 0 : side, true);
+    endLoading(); refresh();
+  } catch (e) { showLoadError(e); }
 }
-$('#resume').onclick = resume;
+$('#resume').onclick = () => { if (!loading) resume(); };
 $('#restart').onclick = () => begin(me, true);
 // The menu's Guide; each health orb is a shortcut to that town's research scroll (it opens the menu, so the battle pauses).
 $('#guide-open').onclick = () => openGuide(Math.max(0, me));
 for (const s of [0, 1]) $('#orb' + s).onclick = () => { if (started && !over) openGuide(s, 'research'); };
-const choose = side => { if (!live()) return begin(side); takeControl(side); resume(); }; // live: same battle, resumed at the selected speed
+const choose = side => { if (loading) return; if (!live()) return begin(side); takeControl(side); resume(); }; // live: same battle, resumed at the selected speed
 $$('#sides button').forEach(b => b.onclick = () => choose(+b.dataset.side)); $('#watch').onclick = () => choose(-1);
 
 // A press that stays put is a tap, and a tap on a building opens its radial. Anything that travels past the
@@ -299,6 +352,7 @@ function cycle() {
 }
 const keys = new Set(), byKey = Object.fromEntries(Object.entries(HOTKEYS).map(([id, k]) => [k, id]));
 addEventListener('keydown', e => {
+  if (loading) { if ($('#load-retry').hidden && (e.key === 'Tab' || e.key === 'Escape' || e.key === ' ' || e.key.startsWith('Arrow'))) e.preventDefault(); return; }
   if (guide.isOpen()) { if (e.key === 'Escape') { e.preventDefault(); guide.close(); } return; } // Escape: back to the menu, still paused
   if(menuUp()){if(e.key==='Escape'&&menuNav.page!=='home'){e.preventDefault();menuNav.show();}return;}
   if (e.metaKey || e.ctrlKey || e.altKey) return;
@@ -331,6 +385,7 @@ function warmTitle() {
   if (timber || !titleTicksLeft) view.plant();
 }
 function frame(now) {
+  if (loading) { then = null; requestAnimationFrame(frame); return; }
   const first = then === null;
   const dt = first ? 0 : Math.min(0.1, (now - then) / 1000); then = now;
   const k = dt * view.zoom * 0.9; if (keys.size) view.pan((keys.has('ArrowRight') - keys.has('ArrowLeft')) * k, (keys.has('ArrowDown') - keys.has('ArrowUp')) * k);
@@ -348,6 +403,10 @@ function frame(now) {
   if ((hud += dt) > 0.12) { hud = 0; refresh(); }
   requestAnimationFrame(frame);
 }
-start(-1); $('#title').classList.add('open'); labelMenu();
+try {
+  await start(-1);
+  $('#title').classList.add('open'); labelMenu();
+  endLoading();
+} catch (e) { showLoadError(e); }
 requestAnimationFrame(frame);
-globalThis.__strgl = { get sim() { return sim; }, get view() { return view; }, get speed() { return speed; }, get panel() { return guide.isOpen() ? guide.side : -1; }, get guide() { return { open: guide.isOpen(), side: guide.side, tab: guide.tab, zoom: guide.zoom, selected: guide.selected }; }, get radial() { return radial; }, get paused() { return paused(); }, get me() { return me; }, get audio() { return stat(); } }; // read-only handle for the browser regression test
+globalThis.__strgl = { get sim() { return sim; }, get view() { return view; }, get speed() { return speed; }, get panel() { return guide.isOpen() ? guide.side : -1; }, get guide() { return { open: guide.isOpen(), side: guide.side, tab: guide.tab, zoom: guide.zoom, selected: guide.selected }; }, get radial() { return radial; }, get paused() { return paused(); }, get loading() { return loading; }, get me() { return me; }, get audio() { return stat(); } }; // read-only handle for the browser regression test

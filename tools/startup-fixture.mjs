@@ -18,12 +18,21 @@ try {
         now += 50;
         for (const cb of queue.splice(0)) cb(now);
       };
+      // Loading intentionally waits for an actual frame boundary. Drive that
+      // same queue without advancing world time until the loading gate falls.
+      window.finishLoad = async () => {
+        for(let i=0;i<300 && (!globalThis.__strgl || __strgl.loading);i++){
+          frame(); await new Promise(resolve=>setTimeout(resolve,0));
+        }
+        if(!globalThis.__strgl || __strgl.loading)throw new Error('loading gate did not finish');
+      };
     });
-    await page.goto(`http://127.0.0.1:${server.address().port}/?seed=7`);
+    await page.goto(`http://127.0.0.1:${server.address().port}/?seed=7`,{waitUntil:"domcontentloaded"});
+    await page.evaluate(()=>finishLoad());
     assert.equal(await page.locator('#restart').isVisible(), false);
     await page.locator('#setup-open').evaluate(b=>b.click());
     await page.locator('#diff [data-rate="1.3"]').evaluate(b => b.click());
-    const result = await page.evaluate(selector => {
+    const result = await page.evaluate(async selector => {
       const { sim: title, view } = __strgl;
       let ticks = 0, lastPlant = -1, maxChunk = 0, renders = 0;
       const step = title.step.bind(title), plant = view.plant.bind(view), render = view.render.bind(view);
@@ -37,7 +46,7 @@ try {
       const early = ticks;
       maxChunk = early;
       if (selector) {
-        document.querySelector(selector).click();
+        document.querySelector(selector).click(); await finishLoad();
       } else {
         for (let i = 0; ticks < 1500 && i < 1500; i++) {
           const before = ticks;
@@ -47,6 +56,7 @@ try {
       }
       const end = ticks, silent = __strgl.audio.state === 'none', before = __strgl.sim.time;
       frame();
+      if(selector)frame(); // first frame after a match load discards elapsed wall time
       return { initialTime, first, early, end, ticks, maxChunk, lastPlant, silent,
         replaced: title !== __strgl.sim, elapsed: __strgl.sim.time - before };
     }, selector);
@@ -73,6 +83,7 @@ try {
       await page.locator('[data-menu-home]:visible').evaluate(b=>b.click());
       await page.locator('#setup-open').evaluate(b=>b.click());
       await page.locator('#restart').evaluate(b => b.click());
+      await page.evaluate(()=>finishLoad());
       const after = await page.evaluate(() => ({
         seed: __strgl.sim.map.seed, side: __strgl.sim.human, rates: __strgl.sim.sides.map(s => s.rate),
         time: __strgl.sim.time, speed: __strgl.speed, paused: __strgl.paused
