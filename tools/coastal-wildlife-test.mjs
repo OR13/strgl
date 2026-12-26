@@ -9,7 +9,7 @@ const kinds=['box','crystal','pyr','cone','drum','blob','glow','flat'];
 function draw(g,c,t){
  const parts=[],p=new Pen(Object.fromEntries(kinds.map(k=>[k,{add(m,c){parts.push({k,m:m.toArray(),c:c.toArray()});}}])));
  drawCoastalWildlife(p,c,.5,.016,t,(x,z)=>groundY(g.map.terrain,x,z));
- assert.ok(parts.length>=150&&parts.length<430,'mobile art budget '+parts.length);
+ assert.ok(parts.length>=150&&parts.length<900,'mobile art budget '+parts.length);
  assert.ok(parts.every(o=>o.m.every(Number.isFinite)&&o.c.every(Number.isFinite)));
  assert.ok(parts.every(o=>o.m[12]>0&&o.m[12]<W&&o.m[14]>H-25&&o.m[14]<H));
  return parts;

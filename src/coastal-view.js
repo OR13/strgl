@@ -33,6 +33,7 @@ export function drawSnake(p,a,coast,alpha,dt,t,ground,surface){
   p.at(x,y+.035,z,dir).put('blob',0,.024,.025,.155,.087,.20,base).box(0,.026,.105,.10,.046,.084,belly);
   for(const s of [-1,1])p.box(s*.058,.059,.057,.022,.025,.025,'#c39a46').box(s*.061,.06,.066,.014,.017,.015,'#171811');
   if(!hide&&!a.wet&&Math.sin(t*2+a.phase)>.85)p.box(0,.03,.19,.012,.014,.096,'#8e463e').box(-.014,.03,.238,.008,.01,.034,'#8e463e',0,.32).box(.014,.03,.238,.008,.01,.034,'#8e463e',0,-.32);
+  if(a.feed>0)p.put('blob',0,.021,.15,.07,.04,.10,'#91a93c');
   if(a.moving&&a.wet)wake(p,x,z,dir,surface,t,.55);
 }
 export function drawTurtle(p,a,coast,alpha,dt,t,ground,surface){
@@ -61,9 +62,56 @@ export function drawTurtle(p,a,coast,alpha,dt,t,ground,surface){
     p.flat();
   }
   p.put('blob',0,.08,-.36,.07,.065,.17,dark).flat();
+  if(a.feed>0)p.at(x,y,z,dir).put('blob',0,.11,.53,.13,.04,.13,'#b0c5dc');
   if(wet&&a.moving)wake(p,x,z,dir,surface,t,1);
+}
+export function drawJelly(p,a,alpha,t,surface){
+  const x=lerp(a.px,a.x,alpha),z=lerp(a.py,a.y,alpha),growth=Math.max(.12,Math.min(1,a.age/12)),pulse=.86+.14*Math.sin(t*2.5+a.phase);
+  // The translucent-looking bell is just at the water line. Short pale oral arms trail the gently pulsing rim.
+  p.at(x,surface-.022+.014*Math.sin(t*2.5+a.phase),z,a.dir,growth);
+  p.put('blob',0,.025,0,.27*pulse,.13,.27*pulse,'#a8bbd8').put('blob',0,.068,0,.19*pulse,.086,.19*pulse,'#d7d5e7')
+    .put('blob',0,.002,0,.23*pulse,.028,.23*pulse,'#aac6d7');
+  for(let i=0;i<5;i++){const d=i*6.283/5,rx=Math.sin(d)*.075,rz=Math.cos(d)*.075;
+    p.put('flat',rx,.012,rz,.025,.014,.075,'#727d9f',0,d);
+    p.box(rx,-.01,rz,.014,.014,.10,'#b3b3d0',0,d+Math.sin(t*3+a.phase+i)*.22);
+  }
+}
+export function drawFrog(p,a,coast,alpha,dt,t,ground,surface){
+  const x=lerp(a.px,a.x,alpha),z=lerp(a.py,a.y,alpha),dir=turn(a,a.dir,dt),wet=coast.wet(x,z),growth=Math.max(.12,Math.min(1,a.age/9));
+  const hop=a.moving?Math.max(0,Math.sin(a.travel*15+a.phase)):0,lift=wet?0:hop*.11,base=onSurface(ground,x,z,surface,wet);
+  p.at(x,base+lift,z,dir,growth*1.15);
+  const skin='#759444',dark='#3f6035',gold='#c4b766';
+  p.put('blob',0,.095,0,.20,.16,.23,skin).put('blob',0,.115,.12,.19,.13,.15,skin).box(0,.067,.155,.14,.045,.08,'#c3b76a');
+  p.box(0,.169,-.025,.04,.016,.13,'#9eac55');
+  for(const j of [-1,1]){
+    p.put('blob',j*.073,.184,.16,.068,.065,.061,gold).box(j*.074,.207,.181,.033,.026,.018,'#24261d');
+    p.bend(j*.08,.08,-.04,hop*-.5,j*(.5+hop*.35)).put('blob',j*.06,.015,-.07,.12,.075,.14,dark)
+      .box(j*.11,-.04,-.14,.045,.035,.11,skin).flat();
+    p.bend(j*.077,.07,.09,-hop*.35,j*.5).box(j*.032,-.034,.05,.04,.075,.04,dark).box(j*.037,-.071,.08,.07,.025,.052,skin).flat();
+  }
+  if(wet&&a.moving)wake(p,x,z,dir,surface,t,.37);
+}
+export function drawShorebird(p,a,coast,alpha,dt,t,ground,surface){
+  const x=lerp(a.px,a.x,alpha),z=lerp(a.py,a.y,alpha),dir=turn(a,a.dir,dt),wet=coast.wet(x,z),alt=lerp(a.palt,a.alt,alpha),fly=!!a.flight||alt>.03;
+  const phase=a.travel*12+a.phase,go=a.moving?Math.sin(phase):0,peck=!a.moving&&Math.sin(t*2.5+a.phase)>.35,head=peck?.12:0,flap=fly?Math.sin(t*13+a.phase)*.87:0;
+  const base=wet?Math.max(surface-.06,ground(x,z)):ground(x,z),body=a.id%2?'#e2ded0':'#c5b8a0',wing=a.id%2?'#919b9c':'#6d7970';
+  p.at(x,base+alt+(fly?.16:0),z,dir,1);
+  p.put('blob',0,.27,0,.22,.19,.35,body).put('blob',0,.31,.13,.13,.14,.13,body).box(0,.23,-.22,.12,.04,.17,wing,-.3);
+  p.bend(0,.27,.16,head*6-.08).box(0,.11,.026,.068,.19,.065,body).put('blob',0,.22,.055,.101,.10,.12,body)
+    .box(0,.199,.145,.038,.026,.20,'#d8a35d');
+  for(const j of [-1,1])p.box(j*.039,.244,.079,.021,.022,.024,'#293334');
+  p.flat();
+  for(const j of [-1,1]){
+    if(fly)p.bend(j*.065,.30,0,0,j*.12,j*flap).box(j*.18,0,-.035,.36,.028,.19,wing)
+      .box(j*.35,0,-.08,.19,.023,.14,'#545c59',0,-j*.16).flat();
+    else p.bend(j*.054,.31,-.02,0,j*.10).put('blob',j*.057,-.015,-.025,.14,.11,.26,wing).flat();
+    p.bend(j*.053,.21,-.025,fly?1.25:go*j*.43).box(0,-.101,0,.025,.205,.028,'#b89157')
+      .box(0,-.204,.029,.04,.021,.09,'#b89157').flat();
+  }
 }
 export function drawCoastalWildlife(p,coast,alpha,dt,t,ground,surface=-.3){
   if(!coast)return;
   for(const a of coast.list)if(a.kind==='snake')drawSnake(p,a,coast,alpha,dt,t,ground,surface);else drawTurtle(p,a,coast,alpha,dt,t,ground,surface);
+  for(const a of coast.prey||[])if(a.kind==='frog')drawFrog(p,a,coast,alpha,dt,t,ground,surface);else drawJelly(p,a,alpha,t,surface);
+  for(const a of coast.shorebirds||[])drawShorebird(p,a,coast,alpha,dt,t,ground,surface);
 }
