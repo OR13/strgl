@@ -91,7 +91,7 @@ export function groundY(T, x, z) {
 function mouthZ(T) { let z = H - 12; for (let k = 0; k < 40 && z < H + 20; k++) { if (z > T.shoreY(riverX(z)) - 0.5) break; z += 0.5; } return z; }
 // Every water surface in one mesh: two ribbons that follow the banks and divide at the island, the island's backwaters,
 // and the sea. Distances travel with the vertices (aEdge) so the animated foam follows every bank and shore; on the sea
-// aEdge.y carries 100 more, which the shader reads as surf.
+// aEdge.y tags the sea (+100) or still backwater (+200), separating their surface character.
 function waterSurface(T) {
   const positions = [], edges = [], indices = [], z0 = ALPINE_SOURCE, z1 = mouthZ(T);
   for (const side of [-1, 1]) {
@@ -106,10 +106,10 @@ function waterSurface(T) {
   // The backwaters: a fan of triangles over each capsule, a little past its rim so the carved bank hides the edge.
   for (const [ax, ay, bx, by, r] of POOLS) {
     const c = positions.length / 3, mx = (ax + bx) / 2, my = (ay + by) / 2, n = 28, R = r + Math.hypot(bx - ax, by - ay) / 2 + 0.4;
-    positions.push(mx, -0.31, my); edges.push(r, r); // a hair under the river's ribbons where an inlet meets them
+    positions.push(mx, -0.31, my); edges.push(r, 200+r); // a hair under the river's ribbons where an inlet meets them
     for (let k = 0; k <= n; k++) {
       const a = k / n * Math.PI * 2, px = mx + Math.cos(a) * R, pz = my + Math.sin(a) * R * (0.6 + 0.4 * (r / R));
-      positions.push(px, -0.31, pz); const e = Math.max(0, -poolDist(px, pz)); edges.push(e, e);
+      positions.push(px, -0.31, pz); const e = Math.max(0, -poolDist(px, pz)); edges.push(e, 200+e);
       if (k) indices.push(c, c + k, c + k + 1);
     }
   }
@@ -137,6 +137,33 @@ function waterSurface(T) {
   geo.setIndex(indices);
   return geo;
 }
+// Match the complete riverX() centreline, including the northwest bend of the high loch.
+const RIVER_CENTER = `float waterCenter(float z){return $MID+$AMP*sin((z-$HM)*$K)-16.*(1.-smoothstep(-3.,9.,z))-22.*(1.-smoothstep(-85.,-3.,z));}`
+  .replace('$MID',MID.toFixed(3)).replace('$AMP',RIVER.amp.toFixed(3)).replace('$HM',(H/2).toFixed(3)).replace('$K',RIVER.k.toFixed(3));
+const POISON_FIELD = RIVER_CENTER+`
+float poisonField(vec2 q,float clock,vec3 mouth){
+  float center=q.x-waterCenter(q.y);
+  float swirl=sin(q.y*.25-clock*.14+sin(center*.4)*.72)+.25*sin(q.y*.63-clock*.22);
+  float spread=max(mouth.z,1.)*(.7+smoothstep(mouth.y-14.,mouth.y+13.,q.y)*1.7);
+  float width=1.9+6.5*(1.-smoothstep(-2.,7.7,q.y))+4.*(1.-smoothstep(12.,24.,abs(q.y-$HM)));
+  float inland=smoothstep(-width,width,center+swirl*.42);
+  float bankLimit=1.-smoothstep(spread*1.7,spread*3.10,abs(q.x-mouth.x));
+  inland*=mix(1.,bankLimit,smoothstep(mouth.y-9.,mouth.y+1.,q.y));
+  float down=max(0.,q.y-mouth.y), dx=q.x-mouth.x-down*.44+swirl*.55;
+  float fan=smoothstep(-spread*.26,spread*.56,dx)*(1.-smoothstep(spread*1.15,spread*3.10,dx));
+  float estuary=smoothstep(mouth.y-12.,mouth.y+9.,q.y);
+  float sink=1.-smoothstep(mouth.y+7.,mouth.y+36.,q.y);
+  return mix(inland,fan,estuary)*sink;
+}`.replace('$HM',(H/2).toFixed(3));
+export function waterPoison(x,z,clock,mouth){
+  const center=x-riverX(z),swirl=Math.sin(z*.25-clock*.14+Math.sin(center*.4)*.72)+.25*Math.sin(z*.63-clock*.22);
+  const spread=Math.max(mouth[2],1)*(.7+smooth(mouth[1]-14,mouth[1]+13,z)*1.7);
+  const width=1.9+6.5*(1-smooth(-2,7.7,z))+4*(1-smooth(12,24,Math.abs(z-H/2)));
+  const bankLimit=1-smooth(spread*1.7,spread*3.10,Math.abs(x-mouth[0]));
+  const inland=smooth(-width,width,center+swirl*.42)*lerp(1,bankLimit,smooth(mouth[1]-9,mouth[1]+1,z)),dx=x-mouth[0]-Math.max(0,z-mouth[1])*.44+swirl*.55;
+  const fan=smooth(-spread*.26,spread*.56,dx)*(1-smooth(spread*1.15,spread*3.10,dx));
+  return lerp(inland,fan,smooth(mouth[1]-12,mouth[1]+9,z))*(1-smooth(mouth[1]+7,mouth[1]+36,z));
+}
 // A translucent animated whitewater sheet lies over the real raised water mesh. Its per-vertex slope is
 // derived from the physical drops, so the froth travels over the cliffs and gathers at each plunge pool.
 export function waterfallGeometry() {
@@ -156,7 +183,7 @@ export function waterfallGeometry() {
 function waterfallMaterial(uniforms){
   return new THREE.ShaderMaterial({side:THREE.DoubleSide,transparent:true,depthWrite:false,uniforms,
     vertexShader:`attribute vec3 rapids; varying vec3 vRapid; varying vec3 vFall; void main(){vRapid=rapids;vFall=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader:`uniform float flow,flash; uniform vec3 sun; varying vec3 vRapid; varying vec3 vFall;
+    fragmentShader:`uniform float flow,flash; uniform vec3 sun,mouth; varying vec3 vRapid; varying vec3 vFall;${POISON_FIELD}
       float hash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       void main(){
         vec2 q=floor(vFall.xz*12.)/12.;float u=floor(vRapid.x*20.)/20.;
@@ -170,7 +197,8 @@ function waterfallMaterial(uniforms){
         float fade=smoothstep(6.6,7.7,q.y)*(1.-smoothstep(16.3,17.25,q.y));
         float brokenEdge=1.-smoothstep(.72,.99,abs(vRapid.x)+.10*sin(q.y*9.+u*21.));
         float opacity=fade*banks*brokenEdge*clamp(strength*(.38+.53*white)+pool*(.24+.46*broken)+.08*white,0.,.92);
-        vec3 blue=vec3(.13,.50,.65),foam=vec3(.73,.91,.92);
+        float poison=poisonField(q,flow,mouth);
+        vec3 blue=mix(vec3(.13,.50,.65),vec3(.16,.29,.095),poison),foam=mix(vec3(.73,.91,.92),vec3(.69,.78,.41),poison);
         vec3 col=mix(blue,foam,clamp(white*.78+pool*.28+strength*.23,0.,1.));
         gl_FragColor=vec4(col*sun+vec3(.3,.42,.6)*flash*.22,opacity);
       }`});
@@ -225,7 +253,7 @@ const blightAt = (x, y) => smooth(-2.5, 3.5, x - riverX(y));
 export function islandScorch(x,z,seed) {
   if (!onIsland(x,z) || riverDist(x,z) < .22) return 0;
   const seam = riverX(z) + Math.sin(z*.52+seed*.025)*1.55 + .7*Math.sin(z*1.27);
-  return (1-smooth(1.1+.42*Math.sin(z*.78+seed*.11),3.9,Math.abs(x-seam)))*smooth(.22,1.25,riverDist(x,z));
+  return (1-smooth(1.1+.42*Math.sin(z*.78+seed*.11),3.9,Math.abs(x-seam)))*smooth(.22,.57,riverDist(x,z));
 }
 
 const DUSK = new THREE.Color(1, 0.5, 0.25), COOL_SUN = new THREE.Color('#9db4d8'), COOL_HEMI = new THREE.Color('#8da6d1'), FLASH_TINT = new THREE.Color(0.76, 0.86, 1), STORM_WATER = new THREE.Color(0.62, 0.7, 0.8);
@@ -272,7 +300,7 @@ export function forest(p,map,stumps,treePos,block) {
     if(alpine){drawTree(p,cx,cz,d*6.28,a*.999,blightAt(x,y)+(d-.5)*.4,elevation);continue;}
     const island=!out&&!!map.island?.[idx(x,y)],mixed=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
     const burn=island ? islandScorch(cx,cz,seed) : 0;
-    if (burn > .27+d*.48) {
+    if (burn > .20 || (burn > .10 && d<.32)) {
       // Preserve the original TREE cell and perch; no changes to wildlife or movement.
       const h=.75+a*.85, lean=(b-.5)*.32;
       p.at(cx,.025,cz,d*6.28);
@@ -430,7 +458,8 @@ export class View {
           if(ad<ISLE.len+.8){const wear=(1-smooth(ISLE.len-.8,ISLE.len+.8,ad))*.91;c=mix(c,pick(dirt,k),wear);turf=200;}
           const burn=islandScorch(x,y,map.seed);
           if(burn>.01) {
-            c=mix(c,pick(cinder,k),(.74+.22*smooth(-.75,.8,detail+habitat*.3))*burn);
+            const char=smooth(.01,.35,burn);
+            c=mix(c,pick(cinder,k),char);
             if(ad<ISLE.len-.05 && ad>ISLE.len-1.3) {
               const theta=Math.atan2(y-ISLE.y,x-ISLE.x), radBreak=(ad+detail*.025)*2.6%1, stoneBreak=(theta*ad*.96+broadNoise*.04)%1;
               const joint=radBreak<.13||Math.abs(stoneBreak)<.07;
@@ -547,6 +576,18 @@ export class View {
           const edge=Math.min(x%1,1-x%1,y%1,1-y%1),amount=smooth(.005,.20,edge+detail*.055);
           c=mix(c,pick(evil?clay:dirt,k),amount*.87);turf=200;
         }
+        // The burn seam takes precedence over generic habitat, moss patches and tufts.
+        // Keep the dirt avenue visible through the ash and its stone ring fully open.
+        if(innerBank>0 && Math.abs(x-rowRiverX)<innerBank) {
+          const char=smooth(.03,.46,islandScorch(x,y,map.seed));
+          if(char>.01){
+            const ad=Math.hypot(x-ISLE.x,y-ISLE.y), pavedRing=ad<ISLE.len && ad>ISLE.len-1.3;
+            const soot=pick(q>.96?dust:habitat>.45?peat:cinder,k);
+            const tint=road>.25?pick(clay,k):pavedRing?flag[1][k%2]:soot;
+            c=mix(c,tint,char*(road>.25?.56:pavedRing?.77:1));
+            if(char>.40)turf=128;
+          }
+        }
         const offset = (j * gw + i) * 4;
         pixels[offset] = c[0]; pixels[offset + 1] = c[1]; pixels[offset + 2] = c[2]; pixels[offset + 3] = turf;
       }
@@ -659,10 +700,10 @@ export class View {
     const mz=mouthZ(T); this.waterU.mouth.value.set(riverX(mz),mz,bankHalf(mz));
     // Shared world-space water field: river ribbons and sea evaluate matching colour at their overlap. The estuary is
     // a broad continuous brackish transition with a broken sediment fan, not a binary sea-colour switch at a mesh edge.
-    const waterFrag = `varying vec2 edge; varying vec3 p; uniform float flow,rain,flash; uniform vec2 wind; uniform vec3 sun,mouth;
+    const waterFrag = `varying vec2 edge; varying vec3 p; uniform float flow,rain,flash; uniform vec2 wind; uniform vec3 sun,mouth;${POISON_FIELD}
       void main(){
         vec2 q=floor(p.xz*6.)/6.;
-        float dz=q.y-${(H/2).toFixed(2)}, cx=${MID.toFixed(2)}+${RIVER.amp}*sin(dz*${RIVER.k});
+        float dz=q.y-${(H/2).toFixed(2)}, cx=waterCenter(q.y);
         float split=(1.-smoothstep(12.,24.,abs(dz)));
         float brackish=smoothstep(mouth.y-14.,mouth.y+13.,q.y);
         float spread=max(mouth.z,1.)*(.7+brackish*1.7);
@@ -690,15 +731,17 @@ export class View {
         vec3 sea=mix(vec3(.012,.055,.089),vec3(.023,.125,.158),smoothstep(-1.2,1.,a));
         // Poison drifts from the eastern banks into the estuary; identical field across both water meshes.
         float swirl=sin(q.y*.25-flow*.14+sin(center*.4)*.72)+.25*sin(q.y*.63-flow*.22);
-        float inland=smoothstep(-6.,7.,center+swirl*.45);
-        float gulf=smoothstep(-spread*.26,spread*.82,q.x-mouth.x+swirl*.55);
-        float dilution=1.-smoothstep(mouth.y+2.,mouth.y+25.,q.y);
-        float toxin=mix(inland,gulf,smoothstep(.18,.85,brackish))*dilution;
-        toxin*=smoothstep(${ALPINE_SOURCE.toFixed(2)}+8.,${ALPINE_SOURCE.toFixed(2)}+25.,q.y);
+        float toxin=poisonField(q,flow,mouth);
         float sheen=smoothstep(.55,1.5,swirl)*smoothstep(-.2,1.2,a);
         vec3 toxic=mix(vec3(.031,.078,.049),vec3(.098,.159,.068),smoothstep(-1.2,1.,a)) + vec3(.029,.046,.008)*sheen;
         vec3 c=mix(mix(river,sea,brackish)+vec3(.075,.058,.023)*plume,toxic,toxin*.91);
+        // Still, enclosed backwaters near burned earth are oily slate pools with a
+        // reflective surface, not the green meadow-looking colour of the flowing channel.
+        float pond=step(190.,edge.y), oily=pond*smoothstep(.20,.72,toxin);
+        vec3 still=mix(vec3(.018,.038,.045),vec3(.036,.065,.058),smoothstep(-.9,1.,a));
+        c=mix(c,still,oily*.98);
         vec3 crestTint=mix(mix(vec3(.34,.59,.69),vec3(.40,.67,.66),brackish),vec3(.36,.46,.20),toxin);
+        crestTint=mix(crestTint,vec3(.29,.43,.45),oily);
         c=mix(c,crestTint,clamp(crest*.67+rp*.55+thread*.32,0.,1.));
         // Local foamy eddies peel downstream from the two heaps of collapsed bridge timbers.
         float bx=${BRIDGES[3][0].toFixed(3)}, bz=${BRIDGES[3][1].toFixed(3)}, bw=${(BRIDGES[3][2]/2).toFixed(3)};
@@ -709,7 +752,7 @@ export class View {
         c=mix(c,mix(vec3(.53,.68,.68),vec3(.48,.56,.32),toxin),wake*.59);
         float surf=1.-smoothstep(.12,.68,min(edge.x,edge.y));
         surf*=smoothstep(-.2,1.2,a)*(.70+.30*sin(local.y*2.7-flow*1.1));
-        c=mix(c,mix(vec3(.60,.76,.70),vec3(.47,.53,.25),toxin),surf*.76);
+        c=mix(c,mix(mix(vec3(.60,.76,.70),vec3(.47,.53,.25),toxin),vec3(.47,.56,.52),oily),surf*.76);
         c+=vec3(.45,.62,.90)*flash*(.16+.35*crest);
         gl_FragColor=vec4(c*sun,1.);
       }`;
@@ -883,7 +926,8 @@ export class View {
     for(const i of [...(map.layout.mineTracks||[]).flat(),...(map.layout.forestryTracks||[]).flat()])reserved[i]=1;
     for(const i of map.layout.evilGraph?.floorCells||[])reserved[i]=1;
     for (let i = 0; i < reserved.length; i++) {
-      if (standEdge(i % W + 0.5, Math.floor(i / W) + 0.5) < 0.8 || map.isle[i]) reserved[i] = 1;
+      const x=i%W+.5,z=Math.floor(i/W)+.5;
+      if (standEdge(x,z)<.8 || map.isle[i] || islandScorch(x,z,map.seed)>.09) reserved[i]=1;
     }
     for(const s of [0,1]){
       const yard=keepYardCells(this.sim,s),keep=this.sim.sides[s].keep,cx=keep.x+1.5,cz=keep.y+1.5,dice=rng(map.seed+1117+s*347);
@@ -962,7 +1006,29 @@ export class View {
       p.put('blob',side*.37,.31,.12,.56,.46,.73,'#858780');
     }
     for (const m of this.sim.layout.mountains ?? []) drawMountain(p, m.x - 1, m.y - 1, m.height, m.seed, m.x >= MID ? 1 : 0);
-    shore(p, this.sim.map);
+    const scorchPen={x:0,z:0,at(x,y,z,...args){this.x=x;this.z=z;p.at(x,y,z,...args);return this;},
+      color(x,z,c){
+        const b=islandScorch(this.x+x,this.z+z,map.seed);
+        if(b>.06&&typeof c==='string'&&c[0]==='#'){
+          const rgb=parseInt(c.slice(1),16),r=(rgb>>16)&255,g=(rgb>>8)&255,blue=rgb&255;
+          if(g>r+8&&g>blue+10)c=b>.35?'#50433c':'#79644b';
+        }
+        return c;
+      },
+      box(x,y,z,w,h,d,c,...args){p.box(x,y,z,w,h,d,this.color(x,z,c),...args);return this;},
+      put(kind,x,y,z,w,h,d,c,...args){p.put(kind,x,y,z,w,h,d,this.color(x,z,c),...args);return this;}
+    };
+    shore(scorchPen,this.sim.map);
+    // Scattered blackened splinters and ash pebbles, never on the duel floor, stands, or road.
+    const charDice=rng(map.seed+21077);
+    for(let i=0;i<map.cells.length;i++){
+      const x=i%W+.5,z=Math.floor(i/W)+.5;
+      if(!map.island[i]||map.cells[i]!==0||map.isle[i]||standEdge(x,z)<1||distToLane(x,z)<2.1||shoreDist(x,z)<1.0||islandScorch(x,z,map.seed)<.30||charDice()>.31)continue;
+      const w=.12+charDice()*.16,pz=z+(charDice()-.5)*.35,px=x+(charDice()-.5)*.35;
+      p.at(px,Math.max(0,groundY(map.terrain,px,pz)),pz,charDice()*6.28)
+        .box(0,.035,0,w,.074,w*.74,charDice()>.5?'#534647':'#66574c')
+        .box(.04,.07,.06,.11,.15,.04,'#3b3230',.2,0,.55);
+    }
     // Each forecourt is marked out: banner poles at its mouth and by the gate, low stones along its edges.
     for (const [s, C] of this.sim.layout.court.entries()) {
       if (s === 1) {
