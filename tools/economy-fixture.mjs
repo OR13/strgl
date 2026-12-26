@@ -102,11 +102,11 @@ async function suite(name, opts) {
         return out;
       });
       assert.match(R.live, /army 0\/14 · .* · 13 recruited, prices at 120%, next rise in 5$/);
-      assert.match(R.page, /every 6 soldiers or heroes a town recruits raise the price of the next by 10% \(gold, wood, food and gems, rounded up\), to at most 250% of the base price/i); assert.match(R.page, /only farms and watchtowers repeat/);
+      assert.match(R.page, /every 6 soldiers or heroes a town recruits raise the price of the next by 10% \(gold, wood, food, gems and stone, rounded up\), to at most 250% of the base price/i); assert.match(R.page, /only farms and watchtowers repeat/);
       assert.deepEqual(R.rows.map(r => r.cost), R.actual, 'a shown price differs from the real one');
       const row = t => R.rows.find(r => r.type === t);
-      assert.deepEqual(row('worker').cost, { gold: 35, wood: 0, grain: 3, gems: 0 }); assert.equal(row('worker').name, 'Peasant'); assert.match(row('worker').text, /^\d+\/1\d now · next costs 35 gold · 3 food$/);
-      assert.deepEqual(row('melee').cost, { gold: 51, wood: 0, grain: 6, gems: 0 }); assert.match(row('melee').text, /^0\/4 now · next costs 51 gold · 6 food$/); assert.match(row('melee').st, /ready/);
+      assert.deepEqual(row('worker').cost, { gold: 35, wood: 0, grain: 3, gems: 0, stone: 0 }); assert.equal(row('worker').name, 'Peasant'); assert.match(row('worker').text, /^\d+\/1\d now · next costs 35 gold · 3 food$/);
+      assert.deepEqual(row('melee').cost, { gold: 51, wood: 0, grain: 6, gems: 0, stone: 0 }); assert.match(row('melee').text, /^0\/4 now · next costs 51 gold · 6 food$/); assert.match(row('melee').st, /ready/);
       assert.match(row('heavy').st, /locked/); assert.match(row('heavy').text, /no finished stable/);
       assert.equal(R.heroCost.gold, 138);
       assert.equal(R.ok, true); assert.deepEqual(R.debit, { gold: 51, grain: 6 }, 'the debit is not the price shown'); assert.equal(R.recruited, 14); assert.equal(R.busy, false);
@@ -124,41 +124,42 @@ async function suite(name, opts) {
         for (let slot = 1; slot < 4; slot++) g.place(0, 'farm', slot, true);
         const { UNITS } = await import('./src/data.js');
         const types = ['melee','melee','melee','pike','pike','pike','ranged','ranged','ranged','caster','caster','wizard','wizard','heavy'];
-        const army = [];
+        const army = [], C=S.court, start=C.face+C.dir*4;
         for (const [i, type] of types.entries()) {
           const host = fx.finished(0, UNITS[type].building);
           if (!g.recruit(0, host, type)) throw Error('Recruitment refused for ' + type);
           g.stepBuilding(host, host.timer + 0.01);
           const unit = g.units.at(-1);
           if (unit.type !== type) throw Error('Wrong recruit from ' + host.type);
-          Object.assign(unit, { x: 17 + i % 4 * 0.9, y: 17.2 + Math.floor(i / 4) * 0.9, px: 17, py: 18, jit: 0, jit2: 0, look: 0 });
+          const x=start+C.dir*(i%4)*.9,y=C.axis-1.4+Math.floor(i/4)*.9;
+          Object.assign(unit, { x,y,px:x,py:y,jit:0,jit2:0,look:0 });
           army.push(unit);
         }
         const cap = g.census(0).army, reason = g.armyBlock(0, 'melee');
         const before = [S.gold, S.grain];
         const extra = g.recruit(0, b, 'melee'), debit = [before[0] - S.gold, before[1] - S.grain];
         g.runTown(S); // assign the remaining workers to their jobs
-        fx.look(17, 15, 22); await fx.run(40); g.rand = () => 0.5; g.launchWave(); const ev = g.events.find(e => e.type === 'wave' && e.s === 0); g.waveAt = 1e9;
+        fx.look(start,C.axis,22); await fx.run(40); g.rand = () => 0.5; g.launchWave(); const ev = g.events.find(e => e.type === 'wave' && e.s === 0); g.waveAt = 1e9;
         const hands = g.units.filter(u => u.s === 0 && u.type === 'worker' && u.state === 'march'), x0 = hands.map(w => w.x);
         const out = { cap, reason, extra, debit, ev: ev && [ev.n, ev.workers, ev.lane], hands: hands.length, town: g.census(0).town, total: g.units.filter(u => u.s === 0 && u.type === 'worker').length };
         // Workers begin at their jobs rather than the muster point; allow their documented initial catch-up period.
         // Sample actual escort proximity once per simulated second, just as the deterministic campaign test does.
         let close = 0, samples = 0;
-        await fx.run(650, (g,i) => { fx.look(Math.max(17, Math.min(40, army[0].x - 2)), 17, 22);
+        await fx.run(650, (g,i) => { fx.look(army[0].x-2,army[0].y,22);
           if (i>=240 && i%20===0) for (const w of hands) if(w.hp>0) {
             samples++; if(army.some(u=>u.hp>0 && Math.hypot(u.x-w.x,u.y-w.y)<4.5)) close++;
           }
-          return i>=480 && hands.every(w=>w.hp<=0||w.x>40);
+          return i>=480 && hands.every(w=>w.hp<=0||w.x>C.face+23);
         }); await fx.frame();
-        out.alive = hands.filter(w => w.hp > 0).length; out.marching = hands.every(w => w.state === 'march'); out.east = hands.every((w, i) => w.x > 20);
-        out.near = samples>0 && close>samples*.85; out.proximity = [close,samples]; out.stay = g.units.filter(u => u.s === 0 && u.type === 'worker' && u.state !== 'march').every(w => w.x < 25);
+        out.alive = hands.filter(w => w.hp > 0).length; out.marching = hands.every(w => w.state === 'march'); out.east = hands.every((w, i) => w.x > x0[i]+3);
+        out.near = samples>0 && close>samples*.85; out.proximity = [close,samples]; out.stay = g.units.filter(u => u.s === 0 && u.type === 'worker' && u.state !== 'march').every(w => w.x < C.face+8);
         return out;
       });
       assert.ok(R.near, 'campaign workers strayed from escort: '+JSON.stringify(R)); const {proximity,...observed}=R; assert.deepEqual(observed, { cap: 14, reason: 'army full', extra: false, debit: [0, 0], ev: [14, 2, 1], hands: 2, town: 8, total: 10, alive: 2, marching: true, east: true, near: true, stay: true });
       await shot('wave-workers');
     });
 
-    await step('a tower hits an enemy for 26 and never fires at a creep; ordinary soldiers still cannot wound one', async () => {
+    await step('a tower hits an enemy for 32 and never fires at a creep; ordinary soldiers still cannot wound one', async () => {
       const R = await page.evaluate(async () => {
         const g = __strgl.sim, fx = __fx; g.units = g.units.filter(u => u.s !== 0 || u.type === 'worker'); g.shots = [];
         const tower = fx.finished(0, 'tower'), tx = g.cx(tower), ty = g.cy(tower);
@@ -167,13 +168,13 @@ async function suite(name, opts) {
         const [cx, cy] = g.openNear(tx + 1.5, ty - 1), [ex, ey] = g.openNear(tx + 3, ty + 1.5);
         Object.assign(troll, { x: cx, y: cy, px: cx, py: cy, hx: cx, hy: cy });
         const eb = fx.finished(1, 'barracks'), foe = g.spawn(1, 'melee', eb); Object.assign(foe, { x: ex, y: ey, px: ex, py: ey, state: 'guard', look: 9, cd: 9, target: null }); foe.hp = foe.max = 500;
-        fx.look(tx + 1, ty, 14); const seen = { atCreep: 0, atFoe: 0, first: null }, ids = new Set(); tower.cd = 0;
+        fx.look(tx + 1, ty, 14); const seen = { atCreep: 0, atFoe: 0, first: null }, ids = new Set(); for (const b of g.buildings) if(b.type==='tower'&&b!==tower)b.cd=99; tower.cd = 0;
         await fx.run(70, g => { foe.look = 9; foe.target = null; for (const p of g.shots) if (!ids.has(p.id)) { ids.add(p.id); if (p.t === troll) seen.atCreep++; if (p.t === foe) seen.atFoe++; } if (seen.first == null && foe.hp < foe.max) seen.first = foe.max - foe.hp; });
         await fx.frame();
         const b = fx.finished(0, 'barracks'), sw = g.spawn(0, 'melee', b); sw.x = troll.x + 0.5; sw.y = troll.y; g.attack(sw, troll);
         return { ...seen, troll: troll.hp === troll.max, by: foe.by, base: (await import('./src/data.js')).BUILDINGS.tower.dmg, swordTarget: g.findTarget(sw) === troll };
       });
-      assert.equal(R.first, 26, 'first tower hit'); assert.equal(R.base, 26); assert.ok(R.atFoe >= 2, 'tower shots at the enemy: ' + R.atFoe); assert.equal(R.atCreep, 0); assert.equal(R.troll, true, 'a creep was wounded'); assert.equal(R.by, 0); assert.equal(R.swordTarget, false);
+      assert.equal(R.first, 32, 'first tower hit'); assert.equal(R.base, 32); assert.ok(R.atFoe >= 2, 'tower shots at the enemy: ' + R.atFoe); assert.equal(R.atCreep, 0); assert.equal(R.troll, true, 'a creep was wounded'); assert.equal(R.by, 0); assert.equal(R.swordTarget, false);
       await shot('tower');
     });
 
