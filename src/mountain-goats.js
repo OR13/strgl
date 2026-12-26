@@ -69,43 +69,119 @@ export class MountainGoats {
   }
 }
 
-// +z faces forward, four separately planted feet use real landscape heights.
-// Dark curved horns, rearward ears, beard, short raised tail, pale shaggy shoulders.
+// A slow four-beat walk: three supporting feet during most of the cycle. Gait
+// advances by 15 radians per cell in the simulation, so the stance portion
+// travels backwards at the goat's ground speed on level ground; climbing
+// shortens the stride along the slope.
+const STRIDE=TAU/15, STANCE=.74;
+export function goatFootMotion(gait, moving, phaseOffset) {
+  if(!moving)return {stride:0,lift:0};
+  const phase=((gait/TAU+phaseOffset)%1+1)%1;
+  if(phase<STANCE)return {stride:STRIDE*(STANCE/2-phase),lift:0};
+  const q=(phase-STANCE)/(1-STANCE),ease=q*q*(3-2*q);
+  return {stride:STRIDE*STANCE*(ease-.5),lift:.075*Math.sin(Math.PI*q)};
+}
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+// Pen boxes can be actual bones, not vertical telescoping sticks. Rotate the
+// local Y axis onto the segment; the box ends coincide with its two joints.
+function bone(p,a,b,w,d,color){
+  const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],len=Math.hypot(dx,dy,dz);
+  if(len<.001)return;
+  p.box((a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2,w,len+.018,d,color,
+    Math.atan2(dz,dy),0,-Math.asin(clamp(dx/len,-1,1)));
+}
+const across=(a,b,t)=>a.map((v,i)=>v+(b[i]-v)*t);
+// The same local rotation used by Pen.bend (Euler YXZ, with yaw zero).
+function orient([x,y,z],rx,rz){
+  const sx=Math.sin(rx),cx=Math.cos(rx),sz=Math.sin(rz),cz=Math.cos(rz);
+  const yy=x*sz+y*cz;
+  return [x*cz-y*sz,yy*cx-z*sx,yy*sx+z*cx];
+}
+export function goatPose(a,alpha,ground){
+  const x=a.px+(a.x-a.px)*alpha,z=a.pz+(a.z-a.pz)*alpha,dir=a.dir,cs=Math.cos(dir),sn=Math.sin(dir);
+  const sample=(lx,lz)=>ground(x+cs*lx+sn*lz,z-sn*lx+cs*lz);
+  const gait=a.gait-Math.hypot(a.x-a.px,a.z-a.pz)*15*(1-alpha);
+  // Fit the torso to the local slope instead of raising a horizontal body
+  // to its highest foot and leaving giant legs on the downhill side.
+  const front=sample(0,.25),back=sample(0,-.25),left=sample(-.14,0),right=sample(.14,0);
+  const rx=clamp(-Math.atan((front-back)/.5),-.99,.99);
+  const rz=clamp(Math.atan((right-left)/.28)*Math.cos(rx),-.88,.88);
+  const base=sample(0,0); let bodyY=(front+back+left+right)/4-base+.43;
+  const anchor=(lx,ly,lz)=>{const q=orient([lx,ly,lz],rx,rz);q[1]+=bodyY;return q;};
+  const legs=[];
+  // Hind-left, front-left, hind-right, front-right: true lateral walk.
+  for(const [lx,lz,phase] of [[-.125,-.235,0],[-.125,.23,.75],[.125,-.235,.5],[.125,.23,.25]]){
+    const motion=goatFootMotion(gait,a.moving,phase);
+    const hip=anchor(lx,-.035,lz);
+    const fx=hip[0]*1.06,fz=hip[2]+motion.stride*Math.cos(rx);
+    const hoofH=sample(fx,fz)-base;
+    const pitch=clamp(-Math.atan((sample(fx,fz+.052)-sample(fx,fz-.052))/.104),-.85,.85);
+    const roll=clamp(Math.atan((sample(fx+.037,fz)-sample(fx-.037,fz))/.074),-.85,.85);
+    // Lift just enough for all four bottom corners to clear the sampled
+    // ground plane, even on a convex or sharply changing rocky slope.
+    let pad=0;
+    for(const hx of [-.039,.039])for(const hz of [-.055,.055]){
+      const q=orient([hx,0,hz],pitch,roll);
+      pad=Math.max(pad,sample(fx+q[0],fz+q[2])-base-hoofH-q[1]);
+    }
+    const hoof=[fx,hoofH+pad+motion.lift+.004,fz],top=orient([0,.065,0],pitch,roll).map((v,i)=>v+hoof[i]);
+    legs.push({hip,hoof,top,pitch,roll,frontLeg:lz>0,motion});
+  }
+  // Small vertical compliance follows the roughest contact rather than
+  // letting an uphill knee invert through the body. The other three feet
+  // stay on the same ground, and the entire torso moves together.
+  const shift=Math.max(0,.16-Math.min(...legs.map(l=>l.hip[1]-l.top[1])));
+  bodyY+=shift;
+  for(const l of legs){
+    const {hip,top,frontLeg}=l;hip[1]+=shift;
+    // Forelimb: shoulder to rearward elbow, forward carpus, then cannon.
+    // Hind limb: powerful forward stifle, rearward hock and forward pastern.
+    const upper=across(hip,top,frontLeg?.27:.33),joint=across(hip,top,frontLeg?.58:.65);
+    upper[2]+=frontLeg?-.045:.072;
+    joint[2]+=frontLeg?.025:-.075;
+    l.upper=upper;l.joint=joint;
+  }
+  return {x,z,dir,base,bodyY,rx,rz,legs};
+}
+
+// Shaggy mountain goat, distinctly caprine: thick shoulders, thin articulated
+// cannons, cloven hooves, backward-curving tapered horns, ears and beard.
 export function drawMountainGoats(p, goats, alpha, ground) {
   if(!goats)return;
   for(const a of goats.list){
-    const x=a.px+(a.x-a.px)*alpha,z=a.pz+(a.z-a.pz)*alpha,dir=a.dir;
-    const cs=Math.cos(dir),sn=Math.sin(dir);
-    const height=(lx,lz)=>ground(x+cs*lx+sn*lz,z-sn*lx+cs*lz);
-    const body=a.coat<.22?'#a19a82':a.coat<.60?'#d4cfb5':'#e4dfcb',dark='#524d40';
-    const feet=[];
-    for(const lx of [-.13,.13])for(const lz of [-.23,.23]){
-      const phase=a.gait+(lx*lz>0?Math.PI:0),swing=a.moving?Math.sin(phase)*.065:0;
-      feet.push({lx,lz,fz:lz+swing,h:height(lx,lz+swing),
-        lift:a.moving?Math.max(0,Math.cos(phase))*.055:0});
+    const q=goatPose(a,alpha,ground),body=a.coat<.22?'#9b927e':a.coat<.60?'#c0b9a4':'#d1c9b7',
+      shag=a.coat<.22?'#827967':'#a49b86',lower='#746c5c',hoof='#38362f',horn='#504c40';
+    p.at(q.x,q.base,q.z,q.dir);
+    for(const l of q.legs){
+      bone(p,l.hip,l.upper,l.frontLeg?.090:.126,l.frontLeg?.1:.14,body);
+      bone(p,l.upper,l.joint,l.frontLeg?.066:.077,.078,shag);
+      bone(p,l.joint,l.top,.047,.052,lower);
+      p.put('blob',...l.joint,.065,.068,.066,lower);
+      // Two little separated toes, sloped to the rock, no disconnected foot.
+      p.bend(...l.hoof,l.pitch,0,l.roll);
+      for(const toe of [-1,1])p.box(toe*.020,.027,.002,.035,.054,.105,hoof);
+      p.flat();
     }
-    const high=Math.max(...feet.map(f=>f.h)),low=Math.min(...feet.map(f=>f.h));
-    const base=(high+low)*.5, hip=high-base+.24;
-    p.at(x,base,z,dir);
-    for(const f of feet){
-      const foot=f.h-base+f.lift+.04;
-      const len=hip-foot; // adapt leg length to the slope without floating the hooves
-      p.box(f.lx,(hip+foot)/2,f.fz,.075,Math.max(.06,len),.085,body)
-       .box(f.lx,foot,f.fz,.086,.075,.115,dark);
-    }
-    p.put('blob',0,hip+.12,0,.36,.33,.63,body)
-      .put('blob',0,hip+.21,.20,.39,.38,.30,body)
-      .box(0,hip+.20,-.31,.095,.13,.105,body,-.4)
-      .box(0,hip+.32,.26,.22,.31,.20,body,-.27)
-      .put('blob',0,hip+.48,.37,.22,.22,.28,body)
-      .box(0,hip+.45,.49,.15,.12,.14,'#8d8878')
-      .box(0,hip+.33,.46,.075,.16,.073,'#b1ac95',-.2);
+    p.bend(0,q.bodyY,0,q.rx,0,q.rz);
+    p.put('blob',0,.073,-.10,.32,.28,.57,body)
+      .put('blob',0,.075,.17,.365,.34,.31,body)
+      .put('blob',0,.041,-.266,.31,.29,.26,shag)
+      .put('blob',0,-.004,.02,.274,.21,.46,shag)
+      .box(0,.157,-.365,.092,.14,.11,shag,-.52)
+      // Neck and head sit in front of the shoulders rather than on top.
+      .put('blob',0,.226,.255,.23,.32,.23,body,-.28)
+      .put('blob',0,.348,.36,.176,.21,.25,body,-.12)
+      .put('blob',0,.295,.48,.13,.105,.17,'#7b7466')
+      .box(0,.247,.52,.092,.062,.07,lower)
+      .put('blob',0,.177,.418,.070,.17,.070,shag,-.19);
     for(const j of [-1,1]){
-      p.box(j*.106,hip+.49,.36,.022,.046,.035,'#211e1a')
-       .box(j*.16,hip+.50,.29,.16,.07,.10,body,0,j*.29)
-       .box(j*.087,hip+.61,.32,.064,.20,.065,dark,-.27,0,-j*.18)
-       .box(j*.108,hip+.70,.25,.055,.13,.06,dark,-.78,0,-j*.12)
-       .box(j*.116,hip+.72,.18,.038,.09,.045,'#77705c',-1.18);
+      p.box(j*.088,.36,.413,.023,.035,.042,'#302b24')
+       .box(j*.134,.386,.307,.147,.05,.075,shag,0,j*.3,-j*.12)
+       .box(j*.058,.449,.33,.051,.14,.054,horn,-.22,0,-j*.12)
+       .box(j*.070,.541,.294,.043,.105,.045,horn,-.69)
+       .box(j*.074,.58,.246,.032,.078,.035,'#686151',-1.03)
+       .box(j*.073,.59,.197,.021,.048,.027,'#817763',-1.32);
     }
+    p.flat();
   }
 }
