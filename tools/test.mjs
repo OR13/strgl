@@ -3696,8 +3696,9 @@ const tests = {
   'small homes: both prosperous towns raise full neighborhoods, one at a time, through their own workers'() {
     for (const seed of [2, 6]) {
       const g = new Sim({ seed }); g.waveAt = 1e9;
-      const seen = [new Set(), new Set()], last = [-1e9, -1e9], prog = new Map(), paid = new Set();
+      const seen = [new Set(), new Set()], last = [-1e9, -1e9], prog = new Map(), paid = new Set(),wallPaid=new Set(),wallProg=new Map();
       const build=g.buildHome.bind(g);g.buildHome=s=>{const S=g.sides[s],before=RESOURCES.map(k=>S[k]),b=build(s);RESOURCES.forEach((k,i)=>assert.ok(Math.abs(before[i]-S[k]-(b?(HOMES[k]||0):0))<1e-8,'each home actually paid'));if(b)paid.add(b.id);return b;};
+      const order=g.orderWall.bind(g);g.orderWall=(s,site)=>{const S=g.sides[s],before=RESOURCES.map(k=>S[k]),b=order(s,site);RESOURCES.forEach((k,i)=>assert.ok(Math.abs(before[i]-S[k]-(b?(WALL[k]||0):0))<1e-8,'each wall actually paid'));if(b)wallPaid.add(b.id);return b;};
       // Civic paths are now constructed and paid before the cottage finishes; allow the same real workers extra time.
       for (let i = 0; i < 600 * 20 && g.winner < 0; i++) {
         if (i % 20 === 0) for (const S of g.sides) { S.gold = Math.max(S.gold, 700); S.wood = Math.max(S.wood, 600); } // a prosperous town
@@ -3710,7 +3711,9 @@ const tests = {
             if (!seen[s].has(b.id)) {
               assert.ok(g.time - last[s] >= HOMES.gap - 1e-6, `homes ordered ${(g.time - last[s]).toFixed(1)}s apart, seed ${seed}`);
               assert.ok(homes.length <= g.homeAllowance(s), 'a home beyond what the town\'s growth allows');
-              assert.ok(!g.buildings.some(o => o.s === s && !o.done && o !== b), 'a home ordered beside another open site');
+              // A separately funded wall crew may be building a peripheral defensive section;
+              // housing must still never be ordered beside another open home or ordinary hall.
+              assert.ok(!g.buildings.some(o => o.s === s && !o.done && o !== b && o.type!=='wall'), 'a home ordered beside another open civic site');
               assert.ok(g.time > 20, 'a home at the very start');
               seen[s].add(b.id); last[s] = g.time;
             }
@@ -3718,9 +3721,20 @@ const tests = {
             prog.set(b.id, b.progress);
             assert.ok(paid.has(b.id),'no free homes');if(b.done)assert.ok(g.streetReady(b),'no cottage completes before its paid road');
           }
+          const walls=g.walls(s);assert.ok(walls.filter(b=>!b.done).length<=1,'two unfinished wall sections');
+          for(const b of walls){
+            assert.ok(wallPaid.has(b.id),'no free wall beside a home');
+            if(b.progress>(wallProg.get(b.id)??0)+1e-9)assert.ok(g.units.some(u=>u.s===s&&u.type==='worker'&&u.hp>0&&u.state==='build'&&u.site===b),'wall rose without its own worker');
+            wallProg.set(b.id,b.progress);
+          }
         }
       }
-      for (const s of [0, 1]) { const n = g.buildings.filter(b => b.s === s && b.type === 'home' && b.done).length; assert.ok(n >= 7, `side ${s} raised ${n} homes, seed ${seed}`);console.log('    prosperous ordinary seed',seed,'side',s,'completed homes',n); }
+      for (const s of [0, 1]) {
+        const homes=g.buildings.filter(b=>b.s===s&&b.type==='home'&&b.done),walls=g.walls(s).filter(b=>b.done);
+        assert.ok(homes.length>=7,`side ${s} raised ${homes.length} homes, seed ${seed}`);assert.ok(walls.length>0,'the prosperous town cooperates with actual wall building');
+        for(const b of homes){const door=g.door(b);assert.ok(g.open(door.x|0,door.y|0)&&g.regionAt(door.x,door.y)===g.mainRegion&&g.streetReady(b),'home door still reachable with walls');}
+        console.log('    prosperous ordinary seed',seed,'side',s,'completed homes',homes.length,'completed walls',walls.length);
+      }
     }
   },
   'small homes: normal unboosted towns build visible neighborhoods without depleting resources or changing RNG selection'() {
