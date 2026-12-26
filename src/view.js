@@ -1,13 +1,14 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal, treeTop, drawPet, drawKid } from './models.js';
+import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal, treeTop, drawPet, drawKid, TEAM } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
-import { W, H, TREE, idx, rng, distToLane, riverX, riverHalf, LANES } from './map.js';
+import { W, H, TREE, idx, rng, distToLane, riverX, riverHalf, LANES, COURT } from './map.js';
 import { GOOD, EVIL, RULES } from './data.js';
 import { dress } from './dress.js';
 import { shore } from './shore.js';
 import * as WX from './weather.js';
+import { WEAR } from './sim.js';
 
 const PITCH = 0.92, PAD = 9, DAY = 210, KEEP_TOP = 4.4; // keep roofline in world units, for picking
 export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : 2.4; // drawn height of each building, for picking and markers
@@ -92,15 +93,22 @@ export class View {
     const grass = ['#4b8038', '#558b3c', '#437534', '#639a44'].map(hex), ash = ['#54423f', '#5e4a44', '#4a3a3a', '#6b5349'].map(hex);
     const dirt = ['#a37c4e', '#96703f', '#b08a5a'].map(hex), clay = ['#7a5146', '#6d473f', '#875c4e'].map(hex), sand = ['#c4a872', '#b4965f'].map(hex), gravel = ['#a89468', '#93805a', '#b5a170'].map(hex);
     const n = (x, y) => Math.sin(x * 1.3 + Math.sin(y * 0.9) * 2) + Math.sin(y * 1.7 + Math.cos(x * 0.7) * 2);
+    const flag = [['#8f93a0', '#7d818f', '#6a6e7c'], ['#5a4f55', '#4d4349', '#443a41']].map(l => l.map(hex)), courts = this.sim.layout.court;
     for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
       const x = i / K - PAD + 0.5 / K, y = j / K - PAD + 0.5 / K, q = r(), wob = n(x, y) * 0.16 + (q - 0.5) * 0.3;
       const evil = blightAt(x, y) + (q - 0.5) * 0.5 > 0.5, lane = distToLane(x, y) + wob, shore = Math.abs(x - riverX(y)) - riverHalf + wob * 0.6;
-      const yard = Math.min(Math.hypot(x - 7.5, (y - 18.5) * 1.1), Math.hypot(x - W + 7.5, (y - 18.5) * 1.1)) + wob * 2;
       let set = evil ? ash : grass;
       // Broken sand/gravel transition: darker wet gravel creeps in toward the waterline.
-      if (shore < 0.45) set = shore < 0.14 || q < 0.3 ? gravel : sand; if (lane < 0.95 || yard < 3.1) set = evil ? clay : dirt;
+      if (shore < 0.45) set = shore < 0.14 || q < 0.3 ? gravel : sand; if (lane < 0.95) set = evil ? clay : dirt;
       const tuft = n(x * 2.1, y * 2.3); let k = q < 0.12 ? 2 : q > 0.93 ? set.length - 1 : tuft > 0.7 ? 1 : 0;
-      const c = set[Math.min(k, set.length - 1)]; im.data.set([c[0], c[1], c[2], 255], (j * gw + i) * 4);
+      let c = set[Math.min(k, set.length - 1)], turf = set === grass || set === ash ? 255 : 200; // alpha marks ground that can still be worn bare (never 0: a canvas drops the colour of clear pixels)
+      // The forecourt before each keep's gate: a flagged apron at the gate, then a mown parade ground.
+      for (const C of courts) {
+        const u = (x - C.face) * C.dir, v = Math.abs(y - C.axis);
+        if (u > 0 && u < 2.3 && v < 1.55) c = flag[C.dir < 0 ? 1 : 0][(u * 2.6 % 1 < 0.13 || (y - C.axis + 9) * 2.6 % 1 < 0.13) ? 2 : ((u * 2.6 | 0) + ((y - C.axis + 9) * 2.6 | 0)) & 1], turf = 200;
+        else if (u > 0 && Math.max(u - COURT.depth + 1.6, v - COURT.half + 0.5) + wob * 1.6 < 0 && q > 0.62 && lane >= 0.95) c = (C.dir < 0 ? ash : grass)[3]; // kept short; the bare earth comes from the drilling itself
+      }
+      im.data.set([c[0], c[1], c[2], turf], (j * gw + i) * 4);
     }
     g.putImageData(im, 0, 0);
     const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.LinearMipmapLinearFilter; tex.anisotropy = 4;
@@ -111,13 +119,31 @@ export class View {
       P.setY(i, -0.9 * (1 - smooth(-0.7, 0.35, d)) + (d > 1.5 && distToLane(x, z) > 3 ? n(x, z) * 0.05 : 0));
     }
     geo.computeVertexNormals(); geo.setAttribute('aShore', new THREE.BufferAttribute(shore, 1));
-    const mat = new THREE.MeshLambertMaterial({ map: tex });
-    mat.onBeforeCompile = s => { // wet ground and puddles; the uniforms are shared, so a reload keeps them
-      Object.assign(s.uniforms, { uWet: this.wU.uWet, uRain: this.wU.uRain, uLightning: this.wU.uLightning, uTime: this.wU.uTime });
-      s.vertexShader = WX.GROUND_VERT_DECL + s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WX.GROUND_VERT_MAIN);
-      s.fragmentShader = WX.GROUND_FRAG_DECL + s.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + WX.GROUND_FRAG_MAIN);
+    // Worn ground: the sim's wear grid as a small texture, blended into the terrain in the shader. Grass is trodden
+    // pale, then scuffed to bare earth pixel by pixel, then packed dark. Only the small texture is ever re-uploaded.
+    const R = WEAR.res, lin = h => new THREE.Color(h);
+    this.wearPx = new Uint8Array(W * R * H * R); this.wearRev = -1;
+    this.wearTex?.dispose(); this.wearTex = new THREE.DataTexture(this.wearPx, W * R, H * R, THREE.RedFormat); this.wearTex.magFilter = this.wearTex.minFilter = THREE.LinearFilter; this.wearTex.needsUpdate = true;
+    const mat = new THREE.MeshLambertMaterial({ map: tex }), wearTex = this.wearTex;
+    mat.onBeforeCompile = sh => {
+      Object.assign(sh.uniforms, { wearMap: { value: wearTex }, wearA: { value: [lin('#7f9a4c'), lin('#6b5349')] }, wearB: { value: [lin('#a37c4e'), lin('#7a5146')] }, wearC: { value: [lin('#8a6538'), lin('#62403a')] }, cobA: { value: [lin('#9a958a'), lin('#5b5357')] }, cobB: { value: [lin('#b3ab98'), lin('#6e6266')] }, cobM: { value: [lin('#6d6658'), lin('#3a3236')] } });
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWear = (modelMatrix * vec4(transformed, 1.)).xyz;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear; uniform sampler2D wearMap; uniform vec3 wearA[2], wearB[2], wearC[2], cobA[2], cobB[2], cobM[2];').replace('#include <map_fragment>', `#include <map_fragment>
+        { vec2 wuv = vWear.xz / vec2(${W}., ${H}.);
+          if (wuv.x > 0. && wuv.x < 1. && wuv.y > 0. && wuv.y < 1. && vWear.y > -.2) {
+            float w = texture2D(wearMap, wuv).r, n = fract(sin(dot(floor(vWear.xz * 8.), vec2(12.9898, 78.233))) * 43758.5453);
+            float e = step(.5, smoothstep(-2.5, 3.5, vWear.x - (32. + 3. * sin((vWear.z - ${H / 2}) * .27))) + (n - .5) * .5);
+            if (diffuseColor.a > .9 && w > .05 + n * .18) diffuseColor.rgb = mix(wearA[0], wearA[1], e);
+            if (diffuseColor.a > .9 && w > .18 + n * .42) diffuseColor.rgb = mix(wearB[0], wearB[1], e);
+            if (w > .68 + n * .5) diffuseColor.rgb = mix(wearC[0], wearC[1], e);
+            if (w > .985) { // cobbles: staggered rows of stones, each its own shade, in mortar; pale grey for Good, slate for Evil
+              vec2 q = vWear.xz * vec2(4., 5.); q.x += step(1., mod(floor(q.y), 2.)) * .5; vec2 f = fract(q); float h = fract(sin(dot(floor(q), vec2(7.13, 31.7))) * 917.3);
+              diffuseColor.rgb = f.x < .13 || f.y < .16 ? mix(cobM[0], cobM[1], e) : mix(mix(cobA[0], cobA[1], e), mix(cobB[0], cobB[1], e), h); }
+          } diffuseColor.a = 1.; }`);
+      Object.assign(sh.uniforms, { uWet: this.wU.uWet, uRain: this.wU.uRain, uLightning: this.wU.uLightning, uTime: this.wU.uTime });
+      sh.vertexShader = WX.GROUND_VERT_DECL + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n' + WX.GROUND_VERT_MAIN);
+      sh.fragmentShader = WX.GROUND_FRAG_DECL + sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n' + WX.GROUND_FRAG_MAIN);
     };
-    mat.customProgramCacheKey = () => 'strgl-wet-ground';
     this.ground = new THREE.Mesh(geo, mat); this.ground.receiveShadow = true;
     this.waterU ||= { sun: { value: new THREE.Color() }, flow: { value: 0 }, rain: { value: 0 }, flash: { value: 0 }, wind: { value: new THREE.Vector2() } };
     this.water ||= new THREE.Mesh(new THREE.PlaneGeometry(14, H + PAD * 2).rotateX(-Math.PI / 2).translate(W / 2, -0.3, H / 2), new THREE.ShaderMaterial({
@@ -142,6 +168,14 @@ export class View {
     }
     dress(p, this.sim.map, this.sim);
     shore(p, this.sim.map);
+    // Each forecourt is marked out: banner poles at its mouth and by the gate, low stones along its edges.
+    for (const [s, C] of this.sim.layout.court.entries()) {
+      const at = (u, v) => p.at(C.face + C.dir * u, 0, C.axis + v), stone = s ? '#443a41' : '#8f93a0';
+      for (const v of [-1, 1]) {
+        for (const u of [3.6, 6.6, 9.6]) at(u, v * (COURT.half - 0.1)).box(0, 0.16, 0, 0.3, 0.32, 0.3, stone).box(0, 0.36, 0, 0.2, 0.1, 0.2, s ? '#5a4f55' : '#7d818f');
+        for (const u of [0.9, COURT.depth - 1.7]) { at(u, v * (u < 2 ? 1.9 : COURT.half - 0.1)).box(0, 0.12, 0, 0.36, 0.24, 0.36, stone).box(0, 1.15, 0, 0.09, 2.1, 0.09, '#3a2c28').box(C.dir * 0.03, 1.72, 0.07, 0.07, 0.8, 0.46, TEAM[s].main).box(C.dir * 0.03, 1.28, 0.07, 0.07, 0.14, 0.3, TEAM[s].trim); }
+      }
+    }
     for (const b of Object.values(this.fixed)) b.flush();
   }
 
@@ -301,6 +335,7 @@ export class View {
       case 'built': this.burst(16, e.x, 0.3, e.y, 2.5, { c: '#e6cb95', life: 0.7, size: 0.16 }); break;
       case 'meal': this.burst(e.first ? 9 : 3, e.x, 1.25, e.y, 1.1, { c: e.first ? '#fcc84a' : '#f6e7b0', life: 0.5, size: 0.07 }); break;
       case 'level': hot(1); this.burst(18, e.x, 0.4, e.y, 2, { c: '#ffe67a', k: 'glow', g: -3, life: 1 }); this.light(e.x, 1.6, e.y, '#ffe67a', 30, 0.8); break;
+      case 'errand': { const c = { forge: '#ffb14a', armory: '#d2d3d8', tavern: '#fcc84a', farm: '#e3c877', temple: '#fff0a0', guild: '#c58cff', academy: '#ff9a3a' }[e.building]; if (c) this.burst(4, e.x, 1.1, e.y, 0.9, { c, life: 0.5, size: 0.07 }); break; }
       case 'thud': this.burst(3, e.x, 0.7, e.y, 1.2, { c: '#e3c877', life: 0.35, size: 0.08 }); break;
       case 'tune': this.burst(4, e.x, 1.1, e.y, 0.5, { c: e.kind === 'beat' ? '#ff7a4a' : '#ffe67a', k: 'glow', g: -1, life: 0.8, size: 0.08 }); break; // a musician strikes up
       case 'perform': // refrain: a gold arc to each healed soldier; beat: a low dust ring and a red footfall on each quickened marcher
@@ -378,6 +413,11 @@ export class View {
       Q.uClock.value = w.splashClock; Q.uRain.value = fx.rain; Q.uSwell.value = fx.swell; Q.uTexel.value = tx; Q.uAlpha.value = lerp(0.5, 0.4, night) * fx.rain;
     }
 
+    if (sim.wearRev !== this.wearRev) { // cobbles are full scale; worn earth stops just short of it
+      this.wearRev = sim.wearRev; const w = sim.wear, P = sim.paved, px = this.wearPx, R = WEAR.res, WR = W * R;
+      for (let i = 0; i < px.length; i++) px[i] = P[(((i / WR) | 0) / R | 0) * W + ((i % WR) / R | 0)] ? 255 : Math.min(246, w[i] * 255);
+      this.wearTex.needsUpdate = true;
+    }
     const lamps = this.flashes.map(f => ({ ...f, power: f.power * (1 - f.age / f.life) }));
     // Buildings
     for (const S of sim.sides) drawMine(p, S.mine, S.s, t);

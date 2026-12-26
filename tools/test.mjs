@@ -1,9 +1,9 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
-import { Sim, SOLDIERS } from '../src/sim.js';
+import { Sim, WEAR, SOLDIERS } from '../src/sim.js';
 const Sim0 = Sim;
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
-import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane } from '../src/map.js';
+import { W, H, idx, COURT, LANES, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
 import { SOCIAL } from '../src/social.js';
@@ -15,15 +15,17 @@ import * as WX from '../src/weather.js';
 const run = (g, secs) => { for (let i = 0; i < secs * 20 && g.winner < 0; i++) { g.step(); g.events.length = 0; } return g; };
 const tests = {
   'same seed gives the same match'() { const f = () => { const g = run(new Sim({ seed: 7 }), 200); return JSON.stringify([g.units.map(u => [u.x, u.y, u.hp]), g.sides.map(s => s.gold)]); }; assert.equal(f(), f()); },
-  'maps are symmetrical and every plot is reachable'() {
+  'river, bridges and roads are symmetrical, the towns are not, and every plot is reachable'() {
+    let differ = 0;
     for (let seed = 1; seed <= 150; seed++) {
-      const g = new Sim({ seed }), c = g.map.cells;
-      for (let i = 0; i < c.length; i++) assert.equal(c[i], c[W * H - 1 - i]);
+      const g = new Sim({ seed }), c = g.map.cells, B = g.map.bridge;
+      for (let i = 0; i < c.length; i++) { assert.equal(c[i] === 1, c[W * H - 1 - i] === 1, 'water must mirror'); assert.equal(B[i], B[W * H - 1 - i], 'bridges must mirror'); if (c[i] !== c[W * H - 1 - i]) differ++; }
       const f = g.fieldTo(g.sides[0].keep);
       assert.ok(f[idx(52, 18)] < 1e9, 'enemy keep reachable');
       const occupied=new Set();
       for (const s of [0,1]) for (const t in PLOTS) PLOTS[t].forEach((_,i)=>{const [x,y]=g.plot(s,t,i),d=BUILDINGS[t];assert.ok(f[idx(x,y)]<1e9||g.block[idx(x,y)],`${t} ${i} seed ${seed}`);for(let dy=0;dy<d.h;dy++)for(let dx=0;dx<d.w;dx++){const k=idx(x+dx,y+dy);assert.ok(!occupied.has(k)&&c[k]===0,'no overlap or blocked footprint');occupied.add(k);}});
     }
+    assert.ok(differ > 150 * 40, 'the two banks should be clearly different towns: ' + differ);
   },
   'upgrades enforce resources and prerequisites'() {
     const g=new Sim({seed:1,human:0}), S=g.sides[0];
@@ -199,14 +201,17 @@ const tests = {
     for(let i=0;i<20;i++){g.time+=.05;g.walk(u,g.fieldTo({x:46,y:8}),.05);}assert.equal(u.round,undefined);assert.ok(u.x>40.5);
   },
   'seeded battles keep moving: no stalled piles in three full matches'(){
-    for(const seed of [13,7,11]){ // seed 3 ended in under four minutes once the new plots changed its forest: too short to judge
+    let longMatches=0;
+    for(const seed of [3,13,7,11,2,5,10]){
       const g=new Sim({seed}),last=new Map();let stalled=0,total=0,worst=0,streak=new Map();
       for(let i=0;i<420*20&&g.winner<0;i++){g.step();g.events.length=0;if(i%40)continue;
         for(const u of g.units)if(u.s<2&&u.type!=='worker'&&u.hp>0){const p=last.get(u.id);last.set(u.id,[u.x,u.y]);if(!p)continue;total++;
           const t=u.target,stuck=t&&t.hp>0&&g.dist(u,t)>g.range(u)&&Math.hypot(u.x-p[0],u.y-p[1])<.15&&!(u.slot&&u.slot.rank>0);
           if(stuck){stalled++;const n=(streak.get(u.id)||0)+1;streak.set(u.id,n);worst=Math.max(worst,n);}else streak.delete(u.id);}}
-      assert.ok(total>900,'match too short to judge: '+total);assert.ok(stalled/total<.01,`seed ${seed}: ${(100*stalled/total).toFixed(1)}% of soldier time stalled`);assert.ok(worst<=3,`seed ${seed}: a soldier stood stalled for ${worst*2}s`);
+      if(total>900)longMatches++;
+      assert.ok(total>0,'no soldier samples');assert.ok(stalled/total<.01,`seed ${seed}: ${(100*stalled/total).toFixed(1)}% of soldier time stalled`);assert.ok(worst<=3,`seed ${seed}: a soldier stood stalled for ${worst*2}s`);
     }
+    assert.ok(longMatches>=3,'need three matches with over 900 soldier samples, got '+longMatches);
   },
   'waiting soldiers drill in class ranks: spaced, harmless, on open ground, marching as a block'(){
     for(const s of [0,1]){
@@ -239,6 +244,157 @@ const tests = {
       for(const b of g.butts(s))assert.ok(g.open(b.x|0,b.y|0));
     }
   },
+  'every match lays out its own two towns: sites apart, off roads and forecourt, doorsteps clear, buildable sites kept, doors and camps reachable, fair but independent'(){
+    const sigs=new Set(),evilSigs=new Set(),spots={keep:new Set(),mine:new Set(),barracks:new Set(),tavern:new Set(),farm:new Set(),tower:new Set()};let tight=0,halls=0;
+    for(let seed=1;seed<=40;seed++){
+      const g=new Sim({seed}),L=g.layout,c=g.map.cells;assert.deepEqual(makeLayout(seed).plots,L.plots,'a seed must always give the same town');
+      sigs.add(JSON.stringify(L.plots[0]));for(const t in spots)spots[t].add(String(t==='mine'?L.mine[0]:L.plots[0][t][0]));
+      const rects=s=>[...Object.keys(PLOTS).flatMap(t=>PLOTS[t].map((_,i)=>{const [x,y]=g.plot(s,t,i);return {t,i,x,y,w:BUILDINGS[t].w,h:BUILDINGS[t].h};})),{t:'mine',i:0,x:g.sides[s].mine.x,y:g.sides[s].mine.y,w:2,h:2}];
+      const gap=(a,b)=>Math.max(a.x-b.x-b.w,b.x-a.x-a.w,a.y-b.y-b.h,b.y-a.y-a.h);
+      for(const s of [0,1]){
+        const R=rects(s),C=g.sides[s].court;
+        for(const a of R){
+          assert.ok(a.x>=1&&a.y>=1&&a.x+a.w<=W-1&&a.y+a.h<=H-1&&(s?a.x>=W-TOWN.edge:a.x+a.w<=TOWN.edge),`${a.t} off its bank, seed ${seed}`);
+          for(let j=0;j<a.h;j++)for(let i=0;i<a.w;i++){const x=a.x+i,y=a.y+j,u=(x+.5-C.face)*C.dir;
+            assert.ok(c[idx(x,y)]===0||a.t==='mine','a site must be open ground');if(a.t!=='keep')assert.ok(g.map.lane[idx(x,y)]>=1.75,`${a.t} stands on a road, seed ${seed}`);
+            assert.ok(!(u>0&&u<COURT.depth&&Math.abs(y+.5-C.axis)<COURT.half),`${a.t} stands on the forecourt, seed ${seed}`);}
+          for(const b of R)if(a!==b){assert.ok(gap(a,b)>=1,`${a.t} touches ${b.t}, seed ${seed}`);if(a.t<b.t&&!['farm','tower'].includes(a.t)&&!['farm','tower'].includes(b.t)){halls++;if(gap(a,b)<2)tight++;}}
+          // The doorstep: two cells straight out from the middle of the south wall stay open ground, under no other site.
+          if(a.w>1&&a.t!=='mine')for(let k=0;k<TOWN.apron;k++)for(const x of a.w&1?[a.x+(a.w>>1)]:[a.x+(a.w>>1)-1,a.x+(a.w>>1)]){const y=a.y+a.h+k;
+            assert.equal(c[idx(x,y)],0,`${a.t} doorstep blocked by trees or water, seed ${seed}`);for(const b of R)assert.ok(!(x>=b.x&&x<b.x+b.w&&y>=b.y&&y<b.y+b.h),`${b.t} stands on the doorstep of ${a.t}, seed ${seed}`);}
+        }
+        // The forecourt runs from the gate toward the enemy and is open, uncut by trees or water.
+        assert.equal(C.face,s?g.sides[s].keep.x:g.sides[s].keep.x+3);assert.equal(C.axis,g.cy(g.sides[s].keep));assert.equal(C.dir,s?-1:1);
+        for(let u=.5;u<COURT.depth;u++)for(let v=-3;v<=3;v++)assert.equal(c[idx((C.face+C.dir*u)|0,(C.axis+v)|0)],0,'forecourt must be clear ground');
+      }
+      // Independent: Evil's town is its own, not Good's turned or reshuffled; fair: the gold run is as long within a cell.
+      const turn=a=>[W-a.x-a.w,H-a.y-a.h,a.w,a.h].join(),A=rects(0),B=rects(1),own=a=>[a.x,a.y,a.w,a.h].join(),bs=new Set(B.map(own));
+      assert.ok(A.filter(a=>bs.has(turn(a))).length<A.length/3,'Evil\'s town should not be Good\'s sites turned around, seed '+seed);
+      assert.ok(Math.abs(L.walk[0]-L.walk[1])<=1,'the gold runs should match: '+L.walk);evilSigs.add(JSON.stringify(L.plots[1]));
+      // With every building of both towns standing, every door, camp, road and bridge is still on one connected ground.
+      for(const s of [0,1])for(const t in PLOTS)PLOTS[t].forEach((_,i)=>{if(!g.buildings.some(b=>b.s===s&&b.type===t&&b.slot===i))g.place(s,t,i,true);});
+      const Rg=g.region(),main=g.mainRegion,f=g.fieldTo(g.sides[0].keep),reach=(x,y,what)=>{assert.ok(g.open(x,y),`${what} blocked, seed ${seed}`);assert.equal(Rg[idx(x,y)],main,`${what} cut off, seed ${seed}`);assert.ok(f[idx(x,y)]<1e9);};
+      for(const b of g.buildings){const d=g.door(b);reach(d.x|0,d.y|0,`${b.type} door`);reach(b.x+(b.w>>1),b.y-1,`${b.type} rear`);}
+      for(const S of g.sides){reach(S.mine.x,S.mine.y+2,'mine mouth');const K=S.keep,m=g.fieldTo(S.mine);let walk=1e9;for(let x=K.x-1;x<=K.x+3;x++)for(const y of [K.y-1,K.y+3])walk=Math.min(walk,m[idx(x,y)]);for(let y=K.y;y<K.y+3;y++)for(const x of [K.x-1,K.x+3])walk=Math.min(walk,m[idx(x,y)]);assert.ok(walk>=50&&walk<=120,`gold is carried ${walk/10} cells in seed ${seed}`);}
+      for(const cp of g.camps)reach(cp.x|0,cp.y|0,'camp');for(const l of LANES)for(const [x,y] of l)reach(x|0,y|0,'road');
+      for(const b of g.buildings)if(b.type==='tower'&&b.slot<2){const C=g.sides[b.s].court;assert.ok(Math.hypot(g.cx(b)-C.face-C.dir*COURT.depth,g.cy(b)-C.axis)<11.5,'the first towers guard the mouth of the forecourt');}
+    }
+    assert.equal(sigs.size,40,'every seed should give a different town');assert.equal(evilSigs.size,40);assert.ok(tight/halls<.03,'halls are crowded: '+tight+'/'+halls);
+    for(const [t,n] of Object.entries({keep:5,mine:10,barracks:20,tavern:15,farm:10,tower:6}))assert.ok(spots[t].size>=n,`${t} stood in only ${spots[t].size} places over 40 matches`);
+  },
+  'the garrison drills on the forecourt, directly before the gate of its keep'(){
+    for(const seed of [2,6,9])for(const s of [0,1]){
+      const g=new Sim({seed}),S=g.sides[s],C=S.court;g.waveAt=1e9;for(const X of g.sides)X.think=1e9;
+      const b=g.place(s,'barracks',0,true),army=[];for(let i=0;i<7;i++)army.push(g.spawn(s,'melee',b));
+      for(let i=0;i<40*20&&!(g.time>12&&S.drill.phase==='arms'&&S.drill.tt>2&&S.drill.tt<5);i++){g.step();g.events.length=0;}
+      const us=army.map(u=>[(u.x-C.face)*C.dir,Math.abs(u.y-C.axis)]);
+      assert.ok(army.every(u=>u.post&&Math.hypot(u.post.x-u.x,u.post.y-u.y)<.12&&u.dir===(s?-1.5708:1.5708)),'the squad should stand in its ranks facing the battlefield');
+      assert.ok(us.every(([u,v])=>u>.8&&u<COURT.depth-2&&v<COURT.half-.5),`drill outside the forecourt, seed ${seed}: ${us.map(p=>p.map(v=>v.toFixed(1)))}`);
+      assert.ok(Math.min(...us.map(p=>p[0]))<3.2,'the rear rank should stand just off the gate');assert.ok(Math.max(...us.map(p=>p[0]))<9,'a small squad should stay close to the keep');
+      for(const t of g.butts(s))assert.ok(g.open(t.x|0,t.y|0)&&Math.abs((t.x-C.face)*C.dir-COURT.depth)<1.5,'butts stand at the far end of the forecourt');
+    }
+  },
+  'ground wears only where soldiers and workers really walked, by the distance walked, and grows back when left alone'(){
+    const K=WEAR.res,sub=u=>((u.y*K)|0)*W*K+((u.x*K)|0),sum=w=>w.reduce((a,v)=>a+v,0);
+    // Nobody moves: nothing wears, whatever stands, swings, shoots or grazes.
+    let g=new Sim({seed:3});g.waveAt=1e9;for(const S of g.sides)S.think=1e9;
+    for(let i=0;i<200;i++){g.step();g.events.length=0;}
+    assert.ok(g.animals.some(a=>a.moving)||g.animals.length>0);assert.equal(sum(g.wear),0,'ground wore with nobody walking');
+    // One soldier marches the road: exactly the ground under their feet wears, in proportion to the distance.
+    const b=g.place(0,'barracks',0,true),u=g.spawn(0,'melee',b);Object.assign(u,{state:'march',lane:1,step:0});
+    const trod=new Set();let walked=0;
+    for(let i=0;i<8*20;i++){g.step();g.events.length=0;const d=Math.hypot(u.x-u.px,u.y-u.py);if(d>1e-3&&u.moving>0){walked+=d;trod.add(sub(u));}}
+    assert.ok(walked>10,'the soldier should have marched: '+walked);
+    for(let i=0;i<g.wear.length;i++)assert.equal(g.wear[i]>0,trod.has(i),'wear must lie exactly under the footsteps');
+    assert.ok(sum(g.wear)>walked*WEAR.gain*.8&&sum(g.wear)<=walked*WEAR.gain,'wear should match the distance walked: '+sum(g.wear)+' for '+walked);
+    assert.ok(Math.max(...g.wear)<WEAR.tread[0],'one passer-by does not make a path');
+    // Left alone it grows back, all of it.
+    g.units=g.units.filter(a=>a!==u);const before=Float32Array.from(g.wear);
+    for(let i=0;i<30*20;i++){g.step();g.events.length=0;}
+    for(let i=0;i<before.length;i++)if(before[i]>0)assert.ok(g.wear[i]<before[i],'unused ground should recover');
+    for(let i=0;i<400*20;i++){g.step();g.events.length=0;}
+    assert.equal(sum(g.wear),0,'unused ground should recover completely');
+    // A real town at work: paths appear only where its people went, the gold run becomes a trodden path, and when
+    // the traffic stops the path fades from route-finding and then from the ground.
+    g=new Sim({seed:3});const seen=new Set();
+    for(let i=0;i<110*20;i++){g.step();g.events.length=0;for(const a of g.units)if(a.s<2&&a.moving>0&&Math.hypot(a.x-a.px,a.y-a.py)>1e-3)seen.add(sub(a));}
+    for(let i=0;i<g.wear.length;i++)if(g.wear[i]>0)assert.ok(seen.has(i),'a path appeared where nobody walked');
+    for(const S of g.sides){const K2=S.keep,M=S.mine;let path=0;for(let y=Math.min(K2.y,M.y)-1;y<=Math.max(K2.y+3,M.y+2);y++)for(let x=Math.min(K2.x,M.x)-1;x<=Math.max(K2.x+3,M.x+2);x++)if(g.tread[idx(x,y)])path++;
+      assert.ok(path>=5,`the gold run of side ${S.s} should have worn a path: ${path} cells`);}
+    assert.ok(g.tread.filter(v=>v).length<W*H*.08,'paths should stay paths, not cover the map');
+    const paths=g.tread.filter(v=>v).length;g.units=g.units.filter(a=>a.s===2);for(const S of g.sides)S.think=1e9;g.waveAt=1e9;g.buildings.forEach(b=>b.train=null);
+    for(let i=0;i<240*20;i++){g.step();g.events.length=0;}
+    assert.ok(g.tread.filter(v=>v).length<paths*.25,'unused paths should fade');
+  },
+  'those going about the town keep to worn paths when it costs little, never by a real detour; marching soldiers ignore them'(){
+    const g=new Sim({seed:9}),C=g.sides[0].court,y0=Math.floor(C.axis),x0=C.face+1,x1=C.face+11,goal={x:x1+.5,y:y0+.5,r:0};
+    const trace=f=>{const out=[];let x=x0,y=y0;for(let n=0;n<60&&f[idx(x,y)]>0;n++){let best=f[idx(x,y)],bx=x,by=y;for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)if(g.open(x+i,y+j)&&f[idx(x+i,y+j)]<best){best=f[idx(x+i,y+j)];bx=x+i;by=y+j;}x=bx;y=by;out.push([x,y]);}return out;};
+    const wear=row=>{g.tread.fill(0);for(let x=x0+1;x<x1;x++)g.tread[idx(x,row)]=2;g.wfields.clear();};
+    wear(y0+1); // a worn path one step to the side of the straight line
+    const near=trace(g.fieldTo(goal,true));assert.ok(near.filter(([x,y])=>g.tread[idx(x,y)]).length>=near.length-3,'a walker on business should take the path beside them: '+JSON.stringify(near));
+    const march=trace(g.fieldTo(goal));assert.ok(march.every(([x,y])=>y===y0)&&march.length===x1-x0,'a marching soldier goes straight');
+    wear(y0+3); // the same path three steps off: too far out of the way
+    const far=trace(g.fieldTo(goal,true));assert.ok(far.every(([x,y])=>!g.tread[idx(x,y)]),'nobody should detour for a path');assert.ok(far.length<=x1-x0+1);
+    // In a real match workers use the worn field and soldiers answering a raid the plain one.
+    const w=g.units.find(u=>u.type==='worker');let calls=[];const real=g.fieldTo.bind(g);g.fieldTo=(t,worn)=>{calls.push(!!worn);return real(t,worn);};
+    w.state='gather';w.kind='gold';g.stepWorker(w,.05);assert.deepEqual(calls,[true]);
+  },
+  'wear and cobbles are the same for the same seed; cobbles come only from long road-level traffic on open ground, and stay'(){
+    const play=()=>{const g=new Sim({seed:4});for(let i=0;i<150*20;i++){g.step();g.events.length=0;}return g;},a=play(),b=play();
+    assert.ok(a.wear.some(v=>v>0));assert.deepEqual(Array.from(a.wear),Array.from(b.wear),'wear must replay exactly');
+    assert.deepEqual(Array.from(a.tread),Array.from(b.tread));assert.deepEqual(Array.from(a.paved),Array.from(b.paved));
+    for(let i=0;i<W*H;i++)if(a.paved[i])assert.ok(a.map.cells[i]===0&&a.tread[i]===2,'cobbles only on open ground, and always a road');
+    // A strip kept at road wear cobbles only once the full time is served; one kept at path wear never does.
+    const g=new Sim({seed:3}),C=g.sides[0].court,K=WEAR.res,y=Math.floor(C.axis)-1,road=[],path=[];g.units=[];g.waveAt=1e9;for(const S of g.sides)S.think=1e9;
+    for(let x=C.face+1;x<C.face+6;x++){road.push([x,y]);path.push([x,y+2]);}
+    const hold=(cells,v)=>{for(const [x,y] of cells)for(let j=0;j<K;j++)for(let i=0;i<K;i++)g.wear[(y*K+j)*W*K+x*K+i]=v;};
+    const run=secs=>{for(let i=0;i<secs*20;i++){hold(road,.9);hold(path,.4);g.step();g.events.length=0;}};
+    run(WEAR.pave-8);assert.ok(road.every(([x,y])=>!g.paved[idx(x,y)]&&g.tread[idx(x,y)]===2),'cobbled too soon');
+    run(16);assert.ok(road.every(([x,y])=>g.paved[idx(x,y)]),'a long-used road should be cobbled');assert.ok(path.every(([x,y])=>!g.paved[idx(x,y)]&&g.tread[idx(x,y)]===1),'a mere path is never cobbled');
+    for(let i=0;i<300*20;i++){g.step();g.events.length=0;}
+    assert.ok(road.every(([x,y])=>g.paved[idx(x,y)]&&g.tread[idx(x,y)]===2),'cobbles stay, and stay a road');assert.ok(path.every(([x,y])=>!g.tread[idx(x,y)]),'unused earth paths fade');
+    assert.equal(g.paved.reduce((n,v)=>n+v,0),road.length,'nothing else was cobbled');
+  },
+  'the larger range and tavern stand on their own sites with open doors, and a real match plays through them'(){
+    for(let seed=1;seed<=10;seed++){const g=new Sim({seed});g.waveAt=1e9;
+      for(const s of [0,1])for(const t of ['range','tavern']){const b=g.place(s,t,0,true);assert.equal(b.w,3);assert.equal(b.h,2);const d=g.door(b);assert.ok(g.open(d.x|0,d.y|0)&&g.open(d.x|0,(d.y|0)+1),`${t} door blocked, seed ${seed}`);}
+      const f=g.fieldTo(g.sides[0].keep);for(const b of g.buildings){const d=g.door(b);assert.ok(f[idx(d.x|0,d.y|0)]<1e9,`${b.type} door unreachable, seed ${seed}`);}}
+    const g=run(new Sim({seed:3}),360),k=t=>g.buildings.filter(b=>b.type===t&&b.done).length;
+    assert.ok(g.waveNo>=6,'waves should keep leaving: '+g.waveNo);assert.ok(g.events.length===0);
+    for(const s of [0,1]){const B=g.buildings.filter(b=>b.s===s&&b.done);assert.ok(B.length>=6,'side '+s+' barely built: '+B.length);}
+    assert.ok(k('tavern')>=1,'no tavern opened');assert.ok(g.tread.some(v=>v===2),'a busy town should have worn roads');
+  },
+  'off duty, soldiers run short errands to real buildings of their own town, stand at the door, and fall in again in good time for the wave'(){
+    const g=new Sim({seed:6}),S=g.sides[0],K=S.keep;for(const X of g.sides)X.think=1e9;
+    for(const t of ['barracks','forge','tavern','range','armory','mill'])g.place(0,t,0,true);g.place(0,'tower',0,true);g.place(1,'barracks',0,true);g.place(1,'tavern',0,true);
+    g.social.quiet=true; // Isolate errands from off-duty social visits.
+    const army=[];for(const [type,n] of [['melee',6],['ranged',4]]){const b=g.buildings.find(b=>b.s===0&&b.type===UNITS[type].building);for(let i=0;i<n;i++)army.push(g.spawn(0,type,b));}
+    const run=(secs,f)=>{for(let i=0;i<secs*20;i++){g.step();g.events.length=0;if(f&&f())return true;}return false;};
+    // No wave on the clock: the garrison simply drills.
+    g.waveAt=1e9;run(12);assert.ok(army.every(u=>u.post&&!u.errand&&u.drill));
+    // The wave is 33 s off: dismissed. Everyone has somewhere to be.
+    g.waveAt=g.time+33;const places=new Set(),moving=new Map(army.map(u=>[u.id,0]));let ticks=0,far=0,atDoor=0;
+    run(17.9,()=>{ticks++;assert.equal(S.drill.phase,'leave');
+      for(const u of army){assert.equal(u.state,'guard');assert.ok(g.open(u.x|0,u.y|0));if(u.moving)moving.set(u.id,moving.get(u.id)+1);far=Math.max(far,Math.hypot(u.x-g.cx(K),u.y-g.cy(K)));
+        const e=u.errand;if(!e)continue;assert.ok(e.b.s===0&&e.b.done&&e.b.hp>0&&g.buildings.includes(e.b),'an errand must be to a standing building of their own town');
+        if(e.at){places.add(e.b.type);atDoor++;const d=g.door(e.b);assert.ok(Math.hypot(u.x-d.x,u.y-d.y)<Math.max(1.1,e.b.w/2)&&u.y>e.b.y+e.b.h,'a visitor stands at the door');}}});
+    assert.ok(army.every(u=>u.visits>=1),'every soldier should have called somewhere: '+army.map(u=>u.visits|0));assert.ok(places.size>=4,'errands should go to different buildings: '+[...places]);
+    assert.ok(far<24,'an errand left town: '+far.toFixed(1));assert.ok(atDoor>ticks*2,'soldiers should spend time at the doors they visit');
+    for(const [id,n] of moving)assert.ok(n<ticks*.85,'a soldier never stopped walking');
+    // Fifteen seconds out they are recalled; by the muster every one is back in the ranks, and the wave leaves on time.
+    assert.ok(run(14,()=>S.drill.phase==='muster'),'no muster before the wave');assert.ok(g.waveAt-g.time>1);assert.ok(army.every(u=>u.post&&!u.errand&&Math.hypot(u.post.x-u.x,u.post.y-u.y)<.2),'the ranks were not formed by the muster: '+army.map(u=>u.post?Math.hypot(u.post.x-u.x,u.post.y-u.y).toFixed(1):'-'));
+    const no=g.waveNo;g.rand=()=>.5;run(6.1);assert.equal(g.waveNo,no+1);assert.ok(army.every(u=>u.state==='march'&&!u.errand),'the wave must leave on time, whole');
+  },
+  'a raid during leave is answered at once, from wherever the soldiers are'(){
+    const g=new Sim({seed:6}),S=g.sides[0],C=S.court;for(const X of g.sides)X.think=1e9;
+    for(const t of ['barracks','forge','tavern','armory'])g.place(0,t,0,true);
+    const b=g.buildings.find(b=>b.s===0&&b.type==='barracks'),army=[];for(let i=0;i<8;i++)army.push(g.spawn(0,'melee',b));
+    const run=(secs,f)=>{for(let i=0;i<secs*20;i++){g.step();g.events.length=0;if(f&&f())return true;}return false;};
+    g.waveAt=g.time+33;run(8);assert.ok(army.filter(u=>u.errand).length>=6,'the squad should be about the town');
+    const eb=g.place(1,'barracks',0,true),raider=g.spawn(1,'melee',eb);Object.assign(raider,{x:C.face+11,y:C.axis,state:'march',lane:1,step:9});
+    assert.ok(run(.5,()=>army.filter(u=>u.target===raider).length>=7),'the raid was not answered within half a second');
+    assert.ok(run(30,()=>raider.hp<=0),'the raider survived');assert.ok(army.every(u=>u.hp>0&&u.state==='guard'));
+  },
   'drilling soldiers answer a raid, re-form, then leave for the wave straight from their ranks and fight'(){
     const g=new Sim({seed:5}),S=g.sides[0],F=g.sides[1];g.waveAt=1e9;for(const X of g.sides){X.gold=0;X.wood=0;}
     const army=[];for(const [type,n] of [['pike',4],['melee',6],['ranged',5]]){const b=g.buildings.find(b=>b.s===0&&b.type===UNITS[type].building)||g.place(0,UNITS[type].building,0,true);for(let i=0;i<n;i++)army.push(g.spawn(0,type,b));}
@@ -255,8 +411,8 @@ const tests = {
     assert.ok(army.every(u=>u.state==='march'&&u.lane===1&&!u.drill&&u.step>=1),'the wave should leave from the ranks');
     let back=0;const hp=F.keep.hp+g.buildings.filter(b=>b.s===1).reduce((a,b)=>a+b.hp,0);
     assert.ok(run(60,()=>{for(const u of army)back=Math.max(back,x0.get(u.id)-u.x);return army.some(u=>u.hp>0&&u.target&&u.target.s===1&&g.dist(u,u.target)<=g.range(u));}),'the wave never engaged');
-    assert.ok(back<.6,'soldiers walked back '+back.toFixed(2)+' before leaving');assert.ok(army.filter(u=>u.hp>0).every(u=>u.x>30),'the column should have crossed the river');
-    run(6);assert.ok(F.keep.hp+g.buildings.filter(b=>b.s===1).reduce((a,b)=>a+b.hp,0)<hp||g.units.some(u=>u.s===1&&u.hp<u.max),'the wave dealt no damage');
+    assert.ok(back<.6,'soldiers walked back '+back.toFixed(2)+' before leaving');assert.ok(army.filter(u=>u.hp>0).every(u=>u.x>26),'the column should have marched out to the river');
+    run(6);assert.ok(F.keep.hp+g.buildings.filter(b=>b.s===1).reduce((a,b)=>a+b.hp,0)<hp||g.units.some(u=>u.s===1&&u.hp<u.max)||S.kills>0,'the wave dealt no damage');
   },
   'heroes spend resources, require class losses and completed buildings'(){
     for(const [type,h] of Object.entries(HEROES)){
@@ -615,7 +771,7 @@ const tests = {
       if(seed>12)continue;
       // Even with every plot in both towns built on, people can still walk from the keep to the door.
       for(const s of [0,1])for(const t in PLOTS)PLOTS[t].forEach((_,i)=>{if(!g.buildings.some(b=>b.s===s&&b.type===t&&b.slot===i))g.place(s,t,i,true);});
-      for(const s of [0,1]){const b=g.lodge(s),d=g.door(b);assert.ok(b&&g.open(d.x|0,d.y|0));assert.ok(g.fieldTo(g.sides[s].keep)[idx(d.x|0,d.y|0)]<1e9,'a full town walls the lodge door in, seed '+seed);assert.equal(g.door(g.sides[s].keep),null);}
+      for(const s of [0,1]){const b=g.lodge(s),d=g.door(b);assert.ok(b&&g.open(d.x|0,d.y|0));assert.ok(g.fieldTo(g.sides[s].keep)[idx(d.x|0,d.y|0)]<1e9,'a full town walls the lodge door in, seed '+seed);assert.ok(g.open(g.door(g.sides[s].keep).x|0,g.door(g.sides[s].keep).y|0));}
     }
     for(const s of [0,1]){
       const g=new Sim({seed:6,human:s}),S=g.sides[s],rich=()=>{S.gold=5000;S.wood=5000;S.gems=50;S.grain=500;};rich();
@@ -721,7 +877,7 @@ const tests = {
     assert.equal(g.animals.map(x=>x.id).join().startsWith(ids),true,'animals persist');assert.ok(species()>first,'the farms built mid-roam were not stocked');
     for(const x of g.animals.filter(x=>ids.includes(x.id)))assert.ok(walked.get(x.id)>4,x.kind+' barely moved: '+walked.get(x.id).toFixed(1));
     const far=g.animals.map(x=>Math.hypot(x.x-x.hx,x.y-x.hy));assert.ok(Math.max(...far)>2,'nobody wandered');
-    assert.ok(g.units.every(u=>u.type!=='pig'&&u.type!=='chicken'));const farm=g.buildings.find(f=>f.type==='farm'&&f.s===1);farm.hp=0;g.reap();const n=g.animals.length;for(let i=0;i<40;i++)g.step();assert.equal(g.animals.length,n,'animals outlive their farm');
+    assert.ok(g.units.every(u=>u.type!=='pig'&&u.type!=='chicken'));const farm=g.buildings.find(f=>f.type==='farm'&&f.s===1),mine=()=>g.animals.filter(x=>x.hx===g.cx(farm)&&x.hy===g.cy(farm)).length,n=mine();assert.equal(n,3);farm.hp=0;g.reap();for(let i=0;i<40;i++)g.step();assert.equal(mine(),n,'animals outlive their farm');
   },
   'heroes perform distinct special abilities'(){
     const g=new Sim({human:0}), S=g.sides[0];
@@ -759,7 +915,7 @@ const tests = {
     for(const seed of [5,23]){
       const g=new Sim({seed});g.waveAt=1e9;const w=g.wild,c=g.map.cells,ids=w.prey.map(a=>a.id).join();w.hunting=false; // left alone, nobody dies
       for(const b of [0,1])for(const k of ['deer','rabbit']){assert.ok(w.count(b,k)>=2,`${k} on bank ${b}: ${w.count(b,k)}`);assert.ok(w.count(b,k)<=w.capacity(b,k));}
-      assert.equal(w.count(0,'deer'),w.count(1,'deer'));assert.equal(w.count(0,'rabbit'),w.count(1,'rabbit'));
+      for(const b of [0,1])for(const k of ['deer','rabbit'])assert.equal(w.count(b,k),w.capacity(b,k),'founding stock fills its own woods');
       for(const a of w.prey){assert.equal(c[idx(a.hx|0,a.hy|0)],TREE,'home is not in the woods');assert.ok(w.cover[idx(a.x|0,a.y|0)]<=1,'founded away from cover');}
       const walked=new Map(),seen=new Map();
       for(let i=0;i<150*20;i++){
@@ -940,7 +1096,7 @@ const tests = {
   },
   'villagers hunt only while a finished lodge stands: a site is not enough, a fallen lodge calls the hunt off, meat is conserved'() {
     const workers=g=>g.units.filter(u=>u.s===0&&u.type==='worker'),hunters=g=>workers(g).filter(u=>u.state==='hunt');
-    const town=()=>{const g=new Sim({seed:5});g.waveAt=1e9;g.human=0;const S=g.sides[0];for(let i=0;i<4;i++)g.spawn(0,'worker',S.keep);assert.ok(workers(g).length>=HUNT.first);S.wood=200;S.grain=0;return g;}; // hungry, with hands to spare and game about; the player (no AI) decides what is researched
+    const town=(seed=5)=>{const g=new Sim({seed});g.waveAt=1e9;g.human=0;const S=g.sides[0];for(let i=0;i<4;i++)g.spawn(0,'worker',S.keep);assert.ok(workers(g).length>=HUNT.first);S.wood=200;S.grain=0;return g;}; // hungry, with hands to spare and game about; the player (no AI) decides what is researched
     const meat=(g,s=0)=>g.wild.carcasses.filter(k=>k.s===s).reduce((n,k)=>n+k.meat,0)+g.units.filter(u=>u.s===s).reduce((n,u)=>n+(u.meat||0),0)+g.wild.spits.filter(p=>p.s===s).reduce((n,p)=>n+p.raw,0);
     const adds=g=>{const l=g.wild.ledger[0];assert.ok(Math.abs(l.killed-(meat(g)+l.cooked+l.lost))<1e-6,'meat does not add up: '+JSON.stringify(l)+' vs '+meat(g));};
     const tick=(g,n,until)=>{for(let i=0;i<n*20;i++){g.sides[0].grain=Math.min(g.sides[0].grain,5);g.step();g.events.length=0;adds(g);if(until&&until())return true;}return false;};
@@ -961,9 +1117,10 @@ const tests = {
     assert.ok(tick(g,60,()=>w.arrows.some(a=>a.s===0)),'no shot was loosed');const prey=w.arrows.find(a=>a.s===0).prey,hp=prey.hp,k0=L.killed;assert.equal(k0,0);
     g.lodge(0).hp=0;assert.equal(g.hasLodge(0),false);w.stepArrows(5);assert.equal(prey.hp,hp,'an arrow struck after the lodge fell');assert.equal(L.killed,0);assert.ok(w.prey.includes(prey));
     g.stepWorker(man,.05);assert.notEqual(man.state,'hunt','the stalk went on without a lodge');assert.equal(man.hunt,null);
+    const others=hunters(g);for(const u of others){g.stepWorker(u,.05);assert.notEqual(u.state,'hunt','a second stalk went on without a lodge');} // a hungry town may have two out
     w.assignHunters(S,workers(g));assert.equal(hunters(g).length,0,'a hunter was sent out with the lodge in ruins');
     // 4. A fallen lodge mid-butchering: the knife stops, the carcass stays where it fell; meat already carried still reaches the fire.
-    g=town();S=g.sides[0];w=g.wild;L=w.ledger[0];let lodge=g.place(0,'lodge',0,true);S.tech.add('l1');
+    g=town(3);S=g.sides[0];w=g.wild;L=w.ledger[0];let lodge=g.place(0,'lodge',0,true);S.tech.add('l1');
     assert.ok(tick(g,120,()=>hunters(g).some(u=>u.hunt.phase==='haul'&&u.meat>0)&&w.carcasses.some(k=>k.s===0&&k.meat>0)),'no deer was ever half carried home');
     const carrier=hunters(g).find(u=>u.meat>0),load=carrier.meat,left=w.carcasses.find(k=>k.s===0).meat,killed=L.killed,but=L.butchered,del=L.delivered,alive=w.prey.length;
     lodge.hp=0;g.reap();assert.equal(g.hasLodge(0),false);

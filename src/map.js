@@ -1,5 +1,5 @@
 import { BUILDINGS } from './data.js';
-// The battlefield. 180-degree rotational symmetry keeps it fair.
+// The battlefield. River, bridges, roads and wild forest have 180-degree rotational symmetry; each town is its own.
 export const W = 64, H = 37;
 export const OPEN = 0, WATER = 1, TREE = 2;
 
@@ -17,24 +17,12 @@ export const LANES = [top, [[10.5, 18.5], [21, 18.5], [32, 18.5], [43, 18.5], [5
 export const riverX = y => 32 + 3 * Math.sin((y - H / 2) * 0.27);
 export const riverHalf = 1.7;
 
-// Building plots for Good (top-left cells); Evil gets the rotated copy.
-export const PLOTS = {
-  keep: [[6, 17]],
-  barracks: [[12, 14], [12, 21]],
-  temple: [[17, 14]],
-  pikehall: [[8, 10]], range: [[10, 25]], academy: [[18, 25]],
-  mill: [[5, 5]], forge: [[12, 28]], armory: [[6, 28]], guild: [[18, 10]],
-  stable: [[16, 22]], tavern: [[13, 24]],
-  musichall: [[12, 11]],
-  bakery: [[2, 5]], // west of the mill, whose store the baker draws on
-  market: [[9, 28]], // south of the keep beside the armory, off the south road
-  orchard: [[1, 10]], // by the west woods below the mine, a short walk from the mill
-  lodge: [[8, 7]], // by the north woods; the cell south of its west half is the doorstep and must stay off every plot
-  farm: [[2, 14], [2, 20], [2, 17], [2, 23], [5, 24], [5, 12], [15, 10], [15, 25]],
-  tower: [[20, 16], [20, 20], [17, 8], [17, 28], [9, 14], [9, 22]],
-};
+// How many of each building a town may ever raise. Where they stand is decided per match by makeLayout.
+const SLOTS = { keep: 1, barracks: 1, stable: 1, temple: 1, pikehall: 1, range: 1, academy: 1, mill: 1, forge: 1, armory: 1, guild: 1, tavern: 1, lodge: 1, musichall: 1, bakery: 1, orchard: 1, market: 1, farm: 8, tower: 6 };
+export const PLOTS = Object.fromEntries(Object.entries(SLOTS).map(([t, n]) => [t, Array.from({ length: n }, (_, i) => i)]));
 export const CAMPS = [{x:25.5,y:11.5,type:"bandit"},{x:25.5,y:24.5,type:"troll"},{x:38.5,y:25.5,type:"bandit"},{x:38.5,y:12.5,type:"troll"}];
-export const MINE = [3, 8]; // 2x2
+export const COURT = { depth: 13.5, half: 3.2 }; // the forecourt: open ground from the keep's gate toward the battlefield
+export const TOWN = { edge: 25, apron: 2 }; // buildings stand west of x = edge (Good's frame); a door keeps this many cells clear before it
 
 export function distToLane(x, y) {
   let best = 1e9;
@@ -46,34 +34,176 @@ export function distToLane(x, y) {
   return best;
 }
 
+// The town clearing: an uneven oval of open ground, different every match and for each town. Drawn in Good's frame;
+// Evil's clearing is drawn there too, from its own dice, and turned half a circle.
+const sideSeed = (seed, s) => s ? seed * 7 + 30011 : seed;
+function townShape(seed) {
+  const r = rng(seed * 2671 + 5), p1 = r() * 6.283, p2 = r() * 6.283, p3 = r() * 6.283, cy = 18.5 + (r() - 0.5) * 2, ry = 18.8 + r() * 1.0;
+  return (x, y) => {
+    const dx = Math.abs(x - 10) / 17.5, dy = Math.abs(y - cy) / ry, a = Math.atan2(y - cy, x - 10), k = 1 + 0.07 * Math.sin(a * 3 + p1) + 0.05 * Math.sin(a * 5 + p2) + 0.035 * Math.sin(a * 9 + p3);
+    return x < TOWN.edge + 0.5 && dx * dx * dx + dy * dy * dy < k * k * k; // squarer than an oval: the corners are farmland
+  };
+}
+
+// Where one match's towns stand. Each town is laid out on its own: its own clearing, keep, halls, farms and copses
+// from its own dice, so the two are never copies. Fairness comes from the rules every site must meet, the same for
+// both, and from the gold run: Evil's town is redrawn until its mine is as far a walk from its keep as Good's.
+// Every site lies inside its clearing with a street around it and room before its door, off the roads and the
+// forecourt, and every door can be walked to with the whole town built.
+export function makeLayout(seed) {
+  const out = [];
+  for (const s of [0, 1]) {
+    const town = townShape(sideSeed(seed, s)), G = new Uint8Array(W * H), LD = new Float32Array(W * H); // open ground and distance to a road, in Good's frame
+    for (let y = 0; y < H; y++) for (let x = 0; x < W / 2 - 4; x++) { const d = LD[idx(x, y)] = distToLane(x + 0.5, y + 0.5); G[idx(x, y)] = d < 2.1 || town(x + 0.5, y + 0.5) ? 1 : 0; }
+    const ground = (x, y) => inside(x, y) && G[idx(x, y)] === 1;
+    let best = null;
+    for (let attempt = 0; attempt < 80 && !(best && (!s || Math.abs(best.walk - out[0].walk) <= 1)); attempt++) {
+      const L = tryLayout(rng(sideSeed(seed, s) * 4513 + 71 + attempt * 977), ground, LD, !s);
+      if (L && (!best || (s && Math.abs(L.walk - out[0].walk) < Math.abs(best.walk - out[0].walk)))) { L.attempt = attempt; best = L; }
+    }
+    if (!best) throw new Error('no town layout for seed ' + seed + ' side ' + s);
+    out.push(best);
+  }
+  const [A, B] = out, turn = ([x, y], w, h) => [W - x - w, H - y - h], dim = t => BUILDINGS[t];
+  const evil = {}; for (const t in B.plots) evil[t] = B.plots[t].map(p => turn(p, dim(t).w, dim(t).h));
+  return { plots: [A.plots, evil], mine: [A.mine, turn(B.mine, 2, 2)], walk: [A.walk, B.walk],
+    court: [{ face: A.face, axis: A.axis, dir: 1 }, { face: W - B.face, axis: H - B.axis, dir: -1 }],
+    groves: [...A.groves, ...B.groves.map(i => idx(W - 1 - i % W, H - 1 - ((i / W) | 0)))] };
+}
+const DIRS8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+// One town in Good's frame. south: its doors open toward +y here (Good); Evil's town is drawn with doors toward -y,
+// which is south again once it is turned onto its own bank.
+function tryLayout(r, ground, LD, south) {
+  const occ = new Uint8Array(W * H), sites = [], plots = {}; // occ: 1 building, 2 forecourt, 3 copse, 4 doorstep
+  const dim = type => BUILDINGS[type] || { w: 2, h: 2 };
+  // The doorstep: the cells straight out from the middle of the door wall, kept clear for TOWN.apron cells.
+  const apron = (x, y, w, h) => { const out = [], cols = w & 1 ? [x + (w >> 1)] : [x + (w >> 1) - 1, x + (w >> 1)]; for (let k = 0; k < TOWN.apron; k++) for (const c of cols) out.push([c, south ? y + h + k : y - 1 - k]); return out; };
+  const put = (type, x, y) => {
+    const d = dim(type); for (let j = 0; j < d.h; j++) for (let i = 0; i < d.w; i++) occ[idx(x + i, y + j)] = 1;
+    if (d.w > 1) for (const [ax, ay] of apron(x, y, d.w, d.h)) if (!occ[idx(ax, ay)]) occ[idx(ax, ay)] = 4;
+    const s = { type, x, y, w: d.w, h: d.h }; sites.push(s); return s;
+  };
+  // A footprint is usable when it and the ring around it are open ground, it is clear of the roads, the forecourt and
+  // every doorstep, its own doorstep is clear, and no other building stands within `gap` cells.
+  const fits = (x, y, w, h, gap, lane) => {
+    if (occ[idx(x, y)] || !ground(x, y)) return false;
+    for (let j = -1; j <= h; j++) for (let i = -1; i <= w; i++) if (!ground(x + i, y + j) || occ[idx(x + i, y + j)] === 3) return false;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) if (occ[idx(x + i, y + j)] || LD[idx(x + i, y + j)] < lane) return false;
+    if (w > 1) for (const [ax, ay] of apron(x, y, w, h)) if (!ground(ax, ay) || occ[idx(ax, ay)] === 1 || occ[idx(ax, ay)] === 3) return false;
+    for (let j = -gap; j < h + gap; j++) for (let i = -gap; i < w + gap; i++) if (inside(x + i, y + j) && occ[idx(x + i, y + j)] === 1) return false;
+    for (const c of CAMPS) if (Math.hypot(c.x - x - w / 2, c.y - y - h / 2) < 5) return false;
+    return true;
+  };
+  // Best-scoring usable footprint; the dice in the score are what make each town different.
+  const choose = (type, score, gap = 2, lane = 2) => {
+    const d = dim(type);
+    for (let g = gap; g >= 1; g--) {
+      let best = null, bs = -1e9;
+      for (let y = 1; y < H - d.h; y++) for (let x = 1; x + d.w <= TOWN.edge; x++) if (fits(x, y, d.w, d.h, g, lane)) {
+        const v = score(x + d.w / 2, y + d.h / 2) + r() * 3; if (v > bs) { bs = v; best = [x, y]; }
+      }
+      if (best) return put(type, best[0], best[1]);
+    }
+    return null;
+  };
+  const near = (x, y, px, py, lo, hi) => { const d = Math.hypot(x - px, y - py); return d < lo ? d - lo : d > hi ? hi - d : 0; }; // 0 inside the band, falling off outside
+
+  // The keep heads the three roads; its gate faces the battlefield, and the forecourt runs from the gate along the middle road.
+  const kx = 4 + ((r() * 3) | 0), ky = 16 + ((r() * 3) | 0);
+  if (!fits(kx, ky, 3, 3, 1, 0)) return null;
+  const keep = put('keep', kx, ky), face = kx + 3, axis = ky + 1.5, kcx = kx + 1.5;
+  for (let y = Math.floor(axis - COURT.half); y <= Math.floor(axis + COURT.half); y++) for (let x = face; x < face + COURT.depth; x++) if (!occ[idx(x, y)] || occ[idx(x, y)] === 4) occ[idx(x, y)] = 2;
+  const ax = face + 5.5; // middle of the forecourt
+  // The town's own character: which flank its halls favour, how far its trades spread, where it leans.
+  const flank = r() < 0.5 ? -1 : 1, lean = (r() - 0.5) * 6, spread = 12 + r() * 5;
+
+  // The mine sits back from the front, a fixed walk from the keep so every match earns gold at the same pace.
+  const mine = choose('mine', (x, y) => near(x, y, kcx, axis, 9.4, 10.6) * 6 - x * 0.5, 1, 2.6);
+  if (!mine || Math.abs(Math.hypot(mine.x + 1 - kcx, mine.y + 1 - axis) - 10) > 1.6) return null;
+  sites.pop();
+
+  // Soldiers' halls ring the forecourt, on both sides of it, the town's favoured flank taking the first.
+  const side = [0, 0], hall = (x, y) => near(x, y, ax, axis, 4.5, 9.5) * 2 - side[y < axis ? 0 : 1] * 2.5 - (x < face ? 3 : 0) + (y - axis) * flank * 0.25;
+  for (const type of ['barracks', 'stable', 'pikehall']) { const s = choose(type, hall); if (!s) return null; side[s.y + s.h / 2 < axis ? 0 : 1]++; (plots[type] ||= []).push(s); }
+  // The archery range wants a long open yard: on the forecourt's flank, toward the front.
+  { const s = choose('range', (x, y) => near(x, y, ax + 2, axis, 5, 10) * 2 - side[y < axis ? 0 : 1] * 2); if (!s) return null; plots.range = [s]; }
+  // The tavern stays within a short walk of the gate; the mill works beside the mine; the rest fill the town.
+  const byMill = (x, y) => -Math.hypot(x - plots.mill[0].x - 1, y - plots.mill[0].y - 1);
+  const civic = { orchard: byMill, bakery: byMill, tavern: (x, y) => near(x, y, kcx, axis, 4, 9) * 2, mill: (x, y) => near(x, y, mine.x + 1, mine.y + 1, 3, 7) * 2 };
+  for (const type of ['tavern', 'mill', 'bakery', 'orchard', 'temple', 'academy', 'forge', 'armory', 'guild', 'market']) { const s = choose(type, civic[type] || ((x, y) => near(x, y, kcx + 3, axis + lean, 5, spread))); if (!s) return null; plots[type] = [s]; }
+  // Buildable sites: the lodge out toward the forest edge, the musicians' hall within earshot of the tavern.
+  const tv = plots.tavern[0];
+  { const s = choose('lodge', (x, y) => near(x, y, kcx, axis, 9, 18) - x * 0.15, 1); if (!s) return null; plots.lodge = [s]; }
+  { const s = choose('musichall', (x, y) => near(x, y, tv.x + 1.5, tv.y + 1, 3, 7) * 2, 1); if (!s) return null; plots.musichall = [s]; }
+  // Towers: two guard the mouth of the forecourt, two the outer roads, two the road heads by the keep.
+  const posts = [[face + 12.5, axis - 4.6], [face + 12.5, axis + 4.6], [15.5, 9.5], [15.5, H - 9.5], [10.5, 13], [10.5, H - 13]];
+  plots.tower = []; for (const [px, py] of posts) { const s = choose('tower', (x, y) => -Math.hypot(x - px, y - py) * 3, 1, 1.8); if (!s) return null; plots.tower.push(s); }
+  // Farmland gathers at the back of the town; the first farm, standing from the start, is the one nearest the keep.
+  const farms = []; plots.farm = farms;
+  for (let i = 0; i < SLOTS.farm; i++) {
+    const s = choose('farm', (x, y) => i ? -x * 0.45 + near(x, y, kcx, axis, 5, 30) * 2 + (farms.some(f => Math.hypot(f.x + 1 - x, f.y + 1 - y) < 5.5) ? 2 : 0) : near(x, y, kcx, axis, 4.5, 7.5) * 2 - x * 0.3, i ? 1 : 2);
+    if (!s) return null; farms.push(s);
+  }
+  // Copses left standing in the ground no site needs: timber close to hand, felled as the town works.
+  const groves = [], wild = (x, y) => { if (!ground(x, y) || LD[idx(x, y)] < 2.8) return false; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) if (!inside(x + i, y + j) || (occ[idx(x + i, y + j)] && occ[idx(x + i, y + j)] !== 3)) return false; return true; };
+  for (let n = 0, tries = 0; n < 9 && tries < 400; tries++) {
+    let x = 1 + ((r() * 22) | 0), y = 4 + ((r() * (H - 8)) | 0);
+    if (!wild(x, y) || Math.hypot(x - kcx, y - axis) < 6 || (x > face + 4 && Math.abs(y - axis) < 9)) continue; // behind and beside the town, never before the gate
+    for (let k = 4 + ((r() * 6) | 0); k > 0 && wild(x, y); k--) { if (!occ[idx(x, y)]) { occ[idx(x, y)] = 3; groves.push(idx(x, y)); } const d = DIRS8[(r() * 4) | 0]; x += d[0]; y += d[1]; }
+    n++;
+  }
+
+  // Leave forest on unused town margins. Keep the street around each footprint
+  // and its full doorstep open, including where a margin reaches a copse.
+  for (let y = 0; y < H; y++) for (let x = 0; x < TOWN.edge; x++) {
+    if (x > 2 && y > 4 && y < H - 5) continue;
+    const i = idx(x,y);
+    if (!ground(x,y) || LD[i] < 2.8 || occ[i]) continue;
+    if ([...sites, mine].some(b => x >= b.x-1 && x <= b.x+b.w && y >= b.y-1 && y <= b.y+b.h)) continue;
+    occ[i] = 3; groves.push(i);
+  }
+  plots.keep = [keep];
+  // With every building standing: no walled-in ground, every door and doorstep reachable, and the mine an even walk from the keep.
+  const open = (x, y) => ground(x, y) && occ[idx(x, y)] !== 1 && occ[idx(x, y)] !== 3 && !(x >= mine.x && x < mine.x + 2 && y >= mine.y && y < mine.y + 2);
+  const dist = new Int32Array(W * H).fill(-1), q = [idx(face + 1, Math.floor(axis))]; dist[q[0]] = 0;
+  for (let h = 0; h < q.length; h++) {
+    const i = q[h], x = i % W, y = (i / W) | 0;
+    for (let k = 0; k < 8; k++) { const [dx, dy] = DIRS8[k], nx = x + dx, ny = y + dy; if (!open(nx, ny) || (k > 3 && !(open(x + dx, y) && open(x, y + dy)))) continue; const j = idx(nx, ny); if (dist[j] < 0) { dist[j] = dist[i] + 1; q.push(j); } }
+  }
+  for (let y = 0; y < H; y++) for (let x = 0; x < TOWN.edge; x++) if (open(x, y) && dist[idx(x, y)] < 0) return null;
+  for (const s of [...sites, mine]) for (const y of [s.y - 1, s.y + s.h]) if (dist[idx(s.x + (s.w >> 1), y)] < 0) return null;
+  let walk = 1e9; for (let j = -1; j <= 2; j++) for (let i = -1; i <= 2; i++) { const d = dist[idx(mine.x + i, mine.y + j)]; if (d >= 0 && d < walk) walk = d; }
+  if (walk < 5 || walk > 12) return null;
+  const xy = {}; for (const t in plots) xy[t] = plots[t].map(s => [s.x, s.y]);
+  return { plots: xy, mine: [mine.x, mine.y], face, axis, walk, groves };
+}
+
 export function makeMap(seed) {
   const r = rng(seed * 7919 + 13);
-  const cells = new Uint8Array(W * H), bridge = new Uint8Array(W * H), lane = new Float32Array(W * H);
-  const town = (x, y) => ((x - 9) / 12) ** 2 + ((y - 18.5) / 13) ** 2 < 1;
+  const cells = new Uint8Array(W * H), bridge = new Uint8Array(W * H), lane = new Float32Array(W * H), dice = new Float32Array(W * H);
+  const towns = [townShape(sideSeed(seed, 0)), townShape(sideSeed(seed, 1))], layout = makeLayout(seed), groves = new Set(layout.groves);
+  // River, roads and wild forest are turned half a circle onto Evil's bank, as they always were; only the two town
+  // clearings and their copses differ.
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const i = idx(x, y), j = idx(W - 1 - x, H - 1 - y);
-    if (j < i) { cells[i] = cells[j]; bridge[i] = bridge[j]; lane[i] = lane[j]; continue; }
-    const cx = x + 0.5, cy = y + 0.5, d = distToLane(cx, cy);
+    const i = idx(x, y), j = idx(W - 1 - x, H - 1 - y), cx = x + 0.5, cy = y + 0.5, d = distToLane(cx, cy);
+    const [kx, ky] = j < i ? [W - cx, H - cy] : [cx, cy]; dice[i] = j < i ? dice[j] : r(); // the forest's dice, shared by both banks
     lane[i] = d;
     if (Math.abs(cx - riverX(cy)) < riverHalf) {
       if (d < 1.5) bridge[i] = 1; else cells[i] = WATER;
       continue;
     }
-    if (d < 2.1 || town(cx, cy) || town(W - cx, H - cy)) continue;
+    if (groves.has(i)) { cells[i] = TREE; continue; }
+    if (d < 2.1 || towns[0](cx, cy) || towns[1](W - cx, H - cy)) continue;
     if (Math.abs(cx - riverX(cy)) < riverHalf + 0.9) continue;
-    const glade = Math.sin(cx * 0.55 + seed) + Math.cos(cy * 0.6 - seed * 2) > 1.35;
-    if (r() < (glade ? 0.12 : 0.9)) cells[i] = TREE;
+    const glade = Math.sin(kx * 0.55 + seed) + Math.cos(ky * 0.6 - seed * 2) > 1.35;
+    if (dice[i] < (glade ? 0.12 : 0.9)) cells[i] = TREE;
   }
-  // Guarantee room around every plot and the mine.
-  const clear = (x0, y0, w, h) => {
-    for (let y = y0 - 1; y <= y0 + h; y++) for (let x = x0 - 1; x <= x0 + w; x++) if (inside(x, y)) {
-      for (const k of [idx(x, y), idx(W - 1 - x, H - 1 - y)]) if (cells[k] === TREE) cells[k] = OPEN;
-    }
-  };
-  for (const [type, list] of Object.entries(PLOTS)) for (const [x, y] of list) clear(x, y, BUILDINGS[type].w, BUILDINGS[type].h);
-  clear(MINE[0], MINE[1], 2, 2);
-  for(const c of CAMPS) clear(Math.floor(c.x)-1,Math.floor(c.y)-1,3,3);
-  // A trail from each west-bank camp to the middle road (mirrored east), so no camp is sealed in by forest.
-  for(const c of CAMPS) if(c.x<W/2) for(let y=Math.min(c.y|0,H>>1);y<=Math.max(c.y|0,H>>1);y++) clear(c.x|0,y,1,1);
-  return { cells, bridge, lane, seed };
+  const clear = (x0, y0, w, h) => { for (let y = y0 - 1; y <= y0 + h; y++) for (let x = x0 - 1; x <= x0 + w; x++) if (inside(x, y) && cells[idx(x, y)] === TREE) cells[idx(x, y)] = OPEN; };
+  // Buildings stand inside the town clearing, so no plot cuts its own hole in the forest. Only the mine, always there, clears its edge.
+  for (const [mx, my] of layout.mine) clear(mx, my, 2, 2);
+  for (const C of layout.court) { const lo = Math.floor(C.axis - COURT.half) + 1, hi = Math.floor(C.axis + COURT.half) - 1, d = Math.ceil(COURT.depth); clear(C.dir > 0 ? C.face : C.face - d, lo, d, hi - lo + 1); } // the forecourt, where it runs past the clearing
+  for (const c of CAMPS) clear(Math.floor(c.x) - 1, Math.floor(c.y) - 1, 3, 3);
+  // A trail from each camp to the middle road, so no camp is sealed in by forest.
+  for (const c of CAMPS) for (let y = Math.min(c.y | 0, H >> 1); y <= Math.max(c.y | 0, H >> 1); y++) clear(c.x | 0, y, 1, 1);
+  return { cells, bridge, lane, seed, layout };
 }

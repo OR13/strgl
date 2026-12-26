@@ -1,7 +1,7 @@
 // Ground dress: sparse grass tufts, moss, dead scrub and low rock clusters along the
 // forest margins, river banks and open outskirts, so bare ground reads as terrain.
 // Purely visual: no cells, sim state or pathfinding are touched. Deterministic per seed.
-import { W, H, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, CAMPS, MINE, PLOTS } from './map.js';
+import { W, H, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, CAMPS, PLOTS } from './map.js';
 import { BUILDINGS } from './data.js';
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -26,7 +26,7 @@ export function dress(p, map, sim) {
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (pm[idx(x, y)]) plots.push([x, y]);
   } else { // fixed-plot fallback, mirrors sim.plot()
     for (const s of [0, 1]) for (const type in PLOTS) PLOTS[type].forEach((_, i) => {
-      const q = PLOTS[type][i], d = BUILDINGS[type], [x, y] = s ? [W - q[0] - d.w, H - q[1] - d.h] : q;
+      const [x, y] = map.layout.plots[s][type][i], d = BUILDINGS[type];
       for (let j = 0; j < d.h; j++) for (let k = 0; k < d.w; k++) plots.push([x + k, y + j]);
     });
   }
@@ -39,8 +39,8 @@ export function dress(p, map, sim) {
       if (Math.abs(dx) <= 1 && Math.abs(dy) <= 1) mark(nx, ny);
       clearRock(nx, ny);
     }
-  for (let y = MINE[1] - 2; y <= MINE[1] + 3; y++) for (let x = MINE[0] - 2; x <= MINE[0] + 3; x++) clearRock(x, y);
-  for (let y = MINE[1] - 1; y <= MINE[1] + 2; y++) for (let x = MINE[0] - 1; x <= MINE[0] + 2; x++) mark(x, y);
+  for (const MINE of map.layout.mine) for (let y = MINE[1] - 2; y <= MINE[1] + 3; y++) for (let x = MINE[0] - 2; x <= MINE[0] + 3; x++) clearRock(x, y);
+  for (const MINE of map.layout.mine) for (let y = MINE[1] - 1; y <= MINE[1] + 2; y++) for (let x = MINE[0] - 1; x <= MINE[0] + 2; x++) mark(x, y);
   for (const c of CAMPS) {
     for (let y = (c.y | 0) - 3; y <= (c.y | 0) + 3; y++) for (let x = (c.x | 0) - 3; x <= (c.x | 0) + 3; x++) clearRock(x, y);
     for (let y = (c.y | 0) - 2; y <= (c.y | 0) + 2; y++) for (let x = (c.x | 0) - 2; x <= (c.x | 0) + 2; x++) mark(x, y);

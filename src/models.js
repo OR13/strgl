@@ -314,6 +314,12 @@ export function drawBuilding(p, b, t, night) {
       }
       p.box(0, 2.4, -0.1, 1.2, 1.3, 1.1, STONE[s]).put('pyr', 0, 3.5, -0.1, 1.45, 1.1, 1.35, ROOF[s]); window_(-0.28, 2.6, 0.47); window_(0.28, 2.6, 0.47); flag(0, 3.95, -0.1);
       door(0, 1.06, 0.8, 1.0); p.box(0, 1.35, 1.1, 0.5, 0.5, 0.06, TEAM[s].main);
+      { // The gatehouse faces the battlefield and opens onto the forecourt, where the garrison drills.
+        const g = s ? -1 : 1;
+        p.box(g * 1.5, 0.8, 0, 0.7, 1.6, 1.5, STONE[s]).box(g * 1.5, 1.66, 0, 0.84, 0.14, 1.64, STONE2[s]).box(g * 1.5, 0.55, 0.76, 0.34, 1.0, 0.05, '#1a141a').box(g * 1.86, 0.5, 0, 0.05, 1.0, 0.8, '#1a141a');
+        for (const k of [-0.6, 0, 0.6]) p.box(g * 1.74, 1.84, k, 0.26, 0.24, 0.3, STONE[s]);
+        p.box(g * 1.5, 2.3, 0, 0.07, 1.1, 0.07, '#3a2c28').box(g * 1.5 + 0.2, 2.62 + Math.sin(t * 5) * 0.04, 0, 0.36, 0.3, 0.06, TEAM[s].main);
+      }
       if (s) { spikes(p, 1.9, 1.75); p.box(0, 1.6, 1.14, 0.6, 0.5, 0.2, '#e3d9b8').glow(-0.14, 1.64, 1.26, 0.13, 0.13, 0.04, '#ff5a1a').glow(0.14, 1.64, 1.26, 0.13, 0.13, 0.04, '#ff5a1a'); }
       break;
     }
@@ -351,8 +357,8 @@ export function drawBuilding(p, b, t, night) {
       p.box(1.05, 0.25, -0.1, 0.5, 0.4, 0.5, s ? '#8f8674' : '#e0b740'); if (s) p.box(-0.4, 1.5, 0.5, 0.44, 0.36, 0.2, '#e3d9b8').put('cone', -0.7, 1.7, 0.5, 0.16, 0.5, 0.16, '#e3d9b8', 0, 0, 0.7).put('cone', -0.1, 1.7, 0.5, 0.16, 0.5, 0.16, '#e3d9b8', 0, 0, -0.7);
       break;
     }
-    case 'pikehall':
     case 'range':
+    case 'pikehall':
     case 'mill':
     case 'forge':
     case 'armory':
@@ -583,10 +589,27 @@ export function drawBuilding(p, b, t, night) {
       else p.box(0, 2.48, 0, 0.66, 0.56, 0.6, '#e3d9b8').box(0, 2.15, 0.12, 0.4, 0.18, 0.44, '#cfc4a0').glow(-0.15, 2.5, 0.31, 0.16, 0.16, 0.04, '#ff5a1a').glow(0.15, 2.5, 0.31, 0.16, 0.16, 0.04, '#ff5a1a').put('cone', -0.4, 2.8, 0, 0.16, 0.5, 0.16, '#2b2430', 0, 0, 0.6).put('cone', 0.4, 2.8, 0, 0.16, 0.5, 0.16, '#2b2430', 0, 0, -0.6);
     }
   }
+  if (b.w > 1 && b.type !== 'keep' && b.type !== 'farm') streetProps(p.at(x, 0, z), b, t);
   p.flash = 0;
 }
 
-// Farm animals (sim.animals): chickens at Good farms, pigs at Evil farms, wandering near home. Origin at their feet, facing +z.
+// Low street dressing beside a finished building's side walls, never before its door and never taller than a
+// soldier's knee: Good keeps flower beds and a short paling, Evil bone stakes and a smouldering brazier.
+function streetProps(p, b, t) {
+  const s = b.s, z = b.h * 0.2, k = (b.id * 7 + b.x) % 3; // which side gets what, varied by building
+  for (const side of [-1, 1]) {
+    const x = side * (b.w / 2 + 0.24), first = (side < 0) === (k === 0);
+    if (!s) {
+      if (first) { p.box(x, .05, z, .3, .1, .62, '#5a3d28'); for (const [dz, c] of [[-.2, '#e86a8a'], [0, '#f2c84b'], [.2, '#f6f1e2']]) p.put('blob', x, .16, z + dz, .13, .12, .13, c).put('blob', x + .06, .12, z + dz + .07, .1, .08, .1, '#4f8a3a'); }
+      else { for (const dz of [-.3, 0, .3]) p.box(x, .2, z + dz, .06, .4, .06, '#c9a36a'); p.box(x, .3, z, .04, .05, .68, '#c9a36a'); }
+    } else if (first) {
+      const f = 1 + Math.sin(t * 8 + b.id) * .2;
+      p.put('drum', x, .18, z, .3, .3, .3, '#3a3236').put('drum', x, .34, z, .36, .05, .36, '#5d5866').glow(x, .42 * f, z, .2, .16 * f, .2, '#ff6a1c');
+    } else for (const dz of [-.28, .28]) p.put('cone', x, .24, z + dz, .08, .48, .08, '#e3d9b8', dz * .5, 0, side * .2).put('blob', x, .5, z + dz, .1, .09, .1, '#d8cdb0');
+  }
+}
+
+// Farm animals: a pig and chickens that wander near each farm (sim.animals). Origin at their feet, facing +z.
 export function drawAnimal(p, a, x, y, z, dir, t) {
   const go = a.moving ? Math.sin(t * 9 + a.id) : 0, dip = a.peck ? Math.max(0, Math.sin(t * (a.kind === 'pig' ? 3 : 9) + a.id)) : 0;
   if (a.kind === 'pig') {

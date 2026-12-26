@@ -111,7 +111,7 @@ export const BUILDINGS = {
   farm: {w:2,h:2,hp:260,gold:40,wood:40,time:9,food:7},
   barracks: {w:3,h:2,hp:620,gold:90,wood:60,time:14,food:0},
   pikehall: {w:2,h:2,hp:480,gold:75,wood:60,time:12,food:0},
-  range: {w:2,h:2,hp:470,gold:75,wood:65,time:12,food:0},
+  range: {w:3,h:2,hp:470,gold:75,wood:65,time:12,food:0},
   temple: {w:2,h:2,hp:480,gold:65,wood:45,time:10,food:0},
   academy: {w:2,h:2,hp:490,gold:105,wood:75,gems:1,time:16,food:0},
   stable: {w:3,h:2,hp:560,gold:110,wood:90,time:14,food:0},
@@ -119,7 +119,7 @@ export const BUILDINGS = {
   forge: {w:2,h:2,hp:420,gold:70,wood:45,time:12,food:0},
   armory: {w:2,h:2,hp:440,gold:70,wood:55,time:12,food:0},
   guild: {w:2,h:2,hp:450,gold:85,wood:60,gems:1,time:14,food:0},
-  tavern: {w:2,h:2,hp:420,gold:80,wood:70,time:14,food:0},
+  tavern: {w:3,h:2,hp:420,gold:80,wood:70,time:14,food:0},
   // door: the cell in front of the entrance, measured in cells from the footprint's top-left corner. Every model faces south.
   lodge: {w:2,h:2,hp:430,gold:65,wood:80,time:13,food:0,door:[.5,2.5]},
   musichall: {w:2,h:2,hp:430,gold:95,wood:70,gems:1,time:16,food:0}, // Good: minstrels' hall; Evil: war drum lodge. Trains the side's musicians.

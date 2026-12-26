@@ -78,22 +78,22 @@ export class Wildlife {
   }
 
   // ---------- founding stock ----------
-  // Herds and warrens are seeded on the west bank and mirrored east, like the map itself. After that every animal
+  // Herds and warrens are seeded in each bank’s own woods. After that every animal
   // lives its own life: nothing is ever respawned, only born beside a mother or walked in from the forest edge.
   populate() {
-    const r = this.rand, S = this.sites[0];
-    for (const kind of ['deer', 'rabbit']) {
+    const r = this.rand;
+    for (const bank of [0, 1]) for (const kind of ['deer', 'rabbit']) {
+      const S = this.sites[bank];
       const homes = [];
       for (const size of WILD[kind].herds) {
         let home = null;
         for (let i = 0; i < 60 && !home && S.length; i++) { const c = S[(r() * S.length) | 0], x = c % W + 0.5, y = ((c / W) | 0) + 0.5; if (homes.every(h => Math.hypot(h[0] - x, h[1] - y) > 7)) home = [x, y]; }
         if (!home) continue; homes.push(home);
-        for (let n = 0; n < size && this.count(0, kind) < this.capacity(0, kind); n++) {
+        for (let n = 0; n < size && this.count(bank, kind) < this.capacity(bank, kind); n++) {
           let x = home[0], y = home[1];
-          for (let i = 0; i < 12; i++) { const a = r() * 6.283, d = 0.5 + r() * 1.6, ax = home[0] + Math.cos(a) * d, ay = home[1] + Math.sin(a) * d; if (this.pass(ax, ay, 0) && this.cover[idx(ax | 0, ay | 0)] <= 1) { x = ax; y = ay; break; } }
+          for (let i = 0; i < 12; i++) { const a = r() * 6.283, d = 0.5 + r() * 1.6, ax = home[0] + Math.cos(a) * d, ay = home[1] + Math.sin(a) * d; if (this.pass(ax, ay, bank) && this.cover[idx(ax | 0, ay | 0)] <= 1) { x = ax; y = ay; break; } }
           const dir = r() * 6.283, wait = r() * 6, male = kind === 'deer' && n === 0, age = WILD[kind].grow;
-          this.addPrey(kind, 0, x, y, dir, home[0], home[1], age, male, wait);
-          if (this.pass(W - x, H - y, 1)) this.addPrey(kind, 1, W - x, H - y, dir + Math.PI, W - home[0], H - home[1], age, male, wait);
+          this.addPrey(kind, bank, x, y, dir, home[0], home[1], age, male, wait);
         }
       }
     }

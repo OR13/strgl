@@ -1,6 +1,6 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
 import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS } from './data.js';
-import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
+import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
 import { Pets } from './pets.js';
@@ -12,16 +12,27 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const DRILL_ORDER = ['pike', 'melee', 'ranged', 'caster', 'bard', 'wizard', 'heavy'];
 const ANIMAL_BOUND = 4.2; // how far, in cells, a farm animal may ever roam from the middle of its home farm
 const SPACING = 0.72; // room one soldier needs in a fighting line
+// Ground wears under real footsteps and grows back when left alone. res: wear cells per map cell. gain: wear per cell
+// walked. fade, bare: share and flat amount regrown each second. tread: wear at which a cell counts as path, then road.
+// pave: seconds of road-level traffic, net of quiet spells, after which a cell is laid with cobbles that stay for good.
+export const WEAR = { res: 2, gain: 0.12, fade: 0.004, bare: 0.0004, tread: [0.28, 0.6], pave: 90 };
+// Between drills a soldier has business in town: first their own hall, then the places their trade takes them.
+const HAUNTS = { bard: ['musichall', 'tavern', 'keep'], melee: ['barracks', 'forge', 'armory', 'tavern', 'farm', 'keep'], pike: ['pikehall', 'forge', 'armory', 'tavern', 'farm', 'tower'], ranged: ['range', 'mill', 'tavern', 'farm', 'tower', 'keep'],
+  caster: ['temple', 'guild', 'farm', 'tavern', 'keep'], wizard: ['academy', 'guild', 'tavern', 'mill', 'keep'], heavy: ['stable', 'forge', 'farm', 'tavern', 'armory'], hero: ['keep', 'tavern', 'tower', 'forge'] };
+const LEAVE = { from: 33, until: 15 }; // off duty while the next wave is between these many seconds away
+
 const ESCORT_BOOST = 0.3, ESCORT_MAX = 1.5; // a campaign worker who trails their wave hurries, never past 1.5x their own pace
 
 export class Sim {
   // rates: gathering multiplier per side. human: side index the player picks for, or -1.
   constructor({ seed = 1, human = -1, rates = [1, 1], wildlife = true } = {}) {
-    this.rand = rng(seed); this.lean = rng(seed * 53 + 11); this.human = human; this.map = makeMap(seed); // lean: each AI town's field-arm preference, on its own dice
+    this.rand = rng(seed); this.lean = rng(seed * 53 + 11); this.human = human; this.map = makeMap(seed); this.layout = this.map.layout; // lean: each AI town's field-arm preference, on its own dice
     this.time = 0; this.winner = -1; this.nextId = 1; this.version = 0;
     this.units = []; this.buildings = []; this.shots = []; this.fires = []; this.events = [];
     this.block = new Int32Array(W * H);             // building id per cell
     this.wood = new Map();                          // lumber left per tree cell
+    this.wear = new Float32Array(W * H * WEAR.res * WEAR.res); this.tread = new Uint8Array(W * H); this.paved = new Uint8Array(W * H); this.paveAge = new Uint16Array(W * H); this.wearRev = 0; this.wearT = 0; this.wfields = new Map();
+    this.erand = rng(seed * 53 + 411); // errands roll their own dice
     this.animals = []; this.arand = rng(seed * 31 + 977); // farm animals wander on their own dice, so they never change a battle
     this.fields = new Map(); this.waveAt = R.waveFirst; this.waveNo = 0;
     this.social = new Social(this, seed); // friendships and feuds, on their own dice (see social.js)
@@ -32,7 +43,7 @@ export class Sim {
       s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
       food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, recruited: 0, built: new Set(), razed: 0, spellAt: 0, think: 0.3 * s, picks: 0,
       econ: { baked: 0, served: 0, eaten: 0, picked: 0, fruit: 0, trades: 0, made: 0, used: 0, lost: 0 }, trade: null, tradeAt: 0, // trade: the one open barter order // the staffed buildings' ledger: what was made, delivered and lost on the way
-      mine: s ? { id: -2, x: W - MINE[0] - 2, y: H - MINE[1] - 2, w: 2, h: 2 } : { id: -1, x: MINE[0], y: MINE[1], w: 2, h: 2 },
+      mine: { id: -1 - s, x: this.layout.mine[s][0], y: this.layout.mine[s][1], w: 2, h: 2 }, court: this.layout.court[s],
       plan: this.makePlan(),
     }));
     for (const S of this.sides) for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) this.block[idx(S.mine.x + x, S.mine.y + y)] = S.mine.id;
@@ -58,7 +69,6 @@ export class Sim {
   hasLodge(s){return !!this.lodge(s);}
   finished(s,type){return this.buildings.find(b=>b.s===s&&b.type===type&&b.done&&b.hp>0)||null;} // the side's finished, standing building of a type
   // The doorstep: the middle of the open cell in front of a building's entrance, for the types that declare one.
-  door(b){const d=b&&BUILDINGS[b.type].door;return d?{x:b.x+d[0],y:b.y+d[1],r:0}:null;}
   heroBusy(s,type){return this.units.some(u=>u.s===s&&u.type===type&&u.hp>0)||this.buildings.some(b=>b.s===s&&b.hp>0&&(b.train===type||b.next===type));} // living, in training or queued: never two at once
   // A hero is recruited only through an operational tavern, after enough of their class have fallen, one at a time.
   heroAvailable(s,type){const S=this.sides[s],h=HEROES[type];return !!h&&!!this.tavern(s)&&(S.losses[h.class]||0)>=h.losses*((S.heroRecruitments[type]||0)+1)&&!this.heroBusy(s,type);}
@@ -158,10 +168,11 @@ export class Sim {
     if (t.w) { const dx = Math.max(t.x - u.x, 0, u.x - t.x - t.w), dy = Math.max(t.y - u.y, 0, u.y - t.y - t.h); return Math.hypot(dx, dy) - u.r; }
     return Math.hypot(t.x - u.x, t.y - u.y) - u.r - t.r;
   }
+  door(b) { const offset = BUILDINGS[b.type].door; if (offset) return { x: b.x + offset[0], y: b.y + offset[1], r: 0 }; return { x: b.x + b.w / 2, y: b.y + b.h + 0.5, r: 0 }; } // every building's door is in its south wall; this is the ground just outside it
   cx(t) { return t.w ? t.x + t.w / 2 : t.x; }
   cy(t) { return t.h ? t.y + t.h / 2 : t.y; }
   open(x, y) { if (!inside(x, y)) return false; const i = idx(x, y); return this.map.cells[i] === OPEN && !this.block[i]; }
-  changed() { this.version++; this.fields.clear(); this.regions = null; }
+  changed() { this.version++; this.fields.clear(); this.wfields.clear(); this.regions = null; }
 
   // Connected regions of walkable ground, rebuilt when the map changes. Two cells can reach each other only inside one region.
   region() {
@@ -199,10 +210,13 @@ export class Sim {
   }
 
   // Distance field outward from a set of cells; shared by everyone heading there.
-  field(key, seeds) {
-    let f = this.fields.get(key);
+  // worn: a trodden cell is a little cheaper to cross, so those going about their business keep to existing paths
+  // where that costs them at most a quarter more walking. Soldiers marching or fighting always take the plain field.
+  field(key, seeds, worn = false) {
+    const cache = worn ? this.wfields : this.fields, T = this.tread;
+    let f = cache.get(key);
     if (f) return f;
-    if (this.fields.size > 160) this.fields.clear();
+    if (cache.size > 160) cache.clear();
     f = new Int32Array(W * H).fill(1e9);
     const buckets = [[]];
     for (const i of seeds) { f[i] = 0; buckets[0].push(i); }
@@ -214,22 +228,22 @@ export class Sim {
         for (let k = 0; k < 8; k++) {
           const [dx, dy] = DIRS[k], nx = x + dx, ny = y + dy;
           if (!this.open(nx, ny) || (k > 3 && !(this.open(x + dx, y) && this.open(x, y + dy)))) continue;
-          const nd = d + (k > 3 ? 14 : 10), j = idx(nx, ny);
+          const j = idx(nx, ny), nd = d + (k > 3 ? 14 : 10) - (worn ? T[j] * (k > 3 ? 1.5 : 1) | 0 : 0);
           if (nd < f[j]) { f[j] = nd; (buckets[nd] ||= []).push(j); }
         }
       }
     }
-    this.fields.set(key, f);
+    cache.set(key, f);
     return f;
   }
-  fieldTo(t) {
+  fieldTo(t, worn = false) {
     if (t.w) {
       const seeds = [];
       for (let y = 0; y < t.h; y++) for (let x = 0; x < t.w; x++) seeds.push(idx(t.x + x, t.y + y));
-      return this.field('b' + t.id, seeds);
+      return this.field('b' + t.id, seeds, worn);
     }
     const i = idx(clamp(t.x | 0, 0, W - 1), clamp(t.y | 0, 0, H - 1));
-    return this.field(i, [i]);
+    return this.field(i, [i], worn);
   }
   clearLine(u, x, y) {
     const n = Math.ceil(Math.hypot(x - u.x, y - u.y) * 2.5);
@@ -276,10 +290,10 @@ export class Sim {
     const j = best > 0 ? u.jit : 0;
     this.steer(u, bx + 0.5 + j, by + 0.5 + (best > 0 ? u.jit2 : 0), dt);
   }
-  approach(u, t, dt) {
+  approach(u, t, dt, worn = u.type === 'worker') { // workers at their chores keep to the paths
     const x = this.cx(t), y = this.cy(t);
-    if (!t.w && Math.hypot(x - u.x, y - u.y) < 7 && this.clearLine(u, x, y)) this.steer(u, x, y, dt);
-    else this.walk(u, this.fieldTo(t), dt);
+    if (!t.w && Math.hypot(x - u.x, y - u.y) < (worn ? 2.5 : 7) && this.clearLine(u, x, y)) this.steer(u, x, y, dt);
+    else this.walk(u, this.fieldTo(t, worn), dt);
   }
 
   // ---------- attack positions ----------
@@ -353,8 +367,7 @@ export class Sim {
     return u;
   }
   plot(s, type, i) {
-    const p = PLOTS[type][i], d = BUILDINGS[type];
-    return s ? [W - p[0] - d.w, H - p[1] - d.h] : p;
+    return this.layout.plots[s][type][i]; // this match's site for the building, already in that side's own frame
   }
   // ---------- recruitment rules ----------
   // What this side would pay for one of these right now. The same figures are debited by recruit() and shown on the
@@ -467,7 +480,7 @@ export class Sim {
     // Alternate update order so neither side always strikes first.
     const n = this.units.length, flip = (this.time / R.tick | 0) & 1;
     for (let k = 0; k < n; k++) { const u = this.units[flip ? n - 1 - k : k]; u.px = u.x; u.py = u.y; if (u.hp > 0) this.stepUnit(u, dt); }
-    this.separate();
+    this.separate(); this.stepWear(dt);
     for (const b of this.buildings) if (b.hp > 0) this.stepBuilding(b, dt);
     this.stepShots(dt); this.stepFires(dt);
     this.reap(); this.stepAnimals(dt); this.pets.step(dt); this.civ.step(dt);
@@ -482,7 +495,7 @@ export class Sim {
       const lane = (this.rand() * 3) | 0;
       const L = LANES[lane], wp = k => L[S.s ? L.length - 1 - k : k], gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
       for (const u of army) { // leave straight from the drill ranks: a waypoint already behind the soldier is not walked back to
-        u.state = 'march'; u.lane = lane; u.wave = this.waveNo; u.step = 0; u.still = 0; u.lx = null; u.drill = null; u.post = null;
+        u.state = 'march'; u.lane = lane; u.wave = this.waveNo; u.step = 0; u.still = 0; u.lx = null; u.drill = null; u.post = null; u.errand = null;
         while (u.step < L.length - 1 && gap([u.x, u.y], wp(u.step + 1)) < gap(wp(u.step), wp(u.step + 1))) u.step++;
       }
       const hands = this.waveWorkers(S.s, army.length);
@@ -715,9 +728,10 @@ export class Sim {
   // Soldiers waiting for the next wave parade on the road in front of their keep: one rank per class, pikes in front,
   // then swords, archers, clerics, wizards and cavalry. The block practises arms, marches out and back, and musters at
   // the front just before the wave leaves. Everything here is ordinary movement and harmless: no damage is ever dealt.
-  butts(s) { return [[22.3, 16.9], [22.3, 20.1]].map(([x, y]) => s ? { x: W - x, y: H - y } : { x, y }); }
+  butts(s) { const C = this.sides[s].court; return [-1.6, 1.6].map(d => ({ x: C.face + C.dir * (COURT.depth - 0.6), y: C.axis + d * C.dir })); } // straw targets at the far end of the forecourt
   planDrill(S, dt) {
-    const s = S.s, D = S.drill ||= { adv: 0, phase: 'dress', tt: 0, n: 0 };
+    const s = S.s, D = S.drill ||= { adv: 0, phase: 'dress', tt: 0, n: 0 }, left = this.waveAt - this.time;
+    D.off = left < LEAVE.from && left > LEAVE.until; // dismissed after the wave has gone, recalled in good time for the next
     const all = this.units.filter(u => u.s === s && u.state === 'guard' && u.hp > 0 && u.type !== 'worker');
     const troops = all.filter(u => !HEROES[u.type]).sort((a, b) => DRILL_ORDER.indexOf(a.type) - DRILL_ORDER.indexOf(b.type) || a.id - b.id);
     const n = troops.length, wide = n <= 6 ? 3 : n <= 12 ? 4 : n <= 24 ? 5 : 6, posts = []; let back = 0, rank = 0;
@@ -729,20 +743,24 @@ export class Sim {
       }
       back += 0.15;
     }
-    // The front rank parades between frontMin and frontMax; a deep block has less room to march.
-    const frontMax = 19.3, frontMin = Math.min(frontMax, Math.max(14.5, 10 + back)), travel = frontMax - frontMin;
+    // The block forms up on the forecourt with its rear rank just off the keep's gate, and parades a few paces out and
+    // back; a deep block has less room to march. Distances are measured from the gate toward the battlefield.
+    const C = S.court, frontMax = COURT.depth - 2.7, frontMin = Math.min(frontMax, Math.max(3.4, 1.2 + back)), travel = Math.min(3.5, frontMax - frontMin);
     const tt = D.tt = (this.time + s * 10) % 20, muster = this.waveAt - this.time < 6, goal = muster || (tt >= 5 && tt < 14) ? travel : 0;
     D.adv = clamp(D.adv + clamp(goal - D.adv, -dt, dt), 0, travel);
-    D.phase = Math.abs(goal - D.adv) > 1e-6 ? 'march' : muster ? 'muster' : tt < 5 || (tt >= 10 && tt < 14) ? 'arms' : 'dress';
-    D.n = n; D.front = frontMin + D.adv;
-    const put = (u, x, y, rank) => { if (s) { x = W - x; y = H - y; } u.post = this.open(x | 0, y | 0) ? { x, y, rank, face: s ? -1.5708 : 1.5708 } : null; };
+    D.phase = D.off ? 'leave' : Math.abs(goal - D.adv) > 1e-6 ? 'march' : muster ? 'muster' : tt < 5 || (tt >= 10 && tt < 14) ? 'arms' : 'dress';
+    const gate = s ? W - C.face : C.face; D.n = n; D.front = gate + frontMin + D.adv; // as seen from Good's side of the map
+    const put = (u, fx, ly, rank) => { const x = C.face + C.dir * (fx - gate), y = C.axis + C.dir * ly; u.post = this.open(x | 0, y | 0) ? { x, y, rank, face: s ? -1.5708 : 1.5708 } : null; };
     for (const u of all) u.post = null;
-    for (const [u, lx, ly, r] of posts) put(u, D.front + lx, 18.5 + ly, r);
-    all.filter(u => HEROES[u.type]).forEach((u, i) => put(u, D.front + 1.4, 18.5 + [0, -1.5, 1.5][i % 3], -1)); // heroes command from the front
+    if (D.off) return;
+    for (const [u, lx, ly, r] of posts) put(u, D.front + lx, ly, r);
+    all.filter(u => HEROES[u.type]).forEach((u, i) => put(u, D.front + 1.4, [0, -1.5, 1.5][i % 3], -1)); // heroes command from the front
   }
   drillStep(u, dt) {
     const p = u.post, D = this.sides[u.s].drill;
+    if (!p && D?.off && this.errandStep(u, dt)) return;
     if (!p) { const g = this.guardSpot(u); if (Math.hypot(g.x - u.x, g.y - u.y) > 0.8) this.approach(u, g, dt); return; }
+    u.errand = null;
     const d = Math.hypot(p.x - u.x, p.y - u.y);
     if (d > 1.2) { u.drill = 'fall-in'; if (this.clearLine(u, p.x, p.y)) this.steer(u, p.x, p.y, dt); else this.walk(u, this.fieldTo(p), dt); return; }
     if (d >= 0.03) { u.drill = D.phase === 'march' ? 'march' : 'fall-in'; this.steer(u, p.x, p.y, dt); return; }
@@ -758,6 +776,32 @@ export class Sim {
       this.shots.push({ id: this.nextId++, s: u.s, kind: 'arrow', x0: u.x, y0: u.y, h0: 0.9, t: null, tx: b.x, ty: b.y, dmg: 0, siege: 0, age: 0, life: Math.max(0.3, len / 11), drill: true });
     } else if (far) this.emit('drill', { s: u.s, unit: u.type, x: u.x, y: u.y });
   }
+  // ---------- errands ----------
+  // Off duty, a soldier walks to the door of one of their own town's standing buildings, stays a few seconds and moves
+  // on to another: never out of town, never far, and by the trodden paths. A threat or the recall ends it at once,
+  // because targets and drill posts are both decided before this is reached.
+  pickErrand(u) {
+    const r = this.erand, list = HAUNTS[HEROES[u.type] ? 'hero' : u.type]; let best = null, bs = 0;
+    for (const b of this.buildings) if (b.s === u.s && b.done && b.hp > 0 && b !== u.lastVisit) {
+      const k = list.indexOf(b.type), d = Math.hypot(this.cx(b) - u.x, this.cy(b) - u.y); if (k < 0 || d > 16) continue;
+      const v = (k ? 1 : 2.5) * (0.3 + r()) / (4 + d); if (v > bs) { bs = v; best = b; }
+    }
+    if (!best) return null;
+    const d = this.door(best); // stand about the door, not all on one spot
+    return { b: best, x: d.x + ((u.id * 7) % 5 - 2) * 0.3, y: d.y + ((u.id * 3) % 3) * 0.14, r: 0, by: this.time + 14, stay: 2.5 + r() * 3, at: 0 };
+  }
+  errandStep(u, dt) {
+    let e = u.errand;
+    if (!e || e.b.hp <= 0 || (!e.at && this.time > e.by)) e = u.errand = this.pickErrand(u);
+    if (!e) return false;
+    if (!e.at) {
+      if (Math.hypot(e.x - u.x, e.y - u.y) > 0.3) { this.approach(u, e, dt, true); return true; }
+      e.at = this.time; this.emit('errand', { s: u.s, unit: u.type, building: e.b.type, x: u.x, y: u.y });
+    }
+    u.dir = Math.atan2(this.cx(e.b) - u.x, this.cy(e.b) - u.y);
+    if (this.time - e.at > e.stay) { u.lastVisit = e.b; u.visits = (u.visits || 0) + 1; u.errand = null; }
+    return true;
+  }
   // A wounded hero, or one back from clearing a camp, walks to the tavern, pays for a meal in food and sits down to
   // it. No tavern, no food or a recent meal: they recover slowly at their post instead. Returns true while occupied.
   mealDue(u) { return !!HEROES[u.type] && (!!u.meal || ((u.rest || u.hungry) && !!this.tavern(u.s) && this.time >= (u.mealAt || 0) && this.sides[u.s].grain >= TAVERN.food)); }
@@ -768,10 +812,10 @@ export class Sim {
     const front = T && { x: this.cx(T) - 0.45, y: T.y + T.h + 0.5, r: 0 }, seat = !T ? null : this.open(front.x | 0, front.y | 0) ? front : { x: T.x - 0.5, y: this.cy(T), r: 0 };
     if (!u.meal) {
       if (!this.mealDue(u)) return false;
-      if (Math.hypot(seat.x - u.x, seat.y - u.y) > 0.3) { this.approach(u, seat, dt); return true; }
+      if (Math.hypot(seat.x - u.x, seat.y - u.y) > 0.3) { this.approach(u, seat, dt, true); return true; }
       S.grain -= TAVERN.food; u.meal = { at: T, left: TAVERN.time, sip: 0 }; this.emit('meal', { s: u.s, unit: u.type, x: u.x, y: u.y, first: true });
     }
-    if (Math.hypot(seat.x - u.x, seat.y - u.y) > 0.5) { this.approach(u, seat, dt); return true; }
+    if (Math.hypot(seat.x - u.x, seat.y - u.y) > 0.5) { this.approach(u, seat, dt, true); return true; }
     u.dir = 1.5708; u.meal.left -= dt; u.hp = Math.min(u.max, u.hp + u.max * TAVERN.heal * dt);
     if ((u.meal.sip -= dt) <= 0) { u.meal.sip = 1.2; this.emit('meal', { s: u.s, unit: u.type, x: u.x, y: u.y }); }
     if (u.meal.left <= 0) { u.meal = null; u.hungry = false; u.mealAt = this.time + TAVERN.cooldown; u.meals = (u.meals || 0) + 1; }
@@ -811,8 +855,8 @@ export class Sim {
     else if(dist>1.7) this.approach(u,{x:u.hx,y:u.hy,r:0},dt);
   }
   guardSpot(u) {
-    const a = (u.id * 2.4) % 6.28, r = 0.6 + (u.id % 5) * 0.55, x = 14 + Math.cos(a) * r, y = 18.5 + Math.sin(a) * r * 0.9;
-    return u.s ? { x: W - x, y: H - y } : { x, y };
+    const C = this.sides[u.s].court, a = (u.id * 2.4) % 6.28, r = 0.6 + (u.id % 5) * 0.55;
+    return { x: C.face + C.dir * 5 + Math.cos(a) * r, y: C.axis + Math.sin(a) * r * 0.9 };
   }
   // Remember a target given up on for a while. The one before it is remembered too, so a soldier stuck between two
   // unreachable buildings does not swap from one to the other forever.
@@ -1284,7 +1328,7 @@ export class Sim {
       for (let k = 0; k < 4; k++) {
         const nx = x + DIRS[k][0], ny = y + DIRS[k][1];
         if (!this.open(nx, ny)) continue;
-        const v = f[idx(nx, ny)] + ((i * 31 + u.id * 17) % 40);
+        const v = f[idx(nx, ny)] + ((i * 31 + u.id * 17) % 40) + 5 * Math.max(0, (x - this.cx(S.keep)) * S.court.dir); // timber behind the town before timber toward the enemy
         if (v < bd) { bd = v; best = i; }
       }
     }
@@ -1335,6 +1379,32 @@ export class Sim {
       a.x = nx; a.y = ny; a.moving = 1;
     }
   }
+
+  // ---------- wear ----------
+  // Every soldier and worker wears the ground by exactly the distance they actually moved this tick. Nothing else
+  // makes a path. Twice a second the whole map grows back a little; every four seconds the paths used for route-finding
+  // are re-read from it, and a cell that has stayed a road long enough is cobbled: a cobbled cell is a road for good.
+  stepWear(dt) {
+    const w = this.wear, K = WEAR.res, WW = W * K;
+    for (const u of this.units) if (u.s < 2 && u.hp > 0 && u.moving > 0) { // walking, not being jostled where they stand
+      const d = Math.hypot(u.x - u.px, u.y - u.py); if (d < 1e-3 || d > 0.6) continue;
+      const i = ((u.y * K) | 0) * WW + ((u.x * K) | 0); w[i] += d * WEAR.gain * (u.type === 'heavy' ? 1.6 : 1) * (1 - w[i]);
+    }
+    if ((this.wearT += dt) < 0.5) return;
+    this.wearT -= 0.5; this.wearRev++;
+    for (let i = 0; i < w.length; i++) if (w[i] > 0) w[i] = Math.max(0, w[i] - (w[i] * WEAR.fade + WEAR.bare) * 0.5);
+    if (this.wearRev % 8) return;
+    let moved = false; const T = this.tread, P = this.paved, A = this.paveAge, dtT = 4; // seconds between re-reads
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const c = idx(x, y); if (P[c]) continue;
+      let m = 0; for (let j = 0; j < K; j++) for (let i = 0; i < K; i++) m = Math.max(m, w[(y * K + j) * WW + x * K + i]);
+      const lvl = m > WEAR.tread[1] ? 2 : m > WEAR.tread[0] ? 1 : 0; if (lvl !== T[c]) { T[c] = lvl; moved = true; }
+      A[c] = lvl === 2 ? A[c] + dtT : Math.max(0, A[c] - dtT);
+      if (A[c] >= WEAR.pave && this.map.cells[c] === OPEN) { P[c] = 1; T[c] = 2; this.pavedN = (this.pavedN || 0) + 1; }
+    }
+    if (moved) this.wfields.clear();
+  }
+  wearAt(x, y) { return inside(x | 0, y | 0) ? this.wear[((y * WEAR.res) | 0) * W * WEAR.res + ((x * WEAR.res) | 0)] : 0; }
 
   separate() {
     const U = this.units, n = U.length;

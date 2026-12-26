@@ -33,7 +33,11 @@ Up to two workers (a fifth of those at work, never leaving fewer than six) march
 
 The **hunting lodge** (Evil: hunting den) is researched like any production building, then paid for and raised by workers on its own plot (`PLOTS.lodge`); its door faces south onto a cell kept clear (`BUILDINGS.lodge.door`). `sim.hasLodge(side)` is true only while a finished lodge stands, and villagers hunt only while it is: no hunter sets out before the lodge is finished, and when it falls the hunt is called off (meat already on a hunter's back is still carried to the fire, nothing more is shot or butchered) until the town has paid for and rebuilt it.
 
-Soldiers waiting for the next wave drill on the road before their keep: one rank per class (pikes, swords, archers, clerics, wizards, cavalry), practising harmless attacks on a shared beat, shooting at straw butts, marching out and back as a block and mustering at the front before the wave leaves. A raid breaks the ranks at once.
+Every match lays out its own two towns from the seed: Good and Evil each get their own uneven clearing, keep, mine, halls, tavern, farms, towers and copses, with a street around every building, two clear cells before every door and every door reachable. Fairness comes from the same siting rules on both banks and a gold run of equal length; the river, bridges and roads stay mirrored. The archery range and tavern are three cells wide, with a shooting lane and a drinking yard. Each keep's gatehouse faces the battlefield and opens onto a forecourt kept clear of buildings.
+
+The ground remembers foot traffic: grass is trodden pale, then bare, then packed; workers and soldiers on errands prefer the worn paths when it costs little extra; unused paths grow back, but a stretch kept busy as a road for a minute and a half is laid with cobbles for good. Off duty between waves, soldiers call at the buildings of their own town. Finished halls carry low street dressing: flower beds and palings for Good, bone stakes and braziers for Evil.
+
+Soldiers waiting for the next wave drill on that forecourt, directly before the gate: one rank per class (pikes, swords, archers, clerics, wizards, cavalry), practising harmless attacks on a shared beat, shooting at straw butts, marching out and back as a block and mustering at the front before the wave leaves. A raid breaks the ranks at once.
 
 Every finished farm keeps two or three animals that wander within a few steps of it, around buildings and trees: Good farms keep only chickens, Evil farms only pigs.
 
@@ -57,16 +61,7 @@ Soldiers only attack what they can reach. Around a target each attacker claims i
 
 ### Town plots for the staffed buildings
 
-Plots are Good's top-left cells (`PLOTS` in map.js); Evil gets the 180° rotation `[W - x - w, H - y - h]`. All are unique (one per town), have no declared door cell, and need an open neighbouring cell reachable from the keep (checked for 150 seeds by the map test). Each needs the walking route its worker uses kept open:
-
-| Building | Footprint | Good plot | Evil plot | Worker route that must stay walkable |
-| --- | --- | --- | --- | --- |
-| Bakery / Black oven | 2×2 | [2, 5] | [60, 30] | mill ↔ bakery ↔ drill ranks before the keep |
-| Orchard / Fungus cellar | 2×2 | [1, 10] | [61, 25] | orchard ↔ mill (keep if no mill) |
-| Market / Black market | 2×2 | [9, 28] | [53, 7] | market ↔ keep |
-| Fletcher's yard / Crossbow wright | none: bench and rack drawn inside the range's own 2×2 | (range) | (range) | range ↔ drill ranks (Evil) |
-
-Every new model stays inside its footprint. Plots clear the trees on and around them, which changes the seeded forest: a layout change can move individual seeded match outcomes, and fixture seeds may need re-picking.
+Each faction has its own seeded plots. The lodge, musicians’ hall, bakery, orchard and market each have one 2×2 site. The bakery and orchard sit near the mill. Bakers carry loaves to the ranks, orchardists carry baskets to the mill or keep, and traders cart orders from the market to the keep. The range workshop uses the bench and rack inside the 3×2 archery range. Every door remains reachable when the town is fully built.
 
 ## Controls
 
