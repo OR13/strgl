@@ -102,14 +102,14 @@ function mouthZ(T) { let z = H - 12; for (let k = 0; k < 40 && z < H + 20; k++) 
 // Every water surface in one mesh: two ribbons that follow the banks and divide at the island, the island's backwaters,
 // and the sea. Distances travel with the vertices (aEdge) so the animated foam follows every bank and shore; on the sea
 // aEdge.y tags the sea (+100) or still backwater (+200), separating their surface character.
-function waterSurface(T) {
-  const positions = [], edges = [], coast = [], indices = [], z0 = ALPINE_SOURCE, z1 = mouthZ(T);
+export function waterSurface(T) {
+  const positions = [], edges = [], coast = [], seaFoam = [], indices = [], z0 = ALPINE_SOURCE, z1 = mouthZ(T);
   for (const side of [-1, 1]) {
     for (let row = 0; row <= (z1 - z0) * 8; row++) {
       const y = row / 8 + z0, x = riverX(y), inner = isleHalf(y), outer = bankHalf(y);
       const i = positions.length / 3;
       for (const offset of [inner, outer]) positions.push(x + side * offset, -0.3 + alpineWaterLevel(y), y);
-      edges.push(inner > 0 ? 0 : outer, outer - inner, outer - inner, 0);coast.push(-1000,0,-1000,0);
+      edges.push(inner > 0 ? 0 : outer, outer - inner, outer - inner, 0);coast.push(-1000,0,-1000,0);seaFoam.push(0,0,0,0,0,0);
       if (row) indices.push(i - 2, i, i - 1, i - 1, i, i + 1);
     }
   }
@@ -117,12 +117,12 @@ function waterSurface(T) {
   // a false dry gap across the diagonal inlet; this fan follows both endpoint semicircles and the straight banks.
   for(const [ax,ay,bx,by,r] of POOLS){
     const c=positions.length/3,mx=(ax+bx)/2,my=(ay+by)/2,theta=Math.atan2(by-ay,bx-ax),radius=r+.18;
-    positions.push(mx,-.31,my);edges.push(r,200+r);coast.push(-1000,0);
+    positions.push(mx,-.31,my);edges.push(r,200+r);coast.push(-1000,0);seaFoam.push(0,0,0);
     const boundary=[],n=18;
     for(const [x,z,base] of [[bx,by,theta-Math.PI/2],[ax,ay,theta+Math.PI/2]])
       for(let k=0;k<=n;k++){const a=base+k*Math.PI/n;boundary.push([x+Math.cos(a)*radius,z+Math.sin(a)*radius]);}
     boundary.push(boundary[0]);
-    for(let k=0;k<boundary.length;k++){const [x,z]=boundary[k],e=Math.max(0,-poolDist(x,z));positions.push(x,-.31,z);edges.push(e,200+e);coast.push(-1000,0);if(k)indices.push(c,c+k,c+k+1);}
+    for(let k=0;k<boundary.length;k++){const [x,z]=boundary[k],e=Math.max(0,-poolDist(x,z));positions.push(x,-.31,z);edges.push(e,200+e);coast.push(-1000,0);seaFoam.push(0,0,0);if(k)indices.push(c,c+k,c+k+1);}
   }
   // The sea: fine near the map, coarse out to the horizon of a portrait view.
   const xs = [], zs = [], zTop = Math.min(...Array.from({ length: 49 }, (_, k) => T.shoreY(-PAD + k * (W + PAD * 2) / 48))) - 2.5;
@@ -132,11 +132,21 @@ function waterSurface(T) {
   for (let z = zTop; z < H + PAD + 6; z += 0.5) zs.push(z);
   for (let z = H + PAD + 6; z <= H + BACK.z; z += 4) zs.push(z);
   const s0 = positions.length / 3;
-  const coastRows=xs.map(x=>({x,z:T.shoreY(x),mud:marshBank(x,T)*(.76+.24*marshProfile(x,T.seed))}));
-  for (const z of zs) for (const {x,z:shoreZ,mud} of coastRows) {
+  const coastRows=xs.map(x=>({x,z:T.shoreY(x),mud:marshBank(x,T)*(.76+.24*marshProfile(x,T.seed)),line:coastWaterline(T,x)}));
+  for(let j=0;j<coastRows.length;j++){
+    const c=coastRows[j],a=coastRows[Math.max(0,j-1)],b=coastRows[Math.min(coastRows.length-1,j+1)];
+    c.slope=a.line.valid&&b.line.valid?(b.line.z-a.line.z)/Math.max(.01,b.x-a.x):0;
+  }
+  const foamSample=new Float32Array(3);
+  for (const z of zs) for (const {x,z:shoreZ,mud,line,slope} of coastRows) {
     positions.push(x, -0.31, z); // a hair under the river's ribbons where the two meet in the estuary
-    const e = Math.min(T.seaStackEdge?.(x,z)??Infinity,Math.max(0, Math.max(-riverDist(x, z), z - shoreZ)));
+    const stackEdge=T.seaStackEdge?.(x,z)??Infinity;
+    const e = Math.min(stackEdge,Math.max(0, Math.max(-riverDist(x, z), z - shoreZ)));
     edges.push(e,100+e);coast.push(z-shoreZ,mud);
+    // A mainland breaker and an isolated stack's contact foam are not the same distance.
+    // Keep the legacy river edge attributes intact; the sea uses this separate static field.
+    coastFoamSupport(T,x,z,line,slope,stackEdge,foamSample);
+    seaFoam.push(foamSample[0],foamSample[1],foamSample[2]);
   }
   const nx = xs.length;
   for (let j = 1; j < zs.length; j++) for (let i = 1; i < nx; i++) {
@@ -147,6 +157,7 @@ function waterSurface(T) {
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('aEdge', new THREE.Float32BufferAttribute(edges, 2));
   geo.setAttribute('aCoast',new THREE.Float32BufferAttribute(coast,2));
+  geo.setAttribute('aSeaFoam',new THREE.Float32BufferAttribute(seaFoam,3));
   geo.setIndex(indices);
   return geo;
 }
@@ -166,6 +177,20 @@ export function coastWaterline(T,x){
     prev=h;z=q;
   }
   return {z:origin,valid:false};
+}
+// Measured mainland shore-normal distance and independent, localized stack foam.
+ // The latter is a narrow contact response to the real terrain/water level set;
+ // it cannot create a second, third or fourth contour circling a distant stack.
+export function coastFoamSupport(T,x,z,line=coastWaterline(T,x),slope=0,stackEdge=T.seaStackEdge?.(x,z)??Infinity,out=new Float32Array(3)){
+  out[0]=(z-line.z)/Math.sqrt(1+slope*slope);
+  out[1]=0;out[2]=Number(line.valid);
+  if(stackEdge<1.65){
+    const h=groundY(T,x,z),dx=groundY(T,x+.28,z)-groundY(T,x-.28,z),dz=groundY(T,x,z+.28)-groundY(T,x,z-.28);
+    const grade=Math.hypot(dx,dz)/.56;
+    const contact=Math.abs(h+.3)/Math.max(.16,grade);
+    out[1]=(1-smooth(.07,.58,contact))*(1-smooth(.65,1.60,stackEdge))*smooth(.16,.65,T.coastalRelief(x,z));
+  }
+  return out;
 }
 // One narrow conformal ribbon, only drawn within a few feet of the coast.
 // Fade across the actual waterline and close around exposed cape toes;
@@ -205,17 +230,18 @@ function coastSwashMaterial(uniforms){
      float ragged=.13*sin(p.x*3.1+p.y*1.3)+.11*sin(p.x*6.7-p.y*3.5);
      float power=clamp(ex*(.85+.45*rain+.12*length(wind)),.16,1.);
      float front=.62-1.60*surge*power+ragged;
-     float crest=1.-smoothstep(.07,.29,abs(d-front));
-     float fingers=smoothstep(-.62,.64,lobes+.52*sin(p.x*4.5+p.y*5.1+flow*1.7));
-     float lace=smoothstep(.08,.75,sin(p.x*11.4+p.y*9.1+sin(p.x*3.3)*1.2));
+     float crest=1.-smoothstep(.05,.19,abs(d-front));
+     float packet=.59*lobes+.31*sin(p.x*1.57-flow*.48+sin(p.x*.41)*1.8);
+     float fingers=smoothstep(-.30,.73,packet+.38*sin(p.x*4.5+p.y*5.1+flow*.85));
+     float lace=smoothstep(-.12,.82,sin(p.x*9.8+p.y*8.2+sin(p.x*3.3)*1.2));
      float sheet=smoothstep(front-.12,front+.17,d)*(1.-smoothstep(.55,1.9,d));
      float ebb=sheet*(1.-smoothstep(.10,.83,retreat))*fingers;
      float washed=(1.-smoothstep(.12,.52,abs(d-front-.24)))*retreat*fingers*.35;
-     float foam=clamp(crest*(.17+.83*fingers)*(.58+.42*lace)*(1.-retreat*.58)+washed,0.,1.);
+     float foam=clamp(crest*fingers*(.40+.60*lace)*(1.-retreat*.62)+washed*.58,0.,1.);
      float fade=valid*(1.-smoothstep(1.45,2.35,d))*smoothstep(-1.45,-1.15,d);
      vec3 wet=mix(vec3(.11,.29,.30),vec3(.14,.19,.074),mud);
      vec3 froth=mix(vec3(.68,.79,.73),vec3(.41,.47,.23),mud);
-     float opacity=fade*(ebb*.31+foam*(.75+.17*power))*(1.-mud*.43);
+     float opacity=fade*(ebb*.22+foam*(.55+.15*power))*(1.-mud*.56);
      if(opacity<.015)discard;
      gl_FragColor=vec4(mix(wet,froth,foam)*sun+flash*.08,opacity);
    }`});
@@ -1504,7 +1530,7 @@ export class View {
     const mz=mouthZ(T); this.waterU.mouth.value.set(riverX(mz),mz,bankHalf(mz));
     // Shared world-space water field: river ribbons and sea evaluate matching colour at their overlap. The estuary is
     // a broad continuous brackish transition with a broken sediment fan, not a binary sea-colour switch at a mesh edge.
-    const waterFrag = `varying vec2 edge,vCoast; varying vec3 p; uniform float flow,rain,flash; uniform vec2 wind; uniform vec3 sun,mouth;${POISON_FIELD}
+    const waterFrag = `varying vec2 edge,vCoast; varying vec3 p,seaFoam; uniform float flow,rain,flash; uniform vec2 wind; uniform vec3 sun,mouth;${POISON_FIELD}
       void main(){
         vec2 q=floor(p.xz*6.)/6.;
         float dz=q.y-${(H/2).toFixed(2)}, cx=waterCenter(q.y);
@@ -1574,22 +1600,26 @@ export class View {
         // crest movement, broken alongshore fronts, thin foam and soft runup.
         // The distance field is continuous on the mesh; detail still pixelates.
         float isSea=step(-999.,vCoast.x)*smoothstep(.30,.90,brackish);
-        float d=max(0.,edge.x),along=q.x*.51+q.y*.13;
-        float ragged=.20*sin(along*2.2)+.15*sin(along*5.3)+.08*sin(q.x*6.3-q.y*2.8);
-        float packet=.58+.42*sin(along+flow*.21+sin(along*.43)*1.6);
-        float breaker=sin(d*4.1+flow*2.1+ragged*3.1+sin(along*.79)*.65);
-        float lace=sin(q.x*13.8+q.y*9.3+sin(q.y*8.1)*.65);
-        float fringe=smoothstep(.68,.96,breaker+lace*.13)*smoothstep(.12,.57,packet);
-        float shallow=(1.-smoothstep(1.8,6.4,d))*(1.-smoothstep(.70,1.,marsh));
-        float contact=(1.-smoothstep(.08,.48,d))*smoothstep(.25,.84,packet+ragged);
-        float coastal=clamp(fringe*shallow*(.50+.23*wm)+contact*.49,0.,.82);
+        float d=max(0.,seaFoam.x),along=q.x*.68+q.y*.15;
+        float ragged=.17*sin(along*2.05)+.10*sin(along*4.8)+.06*sin(q.x*5.6-q.y*2.8);
+        // Short overlapping coastal wave packets vary their phase along the bank.
+        // A separate level-set contact below handles rocks without concentric rings.
+        float packet=.46*sin(along*1.62+flow*.29+sin(along*.39)*1.8)+.31*sin(along*3.9-flow*.18)+.23*sin(along*.72+1.9);
+        float breaker=sin(d*3.6+flow*1.83+ragged*2.5+sin(along*.66)*.82);
+        float lace=sin(q.x*10.8+q.y*7.4+sin(along*2.7)*1.1);
+        float fringe=smoothstep(.70,.97,breaker+lace*.13)*smoothstep(-.17,.68,packet)*(.57+.43*smoothstep(-.4,.7,lace));
+        float shallow=(1.-smoothstep(1.2,4.6,d))*(1.-smoothstep(.50,1.,marsh))*seaFoam.z;
+        float contact=(1.-smoothstep(.04,.36,d))*smoothstep(-.24,.7,packet+ragged)*seaFoam.z;
+        float around=.62*sin(q.x*2.9+q.y*1.7-flow*.49)+.38*sin(q.x*4.7-q.y*3.5+flow*.32);
+        float rockContact=seaFoam.y*smoothstep(-.19,.70,around)*(.50+.5*smoothstep(-.32,.78,lace));
+        float coastal=clamp(fringe*shallow*(.38+.16*wm)+contact*.32+rockContact*.39,0.,.64)*(1.-marsh*.39);
         vec3 foam=mix(mix(mix(mix(vec3(.60,.76,.70),vec3(.47,.53,.25),toxin),vec3(.47,.56,.52),oily),vec3(.47,.48,.24),marsh),vec3(.65,.80,.77),isSea*(1.-toxin)*(1.-marsh)*.56);
         c=mix(c,foam,mix(surf*.76,coastal,isSea));
         c+=vec3(.45,.62,.90)*flash*(.16+.35*crest);
         gl_FragColor=vec4(c*sun,1.);
       }`;
     this.water = new THREE.Mesh(waterSurface(T), new THREE.ShaderMaterial({
-      side: THREE.DoubleSide, uniforms: this.waterU, vertexShader: 'attribute vec2 aEdge,aCoast; varying vec2 edge,vCoast; varying vec3 p; void main(){ edge = aEdge; vCoast=aCoast; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader:waterFrag }));
+      side: THREE.DoubleSide, uniforms: this.waterU, vertexShader: 'attribute vec2 aEdge,aCoast; attribute vec3 aSeaFoam; varying vec2 edge,vCoast; varying vec3 p,seaFoam; void main(){ edge = aEdge; vCoast=aCoast; seaFoam=aSeaFoam; p = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }', fragmentShader:waterFrag }));
     this.waterfall=new THREE.Mesh(waterfallGeometry(streamBoulders(this.sim.map)),waterfallMaterial(this.waterU));this.waterfall.renderOrder=2;
     this.swash=new THREE.Mesh(coastSwashGeometry(this.sim.map),coastSwashMaterial(this.waterU));this.swash.renderOrder=3;
     this.backdrop=new THREE.Mesh(backdropGeometry(T),new THREE.MeshLambertMaterial({vertexColors:true})); this.backdrop.receiveShadow=true;
