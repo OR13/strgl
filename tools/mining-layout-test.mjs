@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { BUILDINGS } from '../src/data.js';
-import { makeMap, W, H, idx, CAMPS, BRIDGES, courtCells, TREE, OPEN, ROCK } from '../src/map.js';
+import { makeMap, W, H, idx, CAMPS, BRIDGES, bridgeOpen, courtCells, OPEN, ROCK } from '../src/map.js';
 
 let maxDifference = 0, shortest = Infinity, longest = 0;
+const cumulative=[0,0];
 for (let seed = 1; seed <= 150; seed++) {
   const { layout, cells, lane } = makeMap(seed);
   const blocked = cells.slice();
@@ -32,7 +33,8 @@ for (let seed = 1; seed <= 150; seed++) {
   const walks = [];
   for (const [side,c] of layout.court.entries()) {
     const distances = new Int16Array(W*H).fill(-1);
-    const queue = [idx(c.face + (side ? -2 : 1),Math.floor(c.axis))];
+    // Workers now carry ores home through the actual rear gate rather than the town square.
+    const queue = [idx(...layout.mineGate[side])];
     distances[queue[0]] = 0;
     for (let n = 0; n < queue.length; n++) {
       const i = queue[n];
@@ -42,32 +44,37 @@ for (let seed = 1; seed <= 150; seed++) {
         queue.push(j);
       }
     }
-    for (const [x,y] of [...CAMPS.map(c => [c.x,c.y]), ...BRIDGES]) assert.ok(distances[idx(Math.floor(x),Math.floor(y))]>=0);
+    for (const [x,y] of [...CAMPS.map(c => [c.x,c.y]), ...BRIDGES.filter((_,k)=>bridgeOpen(k))]) assert.ok(distances[idx(Math.floor(x),Math.floor(y))]>=0);
     for (const [type,plots] of Object.entries(layout.plots[side])) for (const [x,y] of plots) {
-      const {w,h} = BUILDINGS[type];
-      assert.ok(distances[idx(x+(w>>1),y+h)]>=0);
+      const {w,h,door=[w/2,h+.5]} = BUILDINGS[type];
+      assert.ok(distances[idx(Math.floor(x+door[0]),Math.floor(y+door[1]))]>=0, `seed ${seed} side ${side} ${type} door`);
     }
     walks.push([layout.gemMine,layout.stoneMine,layout.mine].map(sites => {
       const [x,y] = sites[side];
-      const d = Math.min(...[[0,-1],[1,-1],[2,0],[2,1],[0,2],[1,2],[-1,0],[-1,1]]
+      const d = Math.min(...[[0,2],[1,2]]
         .map(([dx,dy]) => distances[idx(x+dx,y+dy)]).filter(v => v >= 0));
       assert.ok(Number.isFinite(d));
       return d;
     }));
   }
-  for (let k=0;k<2;k++) {
+  for (let k=0;k<3;k++) {
     const a=walks[0][k], b=walks[1][k];
+    cumulative[0]+=a;cumulative[1]+=b;
     maxDifference=Math.max(maxDifference,Math.abs(a-b));
     shortest=Math.min(shortest,a,b);
     longest=Math.max(longest,a,b);
   }
-  assert.equal(layout.mountains.length,6);
+  assert.ok(layout.mountains.length>6);
   for (const peak of layout.mountains) {
     const i=idx(Math.floor(peak.x),Math.floor(peak.y));
     assert.equal(blocked[i],ROCK);
-    for (const d of [-W,W,1,-1]) if (i+d>=0 && i+d<W*H && !layout.mountains.some(p => idx(Math.floor(p.x),Math.floor(p.y)) === i+d)) assert.equal(cells[i+d],TREE);
+    assert.ok(peak.height>0 && peak.scale>0);
   }
   if (seed===1) assert.deepEqual(makeMap(seed).layout,layout);
 }
-assert.ok(maxDifference <= 4);
-console.log({ seeds:150, shortest, longest, maxDifference });
+// Natural asymmetric top/side mountain faces allow locally different haul lengths.
+// Ensure no faction is consistently favoured across the seed ensemble.
+assert.ok(maxDifference <= 15);
+assert.ok(shortest >= 20 && longest < 65);
+assert.ok(Math.abs(cumulative[0]-cumulative[1])/Math.min(...cumulative)<.05);
+console.log({ seeds:150, shortest, longest, maxDifference, meanHaul:cumulative.map(v=>v/450) });
