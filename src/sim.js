@@ -1,6 +1,6 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
 import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES, GOD_POWERS, GOD_POWER_IDS, GOD, HOMES } from './data.js';
-import { W, H, MID, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, bankHalf, ISLE, DUEL_STANDS, courtCells, TOWN } from './map.js';
+import { W, H, MID, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, bankHalf, ISLE, DUEL_STANDS, courtCells, TOWN, GARDEN } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
 import { Pets } from './pets.js';
@@ -29,7 +29,7 @@ export const WEAR = { res: 2, gain: 0.12, fade: 0.0035, bare: 0.0004, tread: [0.
 // Stone streets are laid by hand, one tile at a time, outward from the civic square toward each finished building's
 // door. secs: labour per tile, hammering; beat: seconds between hammer blows; keep: gatherers that must stay on the
 // gold and wood after the crew is taken; giveUp, rest: a crew that cannot reach its tile goes back to gathering for a
-// while. No resource cost: the street is paid in work alone. Farms, the keep and the lodge get no street.
+// while. Each tile costs stone. Rural farms and lodges get dirt tracks; the keep has three civic gates.
 export const PAVE = { secs: 3, beat: 0.6, keep: 3, giveUp: 25, rest: 12, stone: 1 }; // stone: paid per tile, only on completion
 // The gold mine, gem mine and stone quarry, each its own 2x2 blocked site. work: seconds at the face per load; load: one
 // trip's carry before the haul multiplier; least, most: the bounds on one load. Only a delivery at the keep credits anything.
@@ -1997,7 +1997,16 @@ export class Sim {
     this.street = new Uint8Array(W * H); this.streetPlan = new Uint8Array(W * H); this.streetParent = new Int32Array(W * H).fill(-1);
     this.streetLog = []; this.streetRev = 0;
     const planned = new Set(this.layout.streets), q = []; this.square = new Uint8Array(W * H);
-    for (const court of this.layout.court) for (const cell of courtCells(court)) { this.street[cell] = 1; this.square[cell] = 1; q.push(cell); }
+    for (const court of this.layout.court) for (const cell of courtCells(court)) {
+      const u = (cell % W + .5 - court.face) * court.dir;
+      if (u >= 0 && u < GARDEN.depth) continue; // the castle garden is not a free plaza
+      this.street[cell] = 1; this.square[cell] = 1; q.push(cell);
+    }
+    for (const i of planned) {
+      const C=this.layout.court[i%W<MID?0:1], x=i%W+.5, y=(i/W|0)+.5;
+      const u=(x-C.face)*C.dir;
+      if(u>=0&&u<GARDEN.depth&&Math.abs(y-C.axis)>GARDEN.walk) planned.delete(i);
+    }
     for (let h = 0; h < q.length; h++) for (const n of [q[h] - W, q[h] + W, q[h] - 1, q[h] + 1]) if (planned.delete(n)) { this.streetParent[n] = q[h]; q.push(n); }
     // The circular pit cuts corners from the older rectangular square. Reconnect any hall doorstep
     // omitted by that trim, using only walkable ground outside every reserved footprint. These are
@@ -2008,30 +2017,58 @@ export class Sim {
       for (const [t,points] of Object.entries(this.layout.plots[S.s])) for (const [x,y] of points) reserve(x,y,BUILDINGS[t].w,BUILDINGS[t].h);
       for(const m of [S.mine,S.gemMine,S.stoneMine]) reserve(m.x,m.y,m.w,m.h);
     }
-    for (const S of this.sides) for (const t of TOWN_LOTS) {
-      const [x,y] = this.plot(S.s,t,0), d = this.door({type:t,x,y,w:BUILDINGS[t].w,h:BUILDINGS[t].h}), start=idx(d.x|0,d.y|0);
-      if(this.square[start] || this.streetParent[start]>=0) continue;
-      const todo=[start], parent=new Int32Array(W*H).fill(-2); parent[start]=-1;
+    // Connect from the nearest available civic root, never through a plot or the rear garden.
+    // A side gate may leave the garden along its radial walk then curve toward an avenue.
+    const connect=(S,start,gate=false)=>{
+      const K=S.keep,C=S.court,kx=K.x+K.w/2,ky=K.y+K.h/2;
+      const allowed=i=>{
+        if(reserved[i]||this.map.cells[i]!==OPEN)return false;
+        const x=i%W+.5,y=(i/W|0)+.5,dx=(x-kx)*C.dir,dy=Math.abs(y-ky);
+        if(gate&&dx<-.65)return false; // rear gate and countryside stay earthen
+        if(!gate&&dx<-.65&&Math.abs(dy)<GARDEN.walk&&Math.hypot(dx,dy)<GARDEN.radius+.45)return false;
+        const rad=Math.hypot(dx,dy);
+        if(rad<GARDEN.radius-.35&&Math.min(Math.abs(dx),dy)>GARDEN.walk&&(!gate||dy<2.8))return false;
+        const u=(x-C.face)*C.dir;
+        if(u>=0&&u<GARDEN.depth&&dy>GARDEN.walk&&dy<COURT.half&&(!gate||dy<2.8))return false;
+        return true;
+      };
+      if(this.square[start]||this.streetParent[start]>=0)return true;
+      if(!allowed(start))return false;
+      const todo=[start],parent=new Int32Array(W*H).fill(-2);parent[start]=-1;
       let end=-1;
       for(let h=0;h<todo.length&&end<0;h++){
-        const i=todo[h], cx=i%W, cy=i/W|0;
+        const i=todo[h],cx=i%W,cy=i/W|0;
         if(this.square[i]||this.streetParent[i]>=0){end=i;break;}
         for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
           const nx=cx+dx,ny=cy+dy;if(!inside(nx,ny)||(nx<MID)!==(S.s===0))continue;
-          const j=idx(nx,ny);if(parent[j]!==-2||reserved[j]||this.map.cells[j]!==OPEN)continue;
+          const j=idx(nx,ny);if(parent[j]!==-2||!allowed(j))continue;
           parent[j]=i;todo.push(j);
         }
       }
-      if(end<0) continue;
+      if(end<0)return false;
       for(let i=end;parent[i]>=0;i=parent[i]){
         const prev=parent[i];this.streetParent[prev]=i;
         if(!this.layout.streets.includes(prev))this.layout.streets.push(prev);
       }
+      return true;
+    };
+    this.gateStreets=[[],[]];
+    for(const S of this.sides){
+      const K=S.keep,C=S.court, x=K.x+(K.w>>1),y=K.y+(K.h>>1);
+      const front=idx(C.dir>0?K.x+K.w:K.x-1,y);
+      for(const i of [front,idx(x,K.y-1),idx(x,K.y+K.h)])if(connect(S,i,true))this.gateStreets[S.s].push(i);
+    }
+    for (const S of this.sides) for (const t of TOWN_LOTS) {
+      const [x,y]=this.plot(S.s,t,0), d=this.door({type:t,x,y,w:BUILDINGS[t].w,h:BUILDINGS[t].h});
+      const start=idx(d.x|0,d.y|0);
+      // Halls elsewhere in town still use the pre-existing shared street tree.
+      connect(S,start);
     }
     for (const S of this.sides) {
       // The gathering place gets first claim to the nearest street-fronting 3x2 site, even if researched late.
       this.claimLot(S.s,'tavern',false);
       S.paveQ = []; S.laid = 0; S.paveAt = 0;
+      for(const gate of this.gateStreets[S.s])this.queueStreet(S,gate);
     }
   }
   // A building just finished: queue its branch, from the nearest stone already laid or queued out to its doorstep, in
@@ -2039,11 +2076,14 @@ export class Sim {
   planStreet(b) {
     if (!b || STREETLESS.has(b.type) || !b.done) return 0;
     const d = this.door(b), x = Math.floor(d.x), y = Math.floor(d.y); if (!inside(x, y)) return 0;
-    const chain = []; let c = idx(x, y);
+    return this.queueStreet(this.sides[b.s],idx(x,y));
+  }
+  queueStreet(S,start) {
+    const chain=[]; let c=start;
     while (c >= 0 && !this.street[c] && !this.streetPlan[c]) { chain.push(c); c = this.streetParent[c]; }
     if (c < 0) return 0; // a door off the planned streets
     chain.reverse(); for (const k of chain) this.streetPlan[k] = 1;
-    this.sides[b.s].paveQ.push(...chain); return chain.length;
+    S.paveQ.push(...chain); return chain.length;
   }
   // One street crew per side, and only from spare hands: no site waiting for a builder, no mustering, and enough
   // gatherers left on the gold and wood. The worker carries nothing and is not busy talking, grieving or in cover.

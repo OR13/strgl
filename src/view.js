@@ -35,7 +35,7 @@ export function keepYardCells(sim,s) {
 }
 function townPavement(sim) {
   const mask = new Uint8Array(W * H), garden = new Set(sim.layout.court.flatMap(c=>[...gardenCells(c)]));
-  for (let i = 0; i < mask.length; i++) mask[i] = sim.street[i] && !garden.has(i) ? 255 : 0;
+  for (let i = 0; i < mask.length; i++) mask[i] = sim.street[i] ? 255 : 0;
   let seen = sim.streetLog.length, rev = sim.streetRev;
   function sync() {
     if (sim.streetRev === rev) return false;
