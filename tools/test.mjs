@@ -2091,8 +2091,11 @@ const tests = {
     w.assignHunters(S,workers(g));assert.equal(hunters(g).length,0,'a hunter was sent out with the lodge in ruins');
     // 4. A fallen lodge mid-butchering: the knife stops, the carcass stays where it fell; meat already carried still reaches the fire.
     g=town(2);S=g.sides[0];w=g.wild;L=w.ledger[0];let lodge=g.place(0,'lodge',0,true);S.tech.add('l1');
-    assert.ok(tick(g,120,()=>hunters(g).some(u=>u.hunt.phase==='haul'&&u.meat>0)&&w.carcasses.some(k=>k.s===0&&k.meat>0)),'no deer was ever half carried home');
-    const carrier=hunters(g).find(u=>u.meat>0),load=carrier.meat,left=w.carcasses.find(k=>k.s===0).meat,killed=L.killed,but=L.butchered,del=L.delivered,alive=w.prey.length;
+    // The expanded valley gives this seed a real rabbit hunt first and a second, distant
+    // deer hunt. Allow enough time for the two bounded stalks (70s each), return and rest.
+    const halfDeer=()=>hunters(g).find(u=>u.hunt.phase==='haul'&&u.meat>0&&u.hunt.carcass?.kind==='deer'&&u.hunt.carcass.meat>0);
+    assert.ok(tick(g,2*HUNT.patience+HUNT.rest+48,halfDeer),'no deer was ever half carried home');
+    const carrier=halfDeer(),load=carrier.meat,carcass=carrier.hunt.carcass,left=carcass.meat,killed=L.killed,but=L.butchered,del=L.delivered,alive=w.prey.length;
     lodge.hp=0;g.reap();assert.equal(g.hasLodge(0),false);
     // Hold rebuilding funds until the carrier returns, so even a long rural route finishes during the outage.
     let fundRebuild=false,again=null,repaid=null;const ruin=(secs,until,each)=>{for(let i=0;i<secs*20;i++){const gold=S.gold,wood=S.wood,had=g.standing(0,'lodge'),f=S.grain,c=L.cooked,harvested=S.econ.harvestDelivered;S.grain=Math.min(S.grain,5);S.gold=fundRebuild?Math.max(S.gold,200):0;S.wood=Math.max(S.wood,150);const paidFrom=[S.gold,S.wood];g.step();g.events.length=0;adds(g);
@@ -2102,7 +2105,7 @@ const tests = {
       if(each)each();if(until&&until())return true;}return false;};
     let far=0,px=carrier.x,py=carrier.y;assert.ok(ruin(60,()=>carrier.meat===0,()=>{far=Math.max(far,Math.hypot(carrier.x-px,carrier.y-py));px=carrier.x;py=carrier.y;}),'the load never reached a spit');
     assert.ok(far<=UNITS.worker.speed*.05*1.5+1e-9,'the carrier jumped '+far.toFixed(3));assert.ok(L.delivered-del>=load-1e-9,'the load was not all delivered');assert.equal(g.hasLodge(0),false);
-    g.stepWorker(carrier,.05);assert.notEqual(carrier.state,'hunt','the carrier went back for more without a lodge');assert.ok(w.carcasses.some(k=>k.s===0&&k.meat===left),'the carcass was touched');
+    g.stepWorker(carrier,.05);assert.notEqual(carrier.state,'hunt','the carrier went back for more without a lodge');assert.ok(w.carcasses.includes(carcass)&&carcass.meat===left,'the same carcass was untouched');
     // What is on the fire still cooks into food; the town pays for a new lodge and builds it over time; then the hunt resumes.
     fundRebuild=true;const cooked0=L.cooked;assert.ok(ruin(150,()=>g.hasLodge(0)),'the lodge was not rebuilt');assert.ok(L.cooked>cooked0&&L.cooked<=L.delivered+1e-9,'the fire went out with meat on it');
     assert.ok(again&&again!==lodge&&g.lodge(0)===again);assert.ok(repaid[0]>=BUILDINGS.lodge.gold-5&&repaid[1]>=BUILDINGS.lodge.wood-5,'the new lodge was not paid for: '+repaid);
