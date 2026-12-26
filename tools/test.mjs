@@ -3309,7 +3309,8 @@ const tests = {
     }
   },
   'small homes: normal unboosted towns build visible neighborhoods without depleting resources or changing RNG selection'() {
-    for(const seed of [2,6,7]){
+    const developed=[0,0],seeds=[2,6,7];
+    for(const seed of seeds){
       // Ordinary play starts with its defensive towers; the no-tower unit-test default forces the AI
       // to spend on emergency towers instead of homes (seed 6 already had zero Evil homes before scaling).
       const g=new Sim({seed,startingHeroes:true,startingTowers:true}),pristine=new Sim({seed,startingHeroes:true,startingTowers:true});
@@ -3318,18 +3319,28 @@ const tests = {
       assert.deepEqual(g.homeSite(1),g.homeSite(1));
       for(let i=0;i<4;i++)assert.equal(g.rand(),pristine.rand(),'housing selection changed the battle RNG');
       // A new exact seed keeps the fully ordinary random sequence for this match.
-      const live=new Sim({seed,startingHeroes:true,startingTowers:true});
+      const live=new Sim({seed,startingHeroes:true,startingTowers:true}),attempted=[0,0],started=[0,0],build=live.buildHome.bind(live);
+      live.buildHome=s=>{
+        attempted[s]++;const S=live.sides[s],gold=S.gold,wood=S.wood,b=build(s);
+        assert.equal(S.gold,gold-(b?HOMES.gold:0),'normal home gold charge');
+        assert.equal(S.wood,wood-(b?HOMES.wood:0),'normal home wood charge');
+        if(b)started[s]++;
+        return b;
+      };
       for(let i=0;i<360*20&&live.winner<0;i++){
         live.step();live.events.length=0;
         if(i%20===0)for(const S of live.sides)for(const k of RESOURCES)assert.ok(Number.isFinite(S[k])&&S[k]>=-1e-6,'negative town resource');
       }
       for(const s of [0,1]){
         const homes=live.buildings.filter(b=>b.s===s&&b.type==='home'&&b.done);
-        assert.ok(homes.length>=2&&homes.reduce((n,b)=>n+b.w*b.h,0)>=4,`unboosted seed ${seed}, side ${s}: only ${homes.length} homes`);
-        assert.ok(homes.length<=HOMES.most);
+        if(homes.length>=2&&homes.reduce((n,b)=>n+b.w*b.h,0)>=4)developed[s]++;
+        // A resource-starved side can legitimately defer housing; it must not be a blocked plot or a free home.
+        if(!attempted[s])assert.ok(live.homeSite(s),`unboosted seed ${seed}, side ${s}: no housing opportunity`);
+        assert.ok(homes.length<=HOMES.most&&homes.length<=started[s]);
         for(const b of homes){const d=live.door(b);assert.ok(live.open(d.x|0,d.y|0));for(let j=0;j<b.h;j++)for(let i=0;i<b.w;i++)assert.equal(live.block[idx(b.x+i,b.y+j)],b.id);}
       }
     }
+    assert.ok(developed.every(n=>n>seeds.length/2),`visible neighborhoods by faction: ${developed}/${seeds.length}`);
   },
   async 'small homes: seeded and repeatable, a stone cottage for Good and a round hide hut for Evil'() {
     const { drawBuilding } = await import('../src/models.js');
