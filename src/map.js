@@ -101,7 +101,10 @@ const ESTUARY = H - 13;
 export const bankHalf = y => {
   if(y<16.5)return alpineWidth(y);
   const distance=Math.abs(y-H/2),v=distance/(ISLAND.len+7),wide=1-smooth(.51,1,v), flare=2.5*(1-smooth(17,27,distance));
-  return riverHalf + isleHalf(y) + (ISLAND.channel-riverHalf)*wide + flare + .37*wide*Math.sin(y*.39) + (y > ESTUARY ? 0.42 * (y - ESTUARY) ** 1.25 : 0);
+  // Widen the upstream fork before the island nose and feather it back into the original channels well
+  // north of the middle bridges. Both branches get the same extra navigable water; neither has a pinch point.
+  const upperFork=4.25*smooth(YT+2.1,H/2-ISLAND.len+.2,y)*(1-smooth(H/2-ISLAND.len+5.6,H/2-4.8,y));
+  return riverHalf + isleHalf(y) + (ISLAND.channel-riverHalf)*wide + flare + .37*wide*Math.sin(y*.39) + upperFork + (y > ESTUARY ? 0.42 * (y - ESTUARY) ** 1.25 : 0);
 };
 // Backwaters on the island's north half: an inlet off the west channel into a reed pond, and two still pools. Each is a
 // capsule [ax, ay, bx, by, r]; their cells are water. None comes within six cells of the middle road.
