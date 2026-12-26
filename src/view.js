@@ -115,6 +115,8 @@ export class View {
     const dirt = ['#a37c4e', '#96703f', '#b08a5a'].map(hex), clay = ['#7a5146', '#6d473f', '#875c4e'].map(hex), sand = ['#c4a872', '#b4965f'].map(hex), gravel = ['#a89468', '#93805a', '#b5a170'].map(hex);
     const wet = ['#756d55', '#84775b', '#696650'].map(hex), mire = ['#61584d', '#6d6152', '#514c46'].map(hex);
     const litter = [['#82974d', '#3b6a31'], ['#79695a', '#49413f']].map(l => l.map(hex));
+    const cinder = ['#343135', '#3d3739', '#2c2b2e', '#4a4140'].map(hex);
+    const courtEdge = [['#8d866b', '#a0997b', '#827a63'], ['#817368', '#927f70', '#6f625f']].map(a => a.map(hex));
     const n = (x, y) => Math.sin(x * 1.3 + Math.sin(y * 0.9) * 2) + Math.sin(y * 1.7 + Math.cos(x * 0.7) * 2);
     // Each texture field is separable under sin(a+b). Cache the trigonometry
     // per row/column so grass, peat and road detail do not cost extra match setup.
@@ -156,11 +158,11 @@ export class View {
         const evil = smooth(-2.5, 3.5, x - rowRiverX) + (q - 0.5) * 0.3 > 0.5, lane = (coarse[cb + Math.min(GW - 1, (i / K) | 0)] > 2.6 ? 3 : distToLane(x, y)) + wob, shore = Math.abs(x - rowRiverX) - riverHalf + wob * 0.6;
         // Broad, interlocking habitats sit under the fine pixel grain: lush moss and dry meadow on
         // Good's side, peat and powdery dead soil on Evil's. One seeded sample per texel keeps this stable.
-        const habitat = broad(i, j) + fine(i, j) * 0.32;
+        const broadNoise = broad(i, j), detail = fine(i, j), habitat = broadNoise + detail * 0.32;
         let set = evil ? habitat > 0.48 ? peat : habitat < -0.85 ? dust : ash : habitat > 0.62 ? moss : habitat < -0.9 ? meadow : grass;
         const tuft = tufts(i, j); let k = q < 0.025 ? 2 : q > 0.975 ? set.length - 1 : tuft > 0.72 ? 1 : tuft < -0.85 ? 2 : 0;
         let c = pick(set, k), turf = 255; // alpha marks ground that can still be worn bare (never 0: a canvas drops the colour of clear pixels)
-        if (q > 0.986) c = litter[evil ? 1 : 0][q > 0.994 ? 1 : 0]; // tiny leaves / bone-pale stone chips, not uniform confetti
+        if (q > 0.991 && tuft > -0.25 && detail > -0.65) c = litter[evil ? 1 : 0][q > 0.996 ? 1 : 0]; // clustered leaves / chips, not uniform confetti
         // A dark, broken waterline grades through gravel and sand into the neighbouring habitat.
         // This changes only ground colour: the carved bank, river mask and shoreline props are untouched.
         if (shore < 1.05) {
@@ -168,27 +170,60 @@ export class View {
           const t = shore < 0.48 ? 1 : 1 - smooth(0.48, 1.05, shore);
           if (q > 0.08 || shore < 0.28) { c = mix(c, pick(bank, k), t); turf = t > 0.5 ? 200 : 255; }
         }
-        // Soft, ragged shoulders and two subtle wagon ruts make the existing lanes feel travelled.
-        if (lane < 1.34) {
-          const road = pick(evil ? clay : dirt, k), edge = 1 - smooth(0.8, 1.34, lane + shoulders(i, j) * 0.055);
-          c = mix(c, road, edge); turf = edge > 0.45 ? 200 : 255;
-          if (lane < 0.96) {
-            const rut = 1 - smooth(0.07, 0.2, Math.abs(lane - 0.56));
-            c = mix(c, evil ? peat[2] : dirt[1], rut * 0.28);
-            if (q > 0.978) c = gravel[(q * 100 | 0) % gravel.length];
+        // Packed earth, broken shoulders and interrupted wheel ruts share the same granular treatment.
+        // Evil's verges are charred and dark, never the pale gravel used on Good's bank.
+        let road = 0, street = 0;
+        if (lane < 1.58) {
+          const sh = shoulders(i, j), ragged = lane + sh * 0.075 + detail * 0.025;
+          const verge = smooth(0.52, 0.94, ragged) * (1 - smooth(1.0, 1.52, ragged));
+          const trample = verge * (evil ? 0.76 : 0.5) * (0.72 + 0.28 * smooth(-0.8, 0.8, tuft));
+          c = mix(c, evil ? cinder[k] : dirt[1], trample);
+          road = 1 - smooth(0.62, 1.14, ragged);
+          c = mix(c, pick(evil ? clay : dirt, k), road);
+          const rutLine = 0.54 + broadNoise * 0.027 + sh * 0.016;
+          const rut = (1 - smooth(0.05, 0.18, Math.abs(lane - rutLine + detail * 0.008))) * smooth(-0.5, 0.75, broadNoise * 0.55 + detail * 0.45);
+          c = mix(c, evil ? cinder[2] : dirt[1], road * rut * 0.42);
+          if (q > 0.993 && verge > 0.3 && sh > 0.45 && detail > -0.25) c = mix(c, evil ? flag[1][0] : gravel[1], 0.75);
+          if (road > 0.42 || trample > 0.42) turf = 200;
+        }
+        // Alleys use the same earth as the roads, with damp hollows instead of a separate flat path colour.
+        if (lane >= 1.05 && x > 0 && y > 0 && x < W && y < H) {
+          street = smooth(0.25, 0.78, stAt(x, y) + wob * 0.22 + detail * 0.035);
+          if (street > 0) {
+            c = mix(c, pick(evil ? clay : dirt, k), street * 0.82);
+            const mud = street * smooth(-0.2, 0.85, detail + tuft * 0.28) * 0.28;
+            c = mix(c, evil ? peat[2] : wet[0], mud);
+            if (street > 0.45) turf = 200;
           }
         }
-        // Soft town alleys blend into the surrounding meadow and peat rather than cutting a grid.
-        if (lane >= 1.1 && x > 0 && y > 0 && x < W && y < H) {
-          const edge = smooth(0.33, 0.75, stAt(x, y) + wob * 0.32);
-          if (edge > 0) { c = mix(c, pick(evil ? clay : dirt, k), edge); if (edge > 0.45) turf = 200; }
+        const travelled = Math.max(road, street);
+        if (travelled > 0) {
+          if (evil) c = mix(c, ash[0], travelled * 0.26);
+          const grain = detail * 0.36 + tuft * 0.18 + (q - 0.5) * 0.5;
+          c = mix(c, evil ? dust[1] : dirt[2], travelled * Math.max(0, grain) * 0.07);
+          c = mix(c, evil ? peat[1] : wet[0], travelled * Math.max(0, -grain) * 0.09);
+          const worn = travelled * smooth(0.45, 1.35, broadNoise * 0.35 + detail) * 0.13;
+          c = mix(c, evil ? dust[0] : sand[1], worn);
         }
-        // The forecourt before each keep's gate: a flagged apron at the gate, then a mown parade ground.
+        // The flagged apron remains laid stone; beyond it, dust, mud and sparse edge stones replace bright strips.
         for (const C of courts) {
-          const u = (x - C.face) * C.dir, v = Math.abs(y - C.axis);
-          if (u > 0 && u < 2.3 && v < 1.55) c = flag[C.dir < 0 ? 1 : 0][(u * 2.6 % 1 < 0.13 || (y - C.axis + 9) * 2.6 % 1 < 0.13) ? 2 : ((u * 2.6 | 0) + ((y - C.axis + 9) * 2.6 | 0)) & 1], turf = 200;
-          else if (u > 2.3 && u < COURT.depth - 0.4 && v > COURT.half - 0.38 && v < COURT.half + 0.02 && lane >= 0.95) c = gravel[q < 0.25 ? 1 : q > 0.85 ? 2 : 0], turf = 200;
-          else if (u > 0 && Math.max(u - COURT.depth + 1.6, v - COURT.half + 0.5) + wob * 1.6 < 0 && lane >= 0.95 && (q > 0.62 || (u * 0.75 | 0) & 1)) c = (C.dir < 0 ? ash : grass)[3]; // kept short; the bare earth comes from the drilling itself
+          const u = (x - C.face) * C.dir, v = Math.abs(y - C.axis), courtEvil = C.dir < 0;
+          if (u > 0 && u < 2.3 && v < 1.55) c = flag[courtEvil ? 1 : 0][(u * 2.6 % 1 < 0.13 || (y - C.axis + 9) * 2.6 % 1 < 0.13) ? 2 : ((u * 2.6 | 0) + ((y - C.axis + 9) * 2.6 | 0)) & 1], turf = 200;
+          else if (u > 2.3 && u < COURT.depth - 0.4 && v > COURT.half - 0.38 && v < COURT.half + 0.02 && lane >= 0.95) {
+            const sh = shoulders(i, j);
+            // A dressed-stone border defines the muster court from above, even on the dark bank.
+            // Keep the broken mud shoulder, but leave a readable continuous edge beneath the physical kerb stones.
+            const edging = courtEdge[courtEvil ? 1 : 0];
+            c = mix(c, edging[q < .15 ? 2 : q > .92 ? 1 : 0], .65 + .15 * smooth(-.7, .7, sh));
+            if (q > 0.986 && sh > 0.25) c = mix(c, edging[1], 0.68);
+            turf = 200;
+          } else if (u > 0 && Math.max(u - COURT.depth + 1.6, v - COURT.half + 0.5) + wob * 1.6 < 0 && lane >= 0.95) {
+            const worn = smooth(-0.8, 0.75, broadNoise * 0.45 + detail * 0.35 + tuft * 0.25);
+            c = mix(c, (courtEvil ? ash : grass)[3], 0.12 + worn * 0.2);
+            c = mix(c, pick(courtEvil ? clay : dirt, k), 0.08 + worn * 0.2);
+            const track = (1 - smooth(0.12, 0.34, Math.abs(v - (0.58 + broadNoise * 0.025 + detail * 0.012)))) * smooth(1.9, 3.1, u) * (1 - smooth(COURT.depth - 2.8, COURT.depth - 1.1, u));
+            c = mix(c, courtEvil ? cinder[0] : wet[0], track * (0.32 + worn * 0.28));
+          }
         }
         const offset = (j * gw + i) * 4;
         pixels[offset] = c[0]; pixels[offset + 1] = c[1]; pixels[offset + 2] = c[2]; pixels[offset + 3] = turf;
