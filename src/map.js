@@ -998,6 +998,32 @@ function placeLandscapeBoulders(seed,layout,cells,lane,terrain,bridge,ruin,islan
     if(rand()>(forest>0?.93:.38)*patch)continue;
     groves.push({x:cx,z:cz,k:.37+rand()*.62,ry:rand()*6.28,side});perSide[side]++;
   }
+  // A few real palm groves on Good's sandy upper beach. Their trunks replace actual open cells only
+  // after the same local connectivity proof, so the fisherman and shore routes remain walkable.
+  layout.palms=[];
+  const palmSites=[];
+  for(let x=Math.max(13,REAR-4);x<MID-12;x++)for(let y=H-20;y<H-1;y++){
+    const cx=x+.5,cz=y+.5,d=terrain.shoreY(cx)-cz;
+    if(d<1.7||d>terrain.beachW(cx)-.25||!terrain.beach(cx,cz)||terrain.sea(cx,cz)||terrain.rockCapeStrength(cx,cz)>.04||harborNear(layout,cx,cz,x,y)||!safe(x,y)||cells[idx(x,y)]!==OPEN)continue;
+    palmSites.push({x,y,v:rand()});
+  }
+  palmSites.sort((a,b)=>b.v-a.v);
+  const centers=[];
+  for(const site of palmSites){
+    if(layout.palms.length>=12||centers.length>=5)break;
+    if(centers.some(c=>Math.hypot(c.x-site.x,c.y-site.y)<9))continue;
+    const group=[site,...palmSites.filter(p=>p!==site&&Math.hypot(p.x-site.x,p.y-site.y)<4.7&&Math.hypot(p.x-site.x,p.y-site.y)>1.5)];
+    let made=0;
+    for(const p of group){
+      if(made>=3||layout.palms.length>=12)break;
+      if(layout.palms.some(t=>Math.hypot(t.x-p.x-.5,t.z-p.y-.5)<1.75)||!canBlock(p.x,p.y,1))continue;
+      cells[idx(p.x,p.y)]=TREE;
+      const x=p.x+.5+(rand()-.5)*.14,z=p.y+.5+(rand()-.5)*.14;
+      layout.palms.push({cell:idx(p.x,p.y),x,z,h:2.25+rand()*1.0,lean:(rand()<.5?-1:1)*(.23+rand()*.42),ry:rand()*6.28,seed:Math.floor(rand()*4294967296)});
+      made++;
+    }
+    if(made)centers.push(site);
+  }
   layout.boulderClusters=clusters;layout.boulders=features;layout.slopeGroves=groves;
   // Do not leave the old buried mountain model poking through any of these new surface features.
   layout.mountains=layout.mountains.filter(m=>!features.some(b=>Math.hypot(m.x-b.x,m.y-b.z)<Math.max(b.w,b.l)*.65+.8)&&!groves.some(t=>Math.hypot(m.x-t.x,m.y-t.z)<.85));

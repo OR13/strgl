@@ -363,6 +363,32 @@ function drawGorgeBoulder(p,b) {
   }
   if(moss>.44&&w>1.1)p.put('blob',-w*.16,h*.53,l*.30,w*.38,h*.095,l*.29,side>0?'#65684e':'#687b4e',0,.14,-.12);
 }
+// A rooted, bent coastal palm with distinct bark segments, tapered drooping fronds and a real crown perch.
+function drawPalm(p,t,y){
+  const r=rng(t.seed),h=t.h,lean=t.lean,step=6;
+  p.at(t.x,y,t.z,t.ry);
+  for(let k=0;k<step;k++){
+    const a=k/step,b=(k+1)/step,x0=lean*a*a,x1=lean*b*b,dy=h*(b-a),dx=x1-x0;
+    const tilt=-Math.atan2(dx,dy),w=.17-.045*a;
+    p.put('drum',(x0+x1)*.5,h*(a+b)*.5,0,w,Math.hypot(dx,dy)+.035,w,k%2?'#82674a':'#987b55',0,0,tilt)
+      .put('drum',x0,h*a+.035,0,w*1.16,.062,w*1.12,'#5b4c3b',0,0,tilt);
+  }
+  p.put('blob',lean,h-.03,0,.28,.24,.28,'#63763a');
+  const greens=['#31573a','#3f7942','#4f913e','#6b9e45'],n=7+(r()>.5?1:0);
+  for(let k=0;k<n;k++){
+    const a=(k+r()*.17)*Math.PI*2/n,len=.96+r()*.65,up=.16+r()*.16,drop=.35+r()*.44,angles=[0,.31,.67,1],heights=[0,up,up*.31,-drop];
+    for(let j=0;j<3;j++){
+      const u=angles[j]*len,v=angles[j+1]*len,yy=heights[j],yz=heights[j+1],mid=(u+v)*.5;
+      const x=lean+Math.sin(a)*mid,z=Math.cos(a)*mid,dy=yz-yy,ds=v-u,tilt=-Math.atan2(dy,ds);
+      p.box(x,h+(yy+yz)*.5,z,[.12,.29,.15][j],.055,Math.hypot(ds,dy)+.025,greens[(k+j)%greens.length],tilt,a,(k%2?.14:-.1));
+      if(j===1)for(const side of [-1,1]){
+        const leaf=a+side*.62,off=.18;
+        p.box(x+Math.sin(leaf)*off,h+(yy+yz)*.5-.055,z+Math.cos(leaf)*off,.13,.038,.42,greens[(k+side+4)%greens.length],.34,leaf,side*.18);
+      }
+    }
+  }
+  return [t.x+Math.cos(t.ry)*lean,y+h+.16,t.z-Math.sin(t.ry)*lean];
+}
 // Burned settlement fragments use existing blocked forest cells. They never add pathfinding
 // obstructions: tall remains fit inside their TREE cell; adjacent open cells get flat rubble only.
 export function islandRuinClusters(map) {
@@ -394,7 +420,7 @@ export function islandRuinClusters(map) {
   return clusters;
 }
 export function forest(p,map,stumps,treePos,block,ruinCells) {
-  const { cells, seed } = map, r = rng(seed + 77), tops = new Map();
+  const { cells, seed } = map, r = rng(seed + 77), tops = new Map(), palmByCell=new Map((map.layout.palms||[]).map(p=>[p.cell,p]));
   const T = map.terrain, bare = (x, y) => shoreDist(x, y) < 1.2 || (T && (T.beach(x, y) || y < T.ridge(x) + 0.8)); // no tree in the water, on the sand or on the rock
   for (let y = -PAD; y < H + PAD; y++) for (let x = -PAD; x < W + PAD; x++) {
     const a = r(), b = r(), c = r(), d = r(), out = x < 0 || y < 0 || x >= W || y >= H;
@@ -403,6 +429,8 @@ export function forest(p,map,stumps,treePos,block,ruinCells) {
     if(!out) {
       const i=idx(x,y);
       if(treePos) {const j=i*4;treePos[j]=cx;treePos[j+1]=cz;treePos[j+2]=a*.999;treePos[j+3]=d*6.28;}
+      const palm=palmByCell.get(i);
+      if(palm&&cells[i]===TREE){if(treePos){const j=i*4;treePos[j]=palm.x;treePos[j+1]=palm.z;treePos[j+2]=.6;treePos[j+3]=palm.ry;}tops.set(i,drawPalm(p,palm,groundY(T,palm.x,palm.z)));continue;}
       // Drawing depends only on a genuine chopped cell. A regrown tree supersedes the stump.
       if(stumps?.has(i)&&cells[i]===0&&!block?.[i]) {
         const island=!!map.island?.[i],mix=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
