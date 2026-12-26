@@ -183,6 +183,13 @@ export function backdropGeometry(T) {
   return geo;
 }
 const blightAt = (x, y) => smooth(-2.5, 3.5, x - riverX(y));
+// A crooked charcoal belt follows the ruined frontier through the island, governing soil and trees.
+export function islandScorch(x,z,seed) {
+  if (!onIsland(x,z) || riverDist(x,z) < .22) return 0;
+  const seam = riverX(z) + Math.sin(z*.52+seed*.025)*1.55 + .7*Math.sin(z*1.27);
+  return (1-smooth(1.1+.42*Math.sin(z*.78+seed*.11),3.9,Math.abs(x-seam)))*smooth(.22,1.25,riverDist(x,z));
+}
+
 const DUSK = new THREE.Color(1, 0.5, 0.25), COOL_SUN = new THREE.Color('#9db4d8'), COOL_HEMI = new THREE.Color('#8da6d1'), FLASH_TINT = new THREE.Color(0.76, 0.86, 1), STORM_WATER = new THREE.Color(0.62, 0.7, 0.8);
 // One static quad for every rain streak or splash, x across and y along; each instance places itself in the shader.
 function quadPool(y0, n, attrs) {
@@ -217,7 +224,19 @@ export function forest(p, map) {
     if(!alpine && (out ? bare(x+.5,y+.5)||a<.62||hillside>.65 : cells[idx(x,y)]!==TREE)) continue;
     if(alpine){drawTree(p,cx,cz,d*6.28,a*.999,blightAt(x,y)+(d-.5)*.4,elevation);continue;}
     const island=!out&&!!map.island?.[idx(x,y)],mixed=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
-    drawTree(p, x + 0.5 + (b - 0.5) * 0.45, y + 0.5 + (c - 0.5) * 0.45, d * 6.28, a * 0.999, mixed + (d - 0.5) * 0.4, 0);
+    const burn=island ? islandScorch(cx,cz,seed) : 0;
+    if (burn > .27+d*.48) {
+      // Preserve the original TREE cell and perch; no changes to wildlife or movement.
+      const h=.75+a*.85, lean=(b-.5)*.32;
+      p.at(cx,.025,cz,d*6.28);
+      p.box(0,h*.48,0,.18,h,.19,'#302828',0,0,lean).box(-lean*h*.38,h*.77,.05,.12,h*.62,.12,'#201e23',0,0,lean*.7);
+      for (const sign of [-1,1]) p.box(sign*.17,h*(sign>0?.70:.53),.015,.075,.50,.07,'#38302c',.12,0,sign*-.94);
+      p.box(.04,.07,0,.53,.09,.33,'#272629',0,.23,0);
+      if (a>.5) p.box(-.06,h*.38,.10,.065,h*.5,.035,'#664530',0,0,lean);
+      tops.set(idx(x,y),[cx-lean*h*.65*Math.cos(d*6.28),h*1.1,cz+lean*h*.65*Math.sin(d*6.28)]);
+      continue;
+    }
+    drawTree(p, cx, cz, d * 6.28, a * 0.999, mixed + (d - 0.5) * 0.4, 0);
     if (!out) {
       const [dx, by, dz] = treePerch(a * .999, mixed + (d - .5) * .4, d * 6.28);
       tops.set(idx(x, y), [x + .5 + (b - .5) * .45 + dx, by, y + .5 + (c - .5) * .45 + dz]);
@@ -360,6 +379,17 @@ export class View {
           c=mix(pick(gravel,k),pick(evil?(habitat>.4?peat:ash):(habitat>.47?moss:grass),k),smooth(.22,2.7,ed)*.83);
           const ad=Math.hypot(x-ISLE.x,y-ISLE.y);
           if(ad<ISLE.len+.8){const wear=(1-smooth(ISLE.len-.8,ISLE.len+.8,ad))*.91;c=mix(c,pick(dirt,k),wear);turf=200;}
+          const burn=islandScorch(x,y,map.seed);
+          if(burn>.01) {
+            c=mix(c,pick(cinder,k),(.74+.22*smooth(-.75,.8,detail+habitat*.3))*burn);
+            if(ad<ISLE.len-.05 && ad>ISLE.len-1.3) {
+              const theta=Math.atan2(y-ISLE.y,x-ISLE.x), radBreak=(ad+detail*.025)*2.6%1, stoneBreak=(theta*ad*.96+broadNoise*.04)%1;
+              const joint=radBreak<.13||Math.abs(stoneBreak)<.07;
+              c=mix(c,joint?cinder[2]:flag[1][k%2],.66*burn);
+            }
+            if(q>.973&&burn>.53)c=mix(c,pick(dust,k),.68);
+            if(burn>.4)turf=200;
+          }
         }
         const yard = standEdge(x, y) + broadNoise * 0.33;
         if (yard < 0.55) c = mix(c, pick(evil ? clay : dirt, k), 0.85 * (1 - smooth(-0.35, 0.55, yard)));
@@ -376,6 +406,10 @@ export class View {
           c = mix(c, evil ? cinder[2] : dirt[1], road * rut * 0.42);
           if (q > 0.993 && verge > 0.3 && sh > 0.45 && detail > -0.25) c = mix(c, evil ? flag[1][0] : gravel[1], 0.75);
           if (road > 0.42 || trample > 0.42) turf = 200;
+        }
+        if(innerBank>0 && road>.05) {
+          const burn=islandScorch(x,y,map.seed);
+          if(burn>.02) c=mix(c,pick(ash,k),burn*road*.42);
         }
         const travelled = road;
         if (travelled > 0) {
@@ -576,11 +610,21 @@ export class View {
         float crest=step(mix(1.78,1.60,clamp(wm+rain*.4,0.,1.)),a);
         vec3 river=mix(vec3(.027,.105,.205),vec3(.045,.205,.325),smoothstep(-1.2,1.,a));
         vec3 sea=mix(vec3(.018,.12,.15),vec3(.036,.235,.25),smoothstep(-1.2,1.,a));
-        vec3 c=mix(river,sea,brackish)+vec3(.075,.058,.023)*plume;
-        c=mix(c,mix(vec3(.34,.59,.69),vec3(.40,.67,.66),brackish),clamp(crest*.8+rp*.75,0.,1.));
+        // Poison drifts from the eastern banks into the estuary; identical field across both water meshes.
+        float swirl=sin(local.y*.62+flow*.25+sin(local.x*.59)*1.4)+.48*sin(local.y*1.38-flow*.24);
+        float inland=smoothstep(-3.1,4.4,q.x-cx+swirl*.72);
+        float gulf=smoothstep(-1.,spread*.74,q.x-mouth.x+swirl*.95);
+        float dilution=1.-smoothstep(mouth.y+2.,mouth.y+25.,q.y);
+        float toxin=mix(inland,gulf,smoothstep(.18,.85,brackish))*dilution;
+        toxin*=smoothstep(${ALPINE_SOURCE.toFixed(2)}+8.,${ALPINE_SOURCE.toFixed(2)}+25.,q.y);
+        float sheen=smoothstep(.55,1.5,swirl)*smoothstep(-.2,1.2,a);
+        vec3 toxic=mix(vec3(.046,.125,.047),vec3(.18,.235,.077),smoothstep(-1.2,1.,a)) + vec3(.045,.062,.01)*sheen;
+        vec3 c=mix(mix(river,sea,brackish)+vec3(.075,.058,.023)*plume,toxic,toxin*.91);
+        vec3 crestTint=mix(mix(vec3(.34,.59,.69),vec3(.40,.67,.66),brackish),vec3(.45,.57,.25),toxin);
+        c=mix(c,crestTint,clamp(crest*.8+rp*.75,0.,1.));
         float surf=1.-smoothstep(.12,.68,min(edge.x,edge.y));
         surf*=smoothstep(-.2,1.2,a)*(.70+.30*sin(local.y*2.7-flow*1.1));
-        c=mix(c,vec3(.60,.76,.70),surf*.76);
+        c=mix(c,mix(vec3(.60,.76,.70),vec3(.54,.63,.27),toxin),surf*.76);
         c+=vec3(.45,.62,.90)*flash*(.16+.35*crest);
         gl_FragColor=vec4(c*sun,1.);
       }`;
@@ -648,12 +692,19 @@ export class View {
           const t = (k - 0.5) * 0.5 + (r() - 0.5) * 0.2, h = 0.28 + r() * 0.57, w = 0.24 + r() * 0.2, bx = dx * 0.5 + (dz ? t : 0), bz = dz * 0.5 + (dx ? t : 0);
           p.box(bx, -0.3 + h / 2, bz, w, 0.6 + h, w * (0.8 + r() * 0.4), rock[(r() * 4) | 0]);
           if (k === 0 && y !== ISLE.row && r() < 0.48) for (const stem of [-1, 0, 1]) p.box(bx + dx * 0.28 + stem * 0.07, 0.03, bz + dz * 0.28, 0.055, 0.65 + r() * 0.28, 0.055, '#748547', 0, 0, stem * 0.15);
-          if (r() < 0.8) p.box(bx, h, bz, w * 0.7, 0.04, w * 0.6, mossy[(r() * 4) | 0]);
+          if (r() < 0.8) {const mc=mossy[(r()*4)|0];p.box(bx,h,bz,w*.7,.04,w*.6,islandScorch(x+.5,y+.5,this.sim.map.seed)>.25?'#52423c':mc);}
         }
       }
     }
     // The raised dueling ring is on dry island land, with low worn grey stones and open approaches.
-    for(let k=0;k<32;k++){const a=k*Math.PI*2/32;if(Math.abs(Math.sin(a))<.25)continue;p.at(ISLE.x+Math.cos(a)*(ISLE.len-.08),.14,ISLE.y+Math.sin(a)*(ISLE.len-.08),-a);p.box(0,.045,0,.42,.09,.22,k%2?'#9a9991':'#696765');}
+    for(let k=0;k<44;k++){
+      const a=k*Math.PI*2/44;if(Math.abs(Math.sin(a))<.24)continue;
+      const x=ISLE.x+Math.cos(a)*(ISLE.len-.08),z=ISLE.y+Math.sin(a)*(ISLE.len-.08),burn=islandScorch(x,z,this.sim.map.seed);
+      if(distToLane(x,z)<.95)continue;
+      p.at(x,.14,z,-a+Math.sin(k*17)*.09);
+      p.box(0,.035,0,.46,.07,.25,burn>.34?k%2?'#60534c':'#41393a':k%2?'#9a9991':'#696765');
+      if(k%4===0)p.box(.12,.075,.04,.20,.024,.09,burn>.34?'#897266':'#aca396',0,.4);
+    }
     // A low arc of capped stakes marks the back rank, leaving its entries open.
     for (const [side, yard] of DUEL_STANDS.entries()) {
       for (const angle of [-0.86, -0.42, 0, 0.42, 0.86]) {
@@ -664,6 +715,7 @@ export class View {
       }
     }
     const R=this.sim.layout.islandRuin;
+    this.islandEmbers=[];
     if(R){
       const rr=rng(this.sim.map.seed+9507),stone=['#77736b','#5a5953','#8e8678','#6a635f'];
       p.at(R.x,0,R.y,.12);
@@ -678,6 +730,20 @@ export class View {
       p.box(-.18,.35,.14,.85,.12,.54,'#594439',.23,-.3,.62);
       for(let j=0;j<7;j++)p.put('blob',(rr()-.5)*1.15,.13,(rr()-.5)*1.05,.20+.16*rr(),.16+.17*rr(),.23,stone[j%4]);
       p.put('blob',.08,.11,.40,.28,.16,.23,'#483424');
+      p.box(-.52,.31,-.05,.24,.44,.28,'#393335').box(.27,1.30,-.25,.34,.17,.31,'#312e2f');
+      p.box(.04,.15,-.34,1.1,.11,.10,'#322726',0,.4,.08).box(-.35,.27,.08,.62,.13,.12,'#41312a',0,-.58,-.19);
+      this.islandEmbers.push([R.x+.05,R.y+.4,.70],[R.x-.47,R.y-.28,.39],[R.x+.48,R.y+.34,.45]);
+    }
+    // Persistent visual coals tucked into existing TREE cells, off paths, stands and arena.
+    const ar=rng(this.sim.map.seed+81039);
+    for(let n=0;n<100 && this.islandEmbers.length<9;n++){
+      const z=ISLE.y-18+ar()*34,x=riverX(z)+(ar()-.5)*5.5;
+      if(islandScorch(x,z,this.sim.map.seed)<.6 || shoreDist(x,z)<1.4 || distToLane(x,z)<2.6 ||
+          standEdge(x,z)<1.4 || Math.hypot(x-ISLE.x,z-ISLE.y)<ISLE.len+1.2 || this.sim.map.cells[idx(Math.floor(x),Math.floor(z))]!==TREE ||
+          this.islandEmbers.some(e=>Math.hypot(e[0]-x,e[1]-z)<2.1))continue;
+      const q=.22+ar()*.13;
+      p.at(x,.035,z,ar()*6.28).box(0,.035,0,q*2.5,.07,q*1.6,'#292527').box(.06,.09,.01,q,.04,.06,'#62352a');
+      this.islandEmbers.push([x,z,q]);
     }
     // Forward watchtower plots out on the roads: a packed-earth pad pegged at its corners, the pegs capped in the
     // owner's colour, so the post can be seen waiting long before it is bought and raised.
@@ -1164,7 +1230,14 @@ export class View {
       }
     }
     const ruin=sim.layout.islandRuin;
-    if(ruin&&Math.random()<dt*1.5)this.bit({x:ruin.x+.27,y:1.62,z:ruin.y-.25,vy:.55,vx:.06,life:2.7,c:'#77716e',size:.12,wind:1});
+    if(ruin&&Math.random()<dt*3)this.bit({x:ruin.x+.27,y:1.62,z:ruin.y-.25,vy:.48,vx:.06,life:3.8,c:'#625956',size:.19,wind:1});
+    for(const [i,[x,z,scale]] of (this.islandEmbers||[]).entries()) {
+      const f=.75+.25*Math.sin(t*8+i*2.4),h=scale*.48*f;
+      p.at(x,.045,z,t*.15+i).put('cone',0,h*.50,0,scale*.38,h,scale*.32,'#a54f2d')
+        .glow(.02,h*.36,.015,scale*.18,h*.47,scale*.13,'#ff9637');
+      if(Math.random()<dt*(2+scale))this.bit({x,y:.15+h,z,vy:.27,life:2.4,c:'#595252',size:.07+scale*.1,wind:1});
+      if(Math.random()<dt*1.1)this.bit({x,y:.14+h,z,vy:.39,life:.65,c:'#f98433',k:'glow',size:.035});
+    }
     for (const f of sim.fires) { const P = FX[f.s] || FX[1], good = f.s === GOOD; if (Math.random() < dt * 26) { const a = Math.random() * 6.28, q = Math.random() * f.r; this.bit({ x: f.x + Math.cos(a) * q, y: 0.1, z: f.y + Math.sin(a) * q, vy: good ? 1.6 : 1.1, life: 0.5, c: Math.random() < 0.4 ? P.alt : P.main, k: 'glow', size: good ? 0.12 : 0.17 }); } lamps.push({ x: f.x, y: 0.6, z: f.y, c: good ? '#ffd870' : '#a030e0', power: 5 }); } // consecrated ground (Good) or hellfire (Evil)
     this.drawShapes(p, dt);
     // Particles
