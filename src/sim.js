@@ -703,7 +703,7 @@ export class Sim {
     for (const S of this.sides) {
       const army = this.units.filter(u => u.s === S.s && u.state === 'guard' && !this.mealDue(u) && this.duel.seat[S.s] !== u); // a hero at, or bound for, the tavern joins the next wave; the isle's hero stays there
       if (!army.length) continue;
-      const lane = (this.rand() * 3) | 0;
+      const openLanes = this.map.openLanes || [0, 1, 2], lane = openLanes[(this.rand() * openLanes.length) | 0];
       const L = LANES[lane], wp = k => L[S.s ? L.length - 1 - k : k], gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
       for (const u of army) { // leave straight from the drill ranks: a waypoint already behind the soldier is not walked back to
         u.state = 'march'; u.lane = lane; u.wave = this.waveNo; u.step = 0; u.still = 0; u.lx = null; u.drill = null; u.post = null; u.errand = null;

@@ -4,7 +4,7 @@ import { Pixelizer } from './post.js';
 import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawMountain, drawTree, drawAnimal, treePerch, drawPet, drawKid, TEAM } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
 import { drawMountainGoats } from './mountain-goats.js';
-import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, COURT, PIT, GARDEN, courtCells, RIVER, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
+import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
 import { GOOD, EVIL, RULES } from './data.js';
 import { dress } from './dress.js';
 import { shore } from './shore.js';
@@ -312,7 +312,7 @@ export class View {
     };
     const pick = (set, k) => set[Math.min(k, set.length - 1)];
     const flag = [['#aaa193', '#948a7c', '#71695f'], ['#77716c', '#655e59', '#4b4542']].map(l => l.map(hex)), courts = this.sim.layout.court;
-    const yards=[keepYardCells(this.sim,0),keepYardCells(this.sim,1)];
+    const yards=[keepYardCells(this.sim,0),keepYardCells(this.sim,1)]; const portTrack=new Set((map.layout.harbor||[]).flatMap(h=>h.track));
     const pixels = im.data, GW = W + PAD * 2, GH = H + PAD * 2;
     // Road distance is exact only near a road: one sample per tile first, and a tile more than 2.6 cells off every road
     // keeps that sample (it moves at most 0.71 within the tile and the wobble at most 0.47, while the widest road blending radius is 1.34).
@@ -416,6 +416,10 @@ export class View {
           }
           if(u>=0&&u<GARDEN.depth+.45&&v<GARDEN.walk*.8){c=mix(c,side?pick(mire,k):pick(gravel,k),.94);turf=200;}
 
+        }
+        if(x>=0&&x<W&&y>=0&&y<H&&portTrack.has(idx(x|0,y|0))){
+          const edge=Math.min(x%1,1-x%1,y%1,1-y%1),amount=smooth(.005,.20,edge+detail*.055);
+          c=mix(c,pick(evil?clay:dirt,k),amount*.87);turf=200;
         }
         const offset = (j * gw + i) * 4;
         pixels[offset] = c[0]; pixels[offset + 1] = c[1]; pixels[offset + 2] = c[2]; pixels[offset + 3] = turf;
@@ -567,7 +571,21 @@ export class View {
     const p = this.fpen;
     this.tops = forest(p, this.sim.map); // cell -> where the top of its tree really is, for perching birds
     const r = rng(this.sim.map.seed + 1741), oak = ['#805334', '#8a5d38', '#91643e', '#795037', '#865b39'], wear = ['#67452f', '#9a6b42', '#765035'];
-    for (const [x, y, span=8] of BRIDGES) {
+    for (const [k,[x,y,span=8]] of BRIDGES.entries()) {
+      if(!bridgeOpen(k)){
+        // Permanently collapsed low bridge: shattered deck ends stand on each bank, no usable center.
+        for(const side of [-1,1]){
+          p.at(x+side*(span/2+.45),0,y);
+          for(let j=0;j<8;j++)p.box(side*(j*.24-.90),.08,0,.225,.13,2.8,j%2?'#735440':'#604634');
+          p.box(-side*.6,.11,-1.14,.55,.17,.20,'#4b3c35').box(-side*.75,.19,.8,.72,.12,.22,'#53463a',0,0,.39);
+          for(let j=0;j<5;j++){const dx=-side*(.26+j*.20);p.put('blob',dx,-.07,(j%3-1)*.65,.29,.36,.37,'#71695d');}
+        }
+        for(const i of this.sim.map.ruin.keys())if(this.sim.map.ruin[i]===1&&r()<.64){
+          p.at(i%W+.5,-.4,(i/W|0)+.5,r()*6.28);
+          p.box(0,.20,0,.35+r()*.4,.15,.22,'#58483a',0,.3,.4).put('blob',.08,.03,.1,.35,.32,.31,'#666254');
+        }
+        continue;
+      }
       p.at(x, 0, y).span((span+3.6)/8.76,1); // deck and rails extend 1.8 cells onto each bank
       // Separate boards and flush grain strips keep the walking surface exactly at its old 0.14 height.
       for (let i = -18; i <= 18; i++) {

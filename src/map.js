@@ -142,6 +142,16 @@ export const BRIDGES = [
   [riverX(H / 2) + (midIn + midOut) / 2, H / 2, midOut - midIn, 1],
   [riverX(H - YT), H - YT, 2 * bankHalf(H - YT), 2],
 ];
+// The low road's bridge fell long ago and is never rebuilt. BRIDGES keeps its entry and its index, so code that draws
+// or measures by it still works. Its deck is rubble in the stream (map.ruin 1), its bank ends are dead-end overlooks
+// (map.ruin 2), and no wave marches a lane through it. The high and middle crossings stand as before.
+export const RUINED = new Set([3]);
+export const bridgeOpen = k => !RUINED.has(k);
+export const LANE_OPEN = LANES.map((_, l) => BRIDGES.every((b, k) => b[3] !== l || bridgeOpen(k)));
+export const OPEN_LANES = LANE_OPEN.flatMap((open, l) => open ? [l] : []);
+export const routeLane = l => LANE_OPEN[l] ? l : 1;
+const RUIN_ZONE = { x: 3, y: 4 }; // past each end of the fallen span, and either side of its row
+export const ruinZone = (x, y) => { for (const k of RUINED) { const [bx, by, span] = BRIDGES[k]; if (Math.abs(y - by) < RUIN_ZONE.y && Math.abs(x - bx) < span / 2 + RUIN_ZONE.x) return true; } return false; };
 
 // How many of each building a town may ever raise. Where they stand is decided per match by makeLayout.
 const SLOTS = { keep: 1, barracks: 1, stable: 1, temple: 1, pikehall: 1, range: 1, academy: 1, mill: 1, forge: 1, armory: 1, guild: 1, tavern: 1, lodge: 1, musichall: 1, bakery: 1, orchard: 1, market: 1, fishery: 1, farm: 8, tower: 6 };
@@ -463,7 +473,7 @@ function tryLayout(r, ground, LD, south, otherColumn) {
 
 export function makeMap(seed) {
   const r = rng(seed * 7919 + 13), terrain = makeTerrain(seed);
-  const cells = new Uint8Array(W * H), bridge = new Uint8Array(W * H), isle = new Uint8Array(W * H), island = new Uint8Array(W * H), lane = new Float32Array(W * H), dice = new Float32Array(W * H);
+  const cells = new Uint8Array(W * H), bridge = new Uint8Array(W * H), ruin = new Uint8Array(W * H), isle = new Uint8Array(W * H), island = new Uint8Array(W * H), lane = new Float32Array(W * H), dice = new Float32Array(W * H);
   const towns = [townShape(sideSeed(seed, 0)), townShape(sideSeed(seed, 1))], layout = makeTownLayout(seed), groves = new Set(layout.groves);
   const rearDice = rng(seed * 7919 + 14); // keep the established valley forest on its own stream
   const band = y => y >= TY && y < TY + TH;
@@ -476,7 +486,7 @@ export function makeMap(seed) {
     dice[i] = j < i ? dice[j] : forestDice(); // the forest's dice, shared by both banks
     lane[i] = d;
     if (terrain.sea(cx, cy)) { cells[i] = WATER; continue; } // the open sea
-    if (riverDist(cx, cy) < 0) { if (d < 1.5) bridge[i] = 1; else cells[i] = WATER; continue; } // the stream; the decks over it
+    if (riverDist(cx, cy) < 0) { if (d < 1.5 && !ruinZone(cx, cy)) bridge[i] = 1; else { cells[i] = WATER; if (d < 1.5) ruin[i] = 1; } continue; } // the stream; the decks over it, except the fallen low bridge's rubble
     if (onIsland(cx, cy) && Math.abs(cx - riverX(cy)) < bankHalf(cy)) {
       island[i] = 1;
       if (poolDist(cx, cy) < 0) cells[i] = WATER; // the island's backwaters
@@ -520,10 +530,12 @@ export function makeMap(seed) {
     if(closed<0)break;
     if(!carve(cells,[closed],i=>seen[i]===1,islandEdge))throw new Error('Isolated island clearing, seed '+seed);
   }
+  markRuin(layout, cells, bridge, lane, ruin);
   allocateResources(seed, layout, cells, lane, terrain);
+  allocateHarbors(seed, layout, cells, lane, terrain);
   placeShoreRocks(seed, layout, cells, lane, terrain);
-  placeTowers(seed, layout, cells, lane);
-  return { cells, bridge, isle, island, lane, seed, layout, terrain };
+  placeTowers(seed, layout, cells, lane, terrain);
+  return { cells, bridge, ruin, isle, island, lane, seed, layout, terrain, openLanes: OPEN_LANES };
 }
 
 // Public layout callers get the same sites as makeMap, including terrain-dependent mines and towers.
@@ -547,12 +559,30 @@ function laneDist(L, x, y) {
 }
 // Where each road, seen from Good's bank, first meets the river's outer bank: its bridge approach.
 const APPROACH = [YT, H / 2, H - YT].map(y => riverX(y) - bankHalf(y));
-function placeTowers(seed, layout, cells, lane) {
+function placeTowers(seed, layout, cells, lane, terrain) {
   const placed = [], mines = [layout.mine, layout.gemMine, layout.stoneMine].flat().map(([x, y]) => [x + 1, y + 1]);
   const near = (x, y, r, kind) => { for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) if (inside(x + i, y + j) && cells[idx(x + i, y + j)] === kind) return true; return false; };
   for (const side of [0, 1]) {
     const r = rng(sideSeed(seed, side) * 389 + 53), plots = [];
     for (let k = 0; k < SLOTS.tower; k++) {
+      if(k%3===2 && layout.harbor?.[side]){
+        const h=layout.harbor[side],blocked=new Set(),track=new Set(h.track);
+        for(const [t,[w,l]] of Object.entries(HARBOR_PLOTS)){const [x,y]=h[t];for(let dy=-1;dy<=l;dy++)for(let dx=-1;dx<=w;dx++)if(inside(x+dx,y+dy))blocked.add(idx(x+dx,y+dy));}
+        let best=null,score=Infinity;
+        for(let y=H-20;y<H-2;y++)for(let x=1;x<W-1;x++){
+          const cx=x+.5,cy=y+.5,i=idx(x,y),coast=terrain.shoreY(cx)-cy;
+          if((cx<MID)!==(side===0)||coast<1.0||coast>3.5||cells[i]===WATER||cells[i]===ROCK||blocked.has(i)||track.has(i)||lane[i]<1.3||riverDist(cx,cy)<4||placed.some(([px,py])=>Math.hypot(px-x,py-y)<4.8))continue;
+          const d=Math.hypot(cx-(h.dock[0]+1.5),cy-(h.dock[1]+1));
+          if(d>22||d<3.5)continue;
+          const sc=d+Math.abs(coast-1.8)*1.3+r()*.8;
+          if(sc<score){score=sc;best=[x,y];}
+        }
+        if(best){const [x,y]=best,i=idx(x,y);cells[i]=OPEN;const tried=new Set(blocked);tried.add(i);
+          // The tower can be built and supplied from the port track, without using the reserved workshops as shortcuts.
+          const open=DIRS8.slice(0,4).map(([dx,dy])=>idx(x+dx,y+dy)).filter(j=>cells[j]!==WATER&&cells[j]!==ROCK&&!tried.has(j));
+          if(open.length&&carve(cells,open,j=>track.has(j)||lane[j]<1.7,tried)){placed.push(best);plots.push(best);continue;}
+        }
+      }
       const li = TOWER_LANES[k % 3], road = LANES[side ? 2 - li : li], target = k < 3 ? TOWN.edge + 6 : Math.min(MID - 8, APPROACH[li] - 6);
       let best = null, bs = 1e9;
       for (let gy = 2; gy < H - 3; gy++) for (let gx = TOWN.edge + 3; gx < MID - 6; gx++) {
@@ -662,13 +692,117 @@ function allocateResources(seed, layout, cells, lane, terrain) {
   }
 }
 
+// The fallen bridge's metadata, for the renderer and the sim: its rubble (map.ruin 1, water) and the dry road ends on
+// each bank that now stop at the stream (map.ruin 2, still open ground). Changes no cell.
+function markRuin(layout, cells, bridge, lane, ruin) {
+  layout.ruins = [];
+  for (const k of RUINED) {
+    const [bx, by, span, l] = BRIDGES[k], rubble = [], abutments = [];
+    for (let y = Math.floor(by - RUIN_ZONE.y); y <= Math.ceil(by + RUIN_ZONE.y); y++) for (let x = Math.floor(bx - span / 2 - RUIN_ZONE.x); x <= Math.ceil(bx + span / 2 + RUIN_ZONE.x); x++) {
+      const cx = x + 0.5, cy = y + 0.5;
+      if (!inside(x, y) || !ruinZone(cx, cy)) continue;
+      const i = idx(x, y), rd = riverDist(cx, cy);
+      if (ruin[i] === 1) rubble.push(i);
+      else if (cells[i] === OPEN && !bridge[i] && lane[i] < 2.1 && rd >= 0 && rd < 1.5) { ruin[i] = 2; abutments.push(i); }
+    }
+    layout.ruins.push({ bridge: k, lane: l, x: bx, y: by, span, rubble, abutments });
+  }
+}
+
+// ---------- the harbors ----------
+// Each town gets a port: plots for a fishing dock, a shipyard and a naval academy on the shore nearest its keep, a
+// berth in the sea off the dock, and a winding forest track from the yard between the plots to the nearest road, and
+// so to the keep. These are plots only: nothing stands here until it is built. Both sides are searched in the same
+// east-west mirrored frame and by the same rules. The two keeps differ, so the sites are fair but not copies.
+// layout.harbor[side] = { side, kind: 'sand' | 'mud', dock, shipyard, navy: [x, y] top-left corners on the map,
+//   berth: [x, y] the sea cell off the dock, yard: [x, y] the track's first cell, track: cells from yard to road, in order }.
+export const HARBOR_PLOTS = { dock: [3, 2], shipyard: [3, 2], navy: [2, 2] }; // [w, h]
+export const HARBOR = { search: 20, reach: 14, river: 6, camp: 7, road: 4, rock: 4, tries: 12, wiggle: [4, 7], via: [0.35, 0.68] };
+// Offsets from the dock's corner in the town's own frame (Good's orientation). box: [x0, y0, x1, y1], inclusive: the
+// plots and a street round them. All of it must be dry ground off the roads, and it is cleared of trees.
+const HARBOR_FRAME = { dock: [0, 0], shipyard: [4, -1], navy: [0, -3], yard: [3, -2], berth: [1, 2], box: [-1, -4, 7, 1] };
+function allocateHarbors(seed, layout, cells, lane, terrain) {
+  layout.harbor = [];
+  const [bx0, by0, bx1, by1] = HARBOR_FRAME.box, [ox, oy] = HARBOR_FRAME.berth, [yx, yy] = HARBOR_FRAME.yard;
+  for (const side of [0, 1]) {
+    const random = rng(seed * 211 + 41);
+    const mx = (fx, w = 1) => side ? W - fx - w : fx, T = (fx, fy) => idx(mx(fx), fy); // frame <-> map, either way
+    const own = x => (side ? W - 1 - x : x) < MID - 6;
+    const [kx, ky] = layout.plots[side].keep[0], door = [mx(kx, 3) + 1.5, ky + 1.5]; // the keep, in the frame
+    const road = i => lane[i] < 1.6 && cells[i] !== WATER && own(i % W) && riverDist(i % W + 0.5, ((i / W) | 0) + 0.5) > 4;
+    const tryHarbor = (x, y) => {
+      const trial = cells.slice(), blocked = new Set(), plots = {};
+      for (let dy = by0; dy <= by1; dy++) for (let dx = bx0; dx <= bx1; dx++) { const i = T(x + dx, y + dy); if (trial[i] === TREE) trial[i] = OPEN; }
+      for (const t in HARBOR_PLOTS) {
+        const [w, h] = HARBOR_PLOTS[t], px = mx(x + HARBOR_FRAME[t][0], w), py = y + HARBOR_FRAME[t][1];
+        plots[t] = [px, py];
+        for (let j = 0; j < h; j++) for (let k = 0; k < w; k++) blocked.add(idx(px + k, py + j));
+      }
+      const start = T(x + yx, y + yy), sx = mx(x + yx) + 0.5, sy = y + yy + 0.5;
+      let goal = -1, gd = Infinity;
+      for (let i = 0; i < W * H; i++) if (road(i)) { const d = Math.hypot(i % W + 0.5 - sx, ((i / W) | 0) + 0.5 - sy); if (d < gd) { gd = d; goal = i; } }
+      if (goal < 0) return null;
+      const gx = goal % W + 0.5 - sx, gy = ((goal / W) | 0) + 0.5 - sy, len = Math.hypot(gx, gy) || 1, flip = random() < 0.5 ? 1 : -1;
+      const snap = (wx, wy) => {
+        for (let r = 0; r <= 3; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++) {
+          if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
+          const px = Math.floor(wx) + dx, py = Math.floor(wy) + dy;
+          if (!inside(px, py) || !own(px)) continue;
+          const i = idx(px, py);
+          if (trial[i] === WATER || trial[i] === ROCK || blocked.has(i) || lane[i] < 2.1 || riverDist(px + 0.5, py + 0.5) < 3 || ruinZone(px + 0.5, py + 0.5)) continue;
+          return i;
+        }
+        return -1;
+      };
+      const path = [start];
+      const leg = to => { const seg = new Set(); if (!carve(trial, [path[path.length - 1]], to, blocked, seg)) return false; for (const c of [...seg].reverse()) if (c !== path[path.length - 1]) path.push(c); return true; };
+      // Two via-points, on opposite sides of the straight line, bend the track through the wood.
+      HARBOR.via.forEach((t, k) => {
+        const off = (k ? -flip : flip) * (HARBOR.wiggle[0] + random() * (HARBOR.wiggle[1] - HARBOR.wiggle[0]));
+        const wp = snap(sx + gx * t - gy / len * off, sy + gy * t + gx / len * off);
+        if (wp >= 0) leg(i => i === wp);
+      });
+      if (!leg(road)) return null;
+      cells.set(trial);
+      return { side, kind: side ? 'mud' : 'sand', ...plots, berth: [mx(x + ox), y + oy], yard: [mx(x + yx), y + yy], track: path };
+    };
+    let site = null;
+    for (let pass = 0; pass < 2 && !site; pass++) {
+      const river = pass ? HARBOR.river / 2 : HARBOR.river, cands = [];
+      const wet = (fx, fy) => inside(mx(fx), fy) && cells[T(fx, fy)] === WATER && terrain.sea(mx(fx) + 0.5, fy + 0.5);
+      for (let y = H - HARBOR.search; y < H; y++) for (let x = 1 - bx0; x + bx1 < MID - HARBOR.reach; x++) {
+        let ok = !CAMPS.some(c => Math.hypot(c.x - mx(x, 3) - 1.5, c.y - y - 1) < HARBOR.camp);
+        for (let dy = by0; dy <= by1 && ok; dy++) for (let dx = bx0; dx <= bx1 && ok; dx++) {
+          const fx = x + dx, fy = y + dy, cx = mx(fx) + 0.5, cy = fy + 0.5, i = T(fx, fy);
+          ok = inside(mx(fx), fy) && cells[i] !== WATER && cells[i] !== ROCK && lane[i] > HARBOR.road && riverDist(cx, cy) > river && !ruinZone(cx, cy);
+        }
+        if (!ok || !wet(x + ox, y + oy) || (!pass && !wet(x + ox, y + oy + 1))) continue;
+        cands.push([Math.hypot(x + 1.5 - door[0], y + 1 - door[1]) + random() * 1.5, x, y]);
+      }
+      cands.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
+      for (const [, x, y] of cands.slice(0, HARBOR.tries)) if ((site = tryHarbor(x, y))) break;
+    }
+    if (!site) throw new Error('No harbor site, side ' + side + ', seed ' + seed);
+    layout.harbor.push(site);
+  }
+}
+// Shore ground a harbor keeps clear of boulders: its plots and berth with HARBOR.rock cells round them, and its track.
+function harborNear(layout, x, y, cx, cy) {
+  const r = HARBOR.rock, cell = idx(cx, cy);
+  for (const h of layout.harbor || []) {
+    if (h.track.includes(cell) || Math.hypot(h.berth[0] + 0.5 - x, h.berth[1] + 0.5 - y) < r) return true;
+    for (const t in HARBOR_PLOTS) { const [w, d] = HARBOR_PLOTS[t], [px, py] = h[t]; if (x > px - r && x < px + w + r && y > py - r && y < py + d + r) return true; }
+  }
+  return false;
+}
+
 // Boulders on the beach, half in the sand, half in the surf: rock cells, so nothing walks through them.
 function placeShoreRocks(seed, layout, cells, lane, terrain) {
   const r = rng(seed * 577 + 3); layout.shoreRocks = [];
   for (let tries = 0; tries < 400 && layout.shoreRocks.length < 9; tries++) {
     const x = west(2 + r() * (valleyWidth - 4)), y = terrain.shoreY(x) - 0.3 - r() * 1.6, cx = Math.floor(x), cy = Math.floor(y);
     if (!inside(cx, cy) || cells[idx(cx, cy)] !== OPEN || lane[idx(cx, cy)] < 4 || riverDist(x, y) < 5) continue;
-    if (layout.shoreRocks.some(o => Math.hypot(o.x - x, o.y - y) < 7)) continue;
+    if (layout.shoreRocks.some(o => Math.hypot(o.x - x, o.y - y) < 7) || harborNear(layout, x, y, cx, cy)) continue;
     cells[idx(cx, cy)] = ROCK;
     layout.shoreRocks.push({ x: cx + 0.5, y: cy + 0.5, size: 0.75 + r() * 0.5, seed: Math.floor(r() * 4294967296) });
   }
