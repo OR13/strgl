@@ -47,6 +47,8 @@ export class Pen {
   // Following parts hang off a pivot, e.g. a hip or shoulder.
   bend(x, y, z, rx = 0, ry = 0, rz = 0) { this.m.compose(this.p.set(x, y, z), this.q.setFromEuler(this.e.set(rx, ry, rz, 'YXZ')), this.s.set(1, 1, 1)); this.joint.multiplyMatrices(this.base, this.m); return this; }
   flat() { this.joint.copy(this.base); return this; }
+  // Non-uniform footprint scale: building art is drawn for a nominal w×h, then safely mapped onto the real one.
+  span(sx, sz) { this.m.makeScale(sx, 1, sz); this.base.multiply(this.m); this.joint.copy(this.base); return this; }
   put(k, x, y, z, w, h, d, c, rx = 0, ry = 0, rz = 0) {
     this.m.compose(this.p.set(x, y, z), this.q.setFromEuler(this.e.set(rx, ry, rz, 'YXZ')), this.s.set(w, h, d)); this.m.premultiply(this.joint);
     this.b[k].add(this.m, this.flash && k !== 'glow' ? tmp.copy(col(c)).lerp(WHITE, this.flash) : col(c)); return this;
@@ -292,6 +294,9 @@ export function drawBuilding(p, b, t, night) {
     p.box(0, 1.1, b.h * 0.45, b.w * 0.95, 0.08, 0.1, '#a5794a').box(0, 1.1, -b.h * 0.45, b.w * 0.95, 0.08, 0.1, '#a5794a'); p.flash = 0; return;
   }
   p.at(x, 0, z);
+  // Art is drawn for a nominal footprint (2×2, keeps 3×3, barracks/stable 3×2, towers 1×1); scale safely onto the real w×h.
+  const nom = b.type === 'keep' ? [3, 3] : (b.type === 'barracks' || b.type === 'stable') ? [3, 2] : b.type === 'tower' ? [1, 1] : [2, 2];
+  if (b.w !== nom[0] || b.h !== nom[1]) p.span(b.w / nom[0], b.h / nom[1]);
   const window_ = (wx, wy, wz, w = 0.2, h = 0.28) => lit ? p.glow(wx, wy, wz, w, h, 0.06, win) : p.box(wx, wy, wz, w, h, 0.06, '#26283a');
   const door = (dx, dz, w = 0.5, h = 0.65) => p.box(dx, h / 2, dz, w + 0.14, h + 0.12, 0.08, BEAM[s]).box(dx, h / 2, dz + 0.03, w, h, 0.08, '#1a141a');
   const flag = (fx, fy, fz) => { p.box(fx, fy + 0.45, fz, 0.07, 0.9, 0.07, '#3a2c28'); for (let i = 0; i < 3; i++) p.box(fx + 0.17 + i * 0.2, fy + 0.72 + Math.sin(t * 5 + fx - i * 1.1) * 0.05, fz, 0.21, 0.32 - i * 0.05, 0.06, TEAM[s].main); };
@@ -354,7 +359,10 @@ export function drawBuilding(p, b, t, night) {
     case 'academy': {
       const kind=b.type;
       const GOOD=s===0;
-      p.box(0,.09,0,1.92,.18,1.92,STONE2[s]);
+      // Foundation meets the terrain; style follows the building (round bases for round halls, packed earth for the range).
+      if(kind==='mill'||kind==='guild'||kind==='academy') p.put('drum',0,.07,0,2.0,.14,2.0,STONE2[s]);
+      else if(kind==='range') p.box(0,.06,0,1.94,.12,1.94,GOOD?'#8a7a58':'#3a2e30');
+      else p.box(0,.07,0,1.94,.14,1.94,STONE2[s]);
       if(kind==='pikehall'){
         // open training pavilion: corner posts + gable roof, weapon rack inside
         for(const px of [-.8,.8])for(const pz of [-.8,.8]) p.box(px,.85,pz,.14,1.4,.14,GOOD?'#3f6fae':'#8a3b2a');
@@ -364,12 +372,35 @@ export function drawBuilding(p, b, t, night) {
         p.box(0,.35,.75,1.2,.1,.1,WOOD);
       }
       if(kind==='range'){
-        // archery shelter beside targets: slanted canopy + two target butts
-        p.box(-.7,.8,-.5,.12,1.3,.12,WOOD);p.box(.7,.8,-.5,.12,1.3,.12,WOOD);
-        p.box(0,1.5,-.4,1.7,.08,1.15,ROOF[s],.42);
-        for(const tx of [-.45,.45]){
-          p.put('drum',tx,.62,.8,.44,.1,.44,GOOD?'#d8c9a3':'#cbb894',Math.PI/2);
-          p.box(tx,.62,.86,.16,.16,.05,GOOD?'#2f5fa8':'#a33326');
+        // archery ground: posts + canopy, target butts on stands, weapon racks along the back
+        const wood=GOOD?'#6b4a2c':'#2e2226';
+        for(const [px,pz] of [[-.85,-.85],[.85,-.85],[-.85,.05],[.85,.05]]) p.box(px,.7,pz,.11,1.4,.11,wood);
+        p.box(0,1.42,-.4,1.85,.09,1.1,wood);
+        if(GOOD){
+          p.box(0,1.55,-.4,1.7,.08,1.15,ROOF[0],.4); // arched canopy over the shed
+          // bow rack: rail with three strung bows hanging
+          p.box(0,1.05,-.88,1.5,.06,.06,wood);
+          for(const bx of [-.55,0,.55]){
+            p.box(bx,.72,-.86,.05,.52,.05,'#b0793e');
+            p.box(bx-.09,.92,-.86,.04,.24,.04,'#b0793e',0,0,.55); p.box(bx+.09,.92,-.86,.04,.24,.04,'#b0793e',0,0,-.55);
+            p.box(bx,.86,-.845,.016,.34,.016,'#e8e2cf');
+          }
+        } else {
+          p.box(0,1.55,-.4,1.7,.08,1.15,'#5a1717',.4,0,.06); // harsh tilted iron-red plate
+          // crossbow rack: rail with three prod-and-tiller crossbows
+          p.box(0,1.05,-.88,1.5,.06,.06,'#241e24');
+          for(const cx of [-.5,0,.5]){
+            p.box(cx,.74,-.87,.06,.5,.06,'#3a2c28');
+            p.box(cx,.9,-.87,.34,.05,.05,IRON);
+            p.box(cx,.9,-.83,.05,.05,.1,'#7c1717');
+          }
+        }
+        for(const tx of [-.55,0,.55]){
+          p.box(tx,.3,.55,.08,.6,.08,wood); // stand post
+          p.put('drum',tx,.66,.6,.5,.08,.5,GOOD?'#d8c9a3':'#4a3a3c',Math.PI/2);
+          p.put('drum',tx,.66,.65,.32,.05,.32,GOOD?'#2f5fa8':'#a33326',Math.PI/2);
+          p.put('drum',tx,.66,.68,.14,.05,.14,'#e8e2cf',Math.PI/2);
+          p.box(tx+.02,.72,.7,.02,.02,.14,'#6b432a',.4); // arrow lodged in the centre
         }
         if(b.bench){ // the workshop: a bench under the canopy and a rack of finished bows (Evil: heavy bolts)
           p.box(-.45,.35,-.55,.7,.08,.3,WOOD).box(-.72,.18,-.55,.06,.3,.26,WOOD).box(-.18,.18,-.55,.06,.3,.26,WOOD);
@@ -433,15 +464,32 @@ export function drawBuilding(p, b, t, night) {
       }
       break;
     }
-    case 'tavern': { // timber-framed inn: hanging mug sign, barrels and a bench by the door
+    case 'tavern': { // Good: timber-framed inn with a porch, hanging mug sign, barrels and a bench. Evil: rugged stone mead hall with horn trophies, red banners and a firepit.
       const roof = s ? ['#6e3a2a', '#54291f'] : ['#b5572f', '#8f4324'];
-      p.box(0, .06, 0, 1.95, .12, 1.95, s ? '#3f2c26' : '#8a6a3a').box(-.1, .62, -.2, 1.5, 1.1, 1.2, WALL[s]);
-      for (const i of [-.82, -.1, .62]) p.box(i, .62, .41, .1, 1.1, .06, BEAM[s]);
-      p.box(-.1, .95, .41, 1.5, .08, .06, BEAM[s]); gable(-.1, 1.15, -.2, 1.8, .8, 1.55, roof[0], roof[1]); p.box(.45, 1.8, -.5, .26, .7, .26, STONE2[s]);
+      p.box(0, .06, 0, 1.95, .12, 1.95, s ? '#3f2c26' : '#8a6a3a').box(-.1, .62, -.2, 1.5, 1.1, 1.2, s ? STONE2[1] : WALL[s]);
+      if (s) { // rugged stone courses on the mead hall
+        for (const wy of [.28, .58, .88]) p.box(-.1, wy, .41, 1.5, .05, .04, '#3a3138');
+        for (const wx of [-.7, -.25, .2]) p.box(wx, .62, .41, .05, 1.05, .04, '#3a3138');
+      } else {
+        for (const i of [-.82, -.1, .62]) p.box(i, .62, .41, .1, 1.1, .06, BEAM[s]);
+        p.box(-.1, .95, .41, 1.5, .08, .06, BEAM[s]);
+        // welcoming porch over the door: two posts and a low shed roof
+        p.box(-.78, .5, .62, .08, 1.0, .08, BEAM[0]).box(-.12, .5, .62, .08, 1.0, .08, BEAM[0]);
+        p.box(-.45, 1.06, .55, .86, .06, .5, roof[0], .3).box(-.45, 1.12, .42, .9, .06, .1, BEAM[0]);
+        p.box(-.45, .12, .62, .9, .08, .22, '#7a5332'); // stone doorstep
+      }
+      gable(-.1, 1.15, -.2, 1.8, .8, 1.55, roof[0], roof[1]); p.box(.45, 1.8, -.5, .26, .7, .26, STONE2[s]);
       door(-.45, .42, .4, .62); window_(.26, .68, .42, .3, .3);
-      p.box(.86, .8, .62, .07, 1.6, .07, WOOD).box(.86, 1.55, .8, .06, .06, .42, WOOD).box(.86, 1.25, .88, .36, .36, .06, TEAM[s].main).box(.86, 1.25, .92, .15, .2, .05, '#f2c84b').box(.96, 1.25, .92, .05, .1, .05, '#f2c84b');
-      p.put('drum', .5, .28, .78, .36, .44, .36, '#8a5a30').box(.5, .28, .78, .38, .05, .38, IRON).put('drum', .12, .2, .86, .3, .3, .3, '#7a4e2c', Math.PI / 2);
-      p.box(-.55, .2, .86, .7, .06, .2, WOOD).box(-.85, .1, .86, .06, .2, .18, WOOD).box(-.25, .1, .86, .06, .2, .18, WOOD);
+      if (s) { // horn trophies flanking the door, red banners from the eaves
+        for (const i of [-1, 1]) p.put('cone', -.45 + i * .42, .95, .46, .14, .3, .14, '#e3d9b8', 0, 0, i * .5).box(-.45 + i * .42, 1.1, .45, .1, .1, .05, IRON);
+        p.box(-.85, .78, .44, .16, .55, .03, '#8a1414').box(.62, .78, .44, .16, .55, .03, '#8a1414');
+        p.put('drum', .35, .1, .8, .4, .1, .4, '#3a3a3a'); p.glow(.35, .2, .8, .22, .2, .22, '#e8722a').glow(.35, .3, .8, .12, .16, .12, '#f0b040'); // firepit
+        for (const i of [-1, 1]) p.put('drum', .35 + i * .26, .12, .8, .06, .3, .06, '#2e2226', Math.PI / 2.2); // logs
+      } else {
+        p.box(.86, .8, .62, .07, 1.6, .07, WOOD).box(.86, 1.55, .8, .06, .06, .42, WOOD).box(.86, 1.25, .88, .36, .36, .06, TEAM[s].main).box(.86, 1.25, .92, .15, .2, .05, '#f2c84b').box(.96, 1.25, .92, .05, .1, .05, '#f2c84b');
+        p.put('drum', .5, .28, .78, .36, .44, .36, '#8a5a30').box(.5, .28, .78, .38, .05, .38, IRON).put('drum', .12, .2, .86, .3, .3, .3, '#7a4e2c', Math.PI / 2);
+        p.box(-.55, .2, .86, .7, .06, .2, WOOD).box(-.85, .1, .86, .06, .2, .18, WOOD).box(-.25, .1, .86, .06, .2, .18, WOOD);
+      }
       break;
     }
     case 'musichall': { // Good: timber hall with a blue canopied porch and a lute on its peg. Evil: hide-roofed lodge beside a great drum frame.
