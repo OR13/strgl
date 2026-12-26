@@ -94,7 +94,10 @@ const alpineWidth = y => {
 export const ISLAND = { half: 15.6, len: 18.8, channel: 5.5, wob: 0.055 };
 export const isleHalf = y => {
   const u = (y - H / 2) / ISLAND.len;
-  return Math.abs(u) >= 1 ? 0 : ISLAND.half * Math.pow(1 - Math.abs(u) ** 3.0, .60) * (1 + ISLAND.wob * Math.cos(0.73 * (y - H / 2)) + .025 * Math.sin((y - H / 2)*1.15));
+  const nose=1-smooth(H/2-ISLAND.len+4,H/2-ISLAND.len+11,y);
+  // Round the upper point into the widened fork, with gentler contour changes near the first few rows.
+  const power=.60-.10*nose,wob=(1-.55*nose);
+  return Math.abs(u) >= 1 ? 0 : ISLAND.half * Math.pow(1 - Math.abs(u) ** 3.0, power) * (1 + wob*(ISLAND.wob * Math.cos(0.73 * (y - H / 2)) + .025 * Math.sin((y - H / 2)*1.15)));
 };
 // The estuary: below the low road the stream widens out over the sand into the sea.
 const ESTUARY = H - 13;
@@ -106,14 +109,12 @@ export const bankHalf = y => {
   const upperFork=4.25*smooth(YT+2.1,H/2-ISLAND.len+.2,y)*(1-smooth(H/2-ISLAND.len+5.6,H/2-4.8,y));
   return riverHalf + isleHalf(y) + (ISLAND.channel-riverHalf)*wide + flare + .37*wide*Math.sin(y*.39) + upperFork + (y > ESTUARY ? 0.42 * (y - ESTUARY) ** 1.25 : 0);
 };
-// Backwaters on the island's north half: an inlet off the west channel into a reed pond, and two still pools. Each is a
-// capsule [ax, ay, bx, by, r]; their cells are water. None comes within six cells of the middle road.
+// One open, natural backwater feeds in from the northwestern river branch. The arena and spectator
+// greens remain dry; no isolated puddles interrupt the central fighting ground or its approaches.
 const capsule = (ax, ay, bx, by, r) => [ax, ay, bx, by, r];
 export const POOLS = [
-  capsule(riverX(31) - 13.6, 31, riverX(33) - 6.6, 33, 1.1),
-  capsule(riverX(34.5) - 5.6, 34.5, riverX(34.5) - 5.6, 34.5, 1.9),
-  capsule(riverX(32) + 6, 32, riverX(32.6) + 7.2, 32.6, 1.45),
-  capsule(riverX(36.6) + 2.4, 36.6, riverX(36.6) + 2.4, 36.6, 1.0),
+  capsule(riverX(30.65) - 14.0, 30.65, riverX(32.35) - 8.6, 32.35, 1.35),
+  capsule(riverX(31.8) - 10.2, 31.8, riverX(32.7) - 7.3, 32.7, 1.5),
 ];
 const segDist = (x, y, [ax, ay, bx, by]) => {
   const dx = bx - ax, dy = by - ay, l = dx * dx + dy * dy, t = l ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l)) : 0;
