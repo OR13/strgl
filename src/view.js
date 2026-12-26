@@ -70,11 +70,13 @@ export function keepGardenPockets(sim,s){
 export function civicPockets(sim){
   const C=sim.layout.court[0],mask=sim.plotMask(),r=rng(sim.map.seed*4591+81),out=[];
   const K=sim.sides[0].keep,cx=K.x+K.w*.5,cz=K.y+K.h*.5;
+  const browse=new Set((sim.layout.gateStalls?.[0]||[]).map(t=>t.front));
   for(const i of gardenCells(C)){
     const x=i%W+.5,z=(i/W|0)+.5,u=(x-C.face)*C.dir,v=Math.abs(z-C.axis),rad=Math.hypot(x-cx,z-cz);
     if(u<2.3||u>=GARDEN.depth-1.6||v<1.55||v>COURT.half-.35||rad<GARDEN.radius-.2||
       mask[i]||sim.map.cells[i]!==0||sim.block[i]||sim.street[i]||sim.streetPlan[i]||sim.streetParent[i]>=0||sim.square[i])continue;
-    out.push({cell:i,x:x+(r()-.5)*.14,z:z+(r()-.5)*.14,seed:r(),v});
+    const pocket={cell:i,x:x+(r()-.5)*.14,z:z+(r()-.5)*.14,seed:r(),v};
+    if(!browse.has(i))out.push(pocket); // preserve every other planted pocket and its seeded appearance
   }
   return out;
 }

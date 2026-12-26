@@ -4,6 +4,7 @@ import {WALL,REPAIR,BUILDINGS} from '../src/data.js';
 import {W,H,idx,PLOTS} from '../src/map.js';
 const costKeys=['gold','wood','stone'],wallet=S=>costKeys.map(k=>S[k]),debit=(before,S,cost)=>costKeys.forEach((k,i)=>assert.ok(Math.abs(before[i]-S[k]-(cost[k]||0))<1e-7,k));
 const crew=(g,s)=>g.units.filter(u=>u.s===s&&u.type==='worker'&&u.hp>0);
+function stallsOpen(g){for(const S of g.sides){for(const t of g.layout.gateStalls[S.s]){assert.ok(g.open(t.front%W,t.front/W|0),'vendor browsing remains accessible through wall expansion');assert.equal(g.regionAt(t.front%W+.5,(t.front/W|0)+.5),g.mainRegion);assert.ok(!g.block[t.cell]&&!g.block[t.front]);}assert.ok(g.gateStreets[S.s].every(c=>g.open(c%W,c/W|0)));}}
 function work(g,s,b){
   const S=g.sides[s],ws=crew(g,s);
   for(const u of ws){g.resumeGather(u);u.kind='wood';u.state='gather';u.carry=0;u.cover=0;u.errand=null;u.social=null;u.care=null;}
@@ -11,7 +12,7 @@ function work(g,s,b){
   const u=ws.find(u=>u.site===b&&u.state==='build');assert.ok(u,'paid actual wall crew');
   const x=u.x,y=u.y;let walked=0;
   for(let i=0;i<900&&!b.done;i++){const a=u.x,z=u.y;g.stepWorker(u,.05);walked+=Math.hypot(u.x-a,u.y-z);}
-  assert.ok(b.done&&b.progress===1,'real worker finished actual section');assert.ok(walked>.2||Math.hypot(g.cx(b)-x,g.cy(b)-y)<1.5,'walk to work site');
+  assert.ok(b.done&&b.progress===1,'real worker finished actual section');stallsOpen(g);assert.ok(walked>.2||Math.hypot(g.cx(b)-x,g.cy(b)-y)<1.5,'walk to work site');
   assert.ok(!S.built.has('wall'));g.resumeGather(u);
   return u;
 }
@@ -50,7 +51,7 @@ for(let seed=1;seed<=20;seed++){
     if(pos&&seed<=6){
       const killedBefore=g.sides[1-s].razed;
       for(let i=0;i<2200&&b.hp>0;i++){g.time+=.05;g.stepUnit(foe,.05);g.stepShots(.05);}
-      assert.ok(b.hp<=0,'enemy attacks the actual defence to destruction');g.reap();assert.equal(g.sides[1-s].razed,killedBefore);assert.equal(g.block[cell],0);assert.ok(g.open(b.x,b.y));
+      assert.ok(b.hp<=0,'enemy attacks the actual defence to destruction');g.reap();assert.equal(g.sides[1-s].razed,killedBefore);assert.equal(g.block[cell],0);assert.ok(g.open(b.x,b.y));stallsOpen(g);
       const bal=wallet(S);assert.equal(g.orderWall(s,{c:cell,axis:b.wallAxis}),null);assert.deepEqual(wallet(S),bal);
       foe.hp=0;g.reap();g.time+=WALL.rebuild+1;
       const newSite=g.wallSite(s);assert.ok(newSite);assert.equal(newSite.c,cell,'safe destroyed section is preferred after cooldown');

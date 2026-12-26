@@ -2809,36 +2809,52 @@ export class Sim {
       for(const lip of gateAprons[S.s])this.queueStreet(S,lip);
     }
   }
-  // Real single-cell vendor booths at the outside shoulders of the civic throat, never in its centre,
-  // paid pavement, parade ground, or a future building doorway. They start as a modest table of wares;
+  // Real single-cell vendor booths at the transition from the garden to the civic square,
+  // on the unpaved mouth's shoulders outside the parade ranks and never a future building doorway. They start as a modest table of wares;
   // the renderer adds cloth/hides as the market opens. Their tiny physical obstruction exists from the start.
   planGateStalls() {
     this.layout.gateStalls=[[],[]];
     const pm=this.plotMask(),reserve=new Set([...this.layout.streets,...(this.layout.mineTracks||[]).flat(),...(this.layout.forestryTracks||[]).flat(),...(this.layout.millTracks||[]).flat(),...(this.layout.harbor||[]).flatMap(h=>[...(h.track||[]),...(h.boardwalk||[])]),...(this.layout.farmPastures||[]).flat(2)]);
-    const mark=(x,y,w,h,r=0)=>{for(let j=-r;j<h+r;j++)for(let i=-r;i<w+r;i++)if(inside(x+i,y+j))reserve.add(idx(x+i,y+j));};
-    for(const C of this.layout.court)for(const i of courtCells(C))reserve.add(i);
-    for(const S of this.sides)for(const [t,plots]of Object.entries(this.layout.plots[S.s]))for(const [x,y]of plots){
-      const d=BUILDINGS[t],door=this.door({type:t,x,y,w:d.w,h:d.h});mark(x,y,d.w,d.h);mark(door.x|0,door.y|0,1,2,1);mark(x+Math.floor(d.w/2),y-1,1,1,1);
+    const hard=new Set(reserve);
+    const mark=(set,x,y,w,h,r=0)=>{for(let j=-r;j<h+r;j++)for(let i=-r;i<w+r;i++)if(inside(x+i,y+j))set.add(idx(x+i,y+j));};
+    for(const C of this.layout.court)for(const i of courtCells(C)){
+      const u=(i%W+.5-C.face)*C.dir,v=Math.abs((i/W|0)+.5-C.axis);
+      // The conceptual court extends to the castle, but the actual square starts later.
+      // Only this short outer lip between garden beds and square can host vendors.
+      if(u<2.05||u>=GARDEN.depth||v<3){reserve.add(i);hard.add(i);}
     }
-    for(const u of this.units)reserve.add(idx(u.x|0,u.y|0));
+    for(const S of this.sides)for(const [t,plots]of Object.entries(this.layout.plots[S.s]))for(const [x,y]of plots){
+      const d=BUILDINGS[t],door=this.door({type:t,x,y,w:d.w,h:d.h});
+      mark(hard,x,y,d.w,d.h);mark(reserve,x,y,d.w,d.h);
+      // Keep the actual door's clear center corridor and every street as hard reserves.
+      // The old three-cell-wide porch reservation is preferred empty, but its unused side cell can host a table.
+      mark(hard,(door.x|0)-(Number.isInteger(door.x)?1:0),(door.y|0)-1,Number.isInteger(door.x)?2:1,4);mark(reserve,door.x|0,door.y|0,1,2,1);
+      mark(hard,x+Math.floor(d.w/2)-(d.w%2===0?1:0),y-2,d.w%2===0?2:1,3);mark(reserve,x+Math.floor(d.w/2),y-1,1,1,1);
+    }
+    for(const u of this.units){reserve.add(idx(u.x|0,u.y|0));hard.add(idx(u.x|0,u.y|0));}
     for(const S of this.sides){
-      const s=S.s,C=S.court,R=rng(this.map.seed*3391+s*811+793),K=S.keep;
+      const s=S.s,C=S.court,R=rng(this.map.seed*3391+s*811+793),K=S.keep,lip=(Math.floor(C.face+C.dir*(GARDEN.depth-.5))+.5-C.face)*C.dir;
       for(const sign of R()<.5?[-1,1]:[1,-1]){
         const sites=[];
-        for(let u=.5;u<=7.5;u++)for(let v=4;v<=7;v++){
+        for(let u=lip-2;u<=lip+1;u++)for(let v=3;v<=4;v++){
           const x=Math.floor(C.face+C.dir*u),y=Math.floor(C.axis+sign*v),i=idx(x,y),front=idx(x,y-sign);
-          if(!inside(x,y)||reserve.has(i)||pm[i]||!this.open(x,y)||!this.open(x,y-sign)||pm[front]||this.streetParent[i]>=0||this.streetPlan[i]||this.street[i]||this.square[i])continue;
+          const cu=(x+.5-C.face)*C.dir,cv=Math.abs(y+.5-C.axis);
+          // Actual cell centers, including either parity of an eventual court axis. Keep the entire
+          // visible booth outside the widest six-file drill rank; only the outer plaza shoulder may
+          // extend one cell forward of the lip as a fallback.
+          if(cv<3||cv>4.5||cu>lip+1||cu>=GARDEN.depth&&cv<=COURT.half)continue;
+          if(!inside(x,y)||hard.has(i)||pm[i]||!this.open(x,y)||!this.open(x,y-sign)||pm[front]||this.streetParent[i]>=0||this.streetPlan[i]||this.street[i]||this.square[i])continue;
           if(Math.hypot(x+.5-this.cx(K),y+.5-this.cy(K))<GARDEN.radius+.55)continue;
           // An open browsing position on the aisle-facing side is kept clear by the same walkability proof.
           if(this.map.lane[i]<1.6||this.units.some(a=>Math.hypot(a.x-x-.5,a.y-y-.5)<1.1))continue;
           const beside=[i-1,i+1,i-W,i+W].filter(c=>pm[c]).length;
-          sites.push({i,x:x+.5,y:y+.5,front,u,v,q:Math.abs(u-4.1)*1.35+(v-4)*1.5+beside*2+R()*.6,look:R()});
+          sites.push({i,x:x+.5,y:y+.5,front,u,v,q:Math.abs(cu-(lip-1))*1.45+(cv-3)*2.5+beside*2+(reserve.has(i)?5:0)+(cu>=GARDEN.depth?8:0)+(s===GOOD&&cu<3?4:0)+R()*.35,look:R()});
         }
         sites.sort((a,b)=>a.q-b.q);
         const before=this.homeReach(s);
         for(const t of sites){
           if(!before.seen[t.i]||!before.seen[t.front]||this.homeReach(s,[t.i]).n!==before.n-1)continue;
-          this.map.cells[t.i]=ROCK;reserve.add(t.i);reserve.add(t.front);
+          this.map.cells[t.i]=ROCK;reserve.add(t.i);reserve.add(t.front);hard.add(t.i);hard.add(t.front);
           this.layout.gateStalls[s].push({cell:t.i,x:t.x,z:t.y,face:sign>0?Math.PI:0,front:t.front,look:t.look});break;
         }
       }
