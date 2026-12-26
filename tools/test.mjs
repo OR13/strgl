@@ -2977,6 +2977,7 @@ const tests = {
     const limit = Math.ceil(1800 * W / 84);
     for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), limit).winner >= 0, 'seed ' + seed + ' failed to finish within ' + limit + 's');
   },
+  async 'gentle countryside relief preserves physical support, navigation, footprints, palette and rendering contracts'(){await import('./meadow-relief-test.mjs');await import('./meadow-support-test.mjs');await import('./relief-cue-test.mjs');await import('./relief-palette-test.mjs');},
   async 'outer mountain shoulders have natural deterministic crags without changing navigable geography or mesh budget'(){await import('./mountain-corner-backdrop-test.mjs');},
   async 'poisoned water reaches the eastern sea edge; the high lake has a fractured frozen shelf and locally tinted detached ice'(){await import('./evil-sea-field-test.mjs');await import('./alpine-poison-ice-test.mjs');},
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {
