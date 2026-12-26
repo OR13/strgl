@@ -97,21 +97,35 @@ export function drawUnit(p, u, x, y, z, dir, t) {
     }
     case 'pike':
     case 'melee': {
+      const evilAxe = s && u.type !== 'pike';
       legs(s ? '#3b2f2a' : '#4a5470',s?'#241e24':IRON);
-      p.box(0, 0.52, 0, 0.44, 0.42, 0.3, s?IRON:STEEL).box(0,.5,.17,.26,.34,.05,T.main).box(0, 0.38, 0, 0.46, 0.08, 0.32, T.trim).box(-.27,.7,0,.22,.16,.36,s?IRON:STEEL).box(.27,.7,0,.22,.16,.36,s?IRON:STEEL);
+      if (!evilAxe) p.box(0, 0.52, 0, 0.44, 0.42, 0.3, s?IRON:STEEL).box(0,.5,.17,.26,.34,.05,T.main).box(0, 0.38, 0, 0.46, 0.08, 0.32, T.trim).box(-.27,.7,0,.22,.16,.36,s?IRON:STEEL).box(.27,.7,0,.22,.16,.36,s?IRON:STEEL);
+      else {
+        // Oxide cloth remains visible around a riveted, layered dark cuirass.
+        p.box(0,.52,0,.44,.42,.3,'#9b392b').box(0,.5,.17,.32,.31,.05,'#3b333d').box(0,.38,0,.46,.08,.32,'#2b2430');
+        p.box(0,.45,.205,.11,.31,.035,'#bd3b35').box(-.12,.5,.205,.045,.25,.035,'#5b4650').box(.12,.5,.205,.045,.25,.035,'#5b4650').box(0,.64,.19,.34,.045,.06,'#74616a');
+        for (const rx of [-.14,.14]) for (const ry of [.42,.59]) p.box(rx,ry,.215,.035,.035,.025,'#a47c70');
+        p.box(-.27,.7,0,.22,.16,.36,'#c43e38').box(.27,.7,0,.22,.16,.36,'#c43e38').box(-.27,.77,-.01,.24,.055,.38,'#493943').box(.27,.77,-.01,.24,.055,.38,'#493943');
+      }
       if (!s) { head(0.88, STEEL); p.box(0, 0.86, 0.17, 0.2, 0.06, 0.04, '#1c1b26').box(0,.82,.19,.045,.14,.035,STEEL).box(0, 1.08, -0.03, 0.08, 0.16, 0.3, T.main); }
       else { head(0.86); p.box(0, 0.98, 0, 0.36, 0.16, 0.36, IRON).box(0,.89,.17,.26,.07,.04,T.dark).glow(0,.87,.2,.18,.035,.025,'#ff6a32').put('cone',-0.24, 1.05, 0, 0.12, 0.24, 0.12, '#e9e0c0', 0, 0, 0.5).put('cone',0.24, 1.05, 0, 0.12, 0.24, 0.12, '#e9e0c0', 0, 0, -0.5).put('cone',-.29,.86,0,.14,.24,.14,IRON).put('cone',.29,.86,0,.14,.24,.14,IRON); }
-      arm(-1, -0.7, s ? skin : STEEL,s?skin:STEEL);
+      arm(-1, -0.7, evilAxe ? '#8e302b' : s ? skin : STEEL,s?skin:STEEL);
       if(u.type!=='pike') {
         if(!s) p.box(-.06,-.13,.2,.36,.3,.08,T.main).put('pyr',-.06,-.34,.2,.36,.22,.08,T.main,0,0,Math.PI).box(-.06,-.17,.25,.08,.28,.04,T.trim).box(-.06,-.15,.25,.27,.07,.04,T.trim);
         else p.put('drum',-.04,-.2,.2,.4,.09,.4,T.dark,Math.PI/2).put('cone',-.04,-.2,.29,.14,.18,.14,STEEL,Math.PI/2);
       }
-      arm(1, 0.2 - 1.0 - sw * 1.6, s ? skin : STEEL,s?skin:STEEL);
+      arm(1, 0.2 - 1.0 - sw * 1.6, evilAxe ? '#8e302b' : s ? skin : STEEL,s?skin:STEEL);
       if(u.type==='pike') {
         p.box(0,-.23,.7,.065,.065,1.75,WOOD).put('pyr',0,-.23,1.62,.16,.28,.12,STEEL,Math.PI/2);
         if(s)p.box(0,-.23,1.4,.12,.16,.16,IRON).box(-.14,-.23,1.4,.25,.3,.1,STEEL).put('pyr',-.3,-.23,1.4,.18,.14,.1,STEEL,0,0,Math.PI/2);
       } else if(!s) p.box(0,-.24,.42,.065,.09,.72,'#eef2fa').put('pyr',0,-.24,.82,.12,.16,.1,'#eef2fa',Math.PI/2).box(0,-.24,.1,.24,.08,.07,T.trim);
-      else p.box(0,-.24,.41,.075,.075,.82,WOOD).box(0,-.24,.79,.13,.17,.17,IRON).box(-.14,-.24,.8,.25,.34,.12,STEEL).box(.14,-.24,.8,.25,.34,.12,STEEL).put('pyr',-.3,-.24,.8,.2,.14,.12,STEEL,0,0,Math.PI/2).put('pyr',.3,-.24,.8,.2,.14,.12,STEEL,0,0,-Math.PI/2);
+      else {
+        // The haft passes through the hand; the broad bearded blade lies across it.
+        p.box(0,-.29,.37,.085,.085,.96,WOOD).box(0,-.29,.04,.11,.11,.18,'#4c3023').box(0,-.29,-.09,.12,.12,.10,IRON);
+        p.box(0,-.27,.79,.16,.22,.18,'#413843').box(.10,-.16,.79,.20,.16,.13,'#7f8794').box(.19,-.29,.79,.34,.20,.13,'#969daa').box(.25,-.44,.79,.30,.16,.13,'#a8afba');
+        p.box(.35,-.14,.79,.18,.10,.14,STEEL).box(.40,-.30,.79,.075,.28,.14,'#d5dae2').box(.36,-.48,.79,.15,.10,.14,STEEL);
+        p.box(-.09,-.27,.79,.12,.13,.14,IRON);
+      }
       if(hero)p.flat().box(0,.72,-.06,.64,.14,.38,s?'#8f7b6d':'#f2c84b').box(0,1.14,-.03,.14,.18,.38,s?'#d8cfae':'#f2c84b');
       break;
     }
