@@ -136,7 +136,7 @@ export function makeRadial({ root, view, sim, me, over, buy, onClose }) {
     for (const w of ring.querySelectorAll('.rd-opt')) {
       const id = w.dataset.id, t = TECH[id], o = t ? null : g.offer(s, b, id), st = t ? g.techState(s, id) : o.st, look = { pending: 'owned', busy: 'locked', cooldown: 'saving' }[st] || st;
       w.dataset.st = st; w.className = `rd-opt ${look}${t && t.group ? ' excl' : ''}${sel === id ? ' selected' : ''}${mine() && b.done && st === 'ready' ? ' can' : ''}`;
-      w.setAttribute('aria-pressed', sel === id); w.setAttribute('aria-label', `${t ? t.name[s] : o.name}: ${st === 'excluded' ? 'forfeited' : st}`);
+      w.setAttribute('aria-pressed', sel === id); w.title = t ? t.name[s] : o.name; w.setAttribute('aria-label', `${w.title}: ${st === 'excluded' ? 'forfeited' : st}`);
     }
     setText(title, F.buildings[b.type]); setText(sub, note || (b.s === me() ? 'Your town' : ''));
     if (!sel) {

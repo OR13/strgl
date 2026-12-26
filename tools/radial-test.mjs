@@ -49,7 +49,7 @@ async function suite(name, opts) {
     await step('a tap on the keep opens its ring, the battle keeps running, and the upgrade cue is lit', async () => {
       await open(0, 'keep'); const a = await info(); await sleep(400); const b = await info();
       assert.ok(a.open && !a.paused && b.time > a.time + 0.2, 'the radial must never pause'); assert.equal(a.speed, 1);
-      assert.deepEqual(a.opts.map(o => o.split(':')[0]).sort(), ['h1', 'l1', 'm1', 't1', 't6']); inside(a.ring, 'ring'); inside(a.card, 'card');
+      assert.deepEqual(a.opts.map(o => o.slice(0, o.lastIndexOf(':'))).sort(), ['h1', 'l1', 'm1', 't1', 't6', 'up:keep']); inside(a.ring, 'ring'); inside(a.card, 'card');
       assert.ok(a.cues.length >= 1, 'exclamation cue for an affordable local upgrade'); await shot('1-keep');
     });
     await step('a wedge previews; one Confirm buys exactly once', async () => {
@@ -72,6 +72,24 @@ async function suite(name, opts) {
       const after = await info();
       assert.ok(after.tech.includes('h1')); assert.equal(after.picks, before.picks + 1);
     });
+    await step('local upgrade purchases refresh the next level and price, one deliberate pair per purchase', async () => {
+      const wedge = '.rd-opt[data-id="up:keep"]', levels = () => page.evaluate(() => __strgl.sim.upBought(0, 'keep'));
+      await page.evaluate(() => Object.assign(__strgl.sim.sides[0], {gold: 900, wood: 600}));
+      const n = await levels();
+      await press(wedge); await sleep(120); assert.equal(await levels(), n, 'preview is free');
+      const title = await page.locator(wedge).getAttribute('title');
+      const cost0 = await page.textContent('#radial .rd-confirm');
+      assert.match(title, /level 1/);
+      await press(wedge); await sleep(120); assert.equal(await levels(), n + 1);
+      assert.match(await page.locator(wedge).getAttribute('title'), /level 2/);
+      const cost1 = await page.textContent('#radial .rd-confirm');
+      assert.notEqual(cost1, cost0, 'next level has a new price');
+      // The next single tap previews: it cannot accidentally buy a third.
+      await press(wedge); await sleep(120); assert.equal(await levels(), n + 1);
+      await press(wedge); await sleep(120); assert.equal(await levels(), n + 2);
+      assert.match(await page.locator(wedge).getAttribute('title'), /level 3/);
+      await shot('2-local-levels');
+    });
     await step('an outside tap closes the ring without panning or opening anything', async () => {
       const a = await info(); await outside(); const b = await info();
       assert.equal(b.open, false); assert.deepEqual(b.goal, a.goal, 'the dismissing tap panned the map');
@@ -87,7 +105,7 @@ async function suite(name, opts) {
     });
     await step('the chapel sells the music hall; wizards stay locked until the hall stands', async () => {
       await page.evaluate(() => { const g = __strgl.sim; if (!g.standing(0, 'temple')) g.place(0, 'temple', 0, true); else Object.assign(g.standing(0, 'temple'), { done: true, progress: 1 }); });
-      await open(0, 'temple'); const a = await info(); assert.deepEqual(a.opts.map(o => o.split(':')[0]).sort(), ['m2', 'm4']);
+      await open(0, 'temple'); const a = await info(); assert.deepEqual(a.opts.map(o => o.slice(0, o.lastIndexOf(':'))).sort(), ['m2', 'm4', 'up:caster']);
       await press('#radial .rd-opt[data-id="m2"]'); await sleep(250); assert.match(await page.textContent('#radial .rd-state'), /finished minstrels' hall/i); assert.equal((await info()).disabled, true);
       await shot('2b-temple'); await outside();
     });
