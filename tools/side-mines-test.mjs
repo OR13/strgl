@@ -9,7 +9,7 @@ for(let seed=1;seed<=100;seed++){
   for(const M of mines){
    const x=g.cx(M),y=g.cy(M),rear=s?W-x:x;
    assert(y-.5>=T.ridge(x)+.7&&T.flank(x,y)>.55,'no top range shaft');
-   assert(rear<=8&&Math.abs(s?x-(K.x+K.w):K.x-x)>=20,'rear flank and twenty-cell clearance');
+   assert(rear<=15&&Math.abs(s?x-(K.x+K.w):K.x-x)>=20,'rear flank and twenty-cell clearance');
    assert.equal(T.mountain(x,y),0,'usable flat mouth');
    for(const N of mines)if(N!==M){
      const v=Math.hypot(x-g.cx(N),y-g.cy(N));assert(v>=6.5&&v<=24,'clustered distinct entrances');span=Math.max(span,v);
@@ -23,9 +23,12 @@ for(let seed=1;seed<=100;seed++){
   }
   distances.push(d);
  }
- for(let k=0;k<3;k++)fair=Math.max(fair,Math.abs(distances[0][k]-distances[1][k])/10);
+ for(let k=0;k<3;k++){const d=Math.abs(distances[0][k]-distances[1][k])/10;assert(d<15,`balanced ore access at seed ${seed}, mine ${k}: ${d}`);fair=Math.max(fair,d);}
 }
-assert(fair<15);assert(Math.abs(total[0]-total[1])/Math.min(...total)<.05,'symmetric average haul lengths');
+assert(fair<15);
+// The scalloped shoulder now projects inward, retaining twenty-cell clearance from each castle's rear wall.
+assert(total.every(n=>n/3000>=23&&n/3000<=30.5),'shortened actual worker routes, not a relocated visual prop');
+assert(Math.abs(total[0]-total[1])/Math.min(...total)<.05,'symmetric average haul lengths');
 for(const seed of [1,7,19])for(const s of [0,1]){
  const g=new Sim({seed,wildlife:false,startingHeroes:false}),S=g.sides[s],gate=g.rearGate(S),w=g.units.find(u=>u.s===s&&u.type==='worker');g.social.quiet=true;
  for(const kind of ['gold','gems','stone']){

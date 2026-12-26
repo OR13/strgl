@@ -16,7 +16,7 @@ for(let seed=1;seed<=60;seed++){
      assert.ok(g.map.terrain.mountain(m.x+1,m.y+1)<.01, 'flat mine footprint');
      for(const n of locations)if(n!==m)assert.ok(Math.hypot(m.x-n.x,m.y-n.y)>=6.5 && Math.hypot(m.x-n.x,m.y-n.y)<=24);
    }
-   assert.ok(locations.every(m=>rear(m)>=1&&rear(m)<=7));
+   assert.ok(locations.every(m=>rear(m)>=1&&rear(m)<=14));
    for(const m of locations)assert.ok(S.s?m.x+m.w/2>=S.keep.x+S.keep.w+20:m.x+m.w/2<=S.keep.x-20,'every mine at least twenty world units behind the castle wall');
    assert.ok(locations.every(m=>g.map.terrain.flank(m.x+1,m.y+1)>.55),'all three workings cut the side range');
    const dist=f[idx(S.mine.x,S.mine.y+2)]; assert.ok(dist>=150&&dist<=500,'rear gold haul');min=Math.min(min,dist);max=Math.max(max,dist);

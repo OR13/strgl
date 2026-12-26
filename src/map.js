@@ -278,7 +278,8 @@ export function makeTerrain(seed) {
     // Broad curling buttresses near the back corners gradually become lower knolls and then dunes near
     // the southern coast. Deep, scalloped coves open the rear meadow rather than a straight side wall.
     const arc=9.6*(1-smooth(1,TY+22,z))+2.3*(1-smooth(TY+12,H-10,z))
-      +6.5*Math.exp(-(((z-(TY+22))/12.8)**2)); // scalloped side-range mining shoulder, below the northern crest
+      +6.5*Math.exp(-(((z-(TY+22))/12.8)**2))
+      +9.4*Math.exp(-(((z-(TY+20))/19.0)**2)); // rounded inward foothills beneath the northern crest; fade before coast
     const lobes=(1.65*Math.sin(z*.16+p[2])+1.1*Math.sin(z*.38+p[3])+.48*Math.sin(z*.91+p[4]))*(1-smooth(38,H-9,z));
     const outer=Math.max(.1,arc+lobes+.9)*smooth(0,13,foot-z);
     const depth=outer-edge;
@@ -1424,14 +1425,14 @@ function allocateResources(seed, layout, cells, lane, terrain) {
     // frontage of the settlement remains free for its buildings, gardens, forests and civic paths.
     for(let y=0;y<H;y++)for(let x=rearKeepX-1;x<W;x++)blocked.add(T(x,y));
     const upper=Math.max(TY+10,Math.ceil(Math.max(...[2,3,4,5,6].map(x=>terrain.ridge(x)))+1.8));
-    const sites={mine:[3.9,upper+1.5],gemMine:[3.1,upper+10.0],stoneMine:[3.8,upper+18.5]};
+    const sites={mine:[11.5,upper+1.5],gemMine:[11.2,upper+10.0],stoneMine:[10.3,upper+18.5]};
     const rr = rng(seed * 929 + 27);
     for(const k of Object.keys(sites)){sites[k][0]+=(rr()-.5)*2;sites[k][1]+=(rr()-.5)*2;}
     for (const kind of ['mine','gemMine', 'stoneMine']) {
       let best = null;
       for (let pass = 0; pass < 3 && !best; pass++) {
         let bs = Infinity;
-        for (let y = Math.max(upper-1,Math.floor(sites[kind][1]-1)-(pass?5:3)); y <= Math.min(TY+35,Math.floor(sites[kind][1]-1)+(pass?5:3)); y++) for (let x = 1; x <= Math.min(maxRear,7); x++) {
+        for (let y = Math.max(upper-1,Math.floor(sites[kind][1]-1)-(pass?5:3)); y <= Math.min(TY+35,Math.floor(sites[kind][1]-1)+(pass?5:3)); y++) for (let x = 1; x <= Math.min(maxRear,14); x++) {
           const wx=side?W-x-1:x+1;
           // Even in fallback, never mine the top range or coastal headland: a positive flank and position
           // south of the local northern ridge are mandatory.
@@ -1455,7 +1456,6 @@ function allocateResources(seed, layout, cells, lane, terrain) {
       const [x, y] = best; chosen.push(best);
       const at = side ? [W - 2 - x, y] : [x, y];
       if(kind==='mine')layout.mine[side]=at;else layout[kind].push(at);
-      const prior=new Set(tracks);
       for (let dy = 0; dy <= 2; dy++) for (let dx = 0; dx <= 1; dx++) { const i = T(x + dx, y + dy); if (cells[i] !== WATER) cells[i] = OPEN; }
       for (let dx = 0; dx <= 1; dx++) { const i = T(x + dx, y - 1); cells[i] = ROCK; blocked.add(i); for(let dy=0;dy<2;dy++)blocked.add(T(x+dx,y+dy)); } // the rock face over the mouth
       // An obvious flat forecourt is kept clear from the first frame, not left hidden by decorative woods.
@@ -1464,7 +1464,9 @@ function allocateResources(seed, layout, cells, lane, terrain) {
         const i=T(x+dx,y+dy); if(blocked.has(i)||cells[i]===WATER)continue;
         cells[i]=OPEN;aprons.add(i);
       }
-      if (!carve(cells, [T(x, y + 2), T(x + 1, y + 2)], i => i===gate||prior.has(i),blocked,tracks)) throw new Error('No rear track to ' + kind + ', seed ' + seed);
+      // Clear a genuine shortest-cost approach all the way to the rear gate. Merely meeting the
+      // earlier shaft's trail could force later workers around an unnecessary mountain spur.
+      if (!carve(cells, [T(x, y + 2), T(x + 1, y + 2)], i => i===gate,blocked,tracks)) throw new Error('No rear track to ' + kind + ', seed ' + seed);
       terrain.flats.push([at[0] + 1, at[1] + 1, 1.45],[at[0]+1,at[1]+3.12,2.05]);
       for(const i of tracks)if(terrain.mountain(i%W+.5,Math.floor(i/W)+.5)>.25)terrain.flats.push([i%W+.5,Math.floor(i/W)+.5,.8]);
       for(const i of aprons)tracks.add(i);
