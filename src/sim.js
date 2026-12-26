@@ -1,5 +1,5 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
-import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS } from './data.js';
+import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS } from './data.js';
 import { W, H, OPEN, TREE, idx, inside, rng, makeMap, LANES, PLOTS, MINE, CAMPS } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
@@ -83,6 +83,7 @@ export class Sim {
     let d=UNITS[u.type].dmg*this.heroK(u,'dmg');
     if (this.active(u.s,'a1') && ['melee','pike','heavy'].includes(u.type)) d*=1.4;
     if (this.active(u.s,'h3') && u.type==='ranged') d*=1.3;
+    if (u.curse > this.time) d*=1-SPELLS.curse.cut; // an Evil hex or signature weakens this soldier's blows for a moment
     return d*this.social.power(u);
   }
   range(u) { return UNITS[u.type].range + (u.type==='ranged' && this.active(u.s,'h3') ? 1 : 0); }
@@ -598,7 +599,7 @@ export class Sim {
 
     const S = this.sides[u.s], foe = this.sides[1 - u.s];
     if(u.type==='champion') for(const a of this.units) if(a.s===u.s&&a!==u&&a.hp>0&&Math.hypot(a.x-u.x,a.y-u.y)<3.4) a.hp=Math.min(a.max,a.hp+2*dt);
-    if(u.type==='archmage'&&this.time>=(u.specialAt||u.born+12)){const target=this.units.find(a=>a.s!==u.s&&a.hp>0&&Math.hypot(a.x-u.x,a.y-u.y)<7);if(target){u.specialAt=this.time+18;this.shots.push({id:this.nextId++,s:u.s,kind:'meteor',x0:target.x+3,y0:target.y-2,h0:9,t:null,tx:target.x,ty:target.y,dmg:32*this.heroK(u,'dmg'),siege:.6,age:0,life:1,hero:u});}}
+    if(HEROES[u.type]) this.heroSignature(u);
     u.anchor = false; u.drill = null; if (u.meal && (u.state !== 'guard' || u.meal.at.hp <= 0)) u.meal = null;
     const look = (u.look -= dt) <= 0;
     if (look) {
@@ -856,13 +857,14 @@ export class Sim {
     const up = this.active(u.s,'m3'), amt = (up ? 28 : 20) * this.social.power(u);
     u.cd = this.cooldown(u); u.swing = 0.35; u.dir = Math.atan2(best.x - u.x, best.y - u.y);
     this.heal(best, amt, u);
+    if (u.s === GOOD) this.ward(best); // radiance: the healed soldier is briefly shielded (the necromancer's mending carries no ward)
     if (up) {
       const more = this.units.filter(a => a.s === u.s && a !== best && a.hp > 0 && a.hp < a.max && Math.hypot(a.x - best.x, a.y - best.y) < 4).sort((p, q) => p.hp / p.max - q.hp / q.max).slice(0, 2);
       for (const a of more) this.heal(a, amt * 0.6, best);
     }
     return true;
   }
-  heal(a, amt, from) { a.hp = Math.min(a.max, a.hp + amt); this.emit('heal', { x: a.x, y: a.y, fx: from ? from.x : a.x, fy: from ? from.y : a.y }); }
+  heal(a, amt, from) { a.hp = Math.min(a.max, a.hp + amt); this.emit('heal', { s: a.s, x: a.x, y: a.y, fx: from ? from.x : a.x, fy: from ? from.y : a.y }); }
 
   attack(u, t) {
     u.calm = this.time; u.cd = this.cooldown(u); u.swing = 0.35; u.dir = Math.atan2(this.cx(t) - u.x, this.cy(t) - u.y);
@@ -870,7 +872,7 @@ export class Sim {
     const bolt = u.bolt && u.type === 'ranged' && !t.w && (t.s === GOOD || t.s === EVIL); // a heavy bolt is spent on an enemy soldier only
     if (bolt) { u.bolt = 0; this.sides[u.s].econ.used++; }
     if (u.type === 'ranged'||u.type==='ranger') { this.shoot(from,t,bolt?d*JOBS.range.bolt:d,bolt?'bolt':'arrow',.28);if(u.type==='ranger')for(const a of this.units.filter(a=>a!==t&&a.s!==u.s&&a.hp>0&&this.dist(u,a)<6).slice(0,2))this.shoot(from,a,d*.65,'arrow',.28); }
-    else if (u.type === 'caster') this.shoot(from,t,d,'smite',.3);
+    else if (u.type === 'caster') { const p = this.shoot(from,t,d,'smite',.3); if (u.s === EVIL) p.drain = u; } // a necromancer's bolt steals what it deals
     else if (u.type === 'wizard'||u.type==='archmage') this.shoot(from,t,d,'fireball',.55);
     else {
       this.hurt(t, d, u.s, UNITS[u.type].siege, HEROES[u.type] ? u : false);
@@ -882,8 +884,9 @@ export class Sim {
   shoot(from, t, dmg, kind, time) {
     const d = Math.hypot(this.cx(t) - from.x, this.cy(t) - from.y);
     const life = Math.max(0.12, time * d / 4.5);
-    this.shots.push({ id: this.nextId++, s: from.s, kind, x0: from.x, y0: from.y, h0: from.h, t, tx: this.cx(t), ty: this.cy(t), dmg, siege: from.siege ?? 1, hero: from.src && HEROES[from.src.type] ? from.src : false, age: 0, life });
-    this.emit('shoot', { kind, x: from.x, y: from.y });
+    const p = { id: this.nextId++, s: from.s, kind, x0: from.x, y0: from.y, h0: from.h, t, tx: this.cx(t), ty: this.cy(t), dmg, siege: from.siege ?? 1, hero: from.src && HEROES[from.src.type] ? from.src : false, age: 0, life };
+    this.shots.push(p); this.emit('shoot', { kind, x: from.x, y: from.y, s: from.s });
+    return p;
   }
   stepShots(dt) {
     for (const p of this.shots) {
@@ -894,24 +897,93 @@ export class Sim {
       if (p.drill) { this.emit('thud', { x: p.tx, y: p.ty }); continue; }
       if (p.kind === 'fireball') {
         const up = this.active(p.s,'m3'), r = p.dmg>=18 ? 2 : up ? 1.8 : 1.25;
-        this.blast(p.tx, p.ty, r, p.dmg, p.s, null, p.siege, p.hero);
-        this.emit('boom', { x: p.tx, y: p.ty, r });
+        const hit = this.blast(p.tx, p.ty, r, p.dmg, p.s, null, p.siege, p.hero);
+        const marks = this.rider(p.s, p.tx, p.ty, r + 0.6, hit); // radiant bolts ward allies in the light; hexes curse those struck
+        this.emit('boom', { x: p.tx, y: p.ty, r, s: p.s, marks });
         if (up) this.fires.push({ x: p.tx, y: p.ty, r: 1.1, s: p.s, left: 2.4, hero: p.hero });
-      } else if (p.kind === 'meteor') {
+      } else if (p.kind === 'meteor' && p.sig) this.sigStrike(p);
+      else if (p.kind === 'meteor') {
         this.blast(p.tx, p.ty, 1.8, p.dmg, p.s, null, 0.6, p.hero);
-        this.emit('boom', { x: p.tx, y: p.ty, r: 2.6, big: true });
+        this.emit('boom', { x: p.tx, y: p.ty, r: 2.6, big: true, s: p.s });
         this.fires.push({ x: p.tx, y: p.ty, r: 1.2, s: p.s, left: 2, hero: p.hero });
-      } else if (p.t && p.t.hp > 0) this.hurt(p.t, p.dmg, p.s, p.siege, p.hero);
+      } else if (p.t && p.t.hp > 0) { const dealt = this.hurt(p.t, p.dmg, p.s, p.siege, p.hero); if (p.drain && dealt > 0) this.drainTo(p.drain, dealt * SPELLS.drain.share, p.t); }
     }
     this.shots = this.shots.filter(p => !p.dead);
   }
   stepFires(dt) {
-    for (const f of this.fires) { f.left -= dt; for (const u of this.units) if (u.s !== f.s && u.hp > 0 && Math.hypot(u.x - f.x, u.y - f.y) < f.r) this.hurt(u,4*dt,f.s,1,f.hero); }
+    for (const f of this.fires) { f.left -= dt; for (const u of this.units) if (u.s !== f.s && u.hp > 0 && !(u.s === 2 && f.calm) && Math.hypot(u.x - f.x, u.y - f.y) < f.r) this.hurt(u,4*dt,f.s,1,f.hero); } // calm: a signature's ground that was not aimed at a camp
     this.fires = this.fires.filter(f => f.left > 0);
   }
-  blast(x, y, r, dmg, s, skip, siege = 1, hero = false) {
-    for (const u of this.units) if (u.s !== s && u !== skip && u.hp > 0 && Math.hypot(u.x - x, u.y - y) < r + u.r) this.hurt(u, dmg, s, 1, hero);
+  blast(x, y, r, dmg, s, skip, siege = 1, hero = false) { // returns the units it really wounded
+    const hit = [];
+    for (const u of this.units) if (u.s !== s && u !== skip && u.hp > 0 && Math.hypot(u.x - x, u.y - y) < r + u.r && this.hurt(u, dmg, s, 1, hero)) hit.push(u);
     for (const b of this.buildings) if (b.s !== s && b !== skip && b.hp > 0 && this.dist({ x, y, r: 0 }, b) < r * 0.6) this.hurt(b, dmg, s, siege);
+    return hit;
+  }
+  // ---------- faction magic (SPELLS) ----------
+  // A ward (Good) shields one of a side's soldiers; a curse (Evil) weakens an enemy. Either refreshes, never stacks, and
+  // never lands on a building, the fallen or a neutral creep. A ward is for soldiers only, never workers.
+  ward(a) { if (a && !a.w && (a.s === GOOD || a.s === EVIL) && a.hp > 0 && a.type !== 'worker') a.ward = Math.max(a.ward || 0, this.time + SPELLS.ward.secs); }
+  curse(a) { if (a && !a.w && (a.s === GOOD || a.s === EVIL) && a.hp > 0) a.curse = Math.max(a.curse || 0, this.time + SPELLS.curse.secs); }
+  wardAround(s, x, y, r) { const at = []; for (const a of this.units) if (a.s === s && a.hp > 0 && a.type !== 'worker' && Math.hypot(a.x - x, a.y - y) < r) { this.ward(a); at.push([a.x, a.y]); } return at; }
+  // The side's rider on a blast that wounded `hit`: Good wards its own soldiers within r; Evil curses whoever was struck.
+  rider(s, x, y, r, hit) {
+    if (s === GOOD) return this.wardAround(s, x, y, r);
+    const at = []; for (const a of hit) if (a.s !== 2 && a.hp > 0) { this.curse(a); at.push([a.x, a.y]); } return at;
+  }
+  // Stolen life: what a necromancer's bolt really dealt mends the necromancer, or else the most wounded soldier near them.
+  drainTo(src, amt, from) {
+    if (!src || src.hp <= 0 || amt <= 0) return;
+    let to = src.hp < src.max ? src : null;
+    if (!to) { let need = 1; for (const a of this.units) if (a.s === src.s && a.hp > 0 && a.type !== 'worker' && a.hp < a.max && Math.hypot(a.x - src.x, a.y - src.y) < SPELLS.drain.range && a.hp / a.max < need) { need = a.hp / a.max; to = a; } }
+    if (!to) return;
+    to.hp = Math.min(to.max, to.hp + amt);
+    this.emit('drain', { s: src.s, x: from.x, y: from.y, tx: to.x, ty: to.y });
+  }
+  // A hero's signature is aimed at what the hero is fighting, so at a creep only while hunting one; otherwise at the
+  // nearest enemy soldier in reach, never at a creep. Buildings are never a signature's target.
+  sigTarget(u, reach) {
+    const t = u.target;
+    if (t && !t.w && t.hp > 0 && t.s !== u.s && this.dist(u, t) <= reach) return t;
+    let best = null, bd = reach;
+    for (const a of this.units) if (a.s !== u.s && a.s !== 2 && a.hp > 0) { const d = this.dist(u, a); if (d <= bd) { bd = d; best = a; } }
+    return best;
+  }
+  // One signature ability per hero (SPELLS.sig). The same damage on both sides; Good's rider wards allies, Evil's curses
+  // those struck. Creeps are struck only when the signature was aimed at one (the hero is hunting), and only by the hero.
+  heroSignature(u) {
+    const C = SPELLS.sig[u.type]; if (!C || this.time < (u.specialAt ?? u.born + SPELLS.sig.first)) return false;
+    const t = this.sigTarget(u, C.reach); if (!t) return false;
+    u.specialAt = this.time + C.every; u.sigs = (u.sigs || 0) + 1;
+    const creeps = t.s === 2, good = u.s === GOOD;
+    if (u.type === 'archmage') { // falls a second later: sigStrike
+      this.shots.push({ id: this.nextId++, s: u.s, kind: 'meteor', x0: t.x + 3, y0: t.y - 2, h0: 9, t: null, tx: t.x, ty: t.y, dmg: C.dmg * this.heroK(u, 'dmg'), siege: .6, age: 0, life: 1, hero: u, sig: true, creeps });
+      this.emit('sig', { s: u.s, unit: u.type, x: u.x, y: u.y, tx: t.x, ty: t.y, r: C.r, cast: true, hits: [], wards: [] });
+      return true;
+    }
+    const foe = a => a.s !== u.s && a.hp > 0 && (a.s !== 2 || creeps), d = this.dmg(u) * C.k, hits = [];
+    const strike = a => { if (this.hurt(a, d, u.s, 1, u) > 0) { hits.push([a.x, a.y]); if (!good) this.curse(a); } };
+    let ex = u.x, ey = u.y;
+    u.swing = 0.35; u.dir = Math.atan2(t.x - u.x, t.y - u.y);
+    if (u.type === 'champion') { for (const a of this.units.filter(foe)) if (Math.hypot(a.x - u.x, a.y - u.y) < C.r + a.r) strike(a); }
+    else { // the lance runs from the ranger through the target
+      const n = Math.hypot(t.x - u.x, t.y - u.y) || 1, ux = (t.x - u.x) / n, uy = (t.y - u.y) / n; ex = u.x + ux * C.len; ey = u.y + uy * C.len;
+      const line = [];
+      for (const a of this.units) if (foe(a)) { const al = (a.x - u.x) * ux + (a.y - u.y) * uy, off = Math.abs((a.x - u.x) * -uy + (a.y - u.y) * ux); if (al > 0 && al <= C.len && off < C.width + a.r) line.push([al, a]); }
+      line.sort((p, q) => p[0] - q[0] || p[1].id - q[1].id).slice(0, C.most).forEach(([, a]) => strike(a));
+    }
+    const at = u.type === 'champion' ? u : t, wards = good ? this.wardAround(u.s, at.x, at.y, SPELLS.sig.wardR) : [];
+    this.emit('sig', { s: u.s, unit: u.type, x: u.x, y: u.y, tx: ex, ty: ey, r: C.r || 0, hits, wards });
+    return true;
+  }
+  sigStrike(p) { // the archmage's signature lands
+    const C = SPELLS.sig.archmage, good = p.s === GOOD, hits = [];
+    for (const a of this.units) if (a.s !== p.s && a.hp > 0 && (a.s !== 2 || p.creeps) && Math.hypot(a.x - p.tx, a.y - p.ty) < C.r + a.r && this.hurt(a, p.dmg, p.s, 1, p.hero) > 0) { hits.push([a.x, a.y]); if (!good) this.curse(a); }
+    for (const b of this.buildings) if (b.s !== p.s && b.hp > 0 && this.dist({ x: p.tx, y: p.ty, r: 0 }, b) < C.r * 0.6) this.hurt(b, p.dmg, p.s, p.siege);
+    const wards = good ? this.wardAround(p.s, p.tx, p.ty, SPELLS.sig.wardR) : [];
+    this.emit('boom', { x: p.tx, y: p.ty, r: 2.6, big: true, s: p.s, sig: true });
+    this.emit('sig', { s: p.s, unit: 'archmage', x: p.tx, y: p.ty, tx: p.tx, ty: p.ty, r: C.r, hits, wards, land: true });
+    this.fires.push({ x: p.tx, y: p.ty, r: 1.2, s: p.s, left: 2, hero: p.hero, calm: !p.creeps });
   }
   capstoneSpell(s) {
     if (s === GOOD) {
@@ -929,8 +1001,9 @@ export class Sim {
     this.emit('meteors', {});
   }
   // hero: the blow came from a hero (weapon, spell, blast or the fire it left). Nothing else can wound a neutral creep.
+  // Returns the damage really dealt (0 when refused), so a drain can take no more than that.
   hurt(t, dmg, s, siege = 1, hero = false) {
-    if (t.hp <= 0 || (t.s === 2 && !hero)) return;
+    if (t.hp <= 0 || (t.s === 2 && !hero)) return 0;
     if (t.w) {
       dmg *= siege * (1 + Math.max(0, this.time - R.escalateAt) * R.escalateRate);
       if (this.time - t.alarm > 12) this.emit('alarm', { s: t.s, x: this.cx(t), y: this.cy(t) });
@@ -938,9 +1011,12 @@ export class Sim {
     }
     if(!t.w && t.s!==2 && this.active(t.s,'a2') && t.type!=='worker') dmg*=.9;
     if(!t.w && t.s!==2) dmg*=this.social.armour(t);
+    if(!t.w && t.ward > this.time) dmg*=1-SPELLS.ward.cut; // a Good ward
+    const dealt = Math.min(dmg, t.hp);
     t.hp -= dmg; t.flash = 0.12; t.by = s; if (!t.w) t.calm = this.time; // calm: the last moment u fought or was struck
     // Remember which hero struck, and when: the last blow is the kill, recent ones are assists.
     if (!t.w) { t.last = hero && hero.id ? hero.id : 0; if (t.last) (t.hits ||= new Map()).set(hero.id, this.time); }
+    return dealt;
   }
 
   // Workers respond to actual damage, prioritize the keep and threatened buildings,

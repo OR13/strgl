@@ -4,7 +4,7 @@ import { Pixelizer } from './post.js';
 import { makeBatches, Pen, drawUnit, drawBuilding, drawMine, drawTree, drawAnimal, treeTop, drawPet, drawKid } from './models.js';
 import { drawWildlife, wildEvent } from './wildview.js';
 import { W, H, TREE, idx, rng, distToLane, riverX, riverHalf, LANES } from './map.js';
-import { GOOD, RULES } from './data.js';
+import { GOOD, EVIL, RULES } from './data.js';
 import { dress } from './dress.js';
 import { shore } from './shore.js';
 import * as WX from './weather.js';
@@ -27,6 +27,9 @@ function weatherMesh(geo, uniforms, vertexShader, fragmentShader) {
   const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({ uniforms, vertexShader, fragmentShader, transparent: true, depthWrite: false }));
   m.frustumCulled = false; m.visible = false; m.raycast = () => {}; return m;
 }
+// Faction magic palettes: Good's radiance is gold and sky blue, Evil's shadow is violet and crimson over smoke.
+const FX = [{ core: '#fff8dc', main: '#ffd75a', alt: '#7cc4ff', deep: '#3f8cff', smoke: '#cfd8e8' }, { core: '#ff4a5a', main: '#b04dff', alt: '#e0203c', deep: '#5a1a78', smoke: '#2a1030' }];
+const MAX_FX = 40; // rings, beams and pillars alive at once
 
 export class View {
   constructor(canvas) {
@@ -46,7 +49,7 @@ export class View {
     this.fixed = makeBatches(this.scene, 14000); this.fpen = new Pen(this.fixed);
     this.look = { x: W / 2, y: H / 2 }; this.goal = { x: W / 2, y: H / 2 }; this.zoom = 21; this.auto = true;
     this.ray = new THREE.Raycaster(); this.box = new THREE.Box3(); this.v3 = new THREE.Vector3(); this.cue = false; this.cues = new Set(); // cues: ids of the player's buildings with an upgrade to buy now
-    this.pixel = 3; this.bits = []; this.flashes = []; this.heat = []; this.shake = 0; this.t = 0; this.nextCut = 0; this.sway = [];
+    this.pixel = 3; this.bits = []; this.flashes = []; this.heat = []; this.fx = []; this.shake = 0; this.t = 0; this.nextCut = 0; this.sway = [];
     this.initWeather();
   }
   // ---------- weather (cosmetic only: its own dice, never the sim's; see weather.js) ----------
@@ -73,7 +76,7 @@ export class View {
   }
 
   load(sim) {
-    this.sim = sim; this.bits = []; this.flashes = []; this.heat = []; this.sway = [];
+    this.sim = sim; this.bits = []; this.flashes = []; this.heat = []; this.sway = []; this.fx = [];
     if (this.ground) { this.scene.remove(this.ground, this.water); this.ground.geometry.dispose(); this.ground.material.map.dispose(); this.ground.material.dispose(); }
     this.weather = new WX.Weather(rng(sim.map.seed + WX.WEATHER_SEED)); this.weather.mix = this.weatherOpts.enabled ? 1 : 0;
     const T = WX.riverTable(riverX, -PAD, H + PAD * 2); this.riverTex.image.data.set(T.data); this.riverTex.needsUpdate = true; this.splashU.uRiverX.value.set(T.min, T.range);
@@ -204,21 +207,94 @@ export class View {
   bit(o) { if (this.bits.length < 900) this.bits.push({ vx: 0, vy: 0, vz: 0, g: 0, age: 0, life: 0.6, size: 0.12, c: '#fff', k: 'flat', ...o }); }
   burst(n, x, y, z, sp, o) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, v = sp * (0.4 + Math.random() * 0.6); this.bit({ x, y, z, vx: Math.cos(a) * v, vz: Math.sin(a) * v, vy: (0.4 + Math.random()) * sp, g: 9, ...o, life: (o.life || 0.6) * (0.6 + Math.random() * 0.7) }); } }
   light(x, y, z, c, power, life) { this.flashes.push({ x, y, z, c, power, life, age: 0 }); }
+  // Shaped spell effects, drawn from the shared glow batch and capped: a ground ring growing from r0 to r1, a beam between
+  // two points, a column of light. `at` delays the start. Nothing flickers: each shape only grows, thins and fades.
+  shape(o) { if (this.fx.length < MAX_FX) this.fx.push({ age: -(o.at || 0), life: 0.5, y: 0.08, ...o }); }
+  ring(x, z, r0, r1, c, life, o) { this.shape({ k: 'ring', x, z, r0, r1, c, life, ...o }); }
+  beam(x0, z0, x1, z1, c, core, life, o) { this.shape({ k: 'beam', x0, z0, x1, z1, c, core, life, y: 1, w: 0.22, ...o }); }
+  pillar(x, z, c, core, life, o) { this.shape({ k: 'pillar', x, z, c, core, life, h: 5, w: 0.7, ...o }); }
+  marks(s, spots) { // a ward (Good) or a curse (Evil) settling on each soldier
+    const P = FX[s]; if (!P) return;
+    for (const [x, y] of spots.slice(0, 10)) { if (s === GOOD) this.ring(x, y, 0.15, 0.5, P.alt, 0.55, { y: 0.1 }); this.burst(3, x, s === GOOD ? 0.4 : 1.2, y, 0.6, { c: s === GOOD ? P.main : P.main, k: 'glow', g: s === GOOD ? -2.5 : 2, life: 0.6, size: 0.07 }); }
+  }
+  drawShapes(p, dt) {
+    for (const f of this.fx) {
+      f.age += dt; if (f.age < 0) continue;
+      const k = Math.min(1, f.age / f.life), fade = 1 - k;
+      if (f.k === 'ring') {
+        const r = lerp(f.r0, f.r1, 1 - (1 - k) * (1 - k)), n = Math.max(10, Math.min(28, Math.round(r * 9)));
+        p.at(f.x, f.y, f.z);
+        for (let i = 0; i < n; i++) { const a = i / n * 6.2832 + (f.spin || 0) * f.age; p.put('glow', Math.cos(a) * r, 0, Math.sin(a) * r, 6.2832 * r / n * 0.62, 0.05 + 0.06 * fade, 0.09 * fade + 0.02, f.c, 0, -a - 1.5708, 0); }
+      } else if (f.k === 'beam') {
+        const dx = f.x1 - f.x0, dz = f.z1 - f.z0, len = Math.hypot(dx, dz) || 0.01, ry = Math.atan2(dx, dz), w = f.w * (0.3 + 0.7 * fade);
+        p.at((f.x0 + f.x1) / 2, f.y, (f.z0 + f.z1) / 2, ry).put('glow', 0, 0, 0, w, w, len, f.c).put('glow', 0, 0, 0, w * 0.4, w * 0.4, len, f.core);
+      } else { // pillar
+        const w = f.w * fade, h = f.h * (0.4 + 0.6 * fade);
+        p.at(f.x, 0, f.z).put('glow', 0, h / 2, 0, w, h, w, f.c).put('glow', 0, h / 2, 0, w * 0.4, h, w * 0.4, f.core);
+      }
+    }
+    this.fx = this.fx.filter(f => f.age < f.life);
+  }
+  // A hero's signature (sim.heroSignature): distinct for each class and each side, never a screen-wide strobe.
+  signature(e) {
+    const P = FX[e.s]; if (!P) return;
+    const good = e.s === GOOD;
+    if (e.unit === 'archmage') {
+      if (e.cast) { // a sigil marks where the strike will fall; the caster gathers light or shadow
+        this.ring(e.tx, e.ty, e.r + 0.6, 0.3, good ? P.main : P.alt, 1, { spin: good ? 1.2 : -1.2 });
+        this.burst(8, e.x, 1.4, e.y, 0.8, { c: good ? P.core : P.main, k: 'glow', g: good ? -3 : -1, life: 0.9, size: 0.08 });
+      } else {
+        if (good) this.pillar(e.x, e.y, P.main, P.core, 0.7, { w: 0.9, h: 6 }); else this.pillar(e.x, e.y, P.deep, P.alt, 0.6, { w: 0.6, h: 3.5 });
+        this.ring(e.x, e.y, 0.3, e.r + 0.9, good ? P.main : P.alt, 0.55); this.ring(e.x, e.y, 0.2, e.r + 0.3, good ? P.alt : P.main, 0.75, { at: 0.08 });
+      }
+    } else if (e.unit === 'champion') { // Aegis (Good): a golden shockwave and a blue dome; Soul rend (Evil): a crimson tear and flying shards
+      this.ring(e.x, e.y, 0.3, e.r + 0.4, good ? P.main : P.alt, 0.45); this.ring(e.x, e.y, 0.2, e.r, good ? P.alt : P.main, 0.6, { at: 0.06, spin: good ? 0.8 : -1.5 });
+      if (good) { this.burst(16, e.x, 0.3, e.y, 2.2, { c: P.main, k: 'glow', g: -2, life: 0.8, size: 0.1 }); this.ring(e.x, e.y, 0.6, 0.6, P.alt, 0.5, { y: 1.3, at: 0.1 }); }
+      else { this.burst(14, e.x, 0.3, e.y, 3.2, { c: P.smoke, g: 6, life: 0.6, size: 0.14 }); this.burst(10, e.x, 0.5, e.y, 2.4, { c: P.alt, k: 'glow', g: 3, life: 0.5, size: 0.09 }); }
+      this.light(e.x, 1.4, e.y, good ? '#ffe08a' : '#b04dff', 32, 0.5); this.shake = Math.max(this.shake, 0.07);
+    } else { // Sunlance (Good): a straight beam of light; Shadow lance (Evil): a violet bolt trailing smoke
+      this.beam(e.x, e.y, e.tx, e.ty, good ? P.main : P.main, good ? P.core : P.alt, good ? 0.35 : 0.45, { w: good ? 0.26 : 0.22 });
+      for (let i = 1; i <= 6; i++) { const f = i / 7; this.bit({ x: lerp(e.x, e.tx, f), y: 1, z: lerp(e.y, e.ty, f), vy: good ? 0.6 : 0.3, life: 0.5, c: good ? P.alt : P.smoke, k: good ? 'glow' : 'flat', size: good ? 0.07 : 0.13 }); }
+      this.light(e.x, 1.2, e.y, good ? '#fff0b0' : '#a040ff', 20, 0.35);
+    }
+    for (const [x, y] of e.hits.slice(0, 8)) this.burst(4, x, 0.8, y, 1.4, { c: good ? P.core : P.alt, k: 'glow', life: 0.4, size: 0.09 });
+    this.marks(e.s, good ? e.wards : e.hits);
+  }
   onEvent(e) {
     const hot = k => e.x != null && this.heat.push({ x: e.x, y: e.y, k, t: this.t });
     switch (e.type) {
       case 'hit': hot(1); this.burst(3, e.x, 0.8, e.y, 2, { c: e.wood ? '#cba56b' : '#fff0a0', life: 0.3, size: 0.09 }); if (e.duel) this.burst(4, e.x, 0.9, e.y, 1.4, { c: '#e2553a', k: 'glow', life: 0.28, size: 0.07 }); break; // a duel blow: a brief puff of red sparks, nothing more
       case 'shoot': hot(0.4); break;
       case 'slam': this.shake = Math.max(this.shake, 0.12); this.burst(12, e.x, 0.2, e.y, 3, { c: e.s ? '#f58a4c' : '#fff0a0', k: 'glow', life: 0.4 }); this.light(e.x, 1, e.y, e.s ? '#ff7a30' : '#ffe9a0', 9, 0.3); break;
-      case 'boom': hot(2); this.shake = Math.max(this.shake, e.big ? 0.3 : 0.05);
-        this.burst(e.big ? 26 : 12, e.x, 0.4, e.y, e.big ? 5 : 3, { c: '#ff8a2a', k: 'glow', life: 0.45, size: e.big ? 0.26 : 0.18 }); this.burst(6, e.x, 0.5, e.y, 1.2, { c: '#443a38', g: -1, life: 1, size: 0.28 });
-        this.light(e.x, 1.2, e.y, '#ff7a30', e.big ? 60 : 24, 0.4); break;
+      case 'boom': { hot(2); this.shake = Math.max(this.shake, e.big ? 0.22 : 0.05); const P = FX[e.s];
+        if (!P) { this.burst(e.big ? 26 : 12, e.x, 0.4, e.y, e.big ? 5 : 3, { c: '#ff8a2a', k: 'glow', life: 0.45, size: e.big ? 0.26 : 0.18 }); this.burst(6, e.x, 0.5, e.y, 1.2, { c: '#443a38', g: -1, life: 1, size: 0.28 }); this.light(e.x, 1.2, e.y, '#ff7a30', e.big ? 60 : 24, 0.4); break; }
+        if (e.s === GOOD) { // a radiant bolt bursts into gold light with a blue fringe and no smoke
+          this.burst(e.big ? 22 : 10, e.x, 0.5, e.y, e.big ? 4.2 : 2.6, { c: P.main, k: 'glow', g: 2, life: 0.45, size: e.big ? 0.2 : 0.14 }); this.burst(e.big ? 10 : 5, e.x, 0.5, e.y, 1.6, { c: P.alt, k: 'glow', g: -2, life: 0.7, size: 0.08 });
+          this.ring(e.x, e.y, 0.2, (e.r || 1.2) * 1.05, P.main, 0.35); this.light(e.x, 1.2, e.y, '#ffe8a0', e.big ? 50 : 20, 0.4);
+        } else { // a hex cracks open violet and crimson and leaves a curl of dark smoke
+          this.burst(e.big ? 22 : 10, e.x, 0.4, e.y, e.big ? 4.6 : 2.8, { c: P.main, k: 'glow', life: 0.45, size: e.big ? 0.22 : 0.15 }); this.burst(e.big ? 8 : 4, e.x, 0.4, e.y, 2, { c: P.alt, k: 'glow', life: 0.4, size: 0.1 });
+          this.burst(e.big ? 9 : 5, e.x, 0.5, e.y, 1.1, { c: P.smoke, g: -1, life: 1.1, size: 0.3 }); this.ring(e.x, e.y, 0.2, (e.r || 1.2) * 1.05, P.alt, 0.4, { spin: -2 }); this.light(e.x, 1.2, e.y, '#c040ff', e.big ? 50 : 20, 0.4);
+        }
+        if (e.marks) this.marks(e.s, e.marks); break; }
       case 'heal': hot(0.4);
-        for (let i = 0; i < 5; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.7, y: 0.5 + Math.random() * 0.4, z: e.y + 0.3, vy: 1.3, life: 0.8, c: i % 2 ? '#c6ffb0' : '#fff0a0', k: 'glow', plus: i < 2, size: i < 2 ? 0.1 : 0.08 });
+        if (e.s === EVIL) { // a necromancer's mending: crimson threads sink into the wound, violet motes, no light
+          for (let i = 1; i < 6; i++) this.bit({ x: lerp(e.fx, e.x, i / 6), y: 1.2 - Math.sin(i / 6 * Math.PI) * 0.35, z: lerp(e.fy, e.y, i / 6), life: 0.25 + i * 0.03, c: FX[1].alt, k: 'glow', size: 0.07 });
+          for (let i = 0; i < 4; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.6, y: 1.3 + Math.random() * 0.3, z: e.y + 0.2, vy: -1, life: 0.7, c: FX[1].main, k: 'glow', size: 0.08 });
+          this.light(e.x, 1.2, e.y, '#c03050', 5, 0.35); break;
+        }
+        for (let i = 0; i < 5; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.7, y: 0.5 + Math.random() * 0.4, z: e.y + 0.3, vy: 1.3, life: 0.8, c: i % 2 ? '#9fd4ff' : '#fff0a0', k: 'glow', plus: i < 2, size: i < 2 ? 0.1 : 0.08 });
         for (let i = 1; i < 6; i++) this.bit({ x: lerp(e.fx, e.x, i / 6), y: 1.3, z: lerp(e.fy, e.y, i / 6), life: 0.2 + i * 0.03, c: '#fff0a0', k: 'glow', size: 0.07 });
+        if (e.s === GOOD) this.ring(e.x, e.y, 0.15, 0.5, FX[0].alt, 0.5, { y: 0.1 }); // the ward settling
         this.light(e.x, 1.4, e.y, '#fff2b0', 7, 0.4); break;
+      case 'drain': // stolen life: crimson motes stream from the victim to whoever it mends
+        this.burst(3, e.x, 0.9, e.y, 0.8, { c: FX[1].smoke, life: 0.5, size: 0.1 });
+        for (let i = 0; i < 5; i++) { const lf = 0.35 + i * 0.05; this.bit({ x: e.x, y: 1, z: e.y, vx: (e.tx - e.x) / lf, vz: (e.ty - e.y) / lf, vy: 0.3, life: lf, c: i % 2 ? FX[1].alt : FX[1].main, k: 'glow', size: 0.08 }); }
+        break;
+      case 'sig': hot(3); this.signature(e); break;
       case 'rise': this.burst(14, e.x, 0.3, e.y, 1.5, { c: '#ffe67a', k: 'glow', g: -3, life: 0.9 }); this.light(e.x, 1.4, e.y, '#ffe67a', 24, 0.7); break;
-      case 'grace': for (const [x, y] of e.spots) for (let i = 0; i < 8; i++) this.bit({ x: x + (Math.random() - 0.5) * 0.3, y: 5 - i * 0.6, z: y, vy: -1, life: 0.9, c: '#fff0a0', k: 'glow', size: 0.16 }); if (e.spots[0]) this.light(e.spots[0][0], 3, e.spots[0][1], '#fff0b0', 60, 1); break;
+      case 'grace': for (const [x, y] of e.spots) for (let i = 0; i < 8; i++) this.bit({ x: x + (Math.random() - 0.5) * 0.3, y: 5 - i * 0.6, z: y, vy: -1, life: 0.9, c: i % 3 ? '#fff0a0' : FX[0].alt, k: 'glow', size: 0.16 });
+        for (const [x, y] of e.spots.slice(0, 8)) this.pillar(x, y, FX[0].main, FX[0].core, 0.8, { w: 0.35, h: 4.5 });
+        if (e.spots[0]) this.light(e.spots[0][0], 3, e.spots[0][1], '#fff0b0', 60, 1); break;
       case 'death': hot(1); this.burst(9, e.x, 0.6, e.y, 2.2, { c: e.s ? '#7a9a3a' : '#bd3427', life: 0.7 }); this.burst(4, e.x, 0.6, e.y, 1.6, { c: e.s ? '#8f2320' : '#2a5bb4', life: 0.9, size: 0.18 }); break;
       case 'razed': hot(8); this.shake = 0.35; this.burst(40, e.x, 0.8, e.y, 4.5, { c: '#7c7a8a', life: 1.2, size: 0.3 }); this.burst(20, e.x, 0.8, e.y, 3, { c: '#ff8a2a', k: 'glow', life: 0.8, size: 0.24 }); this.burst(16, e.x, 0.6, e.y, 1.5, { c: '#3a3646', g: -1.2, life: 2.2, size: 0.45 }); this.light(e.x, 2, e.y, '#ff8a40', 90, 0.8); break;
       case 'repair': this.burst(5,e.x,.6,e.y,1.5,{c:'#ffd184',life:.35,size:.075}); this.burst(3,e.x,.4,e.y,.9,{c:'#b89b71',life:.45,size:.09}); break;
@@ -347,6 +423,8 @@ export class View {
       let turn = u.dir - (u.face ??= u.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); u.face += turn * Math.min(1, dt * 12);
       const y = sim.map.bridge[i] ? 0.14 : 0; drawUnit(p, u, x, y, z, u.face, t);
       if (u.hp < u.max * 0.995 || ['champion','ranger','archmage'].includes(u.type)) this.bar(x, y + (['champion','ranger','archmage'].includes(u.type) ? u.type === 'archmage' ? 1.98 : 1.7 : u.type === 'heavy' ? 2.2 : 1.65), z, u.type === 'champion' ? 1.4 : 0.8, u.hp / u.max, u.s);
+      if (u.ward > sim.time) { const k = Math.min(1, (u.ward - sim.time) / 0.5); p.at(x, y + 0.07, z); for (let i = 0; i < 6; i++) { const a = t * 1.4 + i * 1.0472; p.put('glow', Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42, 0.16 * k, 0.04, 0.05, i & 1 ? FX[0].main : FX[0].alt, 0, -a - 1.5708, 0); } } // a Good ward: a slow gold and blue circle at the feet
+      if (u.curse > sim.time) { const h = y + (u.type === 'heavy' ? 1.85 : u.type === 'archmage' ? 1.5 : 1.3), k = Math.min(1, (u.curse - sim.time) / 0.5); p.at(x, h, z); for (let i = 0; i < 3; i++) { const a = -t * 2.2 + i * 2.0944; p.put('glow', Math.cos(a) * 0.24, Math.sin(t * 3 + i) * 0.04, Math.sin(a) * 0.24, 0.07 * k, 0.07 * k, 0.07 * k, i ? FX[1].main : FX[1].core); } } // an Evil curse: motes circling the head
       if (u.level) for (let k = 0; k < u.level; k++) p.at(x, y + (u.type === 'archmage' ? 2.25 : 1.97), z, 0, 1, -PITCH).put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0, 0.14, 0.14, 0.02, '#0b0a12').put('flat', (k - (u.level - 1) / 2) * 0.2, 0, 0.03, 0.09, 0.09, 0.02, '#fcc84a'); // one pip per hero level
       if (u.social || u.friend || u.grief || u.blood) this.social(u, x, y, z, dt);
       if (['champion','ranger','archmage'].includes(u.type)) lamps.push({ x, y: 2.6, z: z + 1, c: u.s ? '#ff5a24' : '#fff0b0', power: 3 + night * 6 });
@@ -354,19 +432,23 @@ export class View {
     // Projectiles
     for (const s of sim.shots) {
       const age = s.age + alpha * RULES.tick; if (age < 0) continue;
-      const k = Math.min(1, age / s.life), x = lerp(s.x0, s.tx, k), z = lerp(s.y0, s.ty, k), arc = s.kind === 'meteor' ? 0 : s.kind === 'fireball' ? 1.4 : 0.7, y = lerp(s.h0, s.kind === 'meteor' ? 0 : 0.7, k) + Math.sin(k * Math.PI) * arc;
+      const k = Math.min(1, age / s.life), x = lerp(s.x0, s.tx, k), z = lerp(s.y0, s.ty, k), arc = s.kind === 'meteor' ? 0 : s.kind === 'fireball' ? (s.s === GOOD ? 0.45 : 1.5) : 0.7, y = lerp(s.h0, s.kind === 'meteor' ? 0 : 0.7, k) + Math.sin(k * Math.PI) * arc;
       const ry = Math.atan2(s.tx - s.x0, s.ty - s.y0), len = Math.hypot(s.tx - s.x0, s.ty - s.y0) || 1, rx = -Math.atan2(0.7 - s.h0 + Math.cos(k * Math.PI) * Math.PI * arc, len);
       p.at(x, y, z, ry, 1, rx);
       if (s.kind === 'arrow') p.put('flat', 0, 0, 0, 0.06, 0.06, 0.55, '#e6cb95').put('flat', 0, 0, 0.28, 0.1, 0.1, 0.12, '#f6f4ea');
       else if (s.kind === 'bolt') p.put('flat', 0, 0, 0, 0.1, 0.1, 0.5, '#3a2c28').glow(0, 0, 0.26, 0.12, 0.12, 0.14, '#ff5a2a').glow(0, 0, -0.35, 0.06, 0.06, 0.5, '#a0321e'); // a wright's heavy bolt, with its short dark-red trail
       else if (s.kind === 'spear') p.put('flat', 0, 0, 0, 0.08, 0.08, 0.85, '#ab7e4c').put('flat', 0, 0, 0.45, 0.12, 0.12, 0.18, '#d2d3d8');
-      else if (s.kind === 'smite') p.glow(0, 0, 0, 0.16, 0.16, 0.3, '#fff0a0');
+      else if (s.kind === 'smite') { if (s.s === GOOD) p.glow(0, 0, 0, 0.12, 0.12, 0.42, '#fff8dc').glow(0, 0, -0.1, 0.2, 0.2, 0.14, '#ffd75a'); else p.glow(0, 0, 0, 0.18, 0.18, 0.18, FX[1].main).glow(0, 0, 0, 0.09, 0.09, 0.09, FX[1].core); }
       else {
-        const b = s.kind === 'meteor' ? 0.7 : 0.3; p.glow(0, 0, 0, b, b, b, '#ff8a2a').glow(0, 0, 0, b * 0.6, b * 1.15, b * 1.15, '#ffd05a'); if (s.kind === 'meteor') p.box(0, 0, 0.1, b * 1.1, b * 0.8, b * 0.8, '#4b2e20');
-        if (Math.random() < dt * 50) this.bit({ x, y, z, vy: 0.4, life: 0.4, c: '#ff7a22', k: 'glow', size: b * 0.5 }); lamps.push({ x, y, z, c: '#ff7a30', power: b * 34 });
+        const P = FX[s.s] || FX[1], good = s.s === GOOD, b = s.kind === 'meteor' ? 0.7 : 0.3;
+        if (good && s.kind === 'meteor') p.glow(0, 0, 0, b * 0.5, b * 0.5, b * 2.6, P.main).glow(0, 0, 0, b * 0.28, b * 0.28, b * 2.8, P.core); // a falling star
+        else if (good) p.glow(0, 0, 0, b * 0.55, b * 0.55, b * 1.6, P.alt).glow(0, 0, 0, b * 0.3, b * 0.3, b * 1.8, P.core); // a radiant bolt: a straight lance of light
+        else { p.glow(0, 0, 0, b, b, b, P.main).glow(0, 0, 0, b * 0.5, b * 0.5, b * 0.5, P.alt); if (s.kind === 'meteor') p.box(0, 0, 0.1, b * 1.1, b * 0.8, b * 0.8, '#2a1030'); }
+        if (Math.random() < dt * 40) this.bit({ x, y, z, vy: good ? 0.2 : 0.5, life: 0.4, c: good ? P.main : (Math.random() < 0.5 ? P.alt : P.smoke), k: good || Math.random() < 0.5 ? 'glow' : 'flat', size: b * 0.45 }); lamps.push({ x, y, z, c: good ? '#ffe08a' : '#b040ff', power: b * 30 });
       }
     }
-    for (const f of sim.fires) { if (Math.random() < dt * 26) { const a = Math.random() * 6.28, q = Math.random() * f.r; this.bit({ x: f.x + Math.cos(a) * q, y: 0.1, z: f.y + Math.sin(a) * q, vy: 1.3, life: 0.5, c: Math.random() < 0.4 ? '#ffc23a' : '#ff6a1c', k: 'glow', size: 0.17 }); } lamps.push({ x: f.x, y: 0.6, z: f.y, c: '#ff6a20', power: 5 }); }
+    for (const f of sim.fires) { const P = FX[f.s] || FX[1], good = f.s === GOOD; if (Math.random() < dt * 26) { const a = Math.random() * 6.28, q = Math.random() * f.r; this.bit({ x: f.x + Math.cos(a) * q, y: 0.1, z: f.y + Math.sin(a) * q, vy: good ? 1.6 : 1.1, life: 0.5, c: Math.random() < 0.4 ? P.alt : P.main, k: 'glow', size: good ? 0.12 : 0.17 }); } lamps.push({ x: f.x, y: 0.6, z: f.y, c: good ? '#ffd870' : '#a030e0', power: 5 }); } // consecrated ground (Good) or hellfire (Evil)
+    this.drawShapes(p, dt);
     // Particles
     for (const b of this.bits) {
       b.age += dt; b.vy -= b.g * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; if (b.wind) { b.x += fx.windX * 0.9 * dt; b.z += fx.windZ * 0.9 * dt; } if (b.y < 0.05) { b.y = 0.05; b.vy = 0; b.vx *= 0.8; b.vz *= 0.8; } // only smoke drifts

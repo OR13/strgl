@@ -75,6 +75,8 @@ const FX = {
   point: [300, () => { tone(880, 0.08, { type: 'triangle', v: 0.2 }); tone(1320, 0.18, { type: 'triangle', v: 0.2, at: 0.08 }); }],
   pluck: [300, k => { tone(587 * k, 0.28, { type: 'triangle', to: 560, v: 0.12 }); tone(880 * k, 0.18, { type: 'triangle', to: 860, v: 0.05, at: 0.02 }); }], // an original muted pluck
   thump: [300, k => { tone(92 * k, 0.26, { type: 'sine', to: 48, v: 0.42 }); hiss(0.09, 1300, 0.14, 'bandpass'); }], // a low membrane thump and rattle
+  radiant: [250, k => { tone(660 * k, 0.22, { type: 'triangle', to: 1320 * k, v: 0.12 }); tone(990 * k, 0.3, { type: 'sine', to: 1480 * k, v: 0.08, at: 0.05 }); }], // a hero's radiant signature: a rising chime
+  hex: [250, k => { tone(150 * k, 0.32, { type: 'sawtooth', to: 70, v: 0.16 }); tone(157 * k, 0.32, { type: 'sawtooth', to: 66, v: 0.1 }); hiss(0.2, 700, 0.18, 'bandpass'); }], // a shadow signature: a low, detuned growl
   no: [100, () => tone(130, 0.12, { v: 0.15 })],
   win: [0, () => [392, 392, 523, 659, 784, 1046].forEach((f, i) => tone(f, 0.3, { v: 0.16, at: i * 0.15 }))],
   lose: [0, () => [392, 349, 311, 233].forEach((f, i) => tone(f, 0.45, { type: 'sawtooth', v: 0.13, at: i * 0.28 }))],

@@ -42,9 +42,26 @@ export const UNITS = {
 
 };
 export const HEROES = {
-  champion:{class:'melee',losses:5,names:['Vanguard','Dreadlord'],ability:'Cleave and healing aura'},
-  ranger:{class:'ranged',losses:4,names:['Pathfinder','Nightstalker'],ability:'Volley at up to three enemies'},
-  archmage:{class:'wizard',losses:2,names:['Archmage','Doomcaller'],ability:'Large fireballs and periodic meteor strike'},
+  champion:{class:'melee',losses:5,names:['Vanguard','Dreadlord'],ability:'Cleave, healing aura and a signature shockwave'},
+  ranger:{class:'ranged',losses:4,names:['Pathfinder','Nightstalker'],ability:'Volley at up to three enemies and a signature piercing lance'},
+  archmage:{class:'wizard',losses:2,names:['Archmage','Doomcaller'],ability:'Large fireballs and a signature strike from the sky'},
+};
+// Faction magic. Both sides deal and heal the same amounts; what differs is the rider. Good's radiance protects: a ward
+// makes an allied soldier take `ward.cut` less damage for `ward.secs`. Evil's shadow takes: a necromancer's bolt drains
+// life (the damage it really dealt, times `drain.share`, mends the necromancer or a wounded ally within `drain.range`),
+// and a curse makes an enemy deal `curse.cut` less damage for `curse.secs`. Wards and curses refresh, never stack, and
+// never touch neutral creeps. Each hero has one signature ability on its own cooldown (`sig`): the same damage for both
+// sides, Good's riding a ward for allies within `sig.wardR`, Evil's a curse on those struck. `sig.first` is the wait after
+// recruitment. Riders on hero-origin creep hits do nothing to the creep.
+export const SPELLS = {
+  ward: { cut: 0.15, secs: 3 },
+  curse: { cut: 0.15, secs: 3 },
+  drain: { share: 1, range: 4 },
+  sig: { first: 12, wardR: 3.2,
+    champion: { every: 14, reach: 2.2, r: 2, k: 1 },     // shockwave around the hero: hero damage x k to foes within r
+    ranger: { every: 12, reach: 6, len: 6.5, width: 0.55, most: 4, k: 1 }, // a lance through the target: up to `most` foes on the line
+    archmage: { every: 18, reach: 7, r: 1.8, dmg: 32 },   // a strike from the sky; leaves burning ground
+  },
 };
 // Heroes earn experience for the kills they make or help make. Levels are capped; each one adds a fixed share of base stats.
 // Musicians perform, never fight. A performance needs an eligible ally within `range`, winds up for `windup` seconds

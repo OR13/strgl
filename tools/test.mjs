@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { Sim, SOLDIERS } from '../src/sim.js';
 const Sim0 = Sim;
-import { TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
+import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS } from '../src/data.js';
 import { W, H, idx, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
@@ -123,7 +123,7 @@ const tests = {
     const ranger=at(mk('ranger'));g.attack(ranger,c);assert.ok(g.shots.length>=2&&g.shots.every(p=>p.hero));less('ranger');
     const mage=at(mk('archmage'));g.attack(mage,c);assert.ok(g.shots[0].hero);less('archmage fireball');assert.ok(g.fires.length===0||g.fires.every(f=>f.hero));
     g.fires.push({x:c.x,y:c.y,r:2,s:0,left:.5,hero:true});less('hero fire');
-    g.time=40;mage.cd=9;mage.look=9;mage.target=null;g.stepUnit(mage,.05);assert.ok(g.shots.some(p=>p.kind==='meteor'&&p.hero));less('archmage meteor');
+    g.time=40;mage.cd=9;mage.look=9;mage.target=creeps.find(u=>u.hp>0);g.stepUnit(mage,.05);assert.ok(g.shots.some(p=>p.kind==='meteor'&&p.hero));less('archmage meteor'); // aimed at the camp the hero is hunting
   },
   'creeps engage heroes only, and soldiers march past camps'(){
     const g=new Sim({seed:4,human:0}),S=g.sides[0];g.waveAt=1e9;
@@ -1474,6 +1474,72 @@ const tests = {
       const g2=new Sim({seed:5,human:s}),S2=g2.sides[s];for(let i=0;i<6;i++)g2.place(s,'farm',i+1,true);const b2=g2.place(s,u.building,0,true);g2.place(s,'tavern',0,true);for(const k of RESOURCES)S2[k]=1e4;S2.losses[h.class]=h.losses;
       assert.ok(g2.recruit(s,b2,troop));const q0=RESOURCES.map(k=>S2[k]),n0=S2.recruited;assert.ok(g2.buyAt(s,b2,id));b2.hp=0;g2.reap();assert.deepEqual(RESOURCES.map(k=>S2[k]),q0);assert.equal(S2.recruited,n0);assert.equal(S2.heroRecruitments[type]||0,0);
     }
+  },
+  'faction magic: the same heals and damage on both sides; Good radiance wards, Evil shadow drains and curses, never a creep'(){
+    const mk=(g,s,type)=>{const b=g.buildings.find(b=>b.s===s&&b.type===UNITS[type].building&&b.done)||g.place(s,UNITS[type].building,0,true);if(HEROES[type]){g.sides[s].losses[HEROES[type].class]=99;b.train=type;}const u=g.spawn(s,type,b);b.train=null;assert.ok(u,type);u.x=40;u.y=3+s*.2;return u;};
+    const settle=g=>{for(let i=0;i<60&&g.shots.length;i++)g.stepShots(.05);};
+    const out=[0,1].map(s=>{
+      const g=new Sim({seed:3,human:0}),o={};g.waveAt=1e9;
+      // Heal: the same amount, and only Good's leaves a ward behind.
+      const healer=mk(g,s,'caster'),pal=mk(g,s,'melee');pal.hp=20;pal.x=healer.x+1;pal.y=healer.y;healer.cd=0;assert.ok(g.clericHeal(healer));
+      o.heal=pal.hp-20;o.healWard=pal.ward>g.time;
+      // Bolt: the same damage; Evil's steals exactly what it dealt for the wounded necromancer.
+      const foe=mk(g,1-s,'melee');foe.x=healer.x+3;foe.y=healer.y;healer.hp=10;pal.hp=pal.max;healer.cd=0;const f0=foe.hp;g.attack(healer,foe);settle(g);
+      o.bolt=f0-foe.hp;o.drained=healer.hp-10;
+      // Wizard blast: the same damage; Good wards its own soldiers in the light, Evil curses whoever it struck.
+      const wiz=mk(g,s,'wizard'),f1=mk(g,1-s,'melee'),ally=mk(g,s,'melee');f1.x=wiz.x+4;f1.y=wiz.y;ally.x=f1.x+.9;ally.y=f1.y;ally.ward=0;
+      const h1=f1.hp;g.attack(wiz,f1);settle(g);o.blast=h1-f1.hp;o.allyWard=ally.ward>g.time;o.foeCurse=f1.curse>g.time;o.anyWardOnFoe=f1.ward>g.time;
+      return o;
+    });
+    assert.equal(out[0].heal,out[1].heal,'heals match');assert.equal(out[0].heal,20);
+    assert.equal(out[0].bolt,out[1].bolt,'bolt damage matches');assert.equal(out[0].bolt,UNITS.caster.dmg);
+    assert.ok(Math.abs(out[0].blast-out[1].blast)<1e-9,'blast damage matches: '+out[0].blast+' vs '+out[1].blast);assert.equal(out[0].blast,UNITS.wizard.dmg);
+    assert.deepEqual([out[0].healWard,out[1].healWard],[true,false],'only a Good heal wards');
+    assert.deepEqual([out[0].drained,out[1].drained],[0,UNITS.caster.dmg*SPELLS.drain.share],'only an Evil bolt drains, exactly what it dealt');
+    assert.deepEqual([out[0].allyWard,out[1].allyWard],[true,false],'only a radiant bolt wards');
+    assert.deepEqual([out[0].foeCurse,out[1].foeCurse],[false,true],'only a hex curses');assert.ok(!out[0].anyWardOnFoe&&!out[1].anyWardOnFoe);
+    // Bounded: a ward cuts damage taken, a curse cuts damage dealt, by the stated share for the stated time, and neither stacks.
+    const g=new Sim({seed:3,human:0});g.waveAt=1e9;const a=mk(g,0,'melee'),e=mk(g,1,'melee'),base=g.dmg(e);
+    g.ward(a);g.ward(a);const w=a.ward;assert.equal(w,g.time+SPELLS.ward.secs);let h=a.hp;g.hurt(a,10,1);assert.ok(Math.abs(h-a.hp-10*(1-SPELLS.ward.cut))<1e-9,'ward');
+    g.curse(e);g.curse(e);assert.ok(Math.abs(g.dmg(e)-base*(1-SPELLS.curse.cut))<1e-9,'curse');
+    g.time+=SPELLS.ward.secs+.01;h=a.hp;g.hurt(a,10,1);assert.equal(h-a.hp,10,'the ward ran out');assert.equal(g.dmg(e),base,'the curse ran out');
+    // Never on a creep, a building or a worker's ward; a drain from a refused blow restores nothing.
+    const c=g.units.find(u=>u.s===2);g.ward(c);g.curse(c);assert.ok(!c.ward&&!c.curse);const k=g.sides[0].keep;g.ward(k);g.curse(k);assert.ok(!k.ward&&!k.curse);
+    const wk=g.units.find(u=>u.s===0&&u.type==='worker');g.ward(wk);assert.ok(!wk.ward);
+    const nec=mk(g,1,'caster');nec.hp=5;nec.cd=0;const ch=c.hp;nec.x=c.x+2;nec.y=c.y;g.attack(nec,c);settle(g);assert.equal(c.hp,ch,'a necromancer wounded a creep');assert.equal(nec.hp,5,'a drain from a creep');
+    assert.equal(g.rider(1,c.x,c.y,3,[c]).length,0,'a hex curses no creep');
+  },
+  'hero signatures: one each, on a cooldown, the same damage for both sides, side riders, credited to the hero, creeps only when hunted'(){
+    const mk=(g,s,type,x=40,y=3)=>{const b=g.buildings.find(b=>b.s===s&&b.type===UNITS[type].building&&b.done)||g.place(s,UNITS[type].building,0,true);if(HEROES[type]){g.sides[s].losses[HEROES[type].class]=99;b.train=type;}const u=g.spawn(s,type,b);b.train=null;assert.ok(u,type);u.x=x;u.y=y;return u;};
+    const settle=g=>{for(let i=0;i<60&&g.shots.length;i++)g.stepShots(.05);};
+    assert.deepEqual(Object.keys(HEROES).filter(t=>SPELLS.sig[t]),Object.keys(HEROES),'every hero has a signature');
+    for(const type of Object.keys(HEROES)){
+      const loss=[0,1].map(s=>{
+        const g=new Sim({seed:6,human:0});g.waveAt=1e9;const h=mk(g,s,type),C=SPELLS.sig[type];
+        const foes=[0,1].map(i=>mk(g,1-s,'melee',h.x+1.2+i*.3,h.y+(i?.12:0))),ally=mk(g,s,'melee',h.x-.6,h.y+.5),hp=foes.map(f=>f.hp),evs=()=>g.events.filter(e=>e.type==='sig');
+        assert.equal(g.heroSignature(h),false,'not before '+SPELLS.sig.first+'s');g.time=SPELLS.sig.first;
+        assert.equal(g.heroSignature(h),true,type+' signature');settle(g);assert.equal(g.heroSignature(h),false,'cooldown');
+        g.time+=C.every-.05;assert.equal(g.heroSignature(h),false,'still cooling');
+        const lost=foes.map((f,i)=>hp[i]-f.hp);assert.ok(lost[0]>0,type+' signature dealt nothing');
+        assert.ok(foes[0].hits&&foes[0].hits.has(h.id),'credited to the hero');
+        assert.ok(evs().length>=1&&evs().every(e=>e.s===s&&e.unit===type));
+        assert.equal(foes[0].curse>g.time-C.every,s===1,'Evil curses, Good does not');assert.equal(ally.ward>g.time-C.every,s===0,'Good wards allies, Evil does not');
+        foes[0].hp=1;g.time+=.1;g.heroSignature(h);settle(g);const k=h.kills;g.reap();assert.equal(h.kills,k+1,'the signature kill is the hero\'s');
+        return lost[0];
+      });
+      assert.ok(Math.abs(loss[0]-loss[1])<1e-9,type+' signature damage differs by side: '+loss);
+    }
+    // Creeps: a signature aimed at an enemy soldier beside a camp spares the creeps, ground fire too; aimed at a creep while hunting, it strikes them.
+    for(const type of Object.keys(HEROES)){
+      const g=new Sim({seed:4,human:0});g.waveAt=1e9;const camp=g.camps[0],creeps=g.units.filter(u=>u.s===2&&u.camp===camp),sum=()=>creeps.reduce((a,u)=>a+u.hp,0),full=sum();
+      const h=mk(g,0,type,camp.x+1,camp.y+.2),foe=mk(g,1,'melee',camp.x+.2,camp.y+.1);g.time=SPELLS.sig.first;h.target=foe;
+      assert.ok(g.heroSignature(h));settle(g);for(let i=0;i<60;i++)g.stepFires(.05);assert.equal(sum(),full,type+' signature at a soldier wounded a creep');
+      g.time+=SPELLS.sig[type].every;foe.hp=0;g.reap();h.target=creeps[0];assert.ok(g.heroSignature(h));settle(g);assert.ok(sum()<full,type+' signature at a hunted creep did nothing');
+      const g2=new Sim({seed:4,human:0});g2.waveAt=1e9;const h2=mk(g2,0,type,camp.x+1,camp.y);g2.time=SPELLS.sig.first;h2.target=null;assert.equal(g2.heroSignature(h2),false,'no target, no signature: a creep is never picked unprompted');
+    }
+    // Only heroes have signatures; the old caps hold (one of each, alive or training).
+    const g=new Sim({seed:6,human:0});const sw=mk(g,0,'melee');g.time=99;assert.equal(g.heroSignature(sw),false);
+    const b=g.buildings.find(b=>b.s===0&&b.type==='barracks');const ch=mk(g,0,'champion');b.train='champion';assert.equal(g.spawn(0,'champion',b),null,'a second champion');assert.equal(g.heroAvailable(0,'champion'),false);void ch;
   },
   'matches end'() { for (const seed of [11, 12, 13]) assert.ok(run(new Sim({ seed }), 1800).winner >= 0); },
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {

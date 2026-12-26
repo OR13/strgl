@@ -181,6 +181,7 @@ function drain() {
       const near = e.x == null || Math.abs(e.x - view.look.x) < view.zoom && Math.abs(e.y - view.look.y) < view.zoom;
       if (SOUND[e.type] && near) play(SOUND[e.type]);
       if (e.type === 'perform' && near) play(e.kind === 'beat' ? 'thump' : 'pluck');
+      if (e.type === 'sig' && near && !e.land) play(e.s ? 'hex' : 'radiant'); // a hero's signature (the archmage's landing booms)
       const f = e.s != null && FACTIONS[e.s] || null, n = f ? f.name : 'Neutral', cls = e.s === 1 ? 'e' : e.s === 0 ? 'g' : 'u';
       if (e.type === 'wave' && f) log(`${n} sends ${e.n}${e.workers ? ` and ${e.workers} ${f.units.worker.toLowerCase()}${e.workers > 1 ? 's' : ''}` : ''} down the ${LANE[e.lane]}`, cls);
       if (e.type === 'tech' && f) { log(`${n} learned ${TECH[e.id].name[e.s]}`, e.s === me ? 'u' : cls); if (e.s === me) play('tech'); }
