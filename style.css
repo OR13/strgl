@@ -35,8 +35,8 @@ canvas { image-rendering: pixelated; display: block; }
 #game, #field { position: fixed; inset: 0; overflow: hidden; }
 #view { cursor: grab; touch-action: none; } #view.pick { cursor: pointer; } #view.drag { cursor: grabbing; }
 
-/* Battle HUD (src/hud.js): a low stone parapet hung from the top edge. Each side runs from its statue (angel or demon
-   holding a glass orb of keep health) through a socketed tray of learned upgrades to the carved clock pendant at the
+/* Battle HUD (src/hud.js): a low stone parapet hung from the top edge. Each side runs from its statue niche (a kneeling
+   angel or crouching demon facing inward, cradling a glass globe of keep health) through a socketed tray of learned upgrades to the carved clock pendant at the
    centre. The angel's parapet hangs lobed corbels, the demon's hangs thorns. Nothing here takes pointer input, so the
    map underneath stays fully draggable and tappable. */
 #top { --pad-t: max(6px, env(safe-area-inset-top)); --gap: 8px; --orb-w: 102px; --rail: 14px; --tile: 26px; --tg: 2px; --tp: 5px; --cols: 7; --u: 2px;
@@ -50,7 +50,7 @@ canvas { image-rendering: pixelated; display: block; }
 .keep::after { top: var(--rail); height: 8px; background: var(--corbel-good) left top / 24px 8px repeat-x; filter: drop-shadow(0 2px 2px #0008); }
 .keep.evil::after { background: var(--corbel-evil) right top / 16px 8px repeat-x; }
 .orb { position: relative; flex: none; width: var(--orb-w); height: calc(var(--orb-w) * 36 / 34); filter: drop-shadow(1px 0 0 var(--ink)) drop-shadow(-1px 0 0 var(--ink)) drop-shadow(0 1px 0 var(--ink)) drop-shadow(0 -1px 0 var(--ink)) drop-shadow(0 3px 0 #0b0a1280); }
-.orb::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at 50% 61%, rgba(var(--glow), .42) 0 24%, rgba(var(--glow), 0) 46%); }
+.orb::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at var(--gx, 65%) 61%, rgba(var(--glow), .45) 0 15%, rgba(var(--glow), 0) 30%); } .keep.evil .orb::before { --gx: 35%; } /* centred on the globe the statue cradles */
 .orb.low::before { animation: ebb 1.4s ease-in-out infinite alternate; } @keyframes ebb { to { opacity: .15; } }
 .orb svg { position: relative; display: block; width: 100%; height: 100%; }
 /* The tray hangs from the top edge too: one row of empty sockets always shows, each learned upgrade is set into the next. */
