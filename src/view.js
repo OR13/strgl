@@ -468,6 +468,25 @@ export function terrainAspect(T,x,z,step=.5){
   const dx=groundY(T,x+step,z)-groundY(T,x-step,z),dz=groundY(T,x,z+step)-groundY(T,x,z-step);
   return dz/(Math.hypot(dx,dz)||1); // north-facing downhill falls toward -z (cool, sheltered mineral)
 }
+// The northern range continues past the rectangular high-detail patch.
+// The two outer shoulders become broad irregular spurs instead of a flat
+// capped plateau. This is strictly distant scenery: the playable terrain,
+// lake bed, waterfall, and every detailed ground vertex remain untouched.
+export function cornerBackdropRelief(T,x,z,m=T.mountain(x,z)){
+  const edge=Math.min(x,W-x),outside=Math.max(-PAD-z,-PAD-edge);
+  if(outside<=0||z>40||m<3.1||shoreDist(x,z)<5.1)return 0;
+  const side=x<W/2?-1:1,p=(T.seed%997)*.071+(side>0?2.19:0);
+  const corner=(1-smooth(47,81,edge))*(1-smooth(23,40,z));
+  const anchor=smooth(0,12,outside)*smooth(3.1,8.0,m)*smooth(5.1,11.4,shoreDist(x,z));
+  if(corner*anchor<.0001)return 0;
+  // Oblique overlapping ridges and uneven saddles, in actual world space.
+  // Broad hills are deliberately not aligned with the detail rectangle.
+  const u=edge*.18+z*.064+.9*Math.sin(z*.084+p);
+  const v=z*.12-edge*.057+.75*Math.sin(edge*.095-p);
+  const folds=.52*Math.sin(u+p)+.34*Math.sin(v*1.12-p)+.14*Math.sin((u-v)*2.05+p*.7);
+  const ridge=Math.pow(.5+.5*Math.sin(u*1.7+v*.57),2);
+  return corner*anchor*(folds*4.1+ridge*3.2-.7);
+}
 export function backdropGeometry(T) {
   const s = BACK.step, x0 = -BACK.x, z0 = -BACK.z, nx = Math.round((W + 2 * BACK.x) / s) + 1, nz = Math.round((H + 2 * BACK.z) / s) + 1;
   const inner = (x, z) => x > -PAD && x < W + PAD && z > -PAD && z < H + PAD;
@@ -479,6 +498,7 @@ export function backdropGeometry(T) {
     const x = x0 + i * s, z = z0 + j * s, k = (j * nx + i) * 3, n = Math.sin(x * 0.71 + z * 0.37) + Math.sin(x * 0.23 - z * 0.61 + 1.3);
     const ground=groundY(T,x,z);let y=ground;
     const m=T.mountain(x,z), evil=x>riverX(z),cape=T.rockCapeStrength?.(x,z)||0;
+    const cornerRelief=cornerBackdropRelief(T,x,z,m); y+=cornerRelief;
     const coast=T.shoreY(x),delta=z-coast,land=1-smooth(-T.beachW(x)-1.8,-T.beachW(x)+1.2,delta+n*.42);
     const rock=Math.max(smooth(.04,2.2,m+n*.13),smooth(.04,.65,cape));
     c.copy(evil?(n>0?rot:rot2):(n>0?pine:pine2));
@@ -495,7 +515,13 @@ export function backdropGeometry(T) {
       y+=(.55+.25*n)*hinter; // fade the distant canopy into scree and sand
     }
     if(rock>.001){
-      const slope=terrainGrade(T,x,z,1),aspect=terrainAspect(T,x,z,1),rgb=alpineRockRGB(Math.max(m,cape*3.5),x,z,T.seed,n*.4,slope,evil,aspect,ground);
+      let slope,aspect;
+      if(cornerRelief!==0){
+        const height=(px,pz)=>groundY(T,px,pz)+cornerBackdropRelief(T,px,pz);
+        const dx=height(x+1,z)-height(x-1,z),dz=height(x,z+1)-height(x,z-1);
+        slope=Math.hypot(dx,dz)*.5;aspect=dz/(Math.hypot(dx,dz)||1);
+      }else {slope=terrainGrade(T,x,z,1);aspect=terrainAspect(T,x,z,1);}
+      const rgb=alpineRockRGB(Math.max(m+cornerRelief,cape*3.5),x,z,T.seed,n*.4,slope,evil,aspect,ground+cornerRelief);
       if(cape>.015){
         const coastRGB=coastalRockRGB(ground,x,z,T.seed,n*.4,slope,evil,aspect),f=smooth(.02,.68,cape);
         for(let k=0;k<3;k++)rgb[k]=Math.round(lerp(rgb[k],coastRGB[k],f));
@@ -738,6 +764,34 @@ export function upperAlpineBoulders(map,gorge=gorgeDressing(map)){
   }
   return out;
 }
+// The outer northern ridge meets each side range at rocky shoulders.
+// Give those actual mineral slopes a few large naturally embedded crag
+// families, not a treeless squared corner or a wall of repeated models.
+export function northernCornerCrags(map,alpine=[],gorge=gorgeDressing(map)){
+  const T=map.terrain,r=rng(map.seed*25171+431),out=[],centres=[];
+  const old=[...(map.layout.boulders||[]),...(map.layout.ecotoneScree||[]),...(map.layout.slopeGroves||[]),...gorge.rocks,...gorge.trees,...alpine];
+  const legal=(x,z)=>{
+    const edge=Math.min(x,W-x),m=T.mountain(x,z);
+    return x>=0&&x<W&&z>=0&&z<=23&&edge<35&&m>=4.85&&m<=13.9&&map.cells[idx(x|0,z|0)]===3&&shoreDist(x,z)>7&&distToLane(x,z)>3.5&&terrainGrade(T,x,z,.45)<2.30&&!T.flats.some(([fx,fz,fr])=>Math.hypot(x-fx,z-fz)<fr+2.1);
+  };
+  const place=(x,z,w,l,h)=>{
+    const rad=Math.max(w,l)*.51;
+    if(!legal(x,z))return false;
+    for(let k=0;k<8;k++){const a=k*Math.PI/4;if(!legal(x+Math.cos(a)*rad,z+Math.sin(a)*rad))return false;}
+    if(old.some(b=>Math.hypot(b.x-x,b.z-z)<(b.w||.65)*.60+rad*.85)||out.some(b=>Math.hypot(b.x-x,b.z-z)<Math.max(b.w,b.l)*.5+rad*.63))return false;
+    const ground=groundY(T,x,z),snow=smooth(7.8,13.2,T.mountain(x,z)+.5*Math.sin(x*.87-z*.36+map.seed))*(.60+.40*r());
+    out.push({x,z,y:ground-h*.38,w,l,h,ry:r()*6.28,kind:r()*3|0,side:x<MID?-1:1,moss:.16,snow,ground});return true;
+  };
+  for(const side of [0,1])for(let trial=0,group=0;trial<170&&group<4;trial++){
+    const edge=3+r()*24,x=side?W-edge:edge,z=1+r()*20;
+    if(centres.some(b=>Math.hypot(b.x-x,b.z-z)<4.2))continue;
+    const w=2.0+r()*1.3,l=w*(.65+.35*r()),h=1.18+r()*.96;
+    if(!place(x,z,w,l,h))continue;
+    centres.push({x,z});group++;
+    for(let k=0;k<4;k++){const a=r()*6.28,d=1.45+r()*2.25,w=.45+r()*.77;place(x+Math.cos(a)*d,z+Math.sin(a)*d,w,w*(.65+r()*.35),.25+r()*.60);}
+  }
+  return out;
+}
 // Static floating scenery at the measured high-lake plane, well upstream
 // of the waterfall lip. Vary tabular floes and jagged calved bergs, with
 // asymmetric shapes and a submerged blue base. No simulation cells change.
@@ -972,10 +1026,11 @@ export function forest(p,map,stumps,treePos,block,ruinCells) {
     }
     const slopeCell=out||cells[cell]===3;
     const hillside=slopeCell ? T.mountain(cx,cz) : undefined;
+    const cornerGrove=slopeCell ? .20*(1-smooth(22,38,Math.min(cx,W-cx)))*(1-smooth(23,35,cz))*smooth(.02,.72,Math.sin(cx*.62+cz*.37+seed*.13)):0;
     const alpine= slopeCell && (T.rockCapeStrength?.(cx,cz)||0)<.25 && hillside>.65 && hillside<5.2 &&
       shoreDist(cx,cz)>1.2 && !T.beach(cx,cz) &&
       !T.flats.some(([fx,fz,fr])=>Math.hypot(cx-fx,cz-fz)<fr+1.3) &&
-      a < .30*(.36+.64*Math.sin(cx*.49+cz*.44+seed)**2) &&
+      a < (.30+cornerGrove)*(.36+.64*Math.sin(cx*.49+cz*.44+seed)**2) &&
       Math.max(Math.abs(groundY(T,cx+.45,cz)-groundY(T,cx-.45,cz)),Math.abs(groundY(T,cx,cz+.45)-groundY(T,cx,cz-.45)))<1.7;
     if(!alpine && (out ? bare(x+.5,y+.5)||a<.62||hillside>.65 : cells[cell]!==TREE)) continue;
     if(alpine){
@@ -2082,9 +2137,11 @@ export class View {
     // the high lake. Reuse the plan across every static forest rebuild.
     if(this.alpineArtMap!==map){
       this.alpineArtMap=map;
-      this.alpineArtPlan={rocks:upperAlpineBoulders(map,gorge),bergs:alpineIcebergs(map)};
+      const rocks=upperAlpineBoulders(map,gorge);
+      const corners=northernCornerCrags(map,rocks,gorge);
+      this.alpineArtPlan={rocks,bergs:alpineIcebergs(map),corners,allRocks:[...rocks,...corners]};
     }
-    for(const b of this.alpineArtPlan.rocks){
+    for(const b of this.alpineArtPlan.allRocks){
       drawGorgeBoulder(p,b);
       // A small irregular snow cap on sheltered erratics, not a second
       // snow-coated geometric boulder. Embedded mineral remains exposed.
