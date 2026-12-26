@@ -80,6 +80,16 @@ function raider(g, s, b, type = 'melee') {
   Object.assign(e, { state: 'march', lane: 1, step: LANES[1].length, wave: 99, target: b });
   return { e, at, hold() { put(e, at[0], at[1]); e.target = b; e.look = 1; e.hp = e.max; } };
 }
+// An immigrant enters at an actual surveyed forest frontier, not an arbitrary newly
+// selected interior tree. Mountains now separate the woods from the rectangular map edge.
+function witnessForestArrival(w,a){
+  const gate=w.gates[a.bank].find(t=>t.cell===a.entryGate);assert.ok(gate,'migrant originated at a certified forest gateway');
+  assert.ok(a.hidden&&!a.mother&&a.age>=WILD[a.kind].grow&&a.state==='migrate','adult hidden immigrant, not a birth');
+  assert.equal(a.x,gate.cell%W+.5);assert.equal(a.y,(gate.cell/W|0)+.5);
+  assert.ok(a.migrantRoute?.length>=3&&a.migrantRoute.length<=8,'bounded actual inward woodland path');
+  let x=a.x,y=a.y;for(const [nx,ny]of a.migrantRoute){assert.equal(Math.abs(nx-x)+Math.abs(ny-y),1,'contiguous physical entry');assert.ok(w.pass(nx,ny,a.bank)&&w.cover[idx(nx|0,ny|0)]<=2);x=nx;y=ny;}
+  assert.ok(-(x-a.x)*gate.dx-(y-a.y)*gate.dz>=2,'walks into the woodland, not out of habitat');
+}
 const tests = {
   'anchored fighters separate even while a past give-up grants squeeze grace'() {
     const g=new Sim({seed:5}),bar=g.standing(0,'barracks')||g.place(0,'barracks',0,true);
@@ -1775,7 +1785,7 @@ const tests = {
       w.prey=w.prey.filter(a=>a.kind!=='beetle');const t0=g.time;let first=null;
       while(g.time<t0+WILD.migrate*2.5&&!first){step();first=bugs()[0];}
       assert.ok(first,'no beetle wandered in');assert.ok(g.time-t0>=WILD.migrate-1,'it came before word of the empty wood could travel');
-      assert.ok(first.x>W-.5||first.y<.5||first.y>H-.5,'it did not come from the forest edge: '+first.x+','+first.y);assert.ok(first.hidden&&!first.mother&&first.age>=WILD.beetle.grow&&first.bank===1);
+      witnessForestArrival(w,first);assert.equal(first.bank,1);
       assert.equal(w.count(1,'deer'),0);return JSON.stringify(log);
     };
     assert.equal(scene(),scene(),'beetle births and migration are not deterministic');
@@ -1791,8 +1801,8 @@ const tests = {
     assert.equal(births,2,'births: '+births);assert.equal(rab().length,w.capacity(0,'rabbit'));
     // Hunted out: nothing is born. One wanderer at a time walks in from the edge of the map, from under the trees.
     w.prey=w.prey.filter(a=>!(a.kind==='rabbit'&&a.bank===0));const t0=g.time;let first=null;
-    while(g.time<t0+WILD.migrate*2.5&&rab().length<2){g.time+=.05;w.step(.05);if(!first&&rab().length)first={...rab()[0],at:g.time};}
-    assert.ok(first,'nothing ever wandered in');assert.ok(first.x<.5||first.y<.5||first.y>H-.5,'it did not come from the map edge: '+first.x+','+first.y);assert.ok(first.hidden&&!first.mother);
+    while(g.time<t0+WILD.migrate*2.5&&rab().length<2){g.time+=.05;w.step(.05);if(!first&&rab().length){witnessForestArrival(w,rab()[0]);first={...rab()[0],at:g.time};}}
+    assert.ok(first,'nothing ever wandered in');assert.ok(first.hidden&&!first.mother);
     assert.ok(rab().length===2&&g.time-first.at>WILD.migrate*.7,'wanderers arrive one at a time');
     // Fell the forest and the bank carries nothing more.
     // The larger valley has more than seven times the old forest; retain an explicit amount, not a percentage.
@@ -1818,7 +1828,7 @@ const tests = {
       for(const a of w.prey)if(!known.has(a.id)){
       known.add(a.id);assert.equal(a.kind,'rabbit');assert.equal(a.bank,0);
       if(a.mother){const m=w.prey.find(x=>x.id===a.mother);assert.ok(m&&a.age<.1&&Math.hypot(a.x-m.x,a.y-m.y)<.1);births++;}
-      else {assert.ok(a.hidden&&(a.x<.5||a.y<.5||a.y>H-.5),'migrant must walk from the forest edge');migrants++;}
+      else {witnessForestArrival(w,a);migrants++;}
     }}
     assert.equal(migrants,1);assert.equal(births,1);assert.equal(rab().length,w.capacity(0,'rabbit'));
   },

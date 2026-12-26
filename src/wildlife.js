@@ -4,7 +4,7 @@
 import { goodHabitat, pollutionAt } from './habitat.js';
 import { CoastalWildlife } from './coastal-wildlife.js';
 import { MountainGoats } from './mountain-goats.js';
-import { W, H, WATER, TREE, ROCK, idx, inside, rng, riverX, bankHalf, isleHalf, ISLE, standEdge } from './map.js';
+import { W, H, REAR, WATER, TREE, ROCK, idx, inside, rng, riverX, bankHalf, isleHalf, ISLE, standEdge } from './map.js';
 
 // cap: most animals one bank's woods will carry; trees: forest cells needed per animal; scare: how near anyone may come.
 export const WILD = {
@@ -78,6 +78,28 @@ export class Wildlife {
       }
       if (n >= 12 && edge && this.pass(x + 0.5, y + 0.5, b)) this.sites[b].push(i);
     }
+    // A wooded valley no longer necessarily touches its rectangular map boundary: the high
+    // mountains and coastal headlands form its actual ecological frontier. Survey only outer,
+    // sheltered timber that touches the natural range on its world-facing side. A gateway must
+    // still physically connect inward to habitat when immigration is scheduled (see entryRoute).
+    this.gates=[[],[]];
+    const T=sim.map.terrain;
+    for(const b of [0,1])for(const i of this.trees[b]){
+      const x=i%W,z=i/W|0,cx=x+.5,cz=z+.5;
+      if(!this.pass(cx,cz,b)||sim.map.island[i])continue;
+      const dx=b?1:-1;
+      if(x===(b?W-1:0)){this.gates[b].push({cell:i,dx,dz:0,edge:true});continue;}
+      if(z===0||z===H-1){this.gates[b].push({cell:i,dx:0,dz:z===0?-1:1,edge:true});continue;}
+      if((b?W-cx:cx)>REAR+10)continue;
+      // A real rocky shoulder, not a constructed boulder, sea wall, or road. Facing the side
+      // range is preferred; an upper/lower slope in the same outer countryside is also legitimate.
+      for(const [ox,oz]of [[dx,0],[0,-1],[0,1]]){
+        const nx=x+ox,nz=z+oz,k=idx(nx,nz);
+        if(!inside(nx,nz)||c[k]!==ROCK||sim.block[k]||T.rockCapeStrength(nx+.5,nz+.5)>.20)continue;
+        if(T.flank(nx+.5,nz+.5)<=.55&&T.mountain(nx+.5,nz+.5)<=.42)continue;
+        this.gates[b].push({cell:i,dx:ox,dz:oz,edge:false});break;
+      }
+    }
     this.sites[2] = [];
     for (let i = 0; i < W * H; i++) if (c[i] === TREE && this.pass(i % W + .5, (i / W | 0) + .5, 2)) this.sites[2].push(i);
     for (const a of this.prey) if (this.cover[idx(a.hx | 0, a.hy | 0)] > 2) this.rehome(a); // their wood was felled: move to the nearest one left
@@ -97,6 +119,40 @@ export class Wildlife {
   rehome(a) {
     let bd = 1e9;
     for (const i of this.sites[a.bank]) { const x = i % W + 0.5, y = ((i / W) | 0) + 0.5; if(!this.pass(x,y,a.bank,false,a.homeSide??null))continue; const d = Math.hypot(x - a.x, y - a.y); if (d < bd) { bd = d; a.hx = x; a.hy = y; } }
+  }
+
+  // A frontier cell is not enough: require a short cardinal route to a second, actual healthy
+  // interior wood. No crossing a river, settlement, impassable cliff or exposed ash. Route
+  // calculation is bounded and only runs when a population has been depleted long enough.
+  entryRoute(bank,gate){
+    const start=gate.cell,x0=start%W,z0=start/W|0,c=this.sim.map.cells;
+    if(c[start]!==TREE||!this.pass(x0+.5,z0+.5,bank))return null;
+    const home=new Set(this.sites[bank]),q=[start],prev=new Map([[start,-1]]),steps=new Map([[start,0]]);let found=-1;
+    for(let h=0;h<q.length;h++){
+      const i=q[h],x=i%W,z=i/W|0,d=steps.get(i),inward=-(x-x0)*gate.dx-(z-z0)*gate.dz;
+      // At least two cells toward the actual wood; don't count the entrance tree itself.
+      if(i!==start&&d>=3&&inward>=2&&c[i]===TREE&&home.has(i)){found=i;break;}
+      if(d>=8)continue;
+      for(const [dx,dz]of [[-gate.dx,-gate.dz],[gate.dz,-gate.dx],[-gate.dz,gate.dx],[gate.dx,gate.dz]]){
+        const nx=x+dx,nz=z+dz,j=idx(nx,nz);
+        if(!inside(nx,nz)||prev.has(j)||this.cover[j]>2||this.sim.map.lane[j]<=1.3||!this.pass(nx+.5,nz+.5,bank))continue;
+        prev.set(j,i);steps.set(j,d+1);q.push(j);
+      }
+    }
+    if(found<0)return null;
+    const route=[];for(let i=found;i!==start;i=prev.get(i))route.push([i%W+.5,(i/W|0)+.5]);return route.reverse();
+  }
+  immigrant(kind,bank,r){
+    const gates=this.gates[bank],first=Math.floor(r()*gates.length),K=WILD[kind];
+    for(let n=0;n<gates.length;n++){
+      const gate=gates[(first+n)%gates.length],route=this.entryRoute(bank,gate);if(!route)continue;
+      const x0=gate.cell%W,z0=gate.cell/W|0,x=x0+.5,y=z0+.5,[hx,hy]=route.at(-1);
+      const a=this.addPrey(kind,bank,x,y,Math.atan2(route[0][0]-x,route[0][1]-y),hx,hy,K.grow,!!K.males&&r()<.5,0);
+      // At first observation the migrant is concealed in a certified frontier tree. It then enters
+      // the wood step by step using the same speed/turn/collision rules as a resident; no relocation.
+      a.entryGate=gate.cell;a.migrantRoute=route;a.state='migrate';return a;
+    }
+    return null;
   }
 
   // ---------- founding stock ----------
@@ -208,6 +264,17 @@ export class Wildlife {
     }
     if (a.fright) { a.escapePath=null;this.bolt(a, a.fright.x, a.fright.y); a.fright = null; }
     else if (!a.escapePath&&t && t.d < K.scare * calm && (a.state !== 'flee' || (this.tick + a.id) % 12 === 0)) this.bolt(a, t.x, t.y);
+    if(a.state==='migrate'){
+      const path=a.migrantRoute;
+      if(!path?.length||path.some(([x,y])=>!this.pass(x,y,a.bank,false,a.homeSide??null)||this.cover[idx(x|0,y|0)]>2)){
+        a.migrantRoute=null;a.state='graze';a.wait=1;this.rehome(a);return;
+      }
+      const [x,y]=path[0],at=this.move(a,x,y,K.walk,5,dt,.10);
+      if(at===true)path.shift();
+      if(!path.length||at===null){a.migrantRoute=null;a.state='graze';a.wait=1;if(at===null)this.rehome(a);}
+      return;
+    }
+    if(a.migrantRoute){a.migrantRoute=null;this.rehome(a);} // a real threat interrupted immigration
     if (a.state === 'flee') {
       a.wait -= dt;
       if(a.escapePath?.length){
@@ -278,7 +345,7 @@ export class Wildlife {
 
   // The woods refill slowly and only as far as the trees left standing will carry. Two adults of a kind can raise
   // young, which are born small beside their mother under the trees. A bank hunted down to one or none (or to stags
-  // alone) is restocked only by a wanderer walking in from the forest beyond the map edge, one every WILD.migrate seconds.
+  // alone) is restocked only by a wanderer walking in from the sheltered frontier of the actual forest, one every WILD.migrate seconds.
   breed() {
     const now = this.sim.time, r = this.rand;
     for (const bank of [0, 1]) for (const kind of KINDS[bank]) {
@@ -289,16 +356,12 @@ export class Wildlife {
       if (!lone) this.loneAt[bank][kind] = null;
       if (n >= this.capacity(bank, kind)) continue;
       if (adults.length >= 2 && !lone) {
-        const mums = adults.filter(a => !a.male && a.state !== 'flee' && this.cover[idx(a.x | 0, a.y | 0)] <= 1); if (!mums.length) continue;
+        const mums = adults.filter(a => !a.male && a.state !== 'flee' && a.state !== 'migrate' && this.cover[idx(a.x | 0, a.y | 0)] <= 1); if (!mums.length) continue;
         const m = mums[(r() * mums.length) | 0], y = this.addPrey(kind, bank, m.x, m.y, m.dir, m.hx, m.hy, 0, !!K.males && r() < 0.4, 1 + r() * 2);
         y.mother = m.id; this.birthAt[bank][kind] = now + K.breed * (0.8 + r() * 0.4);
       } else if (lone) {
         if (now - (this.loneAt[bank][kind] ??= now) < WILD.migrate) continue; // word of an empty wood takes a while to travel
-        const edge = this.trees[bank].filter(i => { const x = i % W, y = (i / W) | 0; return y === 0 || y === H - 1 || x === 0 || x === W - 1; }); if (!edge.length) continue;
-        const c = edge[(r() * edge.length) | 0], cx = c % W, cy = (c / W) | 0, x = cx === 0 ? 0.35 : cx === W - 1 ? W - 0.35 : cx + 0.5, y = cy === 0 ? 0.35 : cy === H - 1 ? H - 0.35 : cy + 0.5;
-        if (!this.pass(x, y, bank)) continue;
-        const a = this.addPrey(kind, bank, x, y, cy === 0 ? 0 : Math.PI, x, y, K.grow, !!K.males && r() < 0.5, 0.5);
-        this.rehome(a); this.loneAt[bank][kind] = now;
+        if(this.immigrant(kind,bank,r))this.loneAt[bank][kind]=now;
       }
     }
   }
