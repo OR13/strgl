@@ -1127,10 +1127,36 @@ function fungalCrown(k, twist, side, blight) {
   };
 }
 
+// Sparse dead snags in summer woods, more common in the fungal wasteland. The flat broken trunk is a real perch.
+const deadTree = (k, blight) => ((k * 79.137) % 1) < (blight < .5 ? .085 : .24);
+const snagTop = k => 1.55 + .40 * k;
+function drawSnag(p, k, side, twist, blight) {
+  const h = snagTop(k), bark = blight >= .5 ? '#3a3035' : '#655344', pale = blight >= .5 ? '#77665f' : '#998475';
+  p.box(0,h*.5,0,.19,h,.19,bark)
+    .box(-side*.075,h*.47,.025,.055,h*.89,.14,pale)
+    .box(side*.15,.15,0,.24,.24,.12,bark,0,0,-side*.4);
+  const limb = (ax,ay,bx,by,width,c,z=0) => {
+    const dx=bx-ax, dy=by-ay;
+    p.box((ax+bx)*.5,(ay+by)*.5,z,width,Math.hypot(dx,dy),width,c,0,0,-Math.atan2(dx,dy));
+  };
+  limb(0,h*.52,side*.42,h*.77,.105,bark,.03);
+  limb(side*.42,h*.77,side*.62,h*.89,.06,pale,.03);
+  limb(0,h*.68,-side*.34,h*.85,.08,bark,-.04);
+  limb(-side*.34,h*.85,-side*.49,h*.79,.045,pale,-.04);
+  // A web stretches from the branch fork to the trunk, rather than hovering in the woods.
+  if (blight >= .5 && ((k*43.7)%1)<.74) {
+    const node=[side*.25,h*.73], anchors=[[side*.03,h*.89],[side*.60,h*.88],[side*.06,h*.55]], silk='#93888e';
+    for(const [ax,ay] of anchors) limb(node[0],node[1],ax,ay,.018,silk,.055);
+    for(const f of [.48,.82]) for(let i=0;i<3;i++){
+      const a=anchors[i], b=anchors[(i+1)%3]; limb(node[0]+(a[0]-node[0])*f,node[1]+(a[1]-node[1])*f,node[0]+(b[0]-node[0])*f,node[1]+(b[1]-node[1])*f,.013,silk,.055);
+    }
+  }
+}
 export function treePerch(k, blight, ry) {
   const s = .85 + k * .4, side = k % .22 < .11 ? -1 : 1, twist = Math.sin(ry * 2.17);
   let x, y, z;
-  if (blight < .5) {
+  if (deadTree(k, blight)) [x,y,z] = [0,snagTop(k),0];
+  else if (blight < .5) {
     if (k > .45) [x,y,z] = [side*.13+twist*.04, 2.1, -side*.04];
     else [x,y,z] = [side*.22, 1.72, side*.12];
   } else {
@@ -1143,6 +1169,7 @@ export function treePerch(k, blight, ry) {
 export function drawTree(p, x, z, ry, k, blight, y) {
   p.at(x, y, z, ry, 0.85 + k * 0.4);
   const side = k % 0.22 < 0.11 ? -1 : 1, twist = Math.sin(ry * 2.17);
+  if (deadTree(k,blight)) { drawSnag(p,k,side,twist,blight); return; }
   if (blight < 0.5) {
     const c = [['#24552c', '#478c3e'], ['#315f28', '#5a963f'], ['#1d4c32', '#327a45']][(k * 97 | 0) % 3];
     if (k > 0.45) {
