@@ -33,6 +33,11 @@ const middle = [[10.5, H / 2], [21, H / 2], [29, H / 2], [MID - 9, H / 2 - 2.3],
 export const LANES = [top, middle, spin(top).reverse()];
 export const riverX = y => MID + 3 * Math.sin((y - H / 2) * 0.27);
 export const riverHalf = 1.7;
+// The duel isle: a rocky islet mid-stream, south of the middle bridge and well off every road, reached from each bank by
+// stepping stones on the same row. Only heroes go there, to fight one another alone (see Sim.duel).
+export const ISLE = { y: H / 2 + 6, len: 2.6, half: 0.95 };
+ISLE.x = riverX(ISLE.y); ISLE.row = Math.floor(ISLE.y);
+export const isleHalf = y => ISLE.half * (1 + 0.18 * Math.sin(y * 2.3)); // an uneven shore, the same every match
 // Where each road meets the river: the middle of its bridge, found on the road itself rather than assumed.
 export const BRIDGES = LANES.map(L => {
   const f = ([x, y]) => x - riverX(y);
@@ -282,7 +287,7 @@ function tryLayout(r, ground, LD, south, otherColumn) {
 
 export function makeMap(seed) {
   const r = rng(seed * 7919 + 13);
-  const cells = new Uint8Array(W * H), bridge = new Uint8Array(W * H), lane = new Float32Array(W * H), dice = new Float32Array(W * H);
+  const cells = new Uint8Array(W * H), bridge = new Uint8Array(W * H), isle = new Uint8Array(W * H), lane = new Float32Array(W * H), dice = new Float32Array(W * H);
   const towns = [townShape(sideSeed(seed, 0)), townShape(sideSeed(seed, 1))], layout = makeLayout(seed), groves = new Set(layout.groves);
   // River, roads and wild forest are turned half a circle onto Evil's bank, as they always were; only the two town
   // clearings and their copses differ.
@@ -291,12 +296,15 @@ export function makeMap(seed) {
     const [kx, ky] = j < i ? [W - cx, H - cy] : [cx, cy]; dice[i] = j < i ? dice[j] : r(); // the forest's dice, shared by both banks
     lane[i] = d;
     if (Math.abs(cx - riverX(cy)) < riverHalf) {
+      if (Math.abs(cy - ISLE.y) < ISLE.len && Math.abs(cx - riverX(cy)) < isleHalf(cy)) { isle[i] = 1; continue; } // the islet's ground
+      if (y === ISLE.row && d > 2.5) { isle[i] = 2; continue; } // a stepping stone
       if (d < 1.5) bridge[i] = 1; else cells[i] = WATER;
       continue;
     }
     if (groves.has(i)) { cells[i] = TREE; continue; }
     if (d < 2.1 || towns[0](cx, cy) || towns[1](W - cx, H - cy)) continue;
     if (Math.abs(cx - riverX(cy)) < riverHalf + 0.9) continue;
+    if (cy > H / 2 && cy < ISLE.y + 1.5 && Math.abs(cx - riverX(cy)) < riverHalf + 2) continue; // a wider riverside path from the middle road down to the isle's stones, on both banks
     const glade = Math.sin(kx * 0.55 + seed) + Math.cos(ky * 0.6 - seed * 2) > 1.35;
     if (dice[i] < (glade ? 0.12 : 0.9)) cells[i] = TREE;
   }
@@ -307,5 +315,7 @@ export function makeMap(seed) {
   for (const c of CAMPS) clear(Math.floor(c.x) - 1, Math.floor(c.y) - 1, 3, 3);
   // A trail from each camp to the middle road, so no camp is sealed in by forest.
   for (const c of CAMPS) for (let y = Math.min(c.y | 0, H >> 1); y <= Math.max(c.y | 0, H >> 1); y++) clear(c.x | 0, y, 1, 1);
-  return { cells, bridge, lane, seed, layout };
+  // The riverside strip beside each run of stones stays open ground, so the stones are always reached from the bank.
+  for (let x = 1; x < W - 1; x++) if (isle[idx(x, ISLE.row)] === 2) for (const dx of [-1, 1]) { const j = idx(x + dx, ISLE.row); if (!isle[j] && cells[j] === TREE) cells[j] = OPEN; }
+  return { cells, bridge, isle, lane, seed, layout };
 }

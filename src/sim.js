@@ -1,6 +1,6 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
 import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, TIER, RESOURCES } from './data.js';
-import { W, H, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, riverHalf } from './map.js';
+import { W, H, OPEN, TREE, WATER, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, riverHalf, ISLE } from './map.js';
 import { Wildlife } from './wildlife.js';
 import { Social } from './social.js';
 import { Pets } from './pets.js';
@@ -36,6 +36,7 @@ export class Sim {
     this.rand = rng(seed); this.lean = rng(seed * 53 + 11); this.human = human; this.map = makeMap(seed); this.layout = this.map.layout; // lean: each AI town's field-arm preference, on its own dice
     this.time = 0; this.winner = -1; this.nextId = 1; this.version = 0;
     this.units = []; this.buildings = []; this.shots = []; this.fires = []; this.events = [];
+    this.duel = { seat: [null, null], phase: 'idle', truce: false }; // the duel isle: one hero per side admitted (see stepDuel)
     this.block = new Int32Array(W * H);             // building id per cell
     this.wood = new Map();                          // lumber left per tree cell
     this.wear = new Float32Array(W * H * WEAR.res * WEAR.res); this.tread = new Uint8Array(W * H); this.paved = new Uint8Array(W * H); this.paveAge = new Uint16Array(W * H); this.wearRev = 0; this.wearT = 0; this.wfields = new Map();
@@ -48,7 +49,8 @@ export class Sim {
     this.map.cells.forEach((c, i) => { if (c === TREE) this.wood.set(i, 70); });
     this.sides = [0, 1].map(s => ({
       s, gold: R.startGold, wood: R.startWood, grain: R.startFood, gems: R.startGems, rate: rates[s]*(s===GOOD?1.075:1), tech: new Set(), goal: null,
-      food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, recruited: 0, built: new Set(), razed: 0, spellAt: 0, think: 0.3 * s, picks: 0,
+      food: 0, cap: 0, kills: 0, lost: 0, losses: {}, heroRecruitments: {}, recruited: 0, built: new Set(), razed: 0, spellAt: 0, think: 0.3 * s, picks: 0, duelWins: 0, // duelWins: rival heroes slain alone on the duel isle
+
       econ: { baked: 0, served: 0, eaten: 0, picked: 0, fruit: 0, trades: 0, made: 0, used: 0, lost: 0, caught: 0, landed: 0, fishFood: 0, fishLost: 0 }, trade: null, tradeAt: 0, ups: {}, // ups: levels bought of each local upgrade (UPGRADES) // trade: the one open barter order // the staffed buildings' ledger: what was made, delivered and lost on the way
       mine: { id: -1 - s, x: this.layout.mine[s][0], y: this.layout.mine[s][1], w: 2, h: 2 }, court: this.layout.court[s],
       plan: this.makePlan(),
@@ -528,7 +530,7 @@ export class Sim {
     }
     if (this.time >= this.waveAt) this.launchWave();
     for (const S of this.sides) this.planDrill(S, dt);
-    this.social.step(dt);
+    this.social.step(dt); this.stepDuel();
     // Alternate update order so neither side always strikes first.
     const n = this.units.length, flip = (this.time / R.tick | 0) & 1;
     for (let k = 0; k < n; k++) { const u = this.units[flip ? n - 1 - k : k]; u.px = u.x; u.py = u.y; if (u.hp > 0) this.stepUnit(u, dt); }
@@ -542,7 +544,7 @@ export class Sim {
   launchWave() {
     this.waveAt += R.waveEvery; this.waveNo++;
     for (const S of this.sides) {
-      const army = this.units.filter(u => u.s === S.s && u.state === 'guard' && !this.mealDue(u)); // a hero at, or bound for, the tavern joins the next wave
+      const army = this.units.filter(u => u.s === S.s && u.state === 'guard' && !this.mealDue(u) && this.duel.seat[S.s] !== u); // a hero at, or bound for, the tavern joins the next wave; the isle's hero stays there
       if (!army.length) continue;
       const lane = (this.rand() * 3) | 0;
       const L = LANES[lane], wp = k => L[S.s ? L.length - 1 - k : k], gap = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
@@ -667,7 +669,7 @@ export class Sim {
     if (d && (b.cd -= dt) <= 0) {
       b.cd = 0.25;
       let best = null, bd = d.range;
-      for (const u of this.units) if (u.s !== b.s && u.s !== 2 && u.hp > 0) { const q = Math.hypot(u.x - this.cx(b), u.y - this.cy(b)); if (q < bd) { bd = q; best = u; } }
+      for (const u of this.units) if (u.s !== b.s && u.s !== 2 && u.hp > 0 && !this.sealed(u)) { const q = Math.hypot(u.x - this.cx(b), u.y - this.cy(b)); if (q < bd) { bd = q; best = u; } }
       if (best) { b.cd = d.cd; this.shoot({ s: b.s, x: this.cx(b), y: this.cy(b), h: b.type === 'keep' ? 3 : 2.6 }, best, this.guardDmg(b), 'arrow', 0.3); }
     }
   }
@@ -685,7 +687,7 @@ export class Sim {
     const S = this.sides[u.s], foe = this.sides[1 - u.s];
     const loaf = this.loafHeal(u.s);
     if (u.loaf && u.hp <= u.max - loaf) { u.loaf = 0; u.hp += loaf; S.econ.eaten++; this.emit('loaf', { s: u.s, x: u.x, y: u.y }); } // the ration, eaten once it is worth a whole loaf
-    if(u.type==='champion') for(const a of this.units) if(a.s===u.s&&a!==u&&a.hp>0&&Math.hypot(a.x-u.x,a.y-u.y)<3.4) a.hp=Math.min(a.max,a.hp+2*dt);
+    if(u.type==='champion') for(const a of this.units) if(a.s===u.s&&a!==u&&a.hp>0&&Math.hypot(a.x-u.x,a.y-u.y)<3.4&&!this.apart(u,a)) a.hp=Math.min(a.max,a.hp+2*dt);
     if(HEROES[u.type]) this.heroSignature(u);
     u.anchor = false; u.drill = null; if (u.meal && (u.state !== 'guard' || u.meal.at.hp <= 0)) u.meal = null;
     const look = (u.look -= dt) <= 0;
@@ -696,6 +698,7 @@ export class Sim {
       u.lost = this.regionAt(u.x, u.y) !== this.mainRegion;
       if (HEROES[u.type] && u.state === 'guard') { // out after a rival and badly hurt: break off and go home to recover
         if (u.hunt && u.hp < u.max * 0.4) { u.rest = u.flee = true; u.hunt = null; }
+        else if (this.duel.seat[u.s] === u && u.hp < u.max * 0.4) { u.rest = u.flee = true; this.unseat(u); } // losing on the isle: yield the seat and walk home; the seal holds the rival back
         else if (u.flee && (u.hp >= u.max * 0.9 || Math.hypot(u.x - this.cx(S.keep), u.y - this.cy(S.keep)) < 13)) u.flee = false;
       }
       u.target = this.findTarget(u);
@@ -740,9 +743,14 @@ export class Sim {
       if (u.hp < u.max) u.hp = Math.min(u.max, u.hp + dt * 1.5);
       if (HEROES[u.type]) { // between waves a healthy hero hunts the nearest neutral camp on their own bank
         if (u.hp < u.max * 0.4) u.rest = true; else if (u.hp >= u.max * 0.9) u.rest = false;
-        if (!u.target && this.heroMeal(u, dt)) return;
+        const D = this.duel, seated = D.seat[u.s] === u;
+        if (seated && D.phase === 'fight' && u.isled) { u.hunt = null; const o = D.seat[1 - u.s]; if (o) this.approach(u, o, dt); return; } // a 1v1 is fought out: no meal, no camp, no retreat
+        if (!u.target && this.heroMeal(u, dt)) { if (seated) this.unseat(u); return; }
         const c = !u.rest && this.huntCamp(u);
-        if (c) { u.hunt = null; if (Math.hypot(c.x - u.x, c.y - u.y) > 1.5) this.approach(u, { x: c.x, y: c.y, r: 0 }, dt); return; }
+        if (c) { if (seated) this.unseat(u); u.hunt = null; if (Math.hypot(c.x - u.x, c.y - u.y) > 1.5) this.approach(u, { x: c.x, y: c.y, r: 0 }, dt); return; }
+        const isle = !u.rest && this.isleSpot(u); // no camp to hunt: wait on the duel isle to be challenged
+        if (isle) { u.hunt = null; if (Math.hypot(isle.x - u.x, isle.y - u.y) > 0.3) this.approach(u, isle, dt); else u.dir = u.s ? -1.5708 : 1.5708; return; }
+        if (seated) this.unseat(u);
         const h = u.hunt = u.rest ? null : this.huntRival(u); // no camp left: look for the enemy's hero instead
         if (h) { if (h.t || Math.hypot(h.x - u.x, h.y - u.y) > 0.6) this.approach(u, h.t || h, dt); else u.dir = u.s ? -1.5708 : 1.5708; return; }
       }
@@ -751,6 +759,7 @@ export class Sim {
     }
     // March: lane waypoints, then the enemy keep.
     const L = LANES[u.lane], k = u.step;
+    if (this.duel.truce) { const q = k >= L.length ? [this.cx(foe.keep), this.cy(foe.keep)] : L[u.s ? L.length - 1 - k : k]; if (this.covered(foe.s, q[0], q[1])) { u.still = 0; return; } } // the isle truce: the wave halts short of the enemy's guns, and marches on when it ends
     if (k >= L.length) return this.approach(u, foe.keep, dt);
     const p = L[u.s ? L.length - 1 - k : k];
     if (Math.hypot(p[0] - u.x, p[1] - u.y) < 2 || u.still > 2.4) { u.step++; u.still = 0; return; } // a blocked waypoint is skipped, not waited on
@@ -913,10 +922,51 @@ export class Sim {
     if (army.some(e => Math.hypot(e.x - this.cx(K), e.y - this.cy(K)) < 15)) return null; // the town comes first
     const beside = (x, y, r, not) => army.reduce((n, e) => n + (e !== not && Math.hypot(e.x - x, e.y - y) < r ? (HEROES[e.type] ? 3 : 1) : 0), 0);
     let best = null, bd = 1e9;
-    for (const e of rivals) { const d = Math.hypot(e.x - u.x, e.y - u.y); if (d < bd && !this.covered(foe, e.x, e.y) && beside(e.x, e.y, 6, e) <= 2 && this.reachable(u, e)) { bd = d; best = e; } }
+    for (const e of rivals) { const d = Math.hypot(e.x - u.x, e.y - u.y); if (d < bd && !this.apart(u, e) && !this.covered(foe, e.x, e.y) && beside(e.x, e.y, 6, e) <= 2 && this.reachable(u, e)) { bd = d; best = e; } }
     if (best) return { t: best };
     const x = W / 2 + (u.s ? 3.2 : -3.2), y = H / 2;
     return army.some(e => !HEROES[e.type] && Math.hypot(e.x - x, e.y - y) < 12) ? null : { x, y, r: 0 };
+  }
+  // ---------- the duel isle ----------
+  // One hero per side may hold the side's seat on the isle (ISLE). A seated hero standing on the islet is sealed: only the
+  // other side's sealed hero may strike, heal, ward or curse them, and they touch nobody else; nothing ever moves them
+  // there but their own feet. duel.phase: 'idle', nobody on the islet; 'wait', one sealed hero waiting to be challenged,
+  // which is the truce (no building takes damage, and waves halt short of the enemy's guns); 'fight', both sealed, a 1v1
+  // until one falls or leaves. Only that fight's kill counts as a side's duel win (duelWins).
+  onIsle(u) { return inside(u.x | 0, u.y | 0) && this.map.isle[idx(u.x | 0, u.y | 0)] === 1; }
+  sealed(u) { return !!u && (u.s === GOOD || u.s === EVIL) && this.duel.seat[u.s] === u && !!u.isled; }
+  apart(a, b) { const sa = this.sealed(a), sb = this.sealed(b); return sa !== sb || (sa && this.duel.phase !== 'fight'); } // a and b may not touch
+  // Where a hero with no camp to hunt stands to wait: their side's seat, if free and they are fit, a rival hero is at home
+  // to answer (one away with a wave cannot), and their own town is not under attack when they set out. Null otherwise.
+  isleSpot(u) {
+    const D = this.duel, s = u.s, mine = D.seat[s] === u, K = this.sides[s].keep;
+    if (D.seat[s] && !mine) return null;
+    if (!this.units.some(e => e.s === 1 - s && e.hp > 0 && HEROES[e.type] && e.state === 'guard')) return null;
+    if (!mine) {
+      if (u.hp < u.max * 0.6 || this.regionAt(ISLE.x, ISLE.y) !== this.mainRegion) return null;
+      if (this.units.some(e => e.s === 1 - s && e.hp > 0 && e.type !== 'worker' && Math.hypot(e.x - this.cx(K), e.y - this.cy(K)) < 15)) return null; // the town comes first
+      D.seat[s] = u;
+    }
+    return { x: ISLE.x + (s ? 0.45 : -0.45), y: ISLE.y, r: 0 };
+  }
+  unseat(h) { const D = this.duel; if (D.seat[h.s] === h) D.seat[h.s] = null; h.isled = false; this.stepDuel(); }
+  stepDuel() {
+    const D = this.duel, was = D.phase;
+    for (const h of D.seat) if (h && (h.hp <= 0 || h.gone || h.state !== 'guard')) { D.seat[h.s] = null; h.isled = false; }
+    for (const h of D.seat) if (h) h.isled = this.onIsle(h) || (was === 'fight' && h.isled && Math.hypot(h.x - ISLE.x, h.y - ISLE.y) < ISLE.len + 1); // jostled to the shore mid-fight is still the fight
+    const [a, b] = D.seat, n = (a?.isled ? 1 : 0) + (b?.isled ? 1 : 0);
+    D.phase = n === 2 ? 'fight' : n ? 'wait' : 'idle'; D.truce = n === 1;
+    if (D.phase === was) return;
+    for (const u of this.units) if (u.target && (u.target.w ? this.sealed(u) || D.truce : this.apart(u, u.target))) { u.target = null; u.slot = null; } // no stale aim across the seal
+    if (D.phase === 'fight') { a.target = b; b.target = a; a.slot = b.slot = null; }
+    this.emit('duel', { phase: D.phase, x: ISLE.x, y: ISLE.y });
+  }
+  // A seated hero falls. Struck down by the other seated hero in a fight: the winner's side scores a duel win.
+  duelDeath(u) {
+    const D = this.duel, o = D.seat[1 - u.s];
+    if (D.phase === 'fight' && o && o.hp > 0 && o.isled && u.last === o.id) { this.sides[o.s].duelWins++; o.duelWins = (o.duelWins || 0) + 1; this.emit('duelWin', { s: o.s, unit: o.type, x: u.x, y: u.y }); }
+    D.seat[u.s] = null; u.isled = false; if (o && o.target === u) o.target = null;
+    this.stepDuel();
   }
   stepCreep(u,dt){
     const c=u.camp, dist=Math.hypot(u.x-c.x,u.y-c.y);
@@ -945,7 +995,7 @@ export class Sim {
     const skip = this.time < (u.avoidUntil || 0) ? u.avoid : null, skip2 = this.time < (u.avoid2Until || 0) ? u.avoid2 : null;
     const off = !hero || u.rest || this.mealDue(u); // wounded, or on the way to supper: camps can wait
     let best = null, bd = 1e9;
-    for (const e of this.units) if (e.s !== u.s && e.hp > 0 && e !== not && e !== skip && e !== skip2) {
+    for (const e of this.units) if (e.s !== u.s && e.hp > 0 && e !== not && e !== skip && e !== skip2 && !this.apart(u, e)) {
       const d = this.dist(u, e);
       if (e.s === 2 && (off || (u.state !== 'guard' && d > 2.5))) continue;
       if (hero && u.state === 'guard' && e.s !== 2) { // out hunting a rival: fight for the town only when breaking off, and never follow anyone under the enemy's guns
@@ -959,6 +1009,7 @@ export class Sim {
       if (d < reach && score < bd) { bd = score; best = e; }
     }
     if (best && (bd < 4 || u.state === 'guard')) return best;
+    if (this.duel.truce || this.sealed(u)) return best; // the isle truce: no one lays a hand on a building
     for (const b of this.buildings) if (b.s !== u.s && b.hp > 0 && b !== not && b !== skip && b !== skip2) {
       const d = this.dist(u, b) + (b.type === 'tower' ? 0.5 : 1.5);
       if (d < sight && d < bd && this.reachable(u, b)) { bd = d; best = b; }
@@ -968,7 +1019,7 @@ export class Sim {
   clericHeal(u) {
     if (u.cd > 0) return false;
     let best = null, need = 0.92;
-    for (const a of this.units) if (a.s === u.s && a !== u && a.hp > 0 && a.type !== 'worker' && !this.social.feuding(a)) {
+    for (const a of this.units) if (a.s === u.s && a !== u && a.hp > 0 && a.type !== 'worker' && !this.social.feuding(a) && !this.apart(u, a)) {
       const f = a.hp / a.max; if (f < need && Math.hypot(a.x - u.x, a.y - u.y) < 5.5) { need = f; best = a; }
     }
     if (!best) return false;
@@ -977,7 +1028,7 @@ export class Sim {
     this.heal(best, amt, u);
     if (u.s === GOOD) this.ward(best); // radiance: the healed soldier is briefly shielded (the necromancer's mending carries no ward)
     if (up) {
-      const more = this.units.filter(a => a.s === u.s && a !== best && a.hp > 0 && a.hp < a.max && Math.hypot(a.x - best.x, a.y - best.y) < 4).sort((p, q) => p.hp / p.max - q.hp / q.max).slice(0, 2);
+      const more = this.units.filter(a => a.s === u.s && a !== best && a.hp > 0 && a.hp < a.max && !this.apart(u, a) && Math.hypot(a.x - best.x, a.y - best.y) < 4).sort((p, q) => p.hp / p.max - q.hp / q.max).slice(0, 2);
       for (const a of more) this.heal(a, amt * 0.6, best);
     }
     return true;
@@ -990,7 +1041,7 @@ export class Sim {
     const d = this.dmg(u) * (u.type==='pike' && t.type==='heavy' ? 2 : 1), from = { s: u.s, x: u.x, y: u.y, h: 0.9, siege, src: u };
     const bolt = u.bolt && u.type === 'ranged' && !t.w && (t.s === GOOD || t.s === EVIL); // a heavy bolt is spent on an enemy soldier only
     if (bolt) { u.bolt = 0; this.sides[u.s].econ.used++; }
-    if (u.type === 'ranged'||u.type==='ranger') { this.shoot(from,t,bolt?d*JOBS.range.bolt:d,bolt?'bolt':'arrow',.28);if(u.type==='ranger')for(const a of this.units.filter(a=>a!==t&&a.s!==u.s&&a.hp>0&&this.dist(u,a)<6).slice(0,2))this.shoot(from,a,d*.65,'arrow',.28); }
+    if (u.type === 'ranged'||u.type==='ranger') { this.shoot(from,t,bolt?d*JOBS.range.bolt:d,bolt?'bolt':'arrow',.28);if(u.type==='ranger')for(const a of this.units.filter(a=>a!==t&&a.s!==u.s&&a.hp>0&&this.dist(u,a)<6&&!this.apart(u,a)).slice(0,2))this.shoot(from,a,d*.65,'arrow',.28); }
     else if (u.type === 'caster') { const p = this.shoot(from,t,d,'smite',.3); if (u.s === EVIL) p.drain = u; } // a necromancer's bolt steals what it deals
     else if (u.type === 'wizard'||u.type==='archmage') this.shoot(from,t,d,'fireball',.55);
     else {
@@ -1017,7 +1068,7 @@ export class Sim {
       if (p.kind === 'fireball') {
         const up = this.active(p.s,'m3'), r = p.dmg>=18 ? 2 : up ? 1.8 : 1.25;
         const hit = this.blast(p.tx, p.ty, r, p.dmg, p.s, null, p.siege, p.hero);
-        const marks = this.rider(p.s, p.tx, p.ty, r + 0.6, hit); // radiant bolts ward allies in the light; hexes curse those struck
+        const marks = this.rider(p.s, p.tx, p.ty, r + 0.6, hit, p.hero); // radiant bolts ward allies in the light; hexes curse those struck
         this.emit('boom', { x: p.tx, y: p.ty, r, s: p.s, marks });
         if (up) this.fires.push({ x: p.tx, y: p.ty, r: 1.1, s: p.s, left: 2.4, hero: p.hero });
       } else if (p.kind === 'meteor' && p.sig) this.sigStrike(p);
@@ -1036,7 +1087,7 @@ export class Sim {
   blast(x, y, r, dmg, s, skip, siege = 1, hero = false) { // returns the units it really wounded
     const hit = [];
     for (const u of this.units) if (u.s !== s && u !== skip && u.hp > 0 && Math.hypot(u.x - x, u.y - y) < r + u.r && this.hurt(u, dmg, s, 1, hero)) hit.push(u);
-    for (const b of this.buildings) if (b.s !== s && b !== skip && b.hp > 0 && this.dist({ x, y, r: 0 }, b) < r * 0.6) this.hurt(b, dmg, s, siege);
+    for (const b of this.buildings) if (b.s !== s && b !== skip && b.hp > 0 && this.dist({ x, y, r: 0 }, b) < r * 0.6) this.hurt(b, dmg, s, siege, hero);
     return hit;
   }
   // ---------- faction magic (SPELLS) ----------
@@ -1044,17 +1095,17 @@ export class Sim {
   // never lands on a building, the fallen or a neutral creep. A ward is for soldiers only, never workers.
   ward(a) { if (a && !a.w && (a.s === GOOD || a.s === EVIL) && a.hp > 0 && a.type !== 'worker') a.ward = Math.max(a.ward || 0, this.time + SPELLS.ward.secs); }
   curse(a) { if (a && !a.w && (a.s === GOOD || a.s === EVIL) && a.hp > 0) a.curse = Math.max(a.curse || 0, this.time + SPELLS.curse.secs); }
-  wardAround(s, x, y, r) { const at = []; for (const a of this.units) if (a.s === s && a.hp > 0 && a.type !== 'worker' && Math.hypot(a.x - x, a.y - y) < r) { this.ward(a); at.push([a.x, a.y]); } return at; }
+  wardAround(s, x, y, r, src = null) { const at = []; for (const a of this.units) if (a.s === s && a.hp > 0 && a.type !== 'worker' && Math.hypot(a.x - x, a.y - y) < r && (a === src || !this.apart(src, a))) { this.ward(a); at.push([a.x, a.y]); } return at; } // src: the hero casting it, if any; nobody wards across the isle's seal
   // The side's rider on a blast that wounded `hit`: Good wards its own soldiers within r; Evil curses whoever was struck.
-  rider(s, x, y, r, hit) {
-    if (s === GOOD) return this.wardAround(s, x, y, r);
+  rider(s, x, y, r, hit, src = null) {
+    if (s === GOOD) return this.wardAround(s, x, y, r, src || null);
     const at = []; for (const a of hit) if (a.s !== 2 && a.hp > 0) { this.curse(a); at.push([a.x, a.y]); } return at;
   }
   // Stolen life: what a necromancer's bolt really dealt mends the necromancer, or else the most wounded soldier near them.
   drainTo(src, amt, from) {
     if (!src || src.hp <= 0 || amt <= 0) return;
     let to = src.hp < src.max ? src : null;
-    if (!to) { let need = 1; for (const a of this.units) if (a.s === src.s && a.hp > 0 && a.type !== 'worker' && a.hp < a.max && Math.hypot(a.x - src.x, a.y - src.y) < SPELLS.drain.range && a.hp / a.max < need) { need = a.hp / a.max; to = a; } }
+    if (!to) { let need = 1; for (const a of this.units) if (a.s === src.s && a.hp > 0 && a.type !== 'worker' && a.hp < a.max && !this.apart(src, a) && Math.hypot(a.x - src.x, a.y - src.y) < SPELLS.drain.range && a.hp / a.max < need) { need = a.hp / a.max; to = a; } }
     if (!to) return;
     to.hp = Math.min(to.max, to.hp + amt);
     this.emit('drain', { s: src.s, x: from.x, y: from.y, tx: to.x, ty: to.y });
@@ -1063,9 +1114,9 @@ export class Sim {
   // nearest enemy soldier in reach, never at a creep. Buildings are never a signature's target.
   sigTarget(u, reach) {
     const t = u.target;
-    if (t && !t.w && t.hp > 0 && t.s !== u.s && this.dist(u, t) <= reach) return t;
+    if (t && !t.w && t.hp > 0 && t.s !== u.s && this.dist(u, t) <= reach && !this.apart(u, t)) return t;
     let best = null, bd = reach;
-    for (const a of this.units) if (a.s !== u.s && a.s !== 2 && a.hp > 0) { const d = this.dist(u, a); if (d <= bd) { bd = d; best = a; } }
+    for (const a of this.units) if (a.s !== u.s && a.s !== 2 && a.hp > 0 && !this.apart(u, a)) { const d = this.dist(u, a); if (d <= bd) { bd = d; best = a; } }
     return best;
   }
   // One signature ability per hero (SPELLS.sig). The same damage on both sides; Good's rider wards allies, Evil's curses
@@ -1080,7 +1131,7 @@ export class Sim {
       this.emit('sig', { s: u.s, unit: u.type, x: u.x, y: u.y, tx: t.x, ty: t.y, r: C.r, cast: true, hits: [], wards: [] });
       return true;
     }
-    const foe = a => a.s !== u.s && a.hp > 0 && (a.s !== 2 || creeps), d = this.dmg(u) * C.k, hits = [];
+    const foe = a => a.s !== u.s && a.hp > 0 && (a.s !== 2 || creeps) && !this.apart(u, a), d = this.dmg(u) * C.k, hits = [];
     const strike = a => { if (this.hurt(a, d, u.s, 1, u) > 0) { hits.push([a.x, a.y]); if (!good) this.curse(a); } };
     let ex = u.x, ey = u.y;
     u.swing = 0.35; u.dir = Math.atan2(t.x - u.x, t.y - u.y);
@@ -1091,27 +1142,27 @@ export class Sim {
       for (const a of this.units) if (foe(a)) { const al = (a.x - u.x) * ux + (a.y - u.y) * uy, off = Math.abs((a.x - u.x) * -uy + (a.y - u.y) * ux); if (al > 0 && al <= C.len && off < C.width + a.r) line.push([al, a]); }
       line.sort((p, q) => p[0] - q[0] || p[1].id - q[1].id).slice(0, C.most).forEach(([, a]) => strike(a));
     }
-    const at = u.type === 'champion' ? u : t, wards = good ? this.wardAround(u.s, at.x, at.y, SPELLS.sig.wardR) : [];
+    const at = u.type === 'champion' ? u : t, wards = good ? this.wardAround(u.s, at.x, at.y, SPELLS.sig.wardR, u) : [];
     this.emit('sig', { s: u.s, unit: u.type, x: u.x, y: u.y, tx: ex, ty: ey, r: C.r || 0, hits, wards });
     return true;
   }
   sigStrike(p) { // the archmage's signature lands
     const C = SPELLS.sig.archmage, good = p.s === GOOD, hits = [];
     for (const a of this.units) if (a.s !== p.s && a.hp > 0 && (a.s !== 2 || p.creeps) && Math.hypot(a.x - p.tx, a.y - p.ty) < C.r + a.r && this.hurt(a, p.dmg, p.s, 1, p.hero) > 0) { hits.push([a.x, a.y]); if (!good) this.curse(a); }
-    for (const b of this.buildings) if (b.s !== p.s && b.hp > 0 && this.dist({ x: p.tx, y: p.ty, r: 0 }, b) < C.r * 0.6) this.hurt(b, p.dmg, p.s, p.siege);
-    const wards = good ? this.wardAround(p.s, p.tx, p.ty, SPELLS.sig.wardR) : [];
+    for (const b of this.buildings) if (b.s !== p.s && b.hp > 0 && this.dist({ x: p.tx, y: p.ty, r: 0 }, b) < C.r * 0.6) this.hurt(b, p.dmg, p.s, p.siege, p.hero);
+    const wards = good ? this.wardAround(p.s, p.tx, p.ty, SPELLS.sig.wardR, p.hero || null) : [];
     this.emit('boom', { x: p.tx, y: p.ty, r: 2.6, big: true, s: p.s, sig: true });
     this.emit('sig', { s: p.s, unit: 'archmage', x: p.tx, y: p.ty, tx: p.tx, ty: p.ty, r: C.r, hits, wards, land: true });
     this.fires.push({ x: p.tx, y: p.ty, r: 1.2, s: p.s, left: 2, hero: p.hero, calm: !p.creeps });
   }
   capstoneSpell(s) {
     if (s === GOOD) {
-      const army = this.units.filter(u => u.s === s && u.type !== 'worker' && u.hp > 0);
+      const army = this.units.filter(u => u.s === s && u.type !== 'worker' && u.hp > 0 && !this.sealed(u)); // grace does not reach the duel isle
       for (const u of army) { u.hp = Math.min(u.max, u.hp + u.max * 0.4); }
       this.emit('grace', { spots: army.map(u => [u.x, u.y]) });
       return;
     }
-    const foes = this.units.filter(u => u.s === 1 - s && u.type !== 'worker');
+    const foes = this.units.filter(u => u.s === 1 - s && u.type !== 'worker' && !this.sealed(u));
     if (!foes.length) return;
     for (let i = 0; i < 5; i++) {
       const t = foes[(this.rand() * foes.length) | 0], x = t.x + (this.rand() - 0.5) * 1.5, y = t.y + (this.rand() - 0.5) * 1.5;
@@ -1123,6 +1174,7 @@ export class Sim {
   // Returns the damage really dealt (0 when refused), so a drain can take no more than that.
   hurt(t, dmg, s, siege = 1, hero = false) {
     if (t.hp <= 0 || (t.s === 2 && !hero)) return 0;
+    if (t.w ? this.duel.truce || this.sealed(hero) : this.apart(hero || null, t)) return 0; // the duel isle: truce on buildings, and a seal no third party crosses
     if (t.w) {
       dmg *= siege * (1 + Math.max(0, this.time - R.escalateAt) * R.escalateRate);
       if (this.time - t.alarm > 12) this.emit('alarm', { s: t.s, x: this.cx(t), y: this.cy(t) });
@@ -1640,6 +1692,7 @@ export class Sim {
     for (let guard = 0; dead.length && guard < 4; guard++) { // corpse explosions may chain
       for (const u of dead) {
         u.gone = true; this.social.died(u); this.pets.died(u);
+        if ((u.s === GOOD || u.s === EVIL) && this.duel.seat[u.s] === u) this.duelDeath(u); // before the seat is freed: was it the 1v1's kill?
         if (u.cargo) this.dropCargo(u); // a staffed worker cut down on the way: what they carried is lost, and counted
         if (u.loaf) { u.loaf = 0; this.sides[u.s].econ.lost++; } // a ration that fell with its soldier
         if (u.meat > 0 && this.wild) { this.wild.ledger[u.s].lost += u.meat; u.meat = 0; } // a hunter cut down on the way home: the meat is lost, and counted

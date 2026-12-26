@@ -272,6 +272,27 @@ export class View {
         }
       }
     }
+    // The duel isle: a rocky, mossy islet rising from the river bed to the deck height units stand at (0.14), ringed by
+    // uneven boulders where it meets open water, and flat grey stepping stones (not planks) out to each bank.
+    const isle = this.sim.map.isle, rock = ['#6f6a62', '#7b766c', '#625e58', '#86807a'], mossy = ['#4e7a37', '#5b8640', '#44702f', '#66904a'];
+    for (let i = 0; i < isle.length; i++) if (isle[i]) {
+      const x = i % W, y = (i / W) | 0;
+      p.at(x + 0.5, 0, y + 0.5);
+      if (isle[i] === 2) { // two stones a stride apart, their tops level with the islet
+        for (const s of [-1, 1]) { const dz = (r() - 0.5) * 0.18, w = 0.36 + r() * 0.08; p.box(s * 0.24, -0.4, dz, w + 0.06, 0.92, w + 0.1, '#4c4843').box(s * 0.24, 0.1, dz, w, 0.08, w + 0.04, rock[(r() * 4) | 0]); }
+        continue;
+      }
+      p.box(0, -0.39, 0, 1.02, 1.02, 1.02, rock[(r() * 4) | 0]); // the rock body, from the river bed to 0.12
+      p.box((r() - 0.5) * 0.1, 0.13, (r() - 0.5) * 0.1, 0.72 + r() * 0.28, 0.02, 0.72 + r() * 0.28, mossy[(r() * 4) | 0]); // moss, to 0.14
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        const j = idx(x + dx, y + dz); if (isle[j] || this.sim.map.cells[j] !== 1) continue; // only where open water lies beside
+        for (let k = 0; k < 2; k++) {
+          const t = (k - 0.5) * 0.5 + (r() - 0.5) * 0.2, h = 0.22 + r() * 0.22, w = 0.24 + r() * 0.2, bx = dx * 0.5 + (dz ? t : 0), bz = dz * 0.5 + (dx ? t : 0);
+          p.box(bx, -0.3 + h / 2, bz, w, 0.6 + h, w * (0.8 + r() * 0.4), rock[(r() * 4) | 0]);
+          if (r() < 0.5) p.box(bx, h, bz, w * 0.7, 0.04, w * 0.6, mossy[(r() * 4) | 0]);
+        }
+      }
+    }
     dress(p, this.sim.map, this.sim);
     shore(p, this.sim.map);
     // Each forecourt is marked out: banner poles at its mouth and by the gate, low stones along its edges.
@@ -587,7 +608,7 @@ export class View {
     for (const u of sim.units) {
       const x = lerp(u.px, u.x, alpha), z = lerp(u.py, u.y, alpha), i = idx(Math.max(0, Math.min(W - 1, x | 0)), Math.max(0, Math.min(H - 1, z | 0)));
       let turn = u.dir - (u.face ??= u.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); u.face += turn * Math.min(1, dt * 12);
-      const y = sim.map.bridge[i] ? 0.14 : 0; drawUnit(p, u, x, y, z, u.face, t, alpha);
+      const y = sim.map.bridge[i] || sim.map.isle[i] ? 0.14 : 0; drawUnit(p, u, x, y, z, u.face, t, alpha);
       if (u.hp < u.max * 0.995 || ['champion','ranger','archmage'].includes(u.type)) this.bar(x, y + (['champion','ranger','archmage'].includes(u.type) ? u.type === 'archmage' ? 1.98 : 1.7 : u.type === 'heavy' ? 2.2 : 1.65), z, u.type === 'champion' ? 1.4 : 0.8, u.hp / u.max, u.s);
       if (u.ward > sim.time) { const k = Math.min(1, (u.ward - sim.time) / 0.5); p.at(x, y + 0.07, z); for (let i = 0; i < 6; i++) { const a = t * 1.4 + i * 1.0472; p.put('glow', Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42, 0.16 * k, 0.04, 0.05, i & 1 ? FX[0].main : FX[0].alt, 0, -a - 1.5708, 0); } } // a Good ward: a slow gold and blue circle at the feet
       if (u.curse > sim.time) { const h = y + (u.type === 'heavy' ? 1.85 : u.type === 'archmage' ? 1.5 : 1.3), k = Math.min(1, (u.curse - sim.time) / 0.5); p.at(x, h, z); for (let i = 0; i < 3; i++) { const a = -t * 2.2 + i * 2.0944; p.put('glow', Math.cos(a) * 0.24, Math.sin(t * 3 + i) * 0.04, Math.sin(a) * 0.24, 0.07 * k, 0.07 * k, 0.07 * k, i ? FX[1].main : FX[1].core); } } // an Evil curse: motes circling the head

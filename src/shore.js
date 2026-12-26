@@ -1,7 +1,7 @@
 // Riverbank dressing: rooted rush beds, broken wet outcrops and low silt bars.
 // Every clump follows the seeded river edge and the carved bank beneath it, with
 // clean gaps at lanes and bridges. Purely visual and deterministic on its own stream.
-import { W, H, rng, distToLane, riverX, riverHalf, CAMPS } from './map.js';
+import { W, H, rng, distToLane, riverX, riverHalf, CAMPS, ISLE } from './map.js';
 
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const groundY = d => -0.9 * (1 - smooth(-0.7, 0.35, d)); // same dip makeGround() carves
@@ -28,6 +28,7 @@ export function shore(p, map) {
   // Camps and trails use a footprint margin; established road/deck clearance is unchanged.
   const clear = (x, y, pad) => {
     if (distToLane(x, y) < 3.6) return false;
+    if (Math.abs(y - ISLE.y) < ISLE.len + 1 + pad && Math.abs(x - ISLE.x) < riverHalf + 1.5 + pad) return false; // the duel isle and its stones keep their own shore
     for (const c of CAMPS) {
       if (Math.abs(x - c.x) <= 2 + pad && Math.abs(y - c.y) <= 2 + pad) return false;
       const cy = c.y | 0, y0 = Math.min(cy, H >> 1) - 1, y1 = Math.max(cy, H >> 1) + 1;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Sim, WEAR, SOLDIERS } from '../src/sim.js';
 const Sim0 = Sim;
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, RESOURCES, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, ATTACK, attackK } from '../src/data.js';
-import { W, H, MID, idx, inside, COURT, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane } from '../src/map.js';
+import { W, H, MID, idx, inside, COURT, LANES, BRIDGES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, riverX, riverHalf, rng, distToLane, ISLE } from '../src/map.js';
 import { WILD, HUNT, SPIT, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore } from '../src/shore.js';
 import { SOCIAL } from '../src/social.js';
@@ -2391,6 +2391,85 @@ const tests = {
       const b = type === 'keep' ? S.keep : g.place(s, type, type === 'farm' ? 1 : 0, true); assert.ok(b, type);
       assert.ok(keys.some(k => g.offer(s, b, 'up:' + k).st === 'ready' && g.buyAt(s, b, 'up:' + k)), type + ' sells at least one level');
     }
+  },
+  'duel isle: solid islet mid-river, off every road, stones from both banks, in the main region'() {
+    for (const seed of [1, 2, 3, 4, 5, 6, 7]) {
+      const g = new Sim({ seed }), M = g.map, R = g.region(); let ground = 0; const stones = [0, 0];
+      for (let i = 0; i < W * H; i++) if (M.isle[i]) {
+        const x = i % W, y = (i / W) | 0, cx = x + 0.5, cy = y + 0.5;
+        assert.equal(M.cells[i], OPEN, 'isle cells are walkable'); assert.ok(!M.bridge[i], 'isle cells are no bridge');
+        assert.ok(Math.abs(cx - riverX(cy)) < riverHalf, 'the isle stands in the river'); assert.ok(distToLane(cx, cy) > 2.5, 'no road crosses the isle');
+        assert.equal(R[i], g.mainRegion, 'the isle is reached from the battlefield, seed ' + seed);
+        if (M.isle[i] === 1) ground++; else stones[cx < ISLE.x ? 0 : 1]++;
+      }
+      assert.ok(ground >= 6, 'an islet big enough for two heroes: ' + ground); assert.equal(stones[0], stones[1], 'as many stones from each bank'); assert.ok(stones[0] >= 1);
+      for (const s of [0, 1]) assert.equal(M.isle[idx((ISLE.x + (s ? 0.45 : -0.45)) | 0, ISLE.y | 0)], 1, 'both waiting spots are islet ground');
+    }
+  },
+  'duel isle: a hero with no camp walks there unaided, waits, and the truce spares buildings until challenged'() {
+    const g = new Sim({ seed: 3 }); for (const S of g.sides) S.think = 1e9; g.waveAt = 1e9;
+    g.units = g.units.filter(u => u.s === 0 && u.type === 'worker'); for (const c of g.camps) c.cleared = true;
+    const bar = [0, 1].map(s => g.place(s, 'barracks', 0, true)), a = hire(g, 0, 'champion', bar[0]), b = hire(g, 1, 'champion', bar[1]);
+    let jump = 0, px = a.x, py = a.y;
+    for (let i = 0; i < 20 * 150 && g.duel.phase !== 'wait'; i++) { b.hp = b.max * 0.5; g.step(); g.events.length = 0; jump = Math.max(jump, Math.hypot(a.x - px, a.y - py)); px = a.x; py = a.y; }
+    assert.equal(g.duel.phase, 'wait', 'the hero reached the isle: ' + [a.x, a.y]); assert.equal(g.duel.seat[0], a); assert.ok(g.sealed(a) && g.duel.truce);
+    assert.ok(jump < 0.5, 'walked, never moved more than a stride a tick: ' + jump); assert.ok(!a.lost);
+    const K = g.sides[1].keep, hp = K.hp;
+    assert.equal(g.hurt(K, 50, 0), 0); g.blast(g.cx(K), g.cy(K), 3, 50, 0); g.fires.push({ x: g.cx(K), y: g.cy(K), r: 3, s: 0, left: 1 }); g.stepFires(0.5);
+    g.sigStrike({ s: 0, tx: g.cx(K), ty: g.cy(K), dmg: 99, siege: 1, hero: false, creeps: false }); g.fires.length = 0;
+    assert.equal(K.hp, hp, 'no building takes damage while a hero waits on the isle');
+    const m = g.spawn(0, 'melee', bar[0]); Object.assign(m, { state: 'march', lane: 1, step: LANES[1].length, x: g.cx(K) - 13, y: g.cy(K) }); g.stepDuel();
+    assert.ok(!g.findTarget(m) || !g.findTarget(m).w, 'a marcher picks no building in the truce');
+    const x0 = m.x; for (let i = 0; i < 20; i++) { m.look = 1; m.target = null; g.stepUnit(m, 0.05); } assert.ok(Math.abs(m.x - x0) < 1e-9, 'the wave halts short of the enemy guns');
+    g.duel.truce = false; for (let i = 0; i < 20; i++) { m.look = 1; m.target = null; g.stepUnit(m, 0.05); } assert.ok(m.x > x0 + 0.2, 'and marches on when the truce ends'); g.stepDuel(); assert.ok(g.duel.truce);
+    m.hp = 0; g.reap(); b.hp = b.max; b.rest = false;
+    for (let i = 0; i < 20 * 150 && g.duel.phase !== 'fight'; i++) { g.step(); g.events.length = 0; }
+    assert.equal(g.duel.phase, 'fight', 'the rival came to the isle and the 1v1 began'); assert.ok(!g.duel.truce); assert.equal(a.target, b); assert.equal(b.target, a);
+    assert.ok(g.hurt(K, 50, 0) > 0, 'once challenged, buildings can be damaged again');
+  },
+  'duel isle: sealed duellists — no third party strikes, heals, wards or curses them, and they touch nobody else'() {
+    const g = new Sim({ seed: 4 }); for (const S of g.sides) S.think = 1e9; g.waveAt = 1e9; g.units = g.units.filter(u => u.type === 'worker');
+    const bar = [0, 1].map(s => g.place(s, 'barracks', 0, true)), a = hire(g, 0, 'champion', bar[0]), b = hire(g, 1, 'champion', bar[1]);
+    Object.assign(a, { x: ISLE.x - 0.45, y: ISLE.y }); Object.assign(b, { x: ISLE.x + 0.45, y: ISLE.y }); g.duel.seat = [a, b]; g.stepDuel();
+    assert.equal(g.duel.phase, 'fight');
+    const foe = g.spawn(1, 'melee', bar[1]), foeHero = hire(g, 1, 'ranger', g.place(1, 'range', 0, true)), friend = g.spawn(0, 'caster', g.place(0, 'temple', 0, true));
+    for (const u of [foe, foeHero, friend]) Object.assign(u, { x: ISLE.x - 2.6, y: ISLE.y });
+    a.hp = a.max * 0.5; const hp = a.hp;
+    assert.equal(g.hurt(a, 10, 1), 0); assert.equal(g.hurt(a, 10, 1, 1, foeHero), 0); g.blast(a.x, a.y, 2, 30, 1, null, 1, foeHero); g.blast(a.x, a.y, 2, 30, 1);
+    g.fires.push({ x: a.x, y: a.y, r: 2, s: 1, left: 1, hero: foeHero }); g.stepFires(0.5); g.fires.length = 0;
+    g.shots.push({ id: 999, s: 1, kind: 'meteor', x0: a.x, y0: a.y, h0: 9, t: null, tx: a.x, ty: a.y, dmg: 99, siege: .6, age: 0, life: 0, hero: foeHero, sig: true, creeps: false }); g.stepShots(0.05); g.fires.length = 0;
+    assert.equal(a.hp, hp, 'third parties never wound a duellist');
+    assert.notEqual(g.findTarget(foe), a); assert.notEqual(g.findTarget(foeHero), a); assert.notEqual(g.sigTarget(foeHero, 9), a);
+    friend.cd = 0; g.clericHeal(friend); g.wardAround(0, a.x, a.y, 4, friend); g.capstoneSpell(0); g.drainTo(friend, 50, a);
+    assert.equal(a.hp, hp, 'nor heal them'); assert.ok(!(a.ward > g.time), 'nor ward them');
+    g.rider(1, a.x, a.y, 3, [], foeHero); assert.ok(!(a.curse > g.time), 'nor curse them');
+    const fh = foe.hp; assert.equal(g.hurt(foe, 10, 0, 1, a), 0, 'a duellist wounds nobody but the rival'); assert.equal(foe.hp, fh);
+    assert.equal(g.hurt(g.sides[1].keep, 10, 0, 1, a), 0); assert.notEqual(g.findTarget(a), foe); assert.notEqual(g.findTarget(a), foeHero);
+    assert.ok(g.hurt(a, 10, 1, 1, b) > 0 && g.hurt(b, 10, 0, 1, a) > 0, 'the two duellists fight each other');
+  },
+  'duel isle: only the paired 1v1 kill scores a side duel win; seats, truce and targets reset'() {
+    const g = new Sim({ seed: 5 }); for (const S of g.sides) S.think = 1e9; g.waveAt = 1e9; g.units = g.units.filter(u => u.type === 'worker');
+    const bar = [0, 1].map(s => g.place(s, 'barracks', 0, true)), a = hire(g, 0, 'champion', bar[0]), b = hire(g, 1, 'champion', bar[1]);
+    // A seated hero not yet on the islet is fair game, and their death is no duel win.
+    g.duel.seat = [a, b]; Object.assign(b, { x: ISLE.x + 0.45, y: ISLE.y }); g.stepDuel(); assert.equal(g.duel.phase, 'wait'); assert.ok(g.duel.truce);
+    const far = hire(g, 0, 'champion', bar[0]); assert.equal(g.hurt(b, 10, 0, 1, far), 0, 'the waiting hero is out of reach');
+    g.hurt(a, 1e6, 1); g.reap(); assert.equal(g.sides[1].duelWins, 0); assert.equal(g.duel.seat[0], null);
+    // The real thing.
+    const c = hire(g, 0, 'champion', bar[0]); Object.assign(c, { x: ISLE.x - 0.45, y: ISLE.y }); g.duel.seat[0] = c; g.stepDuel(); assert.equal(g.duel.phase, 'fight');
+    const xp = b.xp || 0; g.hurt(c, 1e6, 1, 1, b); g.reap();
+    assert.equal(g.sides[1].duelWins, 1); assert.equal(g.sides[0].duelWins, 0); assert.equal(b.duelWins, 1); assert.ok((b.xp || 0) > xp || b.kills > 0, 'the winner is credited the kill');
+    assert.equal(g.duel.seat[0], null); assert.equal(g.duel.phase, 'wait'); assert.equal(b.target, null, 'no stale aim at the fallen');
+    g.unseat(b); assert.equal(g.duel.phase, 'idle'); assert.ok(!g.duel.truce); assert.ok(!g.sealed(b));
+    assert.ok(g.hurt(g.sides[0].keep, 10, 1) > 0, 'with the isle empty, sieges resume');
+  },
+  'duel isle: a camp to hunt or a meal due comes before the isle; the seat is given up for them'() {
+    const g = new Sim({ seed: 6 }); for (const S of g.sides) S.think = 1e9; g.waveAt = 1e9;
+    const bar = [0, 1].map(s => g.place(s, 'barracks', 0, true)), a = hire(g, 0, 'champion', bar[0]), b = hire(g, 1, 'champion', bar[1]);
+    for (let i = 0; i < 40; i++) { b.hp = b.max * 0.5; g.step(); } assert.notEqual(g.duel.seat[0], a, 'camps left on the bank: hunt them first');
+    for (const c of g.camps) c.cleared = true; g.units = g.units.filter(u => u.s !== 2);
+    for (let i = 0; i < 10; i++) { b.hp = b.max * 0.5; g.step(); } assert.equal(g.duel.seat[0], a, 'no camp left: the isle');
+    g.camps[0].cleared = false; g.units.push(...[]); const back = g.huntCamp(a); if (back) { g.step(); assert.notEqual(g.duel.seat[0], a, 'a camp to hunt again: the seat is given up'); }
+    const g2 = new Sim({ seed: 6 }); g2.waveAt = 1e9; assert.ok(g2.sides.every(S => S.duelWins === 0)); assert.equal(g2.duel.phase, 'idle');
   },
   'text is complete'() { for (const id in TECH) assert.ok(TECH[id].name.length === 2 && TECH[id].text.length === 2); },
 };
