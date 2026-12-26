@@ -78,9 +78,9 @@ export class View {
     this.wearTex?.dispose(); this.wearTex = new THREE.DataTexture(this.wearPx, W * R, H * R, THREE.RedFormat); this.wearTex.magFilter = this.wearTex.minFilter = THREE.LinearFilter; this.wearTex.needsUpdate = true;
     const mat = new THREE.MeshLambertMaterial({ map: tex }), wearTex = this.wearTex;
     mat.onBeforeCompile = sh => {
-      Object.assign(sh.uniforms, { wearMap: { value: wearTex }, wearA: { value: [lin('#7f9a4c'), lin('#6b5349')] }, wearB: { value: [lin('#a37c4e'), lin('#7a5146')] }, wearC: { value: [lin('#8a6538'), lin('#62403a')] } });
+      Object.assign(sh.uniforms, { wearMap: { value: wearTex }, wearA: { value: [lin('#7f9a4c'), lin('#6b5349')] }, wearB: { value: [lin('#a37c4e'), lin('#7a5146')] }, wearC: { value: [lin('#8a6538'), lin('#62403a')] }, cobA: { value: [lin('#9a958a'), lin('#5b5357')] }, cobB: { value: [lin('#b3ab98'), lin('#6e6266')] }, cobM: { value: [lin('#6d6658'), lin('#3a3236')] } });
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvWear = (modelMatrix * vec4(transformed, 1.)).xyz;');
-      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear; uniform sampler2D wearMap; uniform vec3 wearA[2], wearB[2], wearC[2];').replace('#include <map_fragment>', `#include <map_fragment>
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vWear; uniform sampler2D wearMap; uniform vec3 wearA[2], wearB[2], wearC[2], cobA[2], cobB[2], cobM[2];').replace('#include <map_fragment>', `#include <map_fragment>
         { vec2 wuv = vWear.xz / vec2(${W}., ${H}.);
           if (wuv.x > 0. && wuv.x < 1. && wuv.y > 0. && wuv.y < 1. && vWear.y > -.2) {
             float w = texture2D(wearMap, wuv).r, n = fract(sin(dot(floor(vWear.xz * 8.), vec2(12.9898, 78.233))) * 43758.5453);
@@ -88,6 +88,9 @@ export class View {
             if (diffuseColor.a > .9 && w > .05 + n * .18) diffuseColor.rgb = mix(wearA[0], wearA[1], e);
             if (diffuseColor.a > .9 && w > .18 + n * .42) diffuseColor.rgb = mix(wearB[0], wearB[1], e);
             if (w > .68 + n * .5) diffuseColor.rgb = mix(wearC[0], wearC[1], e);
+            if (w > .985) { // cobbles: staggered rows of stones, each its own shade, in mortar; pale grey for Good, slate for Evil
+              vec2 q = vWear.xz * vec2(4., 5.); q.x += step(1., mod(floor(q.y), 2.)) * .5; vec2 f = fract(q); float h = fract(sin(dot(floor(q), vec2(7.13, 31.7))) * 917.3);
+              diffuseColor.rgb = f.x < .13 || f.y < .16 ? mix(cobM[0], cobM[1], e) : mix(mix(cobA[0], cobA[1], e), mix(cobB[0], cobB[1], e), h); }
           } diffuseColor.a = 1.; }`);
     };
     this.ground = new THREE.Mesh(geo, mat); this.ground.receiveShadow = true;
@@ -225,7 +228,11 @@ export class View {
     this.sun.target.position.set(Math.round(lx / st) * st, 0, Math.round(lz / st) * st);
     this.sun.position.set(this.sun.target.position.x + Math.sin(az) * 30, 38, this.sun.target.position.z + 16);
 
-    if (sim.wearRev !== this.wearRev) { this.wearRev = sim.wearRev; const w = sim.wear, px = this.wearPx; for (let i = 0; i < px.length; i++) px[i] = w[i] * 255; this.wearTex.needsUpdate = true; }
+    if (sim.wearRev !== this.wearRev) { // cobbles are full scale; worn earth stops just short of it
+      this.wearRev = sim.wearRev; const w = sim.wear, P = sim.paved, px = this.wearPx, R = WEAR.res, WR = W * R;
+      for (let i = 0; i < px.length; i++) px[i] = P[(((i / WR) | 0) / R | 0) * W + ((i % WR) / R | 0)] ? 255 : Math.min(246, w[i] * 255);
+      this.wearTex.needsUpdate = true;
+    }
     const lamps = this.flashes.map(f => ({ ...f, power: f.power * (1 - f.age / f.life) }));
     // Buildings
     for (const S of sim.sides) drawMine(p, S.mine, S.s, t);
@@ -234,7 +241,7 @@ export class View {
       const bx = b.x + b.w / 2, bz = b.y + b.h / 2, f = b.hp / b.max;
       if (b.done && f < 0.55 && Math.random() < dt * 14 * (1 - f)) { const o = { x: bx + (Math.random() - 0.5) * b.w * 0.7, y: 1 + Math.random(), z: bz + 0.3 }; this.bit({ ...o, vy: 1.4, life: 0.6, c: '#ff8a2a', k: 'glow', size: 0.2 }); this.bit({ ...o, vy: 1.1, life: 1.6, c: '#3a3646', size: 0.3 }); }
       if (b.done && b.type === 'farm' && Math.random() < dt * 1.2) this.bit({ x: bx + 0.5, y: 1.9, z: bz - 0.5, vy: 0.7, vx: 0.25, life: 1.8, c: '#a5a5b1', size: 0.16 });
-      if (b.done && b.type === 'tavern' && Math.random() < dt * 2.2) this.bit({ x: bx + 0.45, y: 2.2, z: bz - 0.5, vy: 0.75, vx: 0.2, life: 1.9, c: '#b3aeb8', size: 0.17 });
+      if (b.done && b.type === 'tavern' && Math.random() < dt * 2.2) this.bit({ x: bx - 0.1, y: 2.2, z: bz - 0.5, vy: 0.75, vx: 0.2, life: 1.9, c: '#b3aeb8', size: 0.17 });
       if (b.done && b.type === 'tavern' && night > 0.3) lamps.push({ x: bx - 0.3, y: 1, z: bz + 1.2, c: '#ffb860', power: 2 + night * 7 });
       if (b.done && f < 0.999) this.bar(bx, b.type === 'keep' ? 4.6 : b.type === 'tower' ? 3.5 : 2.6, bz, b.w * 0.8, f, b.s);
       if (b.type === 'keep' && this.cue && b.s === this.me) p.at(bx, 5.5 + Math.sin(t * 3) * 0.12, bz, t * 1.5).glow(0, 0, 0, 0.34, 0.34, 0.34, '#fcc84a'); // research is affordable

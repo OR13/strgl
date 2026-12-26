@@ -9,7 +9,8 @@ const DRILL_ORDER = ['pike', 'melee', 'ranged', 'caster', 'wizard', 'heavy'];
 const SPACING = 0.72; // room one soldier needs in a fighting line
 // Ground wears under real footsteps and grows back when left alone. res: wear cells per map cell. gain: wear per cell
 // walked. fade, bare: share and flat amount regrown each second. tread: wear at which a cell counts as path, then road.
-export const WEAR = { res: 2, gain: 0.12, fade: 0.004, bare: 0.0004, tread: [0.28, 0.6] };
+// pave: seconds of road-level traffic, net of quiet spells, after which a cell is laid with cobbles that stay for good.
+export const WEAR = { res: 2, gain: 0.12, fade: 0.004, bare: 0.0004, tread: [0.28, 0.6], pave: 90 };
 // Between drills a soldier has business in town: first their own hall, then the places their trade takes them.
 const HAUNTS = { melee: ['barracks', 'forge', 'armory', 'tavern', 'farm', 'keep'], pike: ['pikehall', 'forge', 'armory', 'tavern', 'farm', 'tower'], ranged: ['range', 'mill', 'tavern', 'farm', 'tower', 'keep'],
   caster: ['temple', 'guild', 'farm', 'tavern', 'keep'], wizard: ['academy', 'guild', 'tavern', 'mill', 'keep'], heavy: ['stable', 'forge', 'farm', 'tavern', 'armory'], hero: ['keep', 'tavern', 'tower', 'forge'] };
@@ -23,7 +24,7 @@ export class Sim {
     this.units = []; this.buildings = []; this.shots = []; this.fires = []; this.events = [];
     this.block = new Int32Array(W * H);             // building id per cell
     this.wood = new Map();                          // lumber left per tree cell
-    this.wear = new Float32Array(W * H * WEAR.res * WEAR.res); this.tread = new Uint8Array(W * H); this.wearRev = 0; this.wearT = 0; this.wfields = new Map();
+    this.wear = new Float32Array(W * H * WEAR.res * WEAR.res); this.tread = new Uint8Array(W * H); this.paved = new Uint8Array(W * H); this.paveAge = new Uint16Array(W * H); this.wearRev = 0; this.wearT = 0; this.wfields = new Map();
     this.erand = rng(seed * 53 + 411); // errands roll their own dice
     this.animals = []; this.arand = rng(seed * 31 + 977); // farm animals wander on their own dice, so they never change a battle
     this.fields = new Map(); this.waveAt = R.waveFirst; this.waveNo = 0;
@@ -864,8 +865,8 @@ export class Sim {
 
   // ---------- wear ----------
   // Every soldier and worker wears the ground by exactly the distance they actually moved this tick. Nothing else
-  // makes a path. Once a second the whole map grows back a little; every few seconds the paths used for route-finding
-  // are re-read from it.
+  // makes a path. Twice a second the whole map grows back a little; every four seconds the paths used for route-finding
+  // are re-read from it, and a cell that has stayed a road long enough is cobbled: a cobbled cell is a road for good.
   stepWear(dt) {
     const w = this.wear, K = WEAR.res, WW = W * K;
     for (const u of this.units) if (u.s < 2 && u.hp > 0 && u.moving > 0) { // walking, not being jostled where they stand
@@ -876,10 +877,13 @@ export class Sim {
     this.wearT -= 0.5; this.wearRev++;
     for (let i = 0; i < w.length; i++) if (w[i] > 0) w[i] = Math.max(0, w[i] - (w[i] * WEAR.fade + WEAR.bare) * 0.5);
     if (this.wearRev % 8) return;
-    let moved = false; const T = this.tread;
+    let moved = false; const T = this.tread, P = this.paved, A = this.paveAge, dtT = 4; // seconds between re-reads
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const c = idx(x, y); if (P[c]) continue;
       let m = 0; for (let j = 0; j < K; j++) for (let i = 0; i < K; i++) m = Math.max(m, w[(y * K + j) * WW + x * K + i]);
-      const lvl = m > WEAR.tread[1] ? 2 : m > WEAR.tread[0] ? 1 : 0; if (lvl !== T[idx(x, y)]) { T[idx(x, y)] = lvl; moved = true; }
+      const lvl = m > WEAR.tread[1] ? 2 : m > WEAR.tread[0] ? 1 : 0; if (lvl !== T[c]) { T[c] = lvl; moved = true; }
+      A[c] = lvl === 2 ? A[c] + dtT : Math.max(0, A[c] - dtT);
+      if (A[c] >= WEAR.pave && this.map.cells[c] === OPEN) { P[c] = 1; T[c] = 2; this.pavedN = (this.pavedN || 0) + 1; }
     }
     if (moved) this.wfields.clear();
   }

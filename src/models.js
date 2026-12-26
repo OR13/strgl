@@ -229,7 +229,6 @@ export function drawBuilding(p, b, t, night) {
       break;
     }
     case 'pikehall':
-    case 'range':
     case 'mill':
     case 'forge':
     case 'armory':
@@ -245,15 +244,6 @@ export function drawBuilding(p, b, t, night) {
         p.box(0,.95,-.7,1.3,.06,.06,WOOD);
         for(let i=0;i<4;i++){p.box(-.5+i*.35,.7,-.7,.05,1.15,.05,WOOD);p.box(-.5+i*.35,1.32,-.7,.1,.18,.06,STEEL);}
         p.box(0,.35,.75,1.2,.1,.1,WOOD);
-      }
-      if(kind==='range'){
-        // archery shelter beside targets: slanted canopy + two target butts
-        p.box(-.7,.8,-.5,.12,1.3,.12,WOOD);p.box(.7,.8,-.5,.12,1.3,.12,WOOD);
-        p.box(0,1.5,-.4,1.7,.08,1.15,ROOF[s],.42);
-        for(const tx of [-.45,.45]){
-          p.put('drum',tx,.62,.8,.44,.1,.44,GOOD?'#d8c9a3':'#cbb894',Math.PI/2);
-          p.box(tx,.62,.86,.16,.16,.05,GOOD?'#2f5fa8':'#a33326');
-        }
       }
       if(kind==='mill'){
         // round tower mill, conical cap, turning wind sails, grain sacks
@@ -310,15 +300,27 @@ export function drawBuilding(p, b, t, night) {
       }
       break;
     }
-    case 'tavern': { // timber-framed inn: hanging mug sign, barrels and a bench by the door
-      const roof = s ? ['#6e3a2a', '#54291f'] : ['#b5572f', '#8f4324'];
-      p.box(0, .06, 0, 1.95, .12, 1.95, s ? '#3f2c26' : '#8a6a3a').box(-.1, .62, -.2, 1.5, 1.1, 1.2, WALL[s]);
-      for (const i of [-.82, -.1, .62]) p.box(i, .62, .41, .1, 1.1, .06, BEAM[s]);
-      p.box(-.1, .95, .41, 1.5, .08, .06, BEAM[s]); gable(-.1, 1.15, -.2, 1.8, .8, 1.55, roof[0], roof[1]); p.box(.45, 1.8, -.5, .26, .7, .26, STONE2[s]);
-      door(-.45, .42, .4, .62); window_(.26, .68, .42, .3, .3);
-      p.box(.86, .8, .62, .07, 1.6, .07, WOOD).box(.86, 1.55, .8, .06, .06, .42, WOOD).box(.86, 1.25, .88, .36, .36, .06, TEAM[s].main).box(.86, 1.25, .92, .15, .2, .05, '#f2c84b').box(.96, 1.25, .92, .05, .1, .05, '#f2c84b');
-      p.put('drum', .5, .28, .78, .36, .44, .36, '#8a5a30').box(.5, .28, .78, .38, .05, .38, IRON).put('drum', .12, .2, .86, .3, .3, .3, '#7a4e2c', Math.PI / 2);
-      p.box(-.55, .2, .86, .7, .06, .2, WOOD).box(-.85, .1, .86, .06, .2, .18, WOOD).box(-.25, .1, .86, .06, .2, .18, WOOD);
+    case 'range': { // a long yard: shooting shelter at the west end, a lane of butts at the east, room for more
+      const G = !s;
+      p.box(0, .05, 0, 2.95, .1, 1.95, s ? '#3f2c26' : '#8a7a4a').box(.35, .11, 0, 1.9, .03, .5, s ? '#4d3a30' : '#a08a58'); // the shooting lane
+      for (const px of [-1.35, -.15]) for (const pz of [-.75, .35]) p.box(px, .75, pz, .12, 1.4 - (pz > 0 ? .3 : 0), .12, WOOD);
+      p.box(-.75, 1.38, -.2, 1.45, .08, 1.35, ROOF[s], .22).box(-.75, .45, -.7, 1.1, .06, .06, WOOD);
+      for (let i = 0; i < 4; i++) p.box(-1.15 + i * .25, .62, -.72, .04, .9, .04, '#c9a36a').box(-1.15 + i * .25, 1.05, -.7, .1, .07, .04, STEEL); // bows and arrows on the rack
+      for (const tz of [-.5, .5]) p.box(1.25, .35, tz, .08, .7, .08, WOOD).put('drum', 1.18, .7, tz, .5, .1, .5, G ? '#d8c9a3' : '#cbb894', 0, 0, Math.PI / 2).box(1.12, .7, tz, .05, .18, .18, G ? '#2f5fa8' : '#a33326');
+      p.box(0, .3, .85, .45, .5, .06, TEAM[s].main).box(0, .5, .9, .14, .14, .04, TEAM[s].trim); // pennant by the gate
+      break;
+    }
+    case 'tavern': { // timber-framed inn with a yard beside it: hanging mug sign, barrels, a long table and benches
+      const roof = s ? ['#6e3a2a', '#54291f'] : ['#b5572f', '#8f4324'], ox = -.55;
+      p.box(0, .06, 0, 2.95, .12, 1.95, s ? '#3f2c26' : '#8a6a3a').box(ox - .1, .62, -.2, 1.5, 1.1, 1.2, WALL[s]);
+      for (const i of [-.82, -.1, .62]) p.box(ox + i, .62, .41, .1, 1.1, .06, BEAM[s]);
+      p.box(ox - .1, .95, .41, 1.5, .08, .06, BEAM[s]); gable(ox - .1, 1.15, -.2, 1.8, .8, 1.55, roof[0], roof[1]); p.box(ox + .45, 1.8, -.5, .26, .7, .26, STONE2[s]);
+      door(ox + .1, .42, .4, .62); window_(ox - .62, .68, .42, .3, .3);
+      p.box(.45, .8, .62, .07, 1.6, .07, WOOD).box(.45, 1.55, .8, .06, .06, .42, WOOD).box(.45, 1.25, .88, .36, .36, .06, TEAM[s].main).box(.45, 1.25, .92, .15, .2, .05, '#f2c84b').box(.55, 1.25, .92, .05, .1, .05, '#f2c84b');
+      p.put('drum', .95, .28, -.7, .36, .44, .36, '#8a5a30').box(.95, .28, -.7, .38, .05, .38, IRON).put('drum', 1.3, .2, -.7, .3, .3, .3, '#7a4e2c', Math.PI / 2);
+      p.box(1.05, .38, .05, .5, .05, 1.0, WOOD).box(1.05, .19, -.3, .06, .36, .06, WOOD).box(1.05, .19, .4, .06, .36, .06, WOOD); // the yard table
+      for (const bx of [.68, 1.42]) p.box(bx, .2, .05, .14, .05, .9, WOOD);
+      p.box(1.05, .44, -.15, .1, .08, .1, '#f6e7b0').box(1.05, .44, .25, .1, .08, .1, '#f6e7b0'); // mugs
       break;
     }
     case 'tower': {
@@ -327,7 +329,24 @@ export function drawBuilding(p, b, t, night) {
       else p.box(0, 2.48, 0, 0.66, 0.56, 0.6, '#e3d9b8').box(0, 2.15, 0.12, 0.4, 0.18, 0.44, '#cfc4a0').glow(-0.15, 2.5, 0.31, 0.16, 0.16, 0.04, '#ff5a1a').glow(0.15, 2.5, 0.31, 0.16, 0.16, 0.04, '#ff5a1a').put('cone', -0.4, 2.8, 0, 0.16, 0.5, 0.16, '#2b2430', 0, 0, 0.6).put('cone', 0.4, 2.8, 0, 0.16, 0.5, 0.16, '#2b2430', 0, 0, -0.6);
     }
   }
+  if (b.w > 1 && b.type !== 'keep' && b.type !== 'farm') streetProps(p, b, t);
   p.flash = 0;
+}
+
+// Low street dressing beside a finished building's side walls, never before its door and never taller than a
+// soldier's knee: Good keeps flower beds and a short paling, Evil bone stakes and a smouldering brazier.
+function streetProps(p, b, t) {
+  const s = b.s, z = b.h * 0.2, k = (b.id * 7 + b.x) % 3; // which side gets what, varied by building
+  for (const side of [-1, 1]) {
+    const x = side * (b.w / 2 + 0.24), first = (side < 0) === (k === 0);
+    if (!s) {
+      if (first) { p.box(x, .05, z, .3, .1, .62, '#5a3d28'); for (const [dz, c] of [[-.2, '#e86a8a'], [0, '#f2c84b'], [.2, '#f6f1e2']]) p.put('blob', x, .16, z + dz, .13, .12, .13, c).put('blob', x + .06, .12, z + dz + .07, .1, .08, .1, '#4f8a3a'); }
+      else { for (const dz of [-.3, 0, .3]) p.box(x, .2, z + dz, .06, .4, .06, '#c9a36a'); p.box(x, .3, z, .04, .05, .68, '#c9a36a'); }
+    } else if (first) {
+      const f = 1 + Math.sin(t * 8 + b.id) * .2;
+      p.put('drum', x, .18, z, .3, .3, .3, '#3a3236').put('drum', x, .34, z, .36, .05, .36, '#5d5866').glow(x, .42 * f, z, .2, .16 * f, .2, '#ff6a1c');
+    } else for (const dz of [-.28, .28]) p.put('cone', x, .24, z + dz, .08, .48, .08, '#e3d9b8', dz * .5, 0, side * .2).put('blob', x, .5, z + dz, .1, .09, .1, '#d8cdb0');
+  }
 }
 
 // Farm animals: a pig and chickens that wander near each farm (sim.animals). Origin at their feet, facing +z.
