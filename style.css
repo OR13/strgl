@@ -292,3 +292,68 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 .power-row button[aria-pressed=true] { outline:2px solid var(--gold); background:#494030 }
 #view.targeting { cursor:crosshair }
 #power-cue { position:absolute; left:50%; bottom:18%; transform:translateX(-50%); width:max-content; max-width:85%; padding:6px 12px; text-align:center; color:#f1e5cc; background:#232127ed; border:1px solid #94846d; pointer-events:none }
+
+/* A compact carved panel, and a separate rolled parchment rather than a near-fullscreen sheet. */
+#title { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); }
+.card { width: min(420px, 100%); max-height: 100%; padding: 22px 18px; gap: 8px; scrollbar-width: thin; scrollbar-color: var(--metal) var(--st-1); }
+.card::before, .card::after { height: 10px; left: 7px; right: 7px; top: 5px; background-size: 18px 10px; pointer-events:none; }
+.card::after { top:auto; bottom:5px; }
+.card h1 { font-size: clamp(68px, 10vh, 92px); padding-bottom: 2px; line-height:.9; }
+#lead { font-size: 19px; line-height: 1.1; margin: 0; }
+#settings { grid-template-columns: repeat(12,minmax(0,1fr)); gap: 4px; }
+#settings > button { grid-column: span 4; min-height: 38px; padding: 5px 2px; font-size: 17px; }
+#settings > button[data-speed] { grid-column: span 3; }
+#sides { gap: 7px; }
+#sides button { min-width:0; padding: 9px 4px; min-height: 76px; }
+#sides b { font-size: 31px; }
+#sides span { font-size: 17px; }
+#sides .act { font-size: 16px; margin-top: 4px; }
+#match-note { font-size: 15px; margin: 0; line-height: 1.15; }
+.match-actions { display:grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap:6px; }
+.match-actions button { min-width:0; min-height:40px; padding:6px 4px; line-height:1.08; font-size:18px; white-space:normal; }
+.match-actions #watch:only-child, .match-actions:has(#restart[hidden]) #watch { grid-column:1/-1; }
+#guide-open { position:relative; padding: 7px 18px; min-height: 47px; font-size: 24px; gap:0; background: linear-gradient(90deg,#936a3f 0,#b68d55 6px,#f2dfb4 14px,#e8d1a0 calc(100% - 14px),#a67c45 calc(100% - 6px),#78542f 100%); }
+#guide-open span { font-size: 15px; }
+#guide-open::before,#guide-open::after { content:''; position:absolute; top:-2px; bottom:-2px; width:9px; background:linear-gradient(90deg,#382619,#94663d 32%,#c39861 55%,#50301b); box-shadow:0 1px 0 #21170f,0 -1px 0 #d2a776; pointer-events:none; }
+#guide-open::before { left:0; } #guide-open::after { right:0; transform:scaleX(-1); }
+#guide { place-items:center; padding: max(15px, env(safe-area-inset-top)) max(15px, env(safe-area-inset-right)) max(15px, env(safe-area-inset-bottom)) max(15px, env(safe-area-inset-left)); }
+.gd-frame { width:min(880px,100%); height:min(760px,86dvh); max-height:100%; grid-template-rows:auto auto minmax(0,1fr); background:var(--mottle),var(--st-3); }
+.gd-bar { gap:6px 9px; padding:6px 10px 5px; }
+#gd-title { font-size:26px; } #gd-status { font-size:15px; }
+#gd-tabs { padding:0 16px; gap:4px; }
+.gd-tab { min-height:40px; font-size:20px; }
+.gd-scroll { margin:0 18px 12px; padding:18px 0; }
+.gd-scroll::before,.gd-scroll::after { left:-13px; right:-13px; height:20px;
+  background:linear-gradient(90deg,#271813 0 5px,#755035 5px 11px,#d1a974 11px 15px,transparent 15px calc(100% - 15px),#d1a974 calc(100% - 15px) calc(100% - 11px),#755035 calc(100% - 11px) calc(100% - 5px),#271813 calc(100% - 5px)),
+  linear-gradient(#654020 0 2px,#b78c54 2px 5px,#e3c68d 5px 8px,#bd9459 8px 13px,#8d6034 13px 17px,#59361e 17px 20px);
+  box-shadow:0 2px 5px #21140eb0,0 0 0 1px #2c1c13; border-radius:2px; }
+.gd-paper { padding:14px clamp(12px,2.5vw,28px) 24px; background-color:#e6d2a6; font-size:19px;
+  background-image: radial-gradient(ellipse at 50% 38%,#f3e4c150 0%,#d4b77e28 68%,#9b744542 100%),url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' shape-rendering='crispEdges'><path fill='%23b8996a' fill-opacity='.18' d='M2 1h1v1H2zM9 3h1v1H9zM13 7h1v1h-1zM5 9h1v1H5zM1 13h1v1H1zM11 12h1v1h-1zM7 15h1v1H7z'/><path fill='%23fff8e0' fill-opacity='.3' d='M6 2h1v1H6zM12 4h1v1h-1zM3 6h1v1H3zM10 9h1v1h-1zM14 13h1v1h-1z'/></svg>"),linear-gradient(90deg,#bf9b61a0,#ede0ba55 5%,#efe1b9 24%,#ecdcb6 76%,#cfb17b 98%);
+  background-size:100% 100%,32px 32px,100% 100%; background-repeat:no-repeat,repeat,no-repeat;
+  box-shadow:inset 6px 0 9px -5px #6b4f2e99,inset -6px 0 9px -5px #6b4f2e99,0 0 0 1px #795f39; }
+.gd-paper h2 { font-size:39px; margin-bottom:5px; }
+.gd-paper h3 { margin:15px 0 7px; }
+.gd-graph { max-height: min(49dvh,480px); }
+@media (pointer:coarse) { #settings > button,.match-actions button { min-height:44px; } }
+@media (max-width:520px) {
+ .card { width:100%; padding:20px 12px; gap:7px; }
+ #sides button { padding:8px 3px; } #sides span { font-size:16px; }
+ #guide { padding: max(12px,env(safe-area-inset-top)) 13px max(12px,env(safe-area-inset-bottom)); }
+ .gd-frame { height:min(760px,88dvh); }
+ .gd-scroll { margin:0 14px 10px; padding:16px 0; }
+ .gd-scroll::before,.gd-scroll::after { left:-9px;right:-9px;height:18px; }
+ .gd-paper { padding:11px 10px 18px;font-size:18px; }
+ .gd-paper h2 { font-size:34px; } #gd-tabs { padding:0 7px; }
+ .gd-bar { padding:6px 7px 5px; gap:4px; } #gd-back { font-size:16px; padding:4px 7px; }
+ .gd-titles { flex-basis:100px; } #gd-title { font-size:23px; } #gd-status { font-size:14px; }
+ .gd-side { min-width:43px; min-height:40px; padding:2px 5px; font-size:17px; }
+}
+@media (max-height:560px) and (min-width:640px) {
+ .card { width:min(730px,100%); padding:12px; gap:6px; grid-template-columns:1fr 1fr; grid-template-areas:"heading settings" "lead settings" "resume sides" "guide sides" "diff actions" "note note"; align-items:center; }
+ .card h1 { grid-area:heading; font-size:58px; } #lead{grid-area:lead;font-size:17px;} #resume{grid-area:resume;} #guide-open{grid-area:guide;}
+ #settings { grid-area:settings; } #sides{grid-area:sides;} #diff{grid-area:diff;} .match-actions{grid-area:actions;} #match-note{grid-area:note;}
+ #settings > button { min-height:35px; font-size:16px; padding:4px 2px; } #sides b{font-size:26px;} #sides button{padding:4px 2px;min-height:66px;}
+ #guide-open{min-height:38px;font-size:21px;} #guide-open span{font-size:14px;}
+ .gd-frame { height:90dvh; width:min(800px,100%); } .gd-bar{padding:3px 9px;} .gd-scroll{margin-bottom:6px;padding:14px 0;}
+ .gd-scroll::before,.gd-scroll::after{height:15px;} .gd-paper{padding:10px 16px 18px;} .gd-tab{min-height:36px;}
+}
