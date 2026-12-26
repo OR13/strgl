@@ -13,7 +13,7 @@ assert.ok(reliefCueFactor(.14,1,0,.5,1,0,0)[1]<bright[1]);
 for(const seed of [14,45]){
   const sim=new Sim({seed,wildlife:false}),field=meadowRelief(sim.map),T=sim.map.terrain;setMeadowField(T,field);
   const run=cue=>{
-    let raster;const view={sim,meadowField:field,privateMeadowCue:cue,scene:{add(){}},burst(){},wU:Object.fromEntries(['uWet','uRain','uLightning','uTime'].map(k=>[k,{value:0}]))};
+    let raster;const view={sim,meadowField:field,terrainContourLighting:cue,scene:{add(){}},burst(){},wU:Object.fromEntries(['uWet','uRain','uLightning','uTime'].map(k=>[k,{value:0}]))};
     const context={createImageData:(width,height)=>({width,height,data:new Uint8ClampedArray(width*height*4)}),putImageData(im){raster=im;}};
     const before=globalThis.document;try{globalThis.document={createElement:()=>({getContext:()=>context})};View.prototype.makeGround.call(view);}finally{globalThis.document=before;}
     const shader={uniforms:{},vertexShader:'#include <common>\n#include <begin_vertex>',fragmentShader:'#include <common>\n#include <map_fragment>'};view.ground.material.onBeforeCompile(shader);
