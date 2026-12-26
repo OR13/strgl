@@ -67,7 +67,7 @@ async function suite(name, opts) {
     await step('Good salmon and Evil catfish surface next to their own banks and leave attached wakes, never leap', async () => {
       for(const species of ['salmon','catfish']){
         const d=await page.evaluate(async species=>{
-          const {riverX,bankHalf,isleHalf,alpineWaterLevel}=await import('./src/map.js');
+          const {H,riverX,bankHalf,isleHalf,alpineWaterLevel}=await import('./src/map.js');
           const {sim:g,view:v}=__strgl,w=g.wild,side=species==='salmon'?-1:1;
           for(let tick=0;tick<90*20;tick++){
             for(const f of w.fish){
@@ -75,7 +75,7 @@ async function suite(name, opts) {
               if(f.species!==(f.channel<0?'salmon':'catfish'))throw Error('fish species swapped river banks');
               if(!f.hook&&Math.sign(f.x-riverX(f.y))!==f.channel)throw Error('fish crossed its own channel');
             }
-            const f=w.fish.find(f=>f.species===species&&!f.hook&&f.surface>.85&&w.wet(f.x,f.y)
+            const f=w.fish.find(f=>f.species===species&&!f.hook&&f.surface>.85&&f.y>18&&f.y<H-13&&w.wet(f.x,f.y)
               &&Math.sign(f.x-riverX(f.y))===side&&bankHalf(f.y)-Math.abs(f.off)<3
               &&Math.abs(f.off)>=isleHalf(f.y)
               &&w.ripples.some(r=>r.age<r.life&&Math.hypot(r.x-f.x,r.y-f.y)<1.8));
