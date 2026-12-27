@@ -590,6 +590,8 @@ function goodFlowers(p,x,y,z,w,seed){
 }
 const GOOD_SMOKE_RATES=Object.freeze({farm:1.2,tavern:2.2,forestry:.40,lodge:.62,fishery:.45,forge:.95});
 export const goodSmokeRate=b=>!b.s?GOOD_SMOKE_RATES[b.type]||0:0;
+// Both smithies' working flue is above the same contained rear hearth.
+export const forgeVent=()=>[-.62,2.36,-.61,.14];
 export function goodBuildingVent(b,art){
   // Match nominal geometry, including the wide tavern's horizontal span.
   if(b.s)return null;
@@ -599,7 +601,7 @@ export function goodBuildingVent(b,art){
     case 'forestry':return[.28,1.538,-.67,.095];
     case 'lodge':return[.30,2.255,-.60,.12];
     case 'fishery':return[.12,1.75,-.55,.095];
-    case 'forge':return[.62,3.01,-.55,.14];
+    case 'forge':return forgeVent();
     case 'bakery':return[.58,1.31,-.20,.15];
     default:return null;
   }
@@ -717,6 +719,14 @@ export function buildingArt(b,worldSeed=0,ground=()=>0,base=0){
     earth(-.67,.48,1.11,.70);earth(.51,.58,.88,.55);
     for(const [px,pz]of [[-1.22,-.62],[-1.22,.14],[.50,-.61],[.50,.14]])add('blob',px,pz,.27,.27,.061,stone[variant],dice()*.35);
     for(const z of [.34,.54])for(const dx of [-.45,.28])add('blob',dx,z,.17,.11,.031,s?'#473a35':'#bda478',dice()*.28);
+  }else if(b.type==='forge'){
+    // Packed ash and worn earth under the actual open work bay, individual
+    // hearth/column stones, and a flush unblocked southern approach.
+    earth(0,-.22,1.70,1.33);earth(-.55,.45,.73,.78);earth(.56,.46,.70,.76);
+    add('box',-.62,-.61,.47,.45,.075,stone[0]);
+    for(const px of [-.83,.83])for(const pz of [-.78,.14])add('blob',px,pz,.23,.23,.06,stone[variant],dice()*.32);
+    add('blob',-.65,.67,.36,.23,.025,s?'#413634':'#78644f',dice()*.30);
+    add('blob',.62,.60,.32,.29,.025,s?'#524038':'#85745e',dice()*.30);
   }else if(b.type==='range'){
     // Soil joins the side shelter to the open shooting court and existing
     // entry. Irregular low scuffs fade outward instead of a square floor.
@@ -784,7 +794,7 @@ export function buildingArt(b,worldSeed=0,ground=()=>0,base=0){
   }else if(!s){
     const specs={
       keep:[2.72,2.64,-.04,0],barracks:[2.53,1.43,-.17,0],tavern:[1.62,1.33,-.17,-.07],
-      temple:[1.29,1.65,-.08,0],forge:[1.34,1.40,-.21,-.27],armory:[1.73,1.73,0,0]
+      temple:[1.29,1.65,-.08,0],armory:[1.73,1.73,0,0]
     };
     const [w,d,zz,xx]=specs[b.type];
     // Chamfered stepped perimeter courses, uneven sized limestone blocks.
@@ -806,10 +816,6 @@ export function buildingArt(b,worldSeed=0,ground=()=>0,base=0){
     for(const sign of [-1,1]){
       earth(xx+sign*w*.40,zz+d*.42,.37,.28);
       if(dice()<.67)add('blob',xx+sign*w*.42,zz+d*.41,.20+dice()*.09,.16,.062,['#65734c','#75835a','#58684a'][variant],dice()*.24);
-    }
-    if(b.type==='forge'){
-      add('box',.62,-.55,.44,.43,.12,stone[0]);
-      earth(.40,.60,.73,.43);
     }
   }else{
     const rx=b.type==='keep'?1.21:b.type==='barracks'?1.22:b.type==='armory'?.82:b.type==='temple'?.77:.74,
@@ -1440,38 +1446,96 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         }
       }
       if(kind==='forge'){
-        // low hall + tall stone chimney, glowing furnace, brick stacks, anvil
-        if (s) {
-          p.put('drum', -.3, .54, -.2, 1.22, .96, 1.3, '#473a3c')
-            .put('blob',-.3,.97,-.2,1.40,1.22,1.46,EVIL_RED_DARK[art.variant])
-            .put('drum',-.3,.94,-.2,1.39,.13,1.49,EVIL_COAL[art.variant])
-            .put('drum', .62, 1.49, -.55, .44, 2.8, .44, STONE2[1])
-            .put('drum', .62, 2.95, -.55, .52, .14, .52, IRON);
-        } else {
-          p.box(-.3,.55,-.2,1.2,1.0,1.3,WALL[s]);
-          p.box(-.3,.15,-.2,1.23,.20,1.32,'#d7cfba');
-          gable(-.3,1.05,-.2,1.35,.5*art.pitch,1.46,['#526b80','#3d5b7c','#65747e'][art.variant],ROOF2[s]);
-          p.box(.62,1.5,-.55,.34,2.8,.34,STONE2[s]);
-          p.box(.62,2.95,-.55,.44,.12,.44,IRON);
-          for(const yy of [.76,1.44,2.12,2.72])p.box(.62,yy,-.34,.33,.04,.055,'#857c74');
+        // A working smithy, not a closed house: the rear furnace and chimney
+        // share one masonry stack, the quench tub and anvil sit on the east
+        // shoulder, and an adult can enter straight from the southern street.
+        const post=GOOD?'#5e4431':'#3b2b2a',stone=GOOD?'#b8b1a0':'#524348',foot=GOOD?'#837e70':'#363038',
+          face=GOOD?'#d1c5ad':'#645057',dark=GOOD?'#343033':'#211b20',
+          iron=GOOD?'#55565b':EVIL_SHADOW,steel=GOOD?'#92949a':EVIL_IRON,
+          trim=GOOD?GOOD_BLUE:EVIL_RED_TRIM[art.variant],coal=GOOD?'#433833':'#28242a';
+        // Actual post-and-beam shelter. Its recessed roof stops above the bay;
+        // the exposed yard and open 1.48-wide entrance remain in view.
+        for(const px of [-.83,.83])for(const pz of [-.78,.14]){
+          p.box(px,.69,pz,.13,1.38,.14,post).box(px,.12,pz,.19,.19,.19,foot);
+          p.box(px,1.22,pz,.145,.095,.15,trim);
         }
-        // Open southern work bay, posts and soot wall, aligned with the old
-        // doorway tile; a light lean-to reads as a workshop not another barn.
-        const post=s?'#503531':'#6d4b32';
-        p.box(-.85,.54,.61,.09,1.05,.10,post).box(.42,.54,.61,.10,1.05,.10,post);
-        p.box(-.22,1.09,.53,1.39,.10,.74,s?EVIL_RED_HIDE[art.variant]:'#5c7184',.11);
-        p.box(-.72,.45,.3,.4,.7,.5,STONE2[s]);
-        if(s){p.box(-.72,.43,.565,.36,.47,.07,'#241b20').glow(-.72,.43,.609,.30,.36,.035,'#ed6a27').glow(-.72,.36,.631,.18,.12,.027,'#ffc04f');}
-        else p.glow(-.72,.45,.56,.24,.3,.05,'#ff8a32');
-        p.box(.2,.16,.8,.5,.14,.3,GOOD?'#b3552f':'#7e2f22');
-        p.box(.25,.3,.8,.4,.14,.26,GOOD?'#b3552f':'#7e2f22');
-        p.box(.6,.24,.72,.18,.14,.16,IRON);p.box(.6,.38,.72,.32,.12,.18,IRON);
-        if(s){p.box(.6,.11,.72,.26,.09,.24,'#332b30').put('pyr',.81,.38,.72,.16,.18,.12,'#777177',0,0,-Math.PI/2);}
-        if(s){ // Dyed hide work bay, dark stitches and a horn-crowned chimney.
-          for(const xx of [-.65,.21])p.box(xx,1.148,.53,.048,.025,.70,EVIL_COAL[art.variant],.11);
-          for (const side of [-1, 1]) horn(p, .62 + side * .16, 3.04, -.55, .07, .45, -side * .45);
-          p.box(.62,2.02,-.35,.30,.85,.035,EVIL_RED_TRIM[art.variant]);
-          evilChain(p,.42,.94,.665,3,.12);evilHook(p,.42,.59,.665,.13);
+        p.box(0,1.35,-.78,1.80,.13,.12,post).box(0,1.35,.14,1.80,.13,.12,post);
+        for(const px of [-.83,.83])p.box(px,1.35,-.31,.12,.13,.90,post)
+          .box(px,1.18,.14,.085,.33,.09,post,0,0,px<0?-.45:.45);
+        // A soot-stained back wall and two side sections, with a real roofline
+        // and no solid face across the entrance.
+        if(GOOD){
+          p.box(0,.56,-.86,1.58,1.08,.10,stone);
+          for(const xx of [-.54,0,.54])p.box(xx,.57,-.803,.07,1.08,.045,post);
+          p.box(0,.18,-.79,1.55,.16,.13,foot);
+          gable(0,1.43,-.35,1.85,.53*art.pitch,1.10,['#526b80','#3d5b7c','#65747e'][art.variant],trim);
+        }else{
+          p.box(0,.53,-.85,1.58,1.02,.11,EVIL_COAL[art.variant]);
+          for(const xx of [-.54,0,.54])p.box(xx,.59,-.78,.075,1.02,.08,post);
+          hideCap(0,1.43,-.35,1.85,.66*art.pitch,1.12,EVIL_RED_HIDE[art.variant],EVIL_COAL[art.variant]);
+          for(const px of [-.83,.83]){
+            horn(p,px,1.47,.14,.075,.30,px<0?.36:-.36,EVIL_BONE);
+            p.box(px,1.18,.22,.18,.37,.045,EVIL_RED_DARK[art.variant]);
+          }
+          // Dark iron shackles hang from the side, never in the entrance.
+          evilChain(p,.82,1.14,.24,2,.10);
+        }
+        // Flue grows directly out of the masonry hearth, not a disconnected
+        // decorative tower. Both visible flues top out just below picking Y.
+        p.box(-.62,.13,-.61,.47,.24,.47,foot);
+        if(GOOD){
+          p.box(-.62,1.22,-.61,.36,2.14,.36,stone);
+          for(const yy of [.48,.86,1.24,1.62,2.0])p.box(-.62,yy,-.419,.36,.034,.035,foot);
+          p.box(-.62,2.27,-.61,.47,.10,.47,face)
+            .box(-.62,2.333,-.61,.25,.022,.25,dark);
+        }else{
+          p.put('drum',-.62,1.22,-.61,.43,2.14,.43,stone);
+          for(const yy of [.69,1.25,1.95])p.put('drum',-.62,yy,-.61,.465,.07,.465,iron);
+          p.put('drum',-.62,2.27,-.61,.52,.10,.52,steel)
+            .put('drum',-.62,2.333,-.61,.26,.022,.26,dark);
+        }
+        // Recessed black opening, actual flanking piers and lintel; a brazier
+        // of red-hot coals extends into daylight so the fire reads from above.
+        p.box(-.56,.12,-.08,.57,.20,.58,foot)
+          .box(-.56,.46,-.33,.52,.58,.09,dark)
+          .box(-.77,.43,-.04,.15,.57,.46,stone)
+          .box(-.35,.43,-.04,.15,.57,.46,stone)
+          .box(-.56,.73,-.04,.58,.17,.46,face);
+        p.box(-.56,.19,.24,.54,.18,.30,iron)
+          .box(-.56,.29,.24,.47,.045,.25,coal);
+        p.glow(-.56,.31,.25,.38,.05,.19,GOOD?'#e05120':'#ca3e19')
+          .glow(-.56,.43,-.258,.30,.33,.022,'#ff842c');
+        for(let i=0;i<3;i++){
+          const xx=-.69+i*.13,hh=.13+.05*Math.sin(t*4.8+i*2.1+art.variant);
+          p.put('blob',xx,.34,.25,.10,.07,.12,i===1?'#fbb447':'#d75b20')
+            .put('cone',xx,.35+hh*.50,.25,.095,hh,.10,i===1?'#fbd178':'#ef7b25');
+        }
+        // A broad flat hammer crest high on the eave; no post or ornament in
+        // the adult-height entrance. Side rack carries hammer and tongs only.
+        p.box(0,1.44,.19,.43,.24,.06,trim)
+          .box(0,1.47,.231,.26,.065,.022,steel)
+          .box(0,1.39,.231,.060,.17,.022,GOOD?'#e6cf98':EVIL_BONE);
+        p.box(.57,.92,-.71,.55,.075,.085,post);
+        p.box(.42,.66,-.66,.05,.46,.05,post).box(.42,.87,-.63,.23,.085,.08,steel);
+        for(const j of [-1,1])p.box(.68+j*.045,.66,-.63,.045,.40,.045,iron,0,0,j*.19);
+        // Smithing surface: on a stump instead of a square pile, a recognizably
+        // shaped anvil with a thin striking face and tapered horn.
+        p.put('drum',.61,.15,.48,.34,.30,.33,post)
+          .put('drum',.61,.29,.48,.35,.06,.34,foot)
+          .box(.59,.35,.48,.23,.13,.18,iron)
+          .box(.58,.44,.48,.40,.09,.24,steel)
+          .put('pyr',.83,.438,.48,.16,.19,.17,steel,0,0,-Math.PI/2);
+        p.box(.56,.507,.48,.19,.038,.045,post,0,.25)
+          .box(.66,.52,.45,.077,.08,.11,iron,0,.25);
+        // Small wooden quench trough with visible blue/green water, and a
+        // pile of raw iron/charcoal on the opposite edge of the actual yard.
+        p.put('drum',.72,.13,.81,.31,.23,.28,post)
+          .put('drum',.72,.232,.81,.27,.045,.24,steel)
+          .put('drum',.72,.257,.81,.22,.024,.19,GOOD?'#6b8d96':'#56675b');
+        for(let i=0;i<3;i++){
+          const xx=-.76+i*.115;
+          p.box(xx,.07+(i%2)*.026,.76+(art.variant-1)*.04,.10,.085,.18,coal,0,art.trim*.45)
+            .box(xx,.07,.59,.103,.062,.12,iron,0,(i-1)*.27);
         }
       }
       if(kind==='armory'){

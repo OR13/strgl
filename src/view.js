@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, buildingArt, drawPierCell, drawBoardwalkCell, drawPortPlatform, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, canBeForestWillow, drawStump, drawSapling, drawAnimal, drawStableAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent, goodSmokeRate, goodBuildingVent } from './models.js';
+import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, buildingArt, drawPierCell, drawBoardwalkCell, drawPortPlatform, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, canBeForestWillow, drawStump, drawSapling, drawAnimal, drawStableAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent, goodSmokeRate, goodBuildingVent, forgeVent } from './models.js';
 import { islandScorch } from './habitat.js';
 export { islandScorch } from './habitat.js';
 import { drawCoastalWildlife } from './coastal-view.js';
@@ -3287,6 +3287,11 @@ export class View {
         this.bit({x:bx+x,y:base+y,z:bz+z,vy:.65,vx:.20*(1-fx.wind),life:1.7,c:'#b3aeb8',size,wind:1});
       }
     }
+    if(b.done&&b.s&&b.type==='forge'&&Math.random()<dt*.95){
+      const [x,y,z,size]=forgeVent(b);
+      this.bit({x:bx+x,y:base+y,z:bz+z,vy:.60,vx:.16*(1-fx.wind),life:1.6,c:'#766d73',size,wind:1});
+    }
+    if(b.done&&b.type==='forge'&&night>.25)lamps.push({x:bx-.56,y:base+.52,z:bz+.25,c:b.s?'#ff742e':'#ffbd6c',power:2+night*5});
     if (b.done && b.type === 'home' && Math.random() < dt * 0.55) { const [x,y,z]=homeVent(b); this.bit({ x: bx+x, y:base+y, z: bz+z, vy: 0.6, vx: 0.2 * (1 - fx.wind), life: 1.5, c: b.s ? '#6e6672' : '#b3aeb8', size: 0.095, wind: 1 }); } // chimney or smoke hole
     if (b.done && b.type === 'tavern' && night > 0.3) lamps.push({ x: bx - 0.3, y: base+1, z: bz + 1.2, c: '#ffb860', power: 2 + night * 7 });
     if(!b.done&&b.accessWaiting&&b.progress>=.9){p.at(bx,base+roofOf(b)+.32,bz,0,1,-PITCH).put('flat',0,0,0,.50,.36,.02,'#27242a').put('flat',-.12,.045,.03,.18,.13,.02,'#a6a099').put('flat',.08,-.055,.035,.22,.13,.02,'#c7b88a');}
