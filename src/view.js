@@ -517,8 +517,14 @@ export function alpineRockRGB(h,x,z,seed,grain=0,slope=.85,evil=false,aspect=0,a
   const p=(seed%997)*.031;
   const shelter=1-smooth(.64,2.15,slope-.16*aspect);
   const fold=.58*Math.sin(x*.57+z*.31+p+.9*Math.sin(z*.38+p))+.30*Math.sin(x*.26-z*.82+p*1.7)+.12*Math.sin(x*1.34+z*.92+p);
+  const drift=smooth(.25,.85,shelter)*(1-smooth(.6,2.1,slope));
   const snowline=8.25+2.30*fold+1.1*smooth(.65,2.2,slope)-.65*shelter;
-  const snow=smooth(snowline-.32,snowline+2.25,h)*cold*(.29+.71*shelter);
+  // Wind-scoured ribs and smaller drifts interrupt the melt fringe, but the
+  // original continuous high snow remains above it on both mountain ranges.
+  const patch=.62*Math.sin(x*.73+z*.48+p+Math.sin(z*.68-p)*1.4)+.38*Math.sin(z*1.32-x*.55+p*1.7);
+  const meltline=snowline+patch*1.65-.55*drift-.28*aspect;
+  const fringe=smooth(snowline-2.3,snowline-.6,h)*(1-smooth(11.0,13.8,h));
+  const snow=lerp(smooth(snowline-.32,snowline+2.25,h),smooth(meltline-.92,meltline+2.65,h),fringe)*cold*(.29+.71*shelter);
   const mineral=.46+.38*Math.sin(h*1.7+x*.25-z*.37+fold*1.3)+.16*grain;
   const fractured=(1-smooth(.045,.24,Math.abs(Math.sin(h*1.9+x*.54+z*.29+fold*1.55))))*smooth(-.26,.65,fold+.22*grain);
   const exposed=smooth(4.4,6.2,h)*cold;
