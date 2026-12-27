@@ -3736,6 +3736,7 @@ const tests = {
   async 'duel feast hearths, first arrival hunts, two cooked rounds and visible hauls'(){await import('./island-feast-test.mjs');await import('./duel-staggered-feast-test.mjs');},
   async 'every duel requires new bilateral hunted, cooked and shared meals in a natural repeated match'(){await import('./mandatory-duel-feast-test.mjs');await import('./duel-prey-retry-test.mjs');},
   async 'god powers: real earned summoned archers and raised soldiers march beyond birth and attack without disturbing the duel'(){await import('./summon-march-test.mjs');},
+  async 'permanent summoned soldiers approach safe friendly front during a real truce and preserve crowd detour'(){await import('./permanent-summon-truce-probe.mjs');},
   async 'ordinary trained wizards summon bounded firebirds or slimes, three positive attacks, no duel or army-stat disruption'(){await import('./mage-summon-test.mjs');},
   async 'firebird and slime art follows real summon, hit and expiry events within the rendering budget'(){await import('./arcane-summon-art-test.mjs');},
   'god powers: the AI casts by the same rules only once unlocked and only on a worthwhile target; the player side never auto-casts; nothing reaches the duellists'() {

@@ -1369,12 +1369,16 @@ export class Sim {
       return;
     }
     if (u.summon) { // conjured or risen with nothing eligible in reach: press on along the central open lane toward the enemy, holding through the isle truce and at the watched front
-      u.still = 0;
-      if (this.duel.truce) return;
       const M = LANES[1], n = M.length, fx = u.s ? -1 : 1;
       let i = 0; while (i < n && (M[u.s ? n - 1 - i : i][0] - u.x) * fx < 2) i++;
+      if (this.duel.truce) { // isle truce: step only to the next own-side real-land mid waypoint the foe does not cover; never onto bridge/isle, never past MID, no keep fallback
+        const land = (x, y) => { const k = idx(Math.floor(x), Math.floor(y)); return !this.map.island[k] && !this.map.bridge[k]; };
+        const t = i < n ? M[u.s ? n - 1 - i : i] : null;
+        if (!t || !land(u.x, u.y) || !land(t[0], t[1]) || (t[0] - MID) * fx >= 0 || this.covered(foe.s, t[0], t[1]) || (this.watchingDevelopment() && (t[0] - MID) * fx > WATCH_DEVELOPMENT.patrolPush)) { u.still = 0; return; }
+        return this.walk(u, this.fieldTo({ x: t[0], y: t[1] }), dt, true);
+      }
       const q = i < n ? M[u.s ? n - 1 - i : i] : [this.cx(foe.keep), this.cy(foe.keep)];
-      if (this.watchingDevelopment() && (q[0] - MID) * fx > WATCH_DEVELOPMENT.patrolPush) return;
+      if (this.watchingDevelopment() && (q[0] - MID) * fx > WATCH_DEVELOPMENT.patrolPush) { u.still = 0; return; }
       if (i >= n) return this.approach(u, foe.keep, dt);
       return this.walk(u, this.fieldTo({ x: q[0], y: q[1] }), dt, true);
     }

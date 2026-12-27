@@ -41,7 +41,7 @@ function observe(g){
   };
   return {swings,hits,movement};
 }
-for(const [seed,side,id,kind] of [[2,0,'elvenArchers','elf'],[7,1,'goblinArchers','goblin']]){
+for(const [seed,side,id,kind] of [[2,0,'elvenArchers','elf'],[1,1,'goblinArchers','goblin']]){
   const g=earned(seed,side),S=g.sides[side],other=1-side,K=S.keep,o=observe(g);
   const at=g.openNear(g.cx(K)+(side?-1:1)*4,g.cy(K));assert.ok(at);
   const nearest=Math.min(...g.units.filter(u=>u.s===other&&u.hp>0&&u.type!=='worker').map(u=>Math.hypot(u.x-at[0],u.y-at[1])));
@@ -64,50 +64,40 @@ for(const [seed,side,id,kind] of [[2,0,'elvenArchers','elf'],[7,1,'goblinArchers
   console.log(JSON.stringify({side,seed,duelUnlocked:t0,elapsed:g.time-t0,waves:g.waveNo-w0,distances,strikes,attacks,deaths:us.filter(u=>!g.units.includes(u)).length}));
 }
 
-// Raise Dead receives the same real victory. A living, ordinarily recruited Good raider
-// begins a focused raid at the Evil keep, facing real ordinarily recruited defenders.
-// They must genuinely kill it while the power's curse is active. Only pre-combat positions are set.
+// Exact unmodified Watch seed1 naturally wins Evil's first sanctioned duel,
+// casts Raise Dead, kills actual cursed Good soldiers off the isle, and raises
+// three persistent bodies. No combat positions, HP, wins or resources are set.
 {
-  const g=earned(7,1),S=g.sides[1],o=observe(g),K=S.keep;
-  const victim=g.units.find(u=>g.doomable(1,u)),defenders=g.units.filter(u=>u.s===1&&u.hp>0&&['melee','ranged','pike','heavy'].includes(u.type)).slice(0,3);
-  assert.ok(defenders.length>=2&&victim&&g.armyRoom(1)>0,'actual ordinary defenders, eligible living enemy and free army slot');
-  const p=g.openNear(g.cx(K)-4,g.cy(K));assert.ok(p);
-  assert.ok(Math.min(...g.units.filter(u=>u.s===0&&u!==victim&&u.hp>0&&u.type!=='worker').map(u=>Math.hypot(u.x-p[0],u.y-p[1])))>GOD.raise.seek+5,'the corpse is far from all other enemies');
-  Object.assign(victim,{x:p[0],y:p[1],px:p[0],py:p[1],target:null,slot:null,look:0});
-  for(const [i,u] of defenders.entries()){
-    const pos=g.openNear(p[0]+(i%2?1:-1),p[1]+(i===2?1:0));assert.ok(pos);
-    Object.assign(u,{x:pos[0],y:pos[1],px:pos[0],py:pos[1],target:null,slot:null,look:0});
+  const g=new Sim({seed:1}),S=g.sides[1],o=observe(g),raised=[],longLived=new Set(),farWhileNoTarget=new Map(),rise=g.rise.bind(g),casts=[];
+  g.rise=u=>{
+    const side=u.doomBy??1,room=g.armyRoom(side),safe=!g.nearIsle(u.x,u.y),alive=g.units.filter(a=>a.s===side&&a.summon==='skeleton'&&a.hp>0).length;
+    assert.ok(u.hp<=0&&u.doom>g.time,'real cursed enemy death');
+    const body=rise(u);if(body){assert.equal(side,1);assert.ok(room>0&&safe&&alive<GOD.raise.alive);assert.equal(body.until,null);raised.push({body,victim:u,birth:g.time,x:body.x,y:body.y});}
+    return body;
+  };
+  for(let i=0;i<360*20&&g.winner<0;i++){
+    g.step();for(const e of g.events)if(e.type==='power'&&e.id==='raiseDead')casts.push({t:g.time,spots:e.spots});g.events.length=0;
+    assert.ok(g.census(1).army<=RULES.armyCap);
+    for(const {body,birth,x,y} of raised)if(g.units.includes(body)&&body.hp>0){
+      if(!body.target&&Math.min(...g.units.filter(u=>u.s===0&&u.hp>0&&u.type!=='worker').map(u=>g.dist(body,u)))>GOD.raise.seek)farWhileNoTarget.set(body.id,Math.max(farWhileNoTarget.get(body.id)||0,Math.hypot(body.x-x,body.y-y)));
+      if(g.time-birth>40&&(o.hits.get(body.id)||0)>0)longLived.add(body.id);
+    }
+    if(raised.length>=3&&raised.slice(0,3).every(({body})=>!g.units.includes(body)))break;
   }
-  const oldHp=victim.hp;assert.ok(oldHp>0);assert.ok(g.castPower(1,'raiseDead',...p));assert.ok(victim.doom>g.time);
-  const bornAt=g.time;let risen;
-  for(let i=0;i<40*20&&!risen;i++){g.step();g.events.length=0;risen=g.units.find(u=>u.summon==='skeleton');}
-  assert.ok(risen&&victim.hp<=0&&!g.units.includes(victim),'a genuine battle death creates exactly one raised soldier');
-  assert.ok(risen.born>=bornAt&&risen.s===1&&risen.until===null);
-  const start=[risen.x,risen.y];
-  // Verify active marching while other enemies are still beyond even a risen unit's wider sight.
-  let farWhileNoTarget=0;
-  for(let i=0;i<15*20&&g.units.includes(risen);i++){
-    g.step();g.events.length=0;
-    if(Math.min(...g.units.filter(u=>u.s===0&&u.hp>0&&u.type!=='worker').map(u=>g.dist(risen,u)))>GOD.raise.seek)farWhileNoTarget=Math.max(farWhileNoTarget,Math.hypot(risen.x-start[0],risen.y-start[1]));
-  }
-  assert.ok(farWhileNoTarget>GOD.near,`raised soldier remains inert when no enemy is in sight: ${farWhileNoTarget}`);
-  for(let i=0;i<160*20&&g.winner<0&&g.units.includes(risen);i++){
-    g.step();g.events.length=0;assert.ok(g.census(1).army<=RULES.armyCap);
-    if((o.movement.get(risen.id)?.far||0)>GOD.near&&o.hits.get(risen.id))break;
-  }
-  const dist=o.movement.get(risen.id)?.far||0,damage=o.hits.get(risen.id)||0;
-  assert.ok(dist>GOD.near,`raised soldier failed to march away from corpse ${start}: ${dist}`);
-  assert.ok(damage>0,'raised soldier joins actual attacks');
-  assert.ok(g.units.includes(risen)&&risen.hp>0&&g.time-risen.born>40,'same raised soldier survives beyond its former lifetime while attacking');
-  for(let i=0;i<100*20&&g.units.includes(risen)&&g.winner<0;i++){g.step();g.events.length=0;}
-  assert.ok(!g.units.includes(risen)&&risen.hp<=0,'raised body dies from real battle damage, not a timer');
-  console.log(JSON.stringify({side:1,raised:true,castAt:bornAt,risenAt:risen.born,dist,damage,deathAt:g.time}));
+  assert.ok(S.duelWins>0&&casts.length&&raised.length>=3,'natural AI earns the power and really raises cursed dead');
+  const first=raised.slice(0,3),distance=first.map(({body})=>o.movement.get(body.id)?.far||0),strikes=first.map(({body})=>o.hits.get(body.id)||0);
+  assert.ok(first.every(({body,victim})=>!g.units.includes(victim)&&victim.hp<=0&&body.until===null));
+  assert.ok(distance.every(d=>d>GOD.near)&&first.some(({body})=>(farWhileNoTarget.get(body.id)||0)>GOD.near),'raised bodies leave genuine distant corpses while no foe is in sight');
+  assert.ok(strikes.every(n=>n>0),'all three natural raised soldiers deal real damage');
+  assert.ok(first.every(({body})=>longLived.has(body.id)),'same natural raised soldiers live past forty seconds while attacking');
+  assert.ok(first.every(({body})=>!g.units.includes(body)&&body.hp<=0),'persistent bodies fall through real battle damage, never timeout');
+  console.log(JSON.stringify({side:1,seed:1,raised:true,castAt:casts[0].t,distance,strikes,deathAt:g.time}));
 }
 
 // Watching keeps the deliberate development pacing: summon troops still advance to
 // the front, but cannot jump the spectator's pre-siege patrol limit to rush a keep.
 {
-  const g=earned(7,1),S=g.sides[1],K=S.keep;g.human=-1;assert.ok(g.watchingDevelopment());
+  const g=earned(1,1),S=g.sides[1],K=S.keep;g.human=-1;assert.ok(g.watchingDevelopment());
   const o=observe(g),p=g.openNear(g.cx(K)-4,g.cy(K));assert.ok(p&&g.castPower(1,'goblinArchers',...p));
   const us=g.units.filter(u=>u.summon==='goblin');let front=0;
   for(let i=0;i<100*20&&g.winner<0;i++) {
