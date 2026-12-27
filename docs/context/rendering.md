@@ -7,6 +7,9 @@ sources:
   - id: view
     resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/view.js
     title: "Scene renderer and batch budgets"
+  - id: rock-cache
+    resource: https://github.com/OR13/strgl/blob/f462e36553c94b31bab40603835c145ba0d6c48a/src/view.js
+    title: "Bounded immutable scenery reuse"
   - id: models
     resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/models.js
     title: "Procedural models and footings"
@@ -40,7 +43,10 @@ The scene is rendered procedurally in Three.js and pixelized as a final image. P
 
 Use shared primitives/instancing, bounded fixed/dynamic batches and the low-resolution pixel pipeline. Prefer cached scenery, material reuse and explicit batch capacities over per-frame allocation or unbounded detail. Verify actual browser renders and performance, including desktop and phone zoom, seeded parity, root/door support, raised terrain, live effects and budget saturation.[^perf] See [maintenance](maintenance.md).
 
+Cache only proven immutable consecutive model streams. Preserve original batch order and raw geometry/color; invalidate on map, terrain, support or relevant cell changes, and redraw normally if a capacity limit would truncate the stream. Dynamic forest, shore and civic dressing still follow their real state. Measure large frame gaps as well as average frame rate; desktop touch emulation does not establish physical handset performance.[^rock-cache]
+
 [^view]: Scene renderer and batch budgets.
+[^rock-cache]: Bounded immutable scenery reuse.
 [^models]: Procedural models and footings.
 [^post]: Pixelizer.
 [^ground]: Shared support and picking heights.
