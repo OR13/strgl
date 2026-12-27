@@ -503,7 +503,25 @@ export function mountainRGB(h,x,z,seed,grain=0,slope=.85,evil=false,aspect=0) {
   const exposed=smooth(.28,1.65,slope),soil=1-smooth(.30,3.2,h);
   const weather=smooth(-.68,.72,folds+.20*aspect),vein=smooth(.55,.90,Math.sin(x*.28-z*.19+p+strata*.45));
   const grit=Math.max(-1,Math.min(1,grain));
-  const relief=(layer-.48)*(10+exposed*9)+(weather-.5)*8-cleft*(3+exposed*9)+grit*4-aspect*2.3*(1-exposed*.30);
+  let relief=(layer-.48)*(10+exposed*9)+(weather-.5)*8-cleft*(3+exposed*9)+grit*4-aspect*2.3*(1-exposed*.30);
+  // Preserve the high alpine snowline and low vegetated talus.
+  const gate=smooth(9,14,z)*(1-smooth(10.3,11.5,h))*smooth(1.8,3.2,h);
+  if(gate>0){
+    // Warped world coords so new bedding never reads as straight parallel ruler stripes.
+    const wx=x+1.8*Math.sin(z*.09+p)+.5*Math.sin(z*.47-x*.29+p*2.1);
+    const wz=z+1.5*Math.sin(x*.11-p)+.45*Math.sin(x*.39+z*.33-p*1.3);
+    // Coherent larger mineral bedding terraces with slightly sharpened shelf edges.
+    const tbed=wz*.30+h*.78+wx*.14+folds*.6;
+    const terr=smooth(-.45,.60,Math.sin(tbed)+.30*Math.sin(tbed*2.3+p));
+    // Narrow broken dark clefts (interrupted by a coarse patch field) and lighter rims.
+    const cav=Math.abs(Math.sin(tbed*1.15+.8+1.2*Math.sin(wx*.19-wz*.17+p)));
+    const brk=smooth(-.55,.45,Math.sin(wx*.23+wz*.31-p*.7));
+    const cleftN=(1-smooth(.10,.34,cav))*(.35+.65*brk);
+    const rim=smooth(.30,.46,cav)*(1-smooth(.46,.68,cav));
+    // Secondary short oblique fractured traces, patchy so they stay broken.
+    const tr=(1-smooth(.07,.20,Math.abs(Math.sin(wx*.41-wz*.66+p+terr*1.7))))*(1-smooth(.15,.55,Math.sin(wx*.071+wz*.113-p*1.9)));
+    relief+=gate*(42*Math.pow(Math.abs(Math.sin((terr*1.15+cleftN*.24+brk*.49)*Math.PI)),1.4)-22+5*aspect-cleftN*7+rim*4+tr*3);
+  }
   const a=evil?[93+relief+vein*5,91+relief*.96,87+relief*.88]:[110+relief+vein*6,105+relief*.96+vein*2,94+relief*.9];
   const talus=evil?[101+grit*5,96+grit*4,89+grit*4]:[112+grit*6,116+grit*5,92+grit*4];
   const snow=smooth(12.6,16.8,h+folds*1.38)*smooth(-.58,.66,folds+.41*strata),ice=[198+relief*.25,207+relief*.22,210+relief*.20];
