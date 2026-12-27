@@ -1956,6 +1956,24 @@ export class View {
             }
           }
         }
+        // Algae in the eastern tidal fringe decay into muted olive
+        // sediment. Preserve the existing grey clay and irregular brown
+        // pockets; only green mud on the real wet shore is recoloured.
+        if(evil&&turf===180&&c[1]>c[0]&&x>=0&&x<W&&y>=0&&y<H&&x>rowRiverX+3.5&&shore>1&&lane>2.3&&cape<.22&&high<.30){
+          const cd=y-actualCoastByColumn[i];
+          if(cd>-3&&cd<.12&&!T.sea(x,y)){
+            const cell=idx(x|0,y|0);
+            if(!mineApron.has(cell)&&!portTrack.has(cell)&&!forestryTrack.has(cell)){
+              const wet=soilField(x*.86+18.1,y*.86-9.3),band=smooth(-3,-1.2,cd+.48*(wet-.5))*(1-smooth(-.20,.12,cd));
+              const gate=band*smooth(1,2.2,shore)*smooth(2.3,3.6,lane)*(1-smooth(.14,.22,cape))*(1-smooth(.12,.30,high));
+              const excess=smooth(0,12,c[1]-c[0]),grain=(q-.5)*7+detail*.35;
+              secondary[0]=74+grain;
+              secondary[1]=74+grain;
+              secondary[2]=58+grain;
+              c=mix(c,secondary,gate*excess*(.72+.23*wet));
+            }
+          }
+        }
         // Intermittent point-bar sediment on western island bends. The
         // gaps retain the original bank; the same field tints the adjacent shoal.
         if(isInner&&x<rowRiverX-.5&&lane>2.6&&yard>2&&Math.abs(y-ISLE.y)>3&&Math.hypot(x-ISLE.x,y-ISLE.y)>ISLE.len+3&&shore<3.5){
