@@ -2394,6 +2394,24 @@ export class View {
         float coastal=clamp(fringe*shallow*(.66+.12*wm)+contact*.27+rockContact*.47,0.,.82)*(1.-marsh*.42);
         vec3 foam=mix(mix(mix(mix(vec3(.60,.76,.70),vec3(.47,.53,.25),toxin),vec3(.47,.56,.52),oily),vec3(.47,.48,.24),marsh),vec3(.74,.88,.86),isSea*(1.-toxin)*(1.-marsh)*.68);
         c=mix(c,foam,mix(surf*.76,coastal,isSea));
+        // High glacial water is a broad, much calmer basin. The local
+        // wind ripple field drifts in broken packets; unlike the running
+        // river it does not repeat a crosshatch of strong intersecting swells.
+        if(vCoast.x<-999.&&pond<.5&&q.y<5.){
+          float lkFade=1.-smoothstep(1.5,5.,q.y);
+          vec2 lkDir=vec2(.87,.49);
+          vec2 lkBase=vec2(dot(q,lkDir),dot(q,vec2(-lkDir.y,lkDir.x)));
+          vec2 lkUv=lkBase*vec2(.42,2.2)+vec2(0.,-flow*.48)+vec2(wNoise(q*.45)*.65,wNoise(q*.45+9.7)*1.2);
+          float lkN=wNoise(lkUv)*.58+.30*wNoise(lkUv*vec2(1.4,3.1)+vec2(5.2,8.7))+.34*wNoise(lkUv*.37+vec2(1.7,4.9));
+          float lkBrk=smoothstep(-.5,.65,wNoise(q*1.05+vec2(2.6,flow*.11)));
+          float lkR=clamp(.5+.5*lkN*(.5+.5*lkBrk)*(.75+.25*wm)*1.35,0.,1.);
+          vec3 lkBlue=mix(vec3(.015,.061,.113),vec3(.040,.179,.204),lkR);
+          vec3 lkGreen=mix(vec3(.021,.064,.046),vec3(.062,.166,.108),lkR);
+          float lkIce=(1.-smoothstep(.04,.72,min(edge.x,edge.y)))*(.5+.5*smoothstep(-.3,.8,wNoise(q*3.3-flow*.25)));
+          vec3 lkC=mix(lkBlue,lkGreen,toxin)+mix(vec3(.024,.058,.073),vec3(.026,.062,.045),toxin)*smoothstep(.58,.98,lkR);
+          lkC+=mix(vec3(.048,.078,.093),vec3(.032,.061,.037),toxin)*lkIce*.48;
+          c=mix(c,lkC,lkFade*.96);
+        }
         // Both overlapping river and sea triangles use one world-space material at the mouth.
         // Full core covers the actual ribbon; only the outside feathers into coastal surf.
         if(q.y>mouth.y-11.&&q.y<mouth.y+14.){
