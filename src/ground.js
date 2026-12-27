@@ -5,6 +5,7 @@ import { W, H, WATER, ISLE, alpineWaterLevel, shoreDist } from './map.js';
 // Visual contour fields keyed by the view’s terrain object, never serialized.
 const meadowFields=new WeakMap();
 export function setMeadowField(T,field){if(field)meadowFields.set(T,field);else meadowFields.delete(T);}
+export function getMeadowField(T){return meadowFields.get(T);}
 export function meadowLift(T,x,z){return meadowFields.get(T)?.at(x,z)||0;}
 export function meadowSupportY(T,x,z){const f=meadowFields.get(T);return f?.supportAt?f.supportAt(x,z):f?.at(x,z)||0;}
 // Existing prop branches already anchored analytically keep that fallback; a

@@ -10,7 +10,7 @@ import { drawMountainGoats } from './mountain-goats.js';
 import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, ALPINE_LEVELS, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
 import { GOOD, EVIL, RULES, TECH, GOD, BUILDINGS } from './data.js';
 import { dress } from './dress.js';
-import { groundY, baseGroundY, meadowSupportY, meadowGroundY, setMeadowField, meadowRayPoint, boardwalkBaseY, pierBaseY, legacyUnitSupportY, unitSupportY, landActorSupportY, buildingSupportY, buildingDoorSupportY } from './ground.js';
+import { groundY, baseGroundY, meadowSupportY, meadowGroundY, setMeadowField, getMeadowField, meadowRayPoint, boardwalkBaseY, pierBaseY, legacyUnitSupportY, unitSupportY, landActorSupportY, buildingSupportY, buildingDoorSupportY } from './ground.js';
 import { meadowRelief } from './meadow-relief.js';
 import { RELIEF_VERT_DECL, RELIEF_VERT_MAIN, RELIEF_FRAG_DECL, RELIEF_FRAG_MAIN } from './relief-cue.js';
 export { groundY } from './ground.js'; // backwards-compatible view/test export
@@ -2194,6 +2194,119 @@ export class View {
     this.scene.add(this.ground, this.water,this.backdrop,this.iceShelf,this.waterfall,this.swash);
   }
   // Trees and bridges only change when lumber is felled.
+  // Reuse only the rock/alpine segment between dynamic gorge vegetation and
+  // reservation-dependent beach scree. Its map layout and terrain are static;
+  // the only cell query in this segment is ROCK membership, checked exactly.
+  // Appending raw Float32 streams retains the original shared batch order and
+  // shadow draws. A full/truncated segment is never captured or replayed.
+  plantRockArt(p,map,T) {
+    const plan=this.alpineArtPlan,meadow=getMeadowField(T),cached=this.rockArtCache;
+    const flash=p.flash,entries=Object.entries(p.b);
+    if(cached?.map===map&&cached.terrain===T&&cached.meadow===meadow&&cached.plan===plan&&
+       cached.flash===flash&&cached.rock.length===map.cells.length&&
+       map.cells.every((c,i)=>(c===3)===!!cached.rock[i])&&
+       entries.every(([k,b])=>cached.parts[k]&&b.n+cached.parts[k].n<b.max)){
+      for(const [k,b] of entries){
+        const a=cached.parts[k];
+        b.m.instanceMatrix.array.set(a.matrix,b.n*16);
+        b.m.instanceColor.array.set(a.color,b.n*3);
+        b.n+=a.n;
+      }
+      p.base.copy(cached.base);p.joint.copy(cached.joint);p.flash=cached.endFlash;
+      return;
+    }
+    // A different map/terrain/support or altered ROCK membership invalidates
+    // the sole cached recipe; never reuse a truncated prefix or stale geometry.
+    this.rockArtCache=null;
+    const starts=entries.map(([,b])=>b.n);
+    this.drawRockArt(p,map,T);
+    const n=entries.reduce((sum,[,b],i)=>sum+b.n-starts[i],0);
+    // At most 1 MiB of matrix/color bytes plus one byte/cell, one recipe per view.
+    if(n*19*4>1024*1024||entries.some(([,b])=>b.n>=b.max))return;
+    const parts=Object.fromEntries(entries.map(([k,b],i)=>[k,{
+      n:b.n-starts[i],
+      matrix:b.m.instanceMatrix.array.slice(starts[i]*16,b.n*16),
+      color:b.m.instanceColor.array.slice(starts[i]*3,b.n*3),
+    }]));
+    this.rockArtCache={map,terrain:T,meadow,plan,flash,parts,
+      rock:Uint8Array.from(map.cells,c=>c===3?1:0),
+      base:p.base.clone(),joint:p.joint.clone(),endFlash:p.flash};
+  }
+
+  drawRockArt(p,map,T) {
+    for(const b of this.alpineArtPlan.allRocks){
+      drawGorgeBoulder(p,b);
+      // A small irregular snow cap on sheltered erratics, not a second
+      // snow-coated geometric boulder. Embedded mineral remains exposed.
+      if(b.snow>.36&&b.w>.72){
+        p.at(b.x,b.y,b.z,b.ry);
+        p.put('blob',-b.w*.09,b.h*.88,-b.l*.03,b.w*(.42+.30*b.snow),b.h*.14,b.l*.56,'#cddde5',.05,.12,-.10);
+      }
+    }
+    for(const b of this.alpineArtPlan.bergs)drawIceberg(p,b);
+    for(const b of this.alpineArtPlan.foothills.rocks)drawGorgeBoulder(p,b);
+    for(const t of this.alpineArtPlan.foothills.trees)drawSlopeCanopy(p,t,groundY(T,t.x,t.z));
+    // The same split-slab, erratic and layered-crag forms recur across real rock blockers throughout
+    // the valley. Each piece is bedded into its own world-space ground instead of floating at y=0.
+    for(const b of map.layout.boulders||[]){
+      const y=groundY(map.terrain,b.x,b.z)-b.h*.16;
+      drawGorgeBoulder(p,{...b,y,side:b.x<MID?-1:1});
+    }
+    // Small talus fragments spill down into the canopy margin. Their existing blocked cells and
+    // exact ground anchors keep both the rocky toe and every timber track physically consistent.
+    for(const b of map.layout.ecotoneScree||[]){
+      const y=groundY(map.terrain,b.x,b.z)-b.h*.22;
+      drawGorgeBoulder(p,{...b,y,side:b.side?1:-1},true);
+    }
+    for(const c of map.layout.evilCaves||[])drawEvilCave(p,c,map.terrain);
+    for(const b of mineButtresses(map))drawGorgeBoulder(p,b);
+    // Angular strata crown the actual sea-stack terrain; the base remains part of the height field and
+    // its mapped rock cells prevent vessels sailing through. Irregular, tilted ledges keep them from reading
+    // as perfectly round cones.
+    const coastDice=rng(map.seed*8711+17);
+    for(const S of map.terrain.seaStacks||[]){
+      for(let j=0;j<(S.h>4.3?2:1);j++){
+        const x=S.x+(coastDice()-.5)*S.rx*.68,z=S.z+(coastDice()-.5)*S.rz*.65,y=groundY(map.terrain,x,z);
+        if(y<.30)continue;
+        drawGorgeBoulder(p,{x,z,y:y-.38,w:S.rx*(.58+coastDice()*.40),h:.72+S.h*.19+coastDice()*.34,l:S.rz*(.52+coastDice()*.35),ry:coastDice()*6.28,kind:(coastDice()*3)|0,side:x<MID?-1:1,moss:.15});
+      }
+    }
+    // Wave-worn rubble at the mountain/sea seam forms overlapping clusters.
+    // These rocks are grounded on existing rock cells and their whole footprint
+    // stays on rock (or outside the playable map), never in a navigable sea lane.
+    const toeDice=rng(map.seed*10427+651),toeGroups=[];
+    const solid=(x,z)=>{
+      if(T.sea(x,z))return false;
+      if(x<0||x>=W||z<0||z>=H)return T.rockCapeStrength(x,z)>.48||T.rockSea(x,z);
+      return map.cells[idx(x|0,z|0)]===3;
+    };
+    for(const side of [0,1]){
+      const sites=[];
+      for(let i=0;i<50;i++){
+        const edge=1+toeDice()*12,x=side?W-edge:edge,z=T.shoreY(x)-2.2+toeDice()*4.2;
+        if(!solid(x,z)||T.rockCapeStrength(x,z)<.58||groundY(T,x,z)<-.18)continue;
+        if(sites.some(t=>Math.hypot(t.x-x,t.z-z)<1.65))continue;
+        sites.push({x,z});
+      }
+      for(const S of (T.seaStacks||[]).filter(t=>(t.x>=MID)===!!side)){
+        const a=toeDice()*6.28,x=S.x+Math.cos(a)*S.rx*.27,z=S.z+Math.sin(a)*S.rz*.27;
+        if(solid(x,z))sites.push({x,z});
+      }
+      for(const c of sites.slice(0,9)){
+        const n=3+((toeDice()*3)|0),yaw=toeDice()*6.28;
+        for(let k=0;k<n;k++){
+          const angle=yaw+k*2.4,dist=k?(.16+toeDice()*.72):0;
+          const x=c.x+Math.cos(angle)*dist,z=c.z+Math.sin(angle)*dist,w=.43+toeDice()*.55,l=.40+toeDice()*.58,h=.28+toeDice()*.54;
+          if(!solid(x,z)||!solid(x-w*.5,z)||!solid(x+w*.5,z)||!solid(x,z-l*.5)||!solid(x,z+l*.5))continue;
+          const y=groundY(T,x,z);
+          if(y<-.29||toeGroups.some(t=>Math.hypot(t.x-x,t.z-z)<.15))continue;
+          if((map.layout.boulders||[]).some(t=>Math.hypot(t.x-x,t.z-z)<Math.max(t.w,t.l)*.5+.19))continue;
+          toeGroups.push({x,z});drawGorgeBoulder(p,{x,z,y:y-h*.24,w,h,l,ry:toeDice()*6.28,kind:(toeDice()*3)|0,side:side?1:-1,moss:0});
+        }
+      }
+    }
+  }
+
   plant() {
     const p = this.fpen;
     this.treePos ||= new Float32Array(W*H*4); // immutable seeded cell offsets, shared by stumps and saplings
@@ -2501,77 +2614,10 @@ export class View {
     for(const b of gorge.rocks)drawGorgeBoulder(p,b);
     for(const b of streamBoulders(map))drawGorgeBoulder(p,b);
     for(const t of gorge.trees)drawTree(p,t.x,t.z,t.ry,t.k,t.blight,t.y,false,t.x>riverX(t.z));
-    for(const b of this.alpineArtPlan.allRocks){
-      drawGorgeBoulder(p,b);
-      // A small irregular snow cap on sheltered erratics, not a second
-      // snow-coated geometric boulder. Embedded mineral remains exposed.
-      if(b.snow>.36&&b.w>.72){
-        p.at(b.x,b.y,b.z,b.ry);
-        p.put('blob',-b.w*.09,b.h*.88,-b.l*.03,b.w*(.42+.30*b.snow),b.h*.14,b.l*.56,'#cddde5',.05,.12,-.10);
-      }
-    }
-    for(const b of this.alpineArtPlan.bergs)drawIceberg(p,b);
-    for(const b of this.alpineArtPlan.foothills.rocks)drawGorgeBoulder(p,b);
-    for(const t of this.alpineArtPlan.foothills.trees)drawSlopeCanopy(p,t,groundY(T,t.x,t.z));
-    // The same split-slab, erratic and layered-crag forms recur across real rock blockers throughout
-    // the valley. Each piece is bedded into its own world-space ground instead of floating at y=0.
-    for(const b of map.layout.boulders||[]){
-      const y=groundY(map.terrain,b.x,b.z)-b.h*.16;
-      drawGorgeBoulder(p,{...b,y,side:b.x<MID?-1:1});
-    }
-    // Small talus fragments spill down into the canopy margin. Their existing blocked cells and
-    // exact ground anchors keep both the rocky toe and every timber track physically consistent.
-    for(const b of map.layout.ecotoneScree||[]){
-      const y=groundY(map.terrain,b.x,b.z)-b.h*.22;
-      drawGorgeBoulder(p,{...b,y,side:b.side?1:-1},true);
-    }
-    for(const c of map.layout.evilCaves||[])drawEvilCave(p,c,map.terrain);
-    for(const b of mineButtresses(map))drawGorgeBoulder(p,b);
-    // Angular strata crown the actual sea-stack terrain; the base remains part of the height field and
-    // its mapped rock cells prevent vessels sailing through. Irregular, tilted ledges keep them from reading
-    // as perfectly round cones.
-    const coastDice=rng(map.seed*8711+17);
-    for(const S of map.terrain.seaStacks||[]){
-      for(let j=0;j<(S.h>4.3?2:1);j++){
-        const x=S.x+(coastDice()-.5)*S.rx*.68,z=S.z+(coastDice()-.5)*S.rz*.65,y=groundY(map.terrain,x,z);
-        if(y<.30)continue;
-        drawGorgeBoulder(p,{x,z,y:y-.38,w:S.rx*(.58+coastDice()*.40),h:.72+S.h*.19+coastDice()*.34,l:S.rz*(.52+coastDice()*.35),ry:coastDice()*6.28,kind:(coastDice()*3)|0,side:x<MID?-1:1,moss:.15});
-      }
-    }
-    // Wave-worn rubble at the mountain/sea seam forms overlapping clusters.
-    // These rocks are grounded on existing rock cells and their whole footprint
-    // stays on rock (or outside the playable map), never in a navigable sea lane.
-    const toeDice=rng(map.seed*10427+651),toeGroups=[];
-    const solid=(x,z)=>{
-      if(T.sea(x,z))return false;
-      if(x<0||x>=W||z<0||z>=H)return T.rockCapeStrength(x,z)>.48||T.rockSea(x,z);
-      return map.cells[idx(x|0,z|0)]===3;
-    };
-    for(const side of [0,1]){
-      const sites=[];
-      for(let i=0;i<50;i++){
-        const edge=1+toeDice()*12,x=side?W-edge:edge,z=T.shoreY(x)-2.2+toeDice()*4.2;
-        if(!solid(x,z)||T.rockCapeStrength(x,z)<.58||groundY(T,x,z)<-.18)continue;
-        if(sites.some(t=>Math.hypot(t.x-x,t.z-z)<1.65))continue;
-        sites.push({x,z});
-      }
-      for(const S of (T.seaStacks||[]).filter(t=>(t.x>=MID)===!!side)){
-        const a=toeDice()*6.28,x=S.x+Math.cos(a)*S.rx*.27,z=S.z+Math.sin(a)*S.rz*.27;
-        if(solid(x,z))sites.push({x,z});
-      }
-      for(const c of sites.slice(0,9)){
-        const n=3+((toeDice()*3)|0),yaw=toeDice()*6.28;
-        for(let k=0;k<n;k++){
-          const angle=yaw+k*2.4,dist=k?(.16+toeDice()*.72):0;
-          const x=c.x+Math.cos(angle)*dist,z=c.z+Math.sin(angle)*dist,w=.43+toeDice()*.55,l=.40+toeDice()*.58,h=.28+toeDice()*.54;
-          if(!solid(x,z)||!solid(x-w*.5,z)||!solid(x+w*.5,z)||!solid(x,z-l*.5)||!solid(x,z+l*.5))continue;
-          const y=groundY(T,x,z);
-          if(y<-.29||toeGroups.some(t=>Math.hypot(t.x-x,t.z-z)<.15))continue;
-          if((map.layout.boulders||[]).some(t=>Math.hypot(t.x-x,t.z-z)<Math.max(t.w,t.l)*.5+.19))continue;
-          toeGroups.push({x,z});drawGorgeBoulder(p,{x,z,y:y-h*.24,w,h,l,ry:toeDice()*6.28,kind:(toeDice()*3)|0,side:side?1:-1,moss:0});
-        }
-      }
-    }
+    // Geometry-counting pens in headless art checks deliberately lack raw batches.
+    // They still execute the same drawing recipe without caching.
+    if(p.b===this.fixed&&typeof this.plantRockArt==='function')this.plantRockArt(p,map,T);
+    else View.prototype.drawRockArt.call(this,p,map,T);
     // Dry cliff-to-sand rockfall, distinct from the wave-worn rubble offshore.
     for(const b of beachScree(map,reserved))drawGorgeBoulder(p,b);
     // Scrubby drowned roots on actual solid ground at the Evil mountain-bog transition;

@@ -1144,6 +1144,7 @@ const tests = {
       assert.ok(n.box<FIXED_CAP*.9,'boxes '+n.box);for(const k of ['cone','pyr','drum','blob'])assert.ok(n[k]<(FIXED_CAP>>1)*.9,k+' '+n[k]);
       if(seed===1)console.log('    fixed instances, seed 1:',JSON.stringify(n),'cap',FIXED_CAP);
     }
+    await import('./rock-art-cache-test.mjs');
   },
   'the garrison drills on the forecourt, directly before the gate of its keep'(){
     for(const seed of [2,6,9])for(const s of [0,1]){
