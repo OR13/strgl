@@ -65,8 +65,8 @@ export function checkCompletion(log,job,unitHash=null) {
     }catch{return none;}
   }
   const builds = lines.filter(line => /^browser-build \S+$/.test(line));
-  const summaries = lines.filter(line => /^ok\s/.test(line) && /\d+ (?:scenarios|fixtures)\b/.test(line));
-  const match = summaries.length === 1 && /^ok\s+(?:town life \()?([a-z]+)\b.*?: (\d+) (?:scenarios|fixtures)\b/.exec(summaries[0]);
+  const summaries = lines.filter(line => /^ok\s/.test(line) && /\d+ (?:scenarios?|fixtures?)\b/.test(line));
+  const match = summaries.length === 1 && /^ok\s+(?:town life \()?([a-z]+)\b.*?: (\d+) (?:scenarios?|fixtures?)\b/.exec(summaries[0]);
   if (!match || match[1] !== job || builds.length !== 1) return {count:0,browserBuild:null};
   return {count:Number(match[2]),browserBuild:builds[0].slice(14)};
 

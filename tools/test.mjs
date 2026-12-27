@@ -2994,6 +2994,7 @@ const tests = {
   async 'poisoned water reaches the eastern sea edge; the high lake has a fractured frozen shelf and locally tinted detached ice'(){await import('./evil-sea-field-test.mjs');await import('./alpine-poison-ice-test.mjs');},
   async 'the Evil river has grounded and bounded swamp colonies, with genuine damp island and delta banks'(){await import('./evil-river-marsh-test.mjs');},
   async 'dark wilting riverbank trees and stranded branches occupy legal supported shore cells, within existing art budgets'(){await import('./evil-river-wood-test.mjs');},
+  async 'the actual Evil river bank never renders wrongly bright Good-tree foliage'(){await import('./evil-tree-family-test.mjs');},
   async 'seeded willows replace selected Evil fungal woodland cells with working harvest, regrowth and perches'(){await import('./willow-forest-test.mjs');},
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {
     const record = g => { const calls = []; const pen = { at(x,y,z) { calls.push(['at',x,y,z]); }, box(...a) { calls.push(['box',...a]); }, put(...a) { calls.push(['put',...a]); } }; shore(pen,g.map); return calls; };

@@ -17,7 +17,7 @@ try{
     await pressControl(p,'#watch',!!opts.hasTouch);
     await p.waitForFunction(()=>!__strgl.loading&&!__strgl.paused&&__strgl.sim.time>.2,null,{timeout:30000});
     const counts=await p.evaluate(async()=>{
-      const {TOWN_LOTS}=await import('/src/sim.js?v=0.2.27'),{HOMES}=await import('/src/data.js?v=0.2.27');
+      const {TOWN_LOTS}=await import('/src/sim.js?v=0.2.28'),{HOMES}=await import('/src/data.js?v=0.2.28');
       const g=__strgl.sim,v=__strgl.view;
       g.waveAt=1e9;v.auto=false;
       for(const s of [0,1]){

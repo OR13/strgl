@@ -6,6 +6,7 @@ const {chromium}=createRequire(import.meta.url)('playwright'), server=await star
 const out=process.env.STRGL_SHOTS||'/tmp/strgl-hero-hud-shots';mkdirSync(out,{recursive:true});
 const url='http://127.0.0.1:'+server.address().port+'/?seed=7';
 try{
+ console.log('browser-build '+browser.version());
  for(const [name,device] of Object.entries({...devices,small:{...devices.android, viewport:{width:320,height:640}}})){
   const ctx=await browser.newContext(device),page=await ctx.newPage(),errors=[];
   page.on('pageerror',e=>errors.push(e.message));
@@ -85,4 +86,5 @@ try{
   console.log(name,layout,'names, levels, death, training, replacement and restart passed');
   await ctx.close();
  }
+ console.log('ok   heroes: 3 scenarios (desktop, Android, 320px packed heroes and lifecycle)');
 }finally{await browser.close();server.close();}
