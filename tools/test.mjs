@@ -3736,6 +3736,7 @@ const tests = {
   async 'every duel requires new bilateral hunted, cooked and shared meals in a natural repeated match'(){await import('./mandatory-duel-feast-test.mjs');await import('./duel-prey-retry-test.mjs');},
   async 'god powers: real earned summoned archers and raised soldiers march beyond birth and attack without disturbing the duel'(){await import('./summon-march-test.mjs');},
   async 'ordinary trained wizards summon bounded firebirds or slimes, three positive attacks, no duel or army-stat disruption'(){await import('./mage-summon-test.mjs');},
+  async 'firebird and slime art follows real summon, hit and expiry events within the rendering budget'(){await import('./arcane-summon-art-test.mjs');},
   'god powers: the AI casts by the same rules only once unlocked and only on a worthwhile target; the player side never auto-casts; nothing reaches the duellists'() {
     const g = quiet(4, 0), P = field(g), bar = [0, 1].map(s => hall(g, s)), S0 = g.sides[0], S1 = g.sides[1];
     const good = [0, 1, 2].map(i => put(g.spawn(0, 'melee', bar[0]), P[0] + (i - 1) * 0.5, P[1]));
