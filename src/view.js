@@ -235,10 +235,13 @@ const SWASH_OFFSETS=[-3.4,-2.95,-2.45,-1.95,-1.45,-.97,-.50,-.08,.32,.78,1.43,2.
 // Fade across the actual waterline and close around exposed cape toes;
 // no plane or square shoreline, no new physics or terrain modifications.
 export function coastSwashGeometry(map){
-  const T=map.terrain,positions=[],params=[],indices=[],N=Math.ceil((W+12)*3),rows=11;
-  const ports=(map.layout.harbor||[]).flatMap(h=>[h.dock[0]+1.5,h.shipyard[0]+1.5]);
+  const T=map.terrain,positions=[],params=[],normals=[],indices=[],N=Math.ceil((W+12)*3),rows=11;
+  const ports=(map.layout.harbor||[]).flatMap(h=>[h.dock[0]+1.5,h.shipyard[0]+1.5]),step=(W+12)/N;
+  const lines=Array.from({length:N+1},(_,i)=>coastWaterline(T,-6+i*(W+12)/N));
   for(let i=0;i<=N;i++){
-    const x=-6+i*(W+12)/N,line=coastWaterline(T,x),z0=line.z;
+    const x=-6+i*(W+12)/N,line=lines[i],z0=line.z;
+    const lo=Math.max(0,i-1),hi=Math.min(N,i+1),slope=lines[lo].valid&&lines[hi].valid?(lines[hi].z-lines[lo].z)/((hi-lo)*step):0;
+    const normalScale=1/Math.hypot(1,slope);
     const cape=T.rockCapeStrength(x,z0-.15),mud=marshBank(x,T)*(.76+.24*marshProfile(x,T.seed));
     const inlet=(1-smooth(3.0,8.5,Math.abs(x-riverX(z0))))*(1-smooth(.08,.75,cape));
     const nearPort=ports.reduce((m,p)=>Math.max(m,1-smooth(2.2,9,Math.abs(x-p))),0);
@@ -247,41 +250,72 @@ export function coastSwashGeometry(map){
     for(let j=0;j<=rows;j++){
       const d=SWASH_OFFSETS[j],z=z0+d,h=groundY(T,x,z);
       positions.push(x,Math.max(-.275,h+.048),z);
-      params.push(d,exposure,mud,fade*(1-smooth(.34,.98,h+.3))*smooth(-reach-.15,-reach+.40,d));
+      params.push(d,exposure,mud,fade*(1-smooth(.34,.98,h+.3))*smooth(-reach-.15,-reach+.40,d));normals.push(d*normalScale);
       if(i&&j){const k=i*(rows+1)+j;indices.push(k-rows-2,k-rows-1,k-1,k-rows-1,k,k-1);}
     }
   }
   const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
-  geo.setAttribute('aWash',new THREE.Float32BufferAttribute(params,4));geo.setIndex(indices);return geo;
+  geo.setAttribute('aWash',new THREE.Float32BufferAttribute(params,4));geo.setAttribute('aWashNormal',new THREE.Float32BufferAttribute(normals,1));geo.setIndex(indices);return geo;
 }
+// The very same shore-normal packet travels in both materials. The seaward
+// crest reaches d=0 when phase wraps; the sheet then runs inland, lingers,
+// and drains back rather than displaying an independent moving land stripe.
+export const COAST_WAVE_RATE=.29;
+export function coastWavePhase(x,d,flow){
+  const bend=.15*Math.sin(x*.33+Math.sin(x*.11+flow*.035)*1.45)+.075*Math.sin(x*.97+flow*.03)+x*.019;
+  const p=flow*COAST_WAVE_RATE+d*.29+bend;return p-Math.floor(p);
+}
+export function coastSwashFront(x,flow,exposure,rain=0,wind=0){
+  const phase=coastWavePhase(x,0,flow),surge=smooth(0,.30,phase)*(1-smooth(.34,.86,phase));
+  const power=Math.max(.16,Math.min(1,exposure*(.85+.45*rain+.12*wind)));
+  return .13-2.95*power*surge+.11*Math.sin(x*2.1+flow*.19);
+}
+const COAST_WAVE_FIELD=`
+ float coastPhase(float x,float d,float flow){
+   float bend=.15*sin(x*.33+sin(x*.11+flow*.035)*1.45)+.075*sin(x*.97+flow*.03)+x*.019;
+   return fract(flow*${COAST_WAVE_RATE.toFixed(2)}+d*.29+bend);
+ }
+ float coastSet(float x,float flow){
+   return smoothstep(-.51,.71,.64*sin(x*.52+flow*.13+sin(x*.18)*1.7)+.36*sin(x*1.31-flow*.11));
+ }
+ float coastLace(vec2 p,float flow){
+   float grain=.50*sin(p.x*9.1+p.y*6.8+sin(p.x*2.7)*1.4)+.30*sin(p.x*15.7-p.y*11.2-flow*.44)+.20*sin(p.y*18.7+p.x*4.3);
+   return smoothstep(-.23,.64,grain);
+ }
+ float coastCrest(float phase){
+   float d=min(phase,1.-phase);
+   return 1.-smoothstep(.022,.105,d);
+ }
+ float coastFront(float x,float phase,float power,float flow){
+   float surge=smoothstep(0.,.30,phase)*(1.-smoothstep(.34,.86,phase));
+   return .13-2.95*power*surge+.11*sin(x*2.1+flow*.19);
+ }
+`;
 function coastSwashMaterial(uniforms){
  return new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,uniforms,
-   vertexShader:`attribute vec4 aWash; varying vec4 vWash; varying vec2 q; void main(){vWash=aWash;q=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-   fragmentShader:`varying vec4 vWash; varying vec2 q; uniform float flow,rain,flash; uniform vec2 wind; uniform vec3 sun;
+   vertexShader:`attribute vec4 aWash; attribute float aWashNormal; varying vec4 vWash; varying float normalD; varying vec2 q; void main(){vWash=aWash;normalD=aWashNormal;q=position.xz;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+   fragmentShader:`varying vec4 vWash; varying float normalD; varying vec2 q; uniform float flow,rain,flash; uniform vec2 wind; uniform vec3 sun;
+   ${COAST_WAVE_FIELD}
    void main(){
      float d=vWash.x,ex=vWash.y,mud=vWash.z,valid=vWash.w;
      if(valid<.01)discard;
-     vec2 p=floor(q*10.)/10.;
-     float lobes=sin(p.x*.82+sin(p.x*.29)*1.9)+.35*sin(p.x*2.6+p.y*.61);
-     float phase=fract(flow*.31+p.x*.037+lobes*.055);
-     float surge=smoothstep(.0,.39,phase)*(1.-smoothstep(.44,.94,phase));
-     float retreat=smoothstep(.44,.77,phase);
-     float ragged=.13*sin(p.x*3.1+p.y*1.3)+.11*sin(p.x*6.7-p.y*3.5);
+     float phase=coastPhase(q.x,0.,flow),packet=coastSet(q.x,flow),lace=coastLace(q,flow);
+     float retreat=smoothstep(.34,.82,phase);
      float power=clamp(ex*(.85+.45*rain+.12*length(wind)),.16,1.);
-     float front=.70-3.80*surge*power+ragged;
-     float crest=1.-smoothstep(.06,.28,abs(d-front));
-     float packet=.59*lobes+.31*sin(p.x*1.57-flow*.48+sin(p.x*.41)*1.8);
-     float fingers=smoothstep(-.30,.73,packet+.38*sin(p.x*4.5+p.y*5.1+flow*.85));
-     float lace=smoothstep(-.12,.82,sin(p.x*9.8+p.y*8.2+sin(p.x*3.3)*1.2));
-     float sheet=smoothstep(front-.20,front+.22,d)*(1.-smoothstep(.42,1.9,d));
-     // Receding film persists independently of the broken white fringe.
-     float ebb=sheet*(.56+.44*fingers)*(1.-smoothstep(.50,.97,retreat));
-     float washed=(1.-smoothstep(.12,.52,abs(d-front-.24)))*retreat*fingers*.35;
-     float foam=clamp(crest*fingers*(.40+.60*lace)*(1.-retreat*.62)+washed*.58,0.,1.);
+     float front=coastFront(q.x,phase,power,flow);
+     float scallop=.11*sin(q.x*5.3+q.y*2.1)+.07*sin(q.x*9.7-q.y*4.6);
+     float offset=normalD-front+scallop,crest=1.-smoothstep(.034,.26,abs(offset));
+     float fingers=(.28+.72*packet)*(.45+.55*lace);
+     float sheet=smoothstep(-.16,.26,offset)*(1.-smoothstep(.12,1.65,d));
+     // A translucent-looking sheet lets the dark soaked substrate show through.
+     // Its leading broken froth disappears first, then residual lace drains out.
+     float ebb=sheet*(.48+.52*fingers)*(1.-.55*retreat);
+     float remnant=(1.-smoothstep(.08,.55,abs(offset-.42)))*retreat*lace*(.30+.70*packet);
+     float foam=clamp(crest*fingers*(1.-retreat*.64)+remnant*.38,0.,1.);
      float fade=valid*(1.-smoothstep(1.45,2.35,d))*smoothstep(-3.40,-2.95,d);
-     vec3 wet=mix(mix(vec3(.24,.20,.135),vec3(.12,.29,.27),smoothstep(-1.45,.70,d)),vec3(.14,.19,.074),mud);
-     vec3 froth=mix(vec3(.68,.79,.73),vec3(.41,.47,.23),mud);
-     float opacity=fade*(ebb*.29+foam*(.55+.15*power))*(1.-mud*.45);
+     vec3 wet=mix(mix(vec3(.15,.20,.145),vec3(.074,.24,.235),smoothstep(-1.55,.55,normalD)),vec3(.105,.165,.085),mud);
+     vec3 froth=mix(vec3(.70,.84,.82),vec3(.40,.50,.34),mud);
+     float opacity=fade*(ebb*.36+foam*(.72+.14*power))*(1.-mud*.42);
      if(opacity<.015)discard;
      gl_FragColor=vec4(mix(wet,froth,foam)*sun+flash*.08,opacity);
    }`});
@@ -1408,7 +1442,7 @@ export class View {
     const vergeAsh=['#645c50','#736659','#554e4a','#857463'].map(hex);
     const talusMoss=['#747b59','#85876a','#666b52','#98987b'].map(hex);
     const talusAsh=['#70665b','#868072','#5d5854','#918375'].map(hex);
-    const beachDry=['#d9bf86','#cdb17a','#e2c991','#d0b681'].map(hex),beachDune=['#bfaa76','#c4ad78','#cbb982'].map(hex),dampSand=['#ac956e','#a48c67','#b39b74'].map(hex),saturatedSand=['#a1885f','#967b56','#aa8e64'].map(hex),tidalSilt=['#544e3d','#494c35','#646247','#3b4035'].map(hex);
+    const beachDry=['#d9bf86','#cdb17a','#e2c991','#d0b681'].map(hex),beachDune=['#bfaa76','#c4ad78','#cbb982'].map(hex),dampSand=['#b29970','#a88c63','#bc9f75'].map(hex),saturatedSand=['#93774e','#9d8159','#8e734e'].map(hex),tidalSilt=['#544e3d','#494c35','#646247','#3b4035'].map(hex);
     const bankRGB=[0,0,0],slickRGB=[0,0,0];
     const harborMud=['#68523a','#5c4935','#735b40','#594936'].map(hex),harborOoze=['#45502e','#4f5937','#414a31','#657045'].map(hex);
     const evilPort=map.layout.harbor?.[1],portX=evilPort?(evilPort.dock[0]+evilPort.shipyard[0])*.5+1.5:Infinity;
@@ -1666,8 +1700,8 @@ export class View {
           c=mix(c,pick(beachDry,k),mudGate*(1-bog)*dryCore*.91);
           // Wet sand remains warm ochre, with a narrow darker line where waves
           // wash the actual tidal edge. No beach-coloured material is in the sea.
-          const dampBand=smooth(-3.55,-.45,coastD+rough);
-          const soaked=smooth(-1.65,-.08,coastD+.85*rough);
+          const dampBand=smooth(-4.15,-.55,coastD+rough);
+          const soaked=smooth(-1.95,-.06,coastD+.85*rough);
           c=mix(c,pick(dampSand,k),mudGate*(1-bog)*dampBand*.88);
           c=mix(c,pick(saturatedSand,k),mudGate*(1-bog)*soaked*.70);
           if(westBeach>.5&&delta<-.25&&delta>-3.3&&q>.94){
@@ -2015,6 +2049,7 @@ export class View {
     // Shared world-space water field: river ribbons and sea evaluate matching colour at their overlap. The estuary is
     // a broad continuous brackish transition with a broken sediment fan, not a binary sea-colour switch at a mesh edge.
     const waterFrag = `varying vec2 edge,vCoast; varying vec3 p,seaFoam; uniform float flow,rain,flash; uniform vec2 wind; uniform vec3 sun,mouth;${POISON_FIELD}
+      ${COAST_WAVE_FIELD}
       void main(){
         vec2 q=floor(p.xz*6.)/6.;
         float dz=q.y-${(H/2).toFixed(2)}, cx=waterCenter(q.y);
@@ -2042,7 +2077,17 @@ export class View {
         float rp=step(.08,rain)*step(h,rain*.85)*step(abs(rd-ph*.42),.055)*(1.-ph);
         float crest=smoothstep(mix(1.06,.98,clamp(wm+rain*.4,0.,1.)),1.45,a);
         vec3 river=mix(vec3(.027,.095,.20),vec3(.042,.165,.29),smoothstep(-1.2,1.,a));
-        vec3 sea=mix(vec3(.012,.055,.089),vec3(.023,.125,.158),smoothstep(-1.2,1.,a));
+        // Open water has long, uneven oblique swell. As depth decreases the
+        // wave train turns into the same shore-following breaker used on land.
+        float oceanD=max(0.,seaFoam.x),seaPhase=coastPhase(p.x,oceanD,flow);
+        float localSet=coastSet(p.x,flow),oceanRoll=sin(6.283*seaPhase+.70);
+        float openRoll=sin(dot(seaOrigin,vec2(.72,1.65))-flow*1.32+sin(seaOrigin.x*.36)*1.15);
+        float oceanValue=mix(oceanRoll*(.55+.45*localSet),openRoll,smoothstep(4.8,14.,oceanD))*.76+.24*a;
+        vec3 oldSea=mix(vec3(.012,.055,.089),vec3(.023,.125,.158),smoothstep(-1.2,1.,a));
+        // Keep the old shared brackish color where the river ribbons overlap
+        // the sea; the new offshore swell only takes over beyond that mouth.
+        float oceanGate=step(-999.,vCoast.x)*(1.-(1.-smoothstep(mouth.z*.92,mouth.z*1.55,abs(q.x-mouth.x)))*(1.-smoothstep(mouth.y+.8,mouth.y+4.8,q.y)));
+        vec3 sea=mix(oldSea,mix(vec3(.012,.059,.088),vec3(.031,.149,.174),smoothstep(-1.1,1.,oceanValue)),oceanGate);
         // Poison drifts from the eastern banks into the estuary; identical field across both water meshes.
         float swirl=sin(q.y*.25-flow*.14+sin(center*.4)*.72)+.25*sin(q.y*.63-flow*.22);
         float toxin=poisonField(q,flow,mouth);
@@ -2050,7 +2095,7 @@ export class View {
         vec3 toxic=mix(vec3(.031,.078,.049),vec3(.098,.159,.068),smoothstep(-1.2,1.,a)) + vec3(.029,.046,.008)*sheen;
         // Deeper poisoned saltwater keeps a darker olive-green swell, distinct
         // from the lighter fresh river and the ochre muddy shore shallows.
-        vec3 toxicSea=mix(vec3(.024,.071,.039),vec3(.075,.141,.052),smoothstep(-1.2,1.,a))+vec3(.017,.028,.006)*sheen;
+        vec3 toxicSea=mix(vec3(.024,.071,.039),vec3(.075,.141,.052),smoothstep(-1.2,1.,mix(a,oceanValue,oceanGate)))+vec3(.017,.028,.006)*sheen;
         float salt=brackish*smoothstep(mouth.y-12.,mouth.y+9.,q.y)*smoothstep(0.,3.,center);
         toxic=mix(toxic,toxicSea,salt);
         vec3 c=mix(mix(river,sea,brackish)+vec3(.075,.058,.023)*plume,toxic,toxin*.91);
@@ -2062,7 +2107,7 @@ export class View {
         float reach=11.+2.4*sin(q.x*.19)+1.5*sin(q.x*.43+flow*.11);
         float marsh=vCoast.y*smoothstep(-.85,.1,vCoast.x)*(1.-smoothstep(1.,reach,vCoast.x));
         float ooze=.58*sin(q.x*.55-vCoast.x*.71+flow*.08)+.30*sin(q.x*.21+vCoast.x*1.47-flow*.23)+.12*sin(local.x*4.);
-        vec3 mud=mix(vec3(.039,.080,.035),vec3(.092,.142,.051),smoothstep(-1.,1.,a*.57+ooze*.79));
+        vec3 mud=mix(vec3(.039,.080,.035),vec3(.092,.142,.051),smoothstep(-1.,1.,mix(a,oceanValue,oceanGate)*.57+ooze*.79));
         mud=mix(mud,vec3(.102,.078,.043),smoothstep(.08,.81,-ooze)*.40);
         c=mix(c,mud,marsh*.98);
         float algae=smoothstep(.56,.94,ooze)*(.55+.45*smoothstep(-.6,1.,a))*marsh*(1.-smoothstep(3.1,7.3,vCoast.x));
@@ -2071,9 +2116,14 @@ export class View {
         // The true intersection drives both coasts, not a tan strip at capes.
         float shoreD=max(0.,seaFoam.x),shoreRag=.35*sin(q.x*.73+q.y*.41)+.22*sin(q.x*1.63-q.y*.69);
         float softCoast=smoothstep(12.,22.,min(q.x,${W.toFixed(1)}-q.x));
-        float sediment=seaFoam.z*step(-999.,vCoast.x)*brackish*softCoast*(1.-smoothstep(.26,2.95+shoreRag,shoreD));
-        vec3 shoal=mix(mix(vec3(.062,.338,.303),vec3(.051,.237,.238),smoothstep(-.9,1.,a)),vec3(.105,.121,.063),clamp(vCoast.y*1.25+toxin*.33,0.,1.));
-        c=mix(c,shoal,sediment*(.74+.18*smoothstep(-.5,.55,shoreRag)));
+        float sediment=seaFoam.z*step(-999.,vCoast.x)*brackish*softCoast*(1.-smoothstep(.22,5.1+shoreRag*.8,shoreD));
+        float shallowness=1.-smoothstep(.25,2.7+shoreRag*.3,shoreD);
+        // The shoal simulates visible warm sand beneath the moving film;
+        // farther out it fades into turquoise and the deep blue-green swell.
+        vec3 clearShoal=mix(vec3(.042,.20,.22),vec3(.119,.289,.225),shallowness);
+        clearShoal+=vec3(.014,.042,.042)*smoothstep(-.8,.95,oceanValue);
+        vec3 shoal=mix(clearShoal,vec3(.104,.129,.075),clamp(vCoast.y*1.25+toxin*.33,0.,1.));
+        c=mix(c,shoal,sediment*(.78+.17*smoothstep(-.5,.55,shoreRag)));
 
         // The true east tidal channel must read as water even on the fixed
         // palette: teal-green currents between olive mud fringes. Keep the
@@ -2083,12 +2133,16 @@ export class View {
         float estuaryTide=(1.-step(-999.,vCoast.x))*smoothstep(mouth.y-11.,mouth.y+1.,q.y)
           *smoothstep(.56,.9,toxin)*smoothstep(3.,9.,center)*brackish;
         float tidalWater=max(eastTide,estuaryTide*.66);
-        float current=smoothstep(-1.05,1.0,a*.72+swell*.28);
-        vec3 aquatic=mix(vec3(.014,.085,.058),vec3(.040,.172,.134),current);
+        // Eastern tide uses the same broad ocean packet, not the old
+        // independent pale-green/teal stripes. The river retains its original
+        // current and the contaminated sediment still hugs the shoreline.
+        float current=smoothstep(-1.05,1.0,mix(a*.72+swell*.28,oceanValue,oceanGate));
+        vec3 aquatic=mix(mix(vec3(.014,.085,.058),vec3(.019,.097,.079),oceanGate),
+                          mix(vec3(.040,.172,.134),vec3(.042,.172,.148),oceanGate),current);
         float siltLip=(1.-smoothstep(.35,3.45+shoreRag,shoreD))*eastTide;
         aquatic=mix(aquatic,vec3(.085,.126,.060),siltLip*.48);
         // Thin moving reflective strands rather than random meadow patches.
-        float gleam=smoothstep(.66,.96,swell+.14*riffle)*(.42+.58*smoothstep(-.4,.65,ooze));
+        float gleam=smoothstep(.66,.96,mix(swell+.14*riffle,oceanRoll,oceanGate))*(.42+.58*smoothstep(-.4,.65,ooze));
         aquatic=mix(aquatic,vec3(.076,.236,.208),gleam*.54);
         c=mix(c,aquatic,tidalWater*.88);
 
@@ -2115,20 +2169,18 @@ export class View {
         // crest movement, broken alongshore fronts, thin foam and soft runup.
         // The distance field is continuous on the mesh; detail still pixelates.
         float isSea=step(-999.,vCoast.x)*smoothstep(.30,.90,brackish);
-        float d=max(0.,seaFoam.x),along=q.x*.68+q.y*.15;
-        float ragged=.17*sin(along*2.05)+.10*sin(along*4.8)+.06*sin(q.x*5.6-q.y*2.8);
-        // Short overlapping coastal wave packets vary their phase along the bank.
-        // A separate level-set contact below handles rocks without concentric rings.
-        float packet=.46*sin(along*1.62+flow*.29+sin(along*.39)*1.8)+.31*sin(along*3.9-flow*.18)+.23*sin(along*.72+1.9);
-        float breaker=sin(d*3.6+flow*1.83+ragged*2.5+sin(along*.66)*.82);
-        float lace=sin(q.x*10.8+q.y*7.4+sin(along*2.7)*1.1);
-        float fringe=smoothstep(.70,.97,breaker+lace*.13)*smoothstep(-.17,.68,packet)*(.57+.43*smoothstep(-.4,.7,lace));
-        float shallow=(1.-smoothstep(1.2,4.6,d))*(1.-smoothstep(.50,1.,marsh))*seaFoam.z;
-        float contact=(1.-smoothstep(.04,.36,d))*smoothstep(-.24,.7,packet+ragged)*seaFoam.z;
+        float d=oceanD,lace=coastLace(p.xz,flow);
+        // The leading breaker arrives at the precise same phase and location
+        // as the conformal swash ribbon. Unequal curved packets dissolve
+        // into short trailing lace rather than several parallel white lines.
+        float thin=coastCrest(seaPhase),trail=smoothstep(.035,.10,seaPhase)*(1.-smoothstep(.13,.28,seaPhase));
+        float fringe=(thin*(.47+.53*lace)+trail*lace*.28)*(.24+.76*localSet);
+        float shallow=(1.-smoothstep(2.0,6.7,d))*(1.-smoothstep(.50,1.,marsh))*seaFoam.z;
+        float contact=(1.-smoothstep(.02,.46,d))*(.22+.78*localSet)*thin*seaFoam.z;
         float around=.62*sin(q.x*2.9+q.y*1.7-flow*.49)+.38*sin(q.x*4.7-q.y*3.5+flow*.32);
-        float rockContact=seaFoam.y*smoothstep(-.19,.70,around)*(.50+.5*smoothstep(-.32,.78,lace));
-        float coastal=clamp(fringe*shallow*(.38+.16*wm)+contact*.32+rockContact*.39,0.,.64)*(1.-marsh*.39);
-        vec3 foam=mix(mix(mix(mix(vec3(.60,.76,.70),vec3(.47,.53,.25),toxin),vec3(.47,.56,.52),oily),vec3(.47,.48,.24),marsh),vec3(.65,.80,.77),isSea*(1.-toxin)*(1.-marsh)*.56);
+        float rockContact=seaFoam.y*smoothstep(-.19,.70,around)*(.45+.55*lace);
+        float coastal=clamp(fringe*shallow*(.66+.12*wm)+contact*.27+rockContact*.47,0.,.82)*(1.-marsh*.42);
+        vec3 foam=mix(mix(mix(mix(vec3(.60,.76,.70),vec3(.47,.53,.25),toxin),vec3(.47,.56,.52),oily),vec3(.47,.48,.24),marsh),vec3(.74,.88,.86),isSea*(1.-toxin)*(1.-marsh)*.68);
         c=mix(c,foam,mix(surf*.76,coastal,isSea));
         c+=vec3(.45,.62,.90)*flash*(.16+.35*crest);
         gl_FragColor=vec4(c*sun,1.);
