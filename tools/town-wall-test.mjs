@@ -10,13 +10,13 @@ function work(g,s,b){
   for(const u of ws){g.resumeGather(u);u.kind='wood';u.state='gather';u.carry=0;u.cover=0;u.errand=null;u.social=null;u.care=null;}
   g.assignWall(S,ws,g.buildings.filter(b=>b.s===s),null);
   const u=ws.find(u=>u.site===b&&u.state==='build');assert.ok(u,'paid actual wall crew');
-  const x=u.x,y=u.y;let walked=0;
-  for(let i=0;i<900&&!b.done;i++){const a=u.x,z=u.y;g.stepWorker(u,.05);walked+=Math.hypot(u.x-a,u.y-z);}
-  assert.ok(b.done&&b.progress===1,'real worker finished actual section');stallsOpen(g);assert.ok(walked>.2||Math.hypot(g.cx(b)-x,g.cy(b)-y)<1.5,'walk to work site');
+  const x=u.x,y=u.y;let walked=0,workTicks=0;
+  for(let i=0;i<900&&!b.done;i++){const a=u.x,z=u.y,p=b.progress;g.stepWorker(u,.05);if(b.progress>p)workTicks++;walked+=Math.hypot(u.x-a,u.y-z);}
+  assert.ok(b.done&&b.progress===1,'real worker finished actual section');assert.ok(workTicks*.05<=.80&&workTicks*.05>=WALL.time,'workers really labor under one second, no instant completion');stallsOpen(g);assert.ok(walked>.2||Math.hypot(g.cx(b)-x,g.cy(b)-y)<1.5,'walk to work site');
   assert.ok(!S.built.has('wall'));g.resumeGather(u);
   return u;
 }
-let total=0,adjacent=0,breaches=[0,0],repairs=[0,0];
+let total=0,adjacent=0,joined=0,gates=[0,0],breaches=[0,0],repairs=[0,0];
 for(let seed=1;seed<=20;seed++){
   const g=new Sim({seed,wildlife:false,startingHeroes:false,startingTowers:false,watchDevelopment:false});g.time=200;for(const s of [0,1]){g.place(s,'barracks',0,true);g.place(s,'tavern',0,true);}
   for(const s of [0,1]){
@@ -31,7 +31,16 @@ for(let seed=1;seed<=20;seed++){
       assert.equal(g.homeReach(s).n,n-1,'no reachable cell lost except actual footprint');assert.ok(!paths.has(site.c)&&!g.plotMask()[site.c]&&!g.homeBan(true)[site.c]&&g.map.lane[site.c]>=2.8);
       const worker=work(g,s,b);debit(after,S,{});
       assert.equal(g.census(s).cap,cap);assert.equal(g.homeAllowance(s),allow);assert.ok(!BUILDINGS.wall&&PLOTS.wall===undefined);
-      const actual=g.walls(s);if(actual.some(a=>a!==b&&Math.abs(a.x-b.x)+Math.abs(a.y-b.y)===1))adjacent++;
+      const actual=g.walls(s),linked=actual.some(a=>a!==b&&Math.abs(a.x-b.x)+Math.abs(a.y-b.y)===1);
+      if(linked)adjacent++;
+      if(linked||b.wallGate)joined++;
+      for(const a of actual)for(let q=0;q<4;q++)if(a.wallGate&(1<<q)){
+        const [dx,dy]=[[1,0],[-1,0],[0,1],[0,-1]][q],x=a.x+dx,y=a.y+dy;
+        const opposite=actual.find(z=>z.done&&z.x===a.x+2*dx&&z.y===a.y+2*dy);
+        assert.ok(a.done&&opposite&&(opposite.wallGate&(1<<(q^1))),'two paid finished endpoints');
+        assert.ok(g.wallPassage(x,y,dx,dy)&&!g.block[idx(x,y)]&&!g.wallClear(s,idx(x,y)),'gate and both approaches remain open');
+        if(a===b)gates[s]++;
+      }
       for(const a of actual){const mask=[[1,0],[-1,0],[0,1],[0,-1]].reduce((m,[dx,dy],i)=>m+(actual.some(z=>z.x===a.x+dx&&z.y===a.y+dy)?1<<i:0),0);assert.equal(a.wallLinks,mask);}
       g.time+=WALL.gap+1;total++;
       if(k===1&&seed<=4){
@@ -59,4 +68,4 @@ for(let seed=1;seed<=20;seed++){
     }else{foe.hp=0;g.reap();}
   }
 }
-assert.equal(total,160);assert.ok(adjacent>90,'perimeter grows in connecting runs rather than lone blocks');assert.ok(breaches.every(n=>n>=3),'real enemy breaches and paid rebuild both sides');assert.deepEqual(repairs,[4,4]);console.log({seeds:20,paidCompletedSections:total,adjacent,breaches,repairs});
+assert.equal(total,160);assert.ok(adjacent>80&&joined>90,'continuous neighboring sections and paired open gateways, not isolated blocks');assert.ok(gates.every(n=>n>=5),'both sides naturally complete real open gates');assert.ok(breaches.every(n=>n>=3),'real enemy breaches and paid rebuild both sides');assert.deepEqual(repairs,[4,4]);console.log({seeds:20,paidCompletedSections:total,adjacent,joined,gates,breaches,repairs});

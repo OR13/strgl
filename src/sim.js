@@ -758,14 +758,30 @@ export class Sim {
   // Cardinal neighbour mask for actual connected sections, including corners: E=1,W=2,S=4,N=8.
   // Only existing standing sections create a connector; a fallen section opens a real gap.
   linkWalls(s){
-    const walls=this.walls(s),cells=new Set(walls.map(b=>idx(b.x,b.y)));
-    for(const b of walls){let m=0;for(let k=0;k<4;k++){const [dx,dy]=DIRS[k];if(cells.has(idx(b.x+dx,b.y+dy)))m|=1<<k;}b.wallLinks=m;}
+    const walls=this.walls(s),cells=new Map(walls.map(b=>[idx(b.x,b.y),b]));
+    for(const b of walls){
+      let m=0,gate=0;
+      for(let k=0;k<4;k++){
+        const [dx,dy]=DIRS[k];
+        if(cells.has(idx(b.x+dx,b.y+dy)))m|=1<<k;
+        else if(b.done&&cells.get(idx(b.x+2*dx,b.y+2*dy))?.done&&this.wallPassage(b.x+dx,b.y+dy,dx,dy))gate|=1<<k;
+      }
+      b.wallLinks=m;b.wallGate=gate;
+    }
+  }
+  // Gate jambs are paid wall endpoints separated by a clear passage.
+  // The middle and both approaches must actually be walkable.
+  wallPassage(x,y,dx,dy){
+    const pm=this.plotMask(),clear=(a,b)=>inside(a,b)&&!pm[idx(a,b)]&&!this.stumps.has(idx(a,b))&&this.open(a,b);
+    return clear(x,y)&&clear(x+dy,y+dx)&&clear(x-dy,y-dx);
   }
   wallLimit(s){return Math.min(WALL.most,6+2*this.homeAllowance(s));}
   wallClear(s,c){
     const x=c%W,y=(c/W)|0,M=this.map;
     if(!inside(x,y)||!this.open(x,y)||this.homeBan(true)[c]||this.plotMask()[c]||this.street[c]||this.streetPlan[c]||this.streetParent[c]>=0||this.square[c]||this.tread[c]||this.paved[c]||M.bridge[c]||M.isle[c]||M.lane[c]<2.8||this.saplings.has(c))return false;
     if((x<MID)!==(s===GOOD))return false;
+    // Retain a finished gateway rather than filling its open walking cell.
+    if(this.buildings.some(b=>b.s===s&&b.type==='wall'&&b.hp>0&&b.wallGate&&DIRS.slice(0,4).some(([dx,dy],k)=>(b.wallGate&(1<<k))&&(dx?x===b.x+dx&&Math.abs(y-b.y)<=1:y===b.y+dy&&Math.abs(x-b.x)<=1))))return false;
     if(this.layout.gateStalls?.[s]?.some(a=>a.front===c||a.cell===c))return false;
     // Actual houses keep their door and one-cell approach; other lot rings are already reserved.
     if(this.buildings.some(b=>b.s===s&&b.type==='home'&&x>=b.x-1&&x<=b.x+b.w&&y>=b.y-1&&y<=b.y+b.h+1))return false;
@@ -809,7 +825,10 @@ export class Sim {
       const beside=wall.filter(b=>Math.abs(b.x-x)+Math.abs(b.y-y)===1),line=beside.find(b=>b.x===x);
       // Grow contiguous forward-facing shoulders first, then a short return along the town edge.
       const axis=line?1:beside.length?0:1;
-      const score=(moving?0:S.wallLost?.has(c)?-30:0)+(line?(moving?-6:-20):beside.length?(moving?-4:-16):0)+Math.abs(f-front-5)*1.3+Math.abs(dist-4)*.8+Math.abs(y+.5-C.axis)*.17;
+      // Once a shoulder exists, favor one real open entrance in its run.
+      // Do not force every subsequent section into another isolated pair.
+      const gateway=!moving&&wall.length>=3&&!wall.some(b=>b.wallGate)&&wall.some(b=>b.done&&b.x===x&&Math.abs(b.y-y)===2&&this.wallPassage(x,(b.y+y)/2,0,1));
+      const score=(moving?0:S.wallLost?.has(c)?-30:0)+(gateway?-23:line?(moving?-6:-20):beside.length?(moving?-4:-16):0)+Math.abs(f-front-5)*1.3+Math.abs(dist-4)*.8+Math.abs(y+.5-C.axis)*.17;
       cands.push({c,x,y,axis,score});
     }
     cands.sort((a,b)=>a.score-b.score||a.c-b.c);
@@ -3136,7 +3155,7 @@ export class Sim {
       const g = Math.max(0,Math.min(dt / SPEC(b.type).time,limit-b.progress));
       b.progress += g; b.hp = Math.min(b.max, b.hp + b.max * 0.9 * g);
       if (u.cd <= 0) { u.cd = 0.7; u.swing = 0.35; this.emit('tap', { x: u.x, y: u.y }); }
-      if (b.progress >= 1&&ready) { b.accessWaiting=false;b.done = true; if(b.type==='wall')b.wallBuiltAt=this.time;else this.sides[b.s].built.add(b.type); this.planStreet(b); this.emit('built', { s: b.s, building: b.type, x: this.cx(b), y: this.cy(b) }); }
+      if (b.progress >= 1&&ready) { b.accessWaiting=false;b.done = true; if(b.type==='wall'){b.wallBuiltAt=this.time;this.linkWalls(b.s);}else this.sides[b.s].built.add(b.type); this.planStreet(b); this.emit('built', { s: b.s, building: b.type, x: this.cx(b), y: this.cy(b) }); }
       else if(!ready&&b.progress>=limit)this.resumeGather(u);
       return;
     }

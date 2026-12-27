@@ -17,13 +17,17 @@ for(const s of [0,1])for(const mask of Array.from({length:16},(_,i)=>i))for(cons
  assert(Math.abs(box.min.y-base)<.025&&box.max.y<=base+roofOf(b)+.01,'ground and real pick height');
  const ext=[box.max.x-b.x,b.x+1-box.min.x,box.max.z-b.y,b.y+1-box.min.z];
  for(let i=0;i<4;i++){if(m&(1<<i))assert(ext[i]>=.99,'connected arm touches actual neighboring edge');else assert(ext[i]<.95,'no phantom arm to an empty neighbor');}
- if(s){
-  // Actual upright timber is the silhouette, rather than a low rail fence.
-  const posts=parts.filter(o=>{if(o.k!=='box')return false;const sc=new THREE.Vector3().setFromMatrixScale(o.m);return sc.y>=1.22&&sc.x<=.29&&sc.z<=.29;});
-  assert.equal(posts.length,1+2*[1,2,4,8].filter(bit=>m&bit).length,'two tall upright stakes to every actual link');
-  assert(box.max.y-base>=1.64&&roofOf(b)===1.75,'higher palisade pick contract');
-  assert(parts.filter(o=>{const sc=new THREE.Vector3().setFromMatrixScale(o.m);return o.k==='cone'&&sc.y>=.23;}).length===posts.length,'each upright has a sharpened tip');
- }else assert.equal(roofOf(b),1.30,'limestone remains unchanged');
+ // Simple continuous low walls: only the actual paid cell, no tall
+ // crenellations or spiked roofs, and tight bounded geometry.
+ assert(box.max.y-base<=(s?1.07:.92)&&parts.length<=19);
+ assert.equal(roofOf(b),s?1.36:1.26);
+ assert(!parts.some(o=>o.k==='cone'));
+ for(const bit of [1,2,4,8]){
+  const gate=capture({...b,wallGate:bit},base),gb=bounds(gate);
+  assert.equal(gate.length,parts.length+3,'modest gateway jamb only');
+  assert(gb.min.x>=b.x-.025&&gb.max.x<=b.x+1.025&&gb.min.z>=b.y-.025&&gb.max.z<=b.y+1.025);
+  assert(gb.max.y>box.max.y&&gb.max.y<=base+roofOf(b)+.01);
+ }
  const damaged=capture({...b,hp:b.max*.34},base);
  assert.notDeepEqual(parts.map(o=>o.m.toArray()),damaged.map(o=>o.m.toArray()),'visible damage on actual HP');
  const mid=bounds(capture({...b,done:false,progress:.36,hp:b.max*.36},base));

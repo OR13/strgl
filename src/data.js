@@ -165,7 +165,7 @@ export const unique = type => !REPEATABLE.includes(type) && type !== 'home' && t
 // to `most`; `gap`: seconds after one is ordered before the next may be. Where one stands is chosen when it is ordered
 // (Sim.homeSite), from the town as it actually stands: never on a reserved plot, street, road, doorstep or mine mouth.
 // Defensive sections are paid civic works, not recruit/research buildings or future plots.
-export const WALL = Object.freeze({w:1,h:1,hp:220,food:0,gold:4,wood:8,stone:5,time:2.5,warm:120,gap:10,rebuild:30,most:24,retireSecs:2.5,moveDelay:30,moveAge:40,advance:2,forward:6,spare:{gold:45,wood:38,stone:8}});
+export const WALL = Object.freeze({w:1,h:1,hp:220,food:0,gold:4,wood:8,stone:5,time:.75,warm:120,gap:4,rebuild:30,most:24,retireSecs:1,moveDelay:30,moveAge:40,advance:2,forward:6,spare:{gold:45,wood:38,stone:8}});
 export const HOMES = { w: 2, h: 1, hp: 180, gold: 8, wood: 12, time: 6, food: 0, most: 12, every: 1, gap: 22, warm: 25, near: 6, approach: 4, spare: { gold: 20, wood: 18 } };
 export const FARM_YIELD = { base:.70, mill:.875 }; // each pasture supplies less; a completed mill still boosts production by 25%
 export const BUILDINGS = {
@@ -228,7 +228,7 @@ export const BUILDING_DESCRIPTIONS = Object.freeze({
   navy: Object.freeze(["Captains study charts in a limestone and timber hall whose slate lookout and blue ensign watch over the harbor.", "Corsairs learn their trade in a hide-capped basalt rotunda, a horned lookout glowing over the boardwalk."]),
   tower: Object.freeze(["A round stone watchtower beneath a timber-posted conical roof, guarding the approaches with ranged fire.", "A basalt tower crowned by a horned stone skull whose glowing eyes mark every approaching foe."]),
   home: Object.freeze(["An ivy-clad stone-and-timber cottage with warm windows, brown, dark slate or blue-green shingles, and chimney smoke.", "An elliptical tarred hide hut framed by weathered timber and rough stones, with an ivory charm and ember pot."]),
-  wall: Object.freeze(["Pale limestone wall sections link post to post, crowned by sparse merlons with occasional blue-painted plaques.", "Uneven charred stakes, lashed low and sharpened to points, rise from rubble feet along the warband’s defenses."]),
+  wall: Object.freeze(["Low limestone walls meet under a plain cap, with higher jambs marking an open gateway.", "Low dark timber walls sit on simple footings, with a pair of taller gateposts marking a clear passage."]),
 });
 // Coordinates in a wide, original graph. Edges are derived from req, not decorative. A req entry that is a list is met
 // by any one of its members. `at` is the building where the upgrade is bought (its radial menu); `building` is the one it
