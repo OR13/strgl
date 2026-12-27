@@ -2068,6 +2068,8 @@ export class View {
     // a broad continuous brackish transition with a broken sediment fan, not a binary sea-colour switch at a mesh edge.
     const waterFrag = `varying vec2 edge,vCoast; varying vec3 p,seaFoam; uniform float flow,rain,flash; uniform vec2 wind; uniform vec3 sun,mouth;${POISON_FIELD}
       ${COAST_WAVE_FIELD}
+      float wHash(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
+      float wNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(wHash(i),wHash(i+vec2(1.,0.)),f.x),mix(wHash(i+vec2(0.,1.)),wHash(i+vec2(1.,1.)),f.x),f.y)*2.-1.;}
       void main(){
         vec2 q=floor(p.xz*6.)/6.;
         float dz=q.y-${(H/2).toFixed(2)}, cx=waterCenter(q.y);
@@ -2099,8 +2101,15 @@ export class View {
         // wave train turns into the same shore-following breaker used on land.
         float oceanD=max(0.,seaFoam.x),seaPhase=coastPhase(p.x,oceanD,flow);
         float localSet=coastSet(p.x,flow),oceanRoll=sin(6.283*seaPhase+.70);
-        float openRoll=sin(dot(seaOrigin,vec2(.72,1.65))-flow*1.32+sin(seaOrigin.x*.36)*1.15);
-        float oceanValue=mix(oceanRoll*(.55+.45*localSet),openRoll,smoothstep(4.8,14.,oceanD))*.76+.24*a;
+        float deepWave=smoothstep(4.8,14.,oceanD),openRoll=0.;
+        if(deepWave>0.){
+          float wAlong=dot(seaOrigin,vec2(1.65,-.72))*.20;
+          float wAcross=dot(seaOrigin,vec2(.72,1.65))*.28-flow*.37;
+          float wN1=wNoise(vec2(wAlong,wAcross)),wN2=wNoise(vec2(wAlong*.71+31.7,wAcross*.79+11.3));
+          float wAmp=.2+.8*(.5+.5*wN2);
+          openRoll=sin(dot(seaOrigin,vec2(.72,1.65))-flow*1.32+sin(seaOrigin.x*.36)*1.15+wN1*3.1)*wAmp;
+        }
+        float oceanValue=mix(oceanRoll*(.55+.45*localSet),openRoll,deepWave)*.76+.24*a;
         vec3 oldSea=mix(vec3(.012,.055,.089),vec3(.023,.125,.158),smoothstep(-1.2,1.,a));
         // Keep the old shared brackish color where the river ribbons overlap
         // the sea; the new offshore swell only takes over beyond that mouth.
