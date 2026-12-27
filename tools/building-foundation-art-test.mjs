@@ -73,6 +73,23 @@ for(const seed of [1,3,7,23,73,127]){
     for(const o of idle.filter(o=>targetColors.includes(o.c))){
       const mat=o.m.elements;assert(Math.abs(mat[5])>.006&&Math.abs(mat[6])>.02,'target face tilts up from actual grounded stand');
     }
+    // The support model is now a side workshop, not a full-width
+    // merchant canopy. Both independently supported target faces sit at
+    // the rear of an uncovered shooting court, facing real south access.
+    const cx=b.x+b.w*.5,cz=b.y+b.h*.5;
+    for(const stream of [idle,stocked]){
+      const target=stream.filter(o=>o.c===(s?'614537':'957345'));
+      assert.equal(target.length,2);
+      for(const o of target){
+        const pos=new THREE.Vector3().setFromMatrixPosition(o.m);
+        assert(pos.z<cz-.1&&pos.y>base+.5,'targets sit behind shooting lane');
+      }
+      for(const o of stream){
+        const bounds=new THREE.Box3();
+        for(const i of [-.5,.5])for(const j of [-.5,.5])for(const k of [-.5,.5])bounds.expandByPoint(new THREE.Vector3(i,j,k).applyMatrix4(o.m));
+        assert(!(bounds.max.x>cx-.24&&bounds.min.x<cx+1.05&&bounds.max.z>cz-.06&&bounds.min.z<cz+.78&&bounds.max.y>base+1.05),'no canopy covering open firing court');
+      }
+    }
     for(const stream of [idle,stocked])for(const o of stream)for(const i of [-.5,.5])for(const j of [-.5,.5])for(const k of [-.5,.5]){
       const q=new THREE.Vector3(i,j,k).applyMatrix4(o.m);
       assert(q.x>=b.x-.025&&q.x<=b.x+b.w+.025&&q.z>=b.y-.025&&q.z<=b.y+b.h+.025,tag+' raised or stocked art outside plot');

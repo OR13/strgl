@@ -717,14 +717,22 @@ export function buildingArt(b,worldSeed=0,ground=()=>0,base=0){
     earth(-.67,.48,1.11,.70);earth(.51,.58,.88,.55);
     for(const [px,pz]of [[-1.22,-.62],[-1.22,.14],[.50,-.61],[.50,.14]])add('blob',px,pz,.27,.27,.061,stone[variant],dice()*.35);
     for(const z of [.34,.54])for(const dx of [-.45,.28])add('blob',dx,z,.17,.11,.031,s?'#473a35':'#bda478',dice()*.28);
-  }else if(b.type==='range'||b.type==='pikehall'){
+  }else if(b.type==='range'){
+    // Soil joins the side shelter to the open shooting court and existing
+    // entry. Irregular low scuffs fade outward instead of a square floor.
+    earth(-.64,-.23,1.64,1.24);earth(.56,-.25,1.65,1.11);
+    earth(.31,.37,1.73,.86);earth(-.39,.64,.83,.49);
+    // Every post and target stand has a sampled native-ground footing.
+    for(const dx of [-1.35,-.525])for(const dz of [-.82,.32])
+      add('blob',dx,dz,.22,.23,.049,stone[variant],dice()*.35);
+    for(const dx of [.0675,1.035])add('blob',dx,-.38,.47,.30,.036,stone[variant],dice()*.35);
+    for(const [dx,dz]of [[-.95,.77],[.96,.57],[.21,-.71]])add('blob',dx,dz,.19,.13,.023,soil[variant],dice()*.7);
+  }else if(b.type==='pikehall'){
     // Training yards are churned earth from use, not raised platforms.
-    const wide=b.type==='range',west=wide?1.22:.81,east=wide?1.22:.81;
+    const west=.81,east=.81;
     earth(0,-.19,b.w*.85,1.25);earth(-west*.59,.44,b.w*.39,.68);earth(east*.50,.45,b.w*.43,.72);
-    for(const xx of [-west,east])for(const zz of wide?[-.85,.05]:[-.76,.76])
+    for(const xx of [-west,east])for(const zz of [-.76,.76])
       add('blob',xx,zz,.26,.26,.052,stone[variant],dice()*.5);
-    // Scuffed practice area remains a clear middle approach, with small
-    // stones/straw beside it rather than inside its open passage.
     for(const xx of [-west*.8,east*.76])add('blob',xx,.67,.23,.15,.025,soil[variant],dice()*.6);
   }else if(b.type==='lodge'){
     // Worn little doorstep and woodland earth blend into the actual forest
@@ -1291,54 +1299,68 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         }
       }
       if(kind==='range'){
-        // Open fletcher's court: a compact backed canopy, racks and two
-        // unmistakable practice butts, with a broad accessible middle aisle.
-        const wood=GOOD?'#765033':'#332729', roof=GOOD?[['#557691','#3d4f5e'],['#496781','#374a5b'],['#60768a','#3d4d5d']][art.variant]:[EVIL_RED_HIDE[art.variant],EVIL_TAR[art.variant]];
-        for(const [px,pz] of [[-.85,-.85],[.85,-.85],[-.85,-.12],[.85,-.12]]) {
-          p.box(px,.69,pz,.13,1.38,.13,wood);
-          p.box(px,.12,pz,.18,.19,.17,GOOD?'#918c79':'#66534a');
+        // A real shooting court: side workshop, open shooting lanes and
+        // target butts backed by a low retaining screen. The central mouth
+        // is the actual southern access, with no roof or counter across it.
+        const wood=GOOD?'#493a2e':'#3b2c2b',stone=GOOD?'#d5cebc':'#51434a',roof=GOOD?goodRoof('range',art.variant):[EVIL_RED_HIDE[art.variant],EVIL_TAR[art.variant]];
+        const wx=-.62,rz=-.25,hw=.67+art.trim*.07;
+        for(const [px,pz] of [[-.90,-.82],[-.35,-.82],[-.90,.32],[-.35,.32]]){
+          p.box(px,.70,pz,.095,1.34,.105,wood)
+            .put('blob',px,.085,pz,.17,.16,.17,stone);
         }
-        // Narrow timber-built back screen with honest supporting crossbars.
-        p.box(0,.70,-.88,1.62,.97,.075,GOOD?'#a67e50':EVIL_RED_DARK[art.variant]);
-        for(const x of [-.61,-.20,.20,.61])p.box(x,.70,-.826,.048,1.00,.035,wood);
-        p.box(0,1.36,-.85,1.84,.12,.12,wood).box(0,1.36,-.12,1.84,.12,.12,wood);
-        for(const px of [-.85,.85])p.box(px,1.36,-.48,.10,.10,.80,wood)
-          .box(px,1.17,-.12,.08,.39,.08,wood,0,0,px<0?.60:-.60);
-        if(s)hideCap(0,1.43,-.48,1.92,.62*art.pitch,.96,roof[0],roof[1]);
-        else gable(0,1.43,-.48,1.92,.62*art.pitch,.98,roof[0],roof[1]);
+        p.box(wx,.43,-.84,.67,.78,.13,stone);
+        for(const yy of [.22,.44,.66])p.box(wx,yy,-.765,.62,.033,.035,GOOD?'#aaa18f':'#342b30');
+        for(const px of [-.90,-.35])p.box(px,1.34,rz,.115,.10,1.24,wood);
+        for(const pz of [-.82,.32])p.box(wx,1.35,pz,.66,.12,.12,wood);
         if(GOOD){
-          p.box(0,.29,-.818,1.61,.22,.075,'#d8cfba'); // limestone sill under the wooden screen
-          // Curved bow staves and pale strings against the shelter's back.
-          p.box(0,1.05,-.82,1.46,.07,.07,wood);
-          for(const bx of [-.52,0,.52]){
-            const bow='#bf8a4c';
-            p.box(bx-.07,.78,-.78,.047,.34,.045,bow)
-              .box(bx,.99,-.78,.047,.25,.045,bow,0,0,-.52)
-              .box(bx,.57,-.78,.047,.25,.045,bow,0,0,.52)
-              .box(bx+.07,.78,-.75,.017,.62,.018,'#d7c5a3');
-          }
+          gable(wx,1.40,rz,hw,.40*art.pitch,1.35,roof[0],roof[1]);
+          p.box(wx,1.32,.38,.69,.095,.10,GOOD_BLUE);
         }else{
-          // Dark rack and visibly transverse crossbows (purely decorative).
-          p.box(0,1.05,-.82,1.46,.065,.07,'#241e24');
-          for(const cx of [-.5,0,.5])p.box(cx,.74,-.79,.06,.5,.06,'#50352b')
-            .box(cx,.91,-.76,.35,.055,.06,IRON)
-            .box(cx,.89,-.71,.055,.055,.10,'#8a3b2a');
-          for(const px of [-.85,.85]){
-            horn(p,px,1.47,-.12,.075,.50,px<0?.45:-.45,'#cdbb98');
-            p.box(px,1.20,-.08,.23,.47,.06,EVIL_RED_TRIM[art.variant]);
-            if(px>0)evilChain(p,px,1.17,-.015,2,.12);
+          // Low curved oxblood shelter with charcoal lashing and visible
+          // ironwork; tall sharpened uprights frame the separate bolt butts.
+          hideCap(wx,1.40,rz,hw,.47*art.pitch,1.35,roof[0],roof[1]);
+          horn(p,-.90,1.40,.32,.07,.39,.28,'#c7b79a');
+          evilChain(p,-.35,1.26,.36,2,.115);
+          p.box(-.39,1.06,.37,.13,.41,.045,EVIL_RED_TRIM[art.variant]);
+        }
+        // Clearly exposed rack at the workshop front, not hidden by a
+        // back wall/roof. Decorative display only: paid stock remains below.
+        p.box(wx,.64,.39,.51,.065,.07,wood).box(wx,.24,.39,.51,.07,.10,wood);
+        for(const bx of [-.78,-.48]){
+          if(GOOD){
+            const bow='#ba8c53';
+            p.box(bx-.046,.49,.44,.043,.29,.042,bow)
+              .box(bx,.68,.44,.043,.22,.042,bow,0,0,-.47)
+              .box(bx,.30,.44,.043,.22,.042,bow,0,0,.47)
+              .box(bx+.044,.49,.465,.016,.53,.018,'#e1d6b9');
+          }else{
+            p.box(bx,.48,.44,.064,.45,.075,'#6e4936')
+              .box(bx,.66,.46,.24,.055,.06,IRON)
+              .box(bx,.66,.50,.055,.055,.095,'#80625a');
           }
         }
-        // The former small vertical discs looked like thin ovals at the
-        // game's elevated camera. Angle larger straw/wood target faces toward
-        // the sky without detaching them from their braced timber stands.
-        const lean=1.04, ny=Math.cos(lean),nz=Math.sin(lean),r=.68;
-        for(const tx of [-.63,.63]){
-          const y=.67,z=.49;
-          p.box(tx,.29,z-.12,.10,.58,.10,wood)
-            .box(tx-.13,.22,z-.12,.075,.45,.085,wood,0,0,-.28)
-            .box(tx+.13,.22,z-.12,.075,.45,.085,wood,0,0,.28)
-            .box(tx,.12,z-.09,.38,.085,.22,wood);
+        // Target enclosure is independently supported by native ground;
+        // low jagged masonry/wood catches shots rather than a market awning.
+        p.box(.37,.28,-.85,1.13,.51,.16,stone);
+        for(const [xx,hh]of [[-.14,.61],[.34,.52],[.83,.66]]){
+          p.box(xx,hh*.5,-.80,.12,hh,.15,wood);
+          p.box(xx,hh+.03,-.80,.16,.07,.18,GOOD?'#b7b1a0':EVIL_RED_DARK[art.variant]);
+        }
+        p.box(.36,.48,-.754,1.06,.075,.065,wood);
+        if(GOOD)p.box(.36,.56,-.78,1.07,.07,.10,GOOD_BLUE);
+        else for(const px of [-.13,.83]){
+          p.put('cone',px,.83,-.80,.17,.36,.17,IRON);
+          p.box(px,.90,-.69,.16,.30,.045,EVIL_RED_TRIM[art.variant]);
+        }
+        // Both targets face south into an open lane. Large tilted faces
+        // remain legible from the actual high camera, with solid braced feet.
+        const lean=.94,ny=Math.cos(lean),nz=Math.sin(lean),r=.60;
+        for(const tx of [.045,.69]){
+          const y=.73,z=-.28;
+          p.box(tx,.33,z-.12,.09,.66,.10,wood)
+            .box(tx-.13,.22,z-.12,.065,.43,.075,wood,0,0,-.29)
+            .box(tx+.13,.22,z-.12,.065,.43,.075,wood,0,0,.29)
+            .box(tx,.07,z-.10,.31,.10,.24,stone);
           if(GOOD){
             p.put('drum',tx,y,z,r,.115,r,'#957345',lean)
               .put('drum',tx,y+ny*.071,z+nz*.071,r*.93,.032,r*.93,'#d6bd83',lean)
@@ -1346,40 +1368,31 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
               .put('drum',tx,y+ny*.116,z+nz*.116,r*.40,.034,r*.40,'#e5d3ad',lean)
               .put('drum',tx,y+ny*.137,z+nz*.137,r*.18,.026,r*.18,'#b04f3c',lean);
           }else{
-            // Scarred rectangular wooden bolt screens with dark iron corners
-            // and broad ochre-red painted rings, not alternate blue targets.
-            p.box(tx,y,z,.64,.13,.58,'#614537',lean)
-              .box(tx,y+ny*.08,z+nz*.08,.57,.035,.50,'#4c3430',lean)
-              .put('drum',tx,y+ny*.105,z+nz*.105,.42,.034,.42,'#b94d39',lean)
-              .put('drum',tx,y+ny*.13,z+nz*.13,.25,.028,.25,'#d0b38b',lean)
-              .put('drum',tx,y+ny*.15,z+nz*.15,.12,.025,.12,'#713329',lean);
-            for(const a of [-1,1])p.box(tx+a*.255,y+ny*.1,z+nz*.1,.065,.044,.46,'#29292c',lean);
+            p.box(tx,y,z,.58,.13,.59,'#614537',lean)
+              .box(tx,y+ny*.08,z+nz*.08,.52,.035,.52,'#4c3430',lean)
+              .put('drum',tx,y+ny*.105,z+nz*.105,.43,.034,.43,'#b94d39',lean)
+              .put('drum',tx,y+ny*.13,z+nz*.13,.27,.028,.27,'#d0b38b',lean)
+              .put('drum',tx,y+ny*.15,z+nz*.15,.13,.025,.13,'#713329',lean);
+            for(const a of [-1,1])p.box(tx+a*.24,y+ny*.1,z+nz*.1,.048,.044,.49,'#29292c',lean);
           }
-          // A few grounded scattered reeds/straw or charcoal beside each
-          // target stand, and paint/stone practice marks on the outer ground.
-          p.put('blob',tx,.075,.83,.30,.13,.18,GOOD?'#bea573':'#705447');
-          p.box(tx,.044,.91,.32,.045,.035,GOOD?'#bbaa85':'#80614d');
+          // Broken chalk/ash firing marks and scattered straw stay flush
+          // with the open yard, never physical obstacles or false paths.
+          const mark=GOOD?'#c0b18b':'#897264';
+          p.box(tx,.028,.66,.39,.027,.06,mark)
+            .put('blob',tx+.15,.036,.31,.20,.059,.12,GOOD?'#b6a273':'#69534a');
         }
-        // Broad recognizable icon high on the front eave, outside the roof
-        // verge rather than lost inside the shelter. A flat plaque avoids a
-        // tower-like silhouette and stays clear of the open entrance.
-        const plaque=GOOD?'#91714d':'#66483b',crest=GOOD?'#d4bd7c':'#bd9b68';
-        p.box(0,1.46,.06,.44,.12,.31,plaque,.25);
-        if(GOOD){
-          p.box(-.065,1.535,.06,.052,.04,.21,crest,.25)
-            .box(0,1.54,-.055,.14,.045,.052,crest,.25,0,-.05)
-            .box(0,1.54,.175,.14,.045,.052,crest,.25,0,.05)
-            .box(.065,1.54,.06,.023,.04,.24,'#e8dec4',.25);
-        }else{
-          p.box(0,1.54,.06,.045,.045,.28,crest,.25)
-            .box(0,1.545,.02,.30,.05,.052,'#b4ac9a',.25)
-            .box(0,1.55,.15,.08,.045,.06,'#b04b37',.25);
-        }
-        if(b.bench){ // the workshop: a bench under the canopy and a rack of finished bows (Evil: heavy bolts)
-          p.box(-.45,.35,-.55,.7,.08,.3,WOOD).box(-.72,.18,-.55,.06,.3,.26,WOOD).box(-.18,.18,-.55,.06,.3,.26,WOOD);
-          if(b.stave)p.box(-.45,.42,-.55,.6,.04,.05,GOOD?'#b0793e':'#5d5866');
-          p.box(.45,.55,-.7,.6,.06,.06,WOOD);
-          for(let i=0;i<(b.rack||0);i++)GOOD?p.box(.3+i*.28,.45,-.66,.05,.6,.05,'#b0793e').box(.33+i*.28,.45,-.62,.012,.56,.012,'#d8cfae'):p.box(.3+i*.28,.42,-.66,.07,.07,.5,'#3a2c28',Math.PI/2).glow(.3+i*.28,.68,-.66,.06,.06,.06,'#ff5a2a');
+        // Open side boundary and arrow/bolt bundle, below adult height,
+        // keep the real south entry and broad middle fully accessible.
+        for(const z of [.42,.78])p.box(-.87,.19,z,.085,.35,.09,wood);
+        p.box(-.87,.28,.60,.075,.075,.44,wood);
+        const qx=-.67,qz=.65;
+        p.put('drum',qx,.17,qz,.17,.32,.17,wood);
+        for(let i=0;i<3;i++)p.box(qx+(i-1)*.035,.39+i*.035,qz,.023,.32,.023,GOOD?'#ceb077':'#8f7762',0,0,(i-1)*.13);
+        if(b.bench){ // real workbench and actual produced bows/bolts
+          p.box(wx,.35,-.40,.48,.075,.27,wood).box(wx-.18,.18,-.40,.055,.3,.22,wood).box(wx+.18,.18,-.40,.055,.3,.22,wood);
+          if(b.stave)p.box(wx,.42,-.40,.41,.04,.055,GOOD?'#b0793e':'#5d5866');
+          p.box(wx,.55,-.68,.49,.06,.06,wood);
+          for(let i=0;i<(b.rack||0);i++)GOOD?p.box(wx-.14+i*.22,.46,-.65,.05,.6,.05,'#b0793e').box(wx-.11+i*.22,.46,-.61,.012,.56,.012,'#d8cfae'):p.box(wx-.14+i*.22,.42,-.65,.07,.07,.37,'#3a2c28',Math.PI/2).glow(wx-.14+i*.22,.62,-.65,.06,.06,.06,'#ff5a2a');
         }
       }
       if(kind==='forge'){
