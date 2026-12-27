@@ -111,6 +111,27 @@ function townPavement(sim) {
 export const WEAR_TOP = 246;
 export function wearTexels(w, px) { for (let i = 0; i < px.length; i++) px[i] = Math.min(WEAR_TOP, w[i] * 255); return px; }
 
+// A real cardinal track is a connected centreline, not a row of painted
+// square cells. Feather only across its width, never at an internal seam.
+export function trackRibbonWeight(track,x,z,grain=0){
+  if(x<0||z<0||x>=W||z>=H)return 0;
+  const cx=x|0,cz=z|0,i=idx(cx,cz);
+  if(!track.has(i))return 0;
+  const dx=x-cx-.5,dz=z-cz-.5;
+  const west=cx>0&&track.has(i-1),east=cx<W-1&&track.has(i+1);
+  const north=cz>0&&track.has(i-W),south=cz<H-1&&track.has(i+W);
+  let d=Math.hypot(dx,dz);
+  if(west!==east&&north!==south){
+    // A quarter arc meets both real edge midpoints tangentially and rounds
+    // an elbow without painting outside the reserved route cells.
+    d=Math.abs(Math.hypot(dx-(east?.5:-.5),dz-(south?.5:-.5))-.5);
+  }else{
+    if(dx<0?west:east)d=Math.min(d,Math.abs(dz));
+    if(dz<0?north:south)d=Math.min(d,Math.abs(dx));
+  }
+  return 1-smooth(.16,.41,d+Math.max(-.025,Math.min(.025,grain)));
+}
+
 const PITCH = 0.92, PAD = 9, DAY = 210, KEEP_TOP = 4.4; // keep roofline in world units, for picking
 const FIT = 6, NEAR = 9, NORTH_VIEW=20; // widest view: the whole valley with FIT/2 of border either way, clear of the HUD; closest: NEAR tiles tall
 const CAM = 400; // the camera stands this far back along its line of sight, so the far scenery never meets its near or far plane
@@ -1842,8 +1863,9 @@ export class View {
           }
         }
         if(x>=0&&x<W&&y>=0&&y<H&&portTrack.has(idx(x|0,y|0))){
-          const edge=Math.min(x%1,1-x%1,y%1,1-y%1),amount=smooth(.005,.20,edge+detail*.055);
-          c=mix(c,pick(evil?clay:dirt,k),amount*.87);turf=200;
+          const amount=trackRibbonWeight(portTrack,x,y,detail*.016+broadNoise*.015);
+          const trail=mixSecondary(pick(evil?clay:dirt,k),pick(evil?vergeAsh:wet,k),evil?.54:.13);
+          c=mix(c,trail,amount*.90);turf=200;
         }
         // The burn seam takes precedence over generic habitat, moss patches and tufts.
         // Keep the dirt avenue visible through the ash and its stone ring fully open.
@@ -2138,9 +2160,18 @@ export class View {
                 diffuseColor.rgb=mix(diffuseColor.rgb,picked,dry*.64);
                 diffuseColor.rgb=mix(diffuseColor.rgb,mix(wearB[0],root,e),bare*.89);
               }
-              if (diffuseColor.a > .9 && w > .05 + n * .18) diffuseColor.rgb = mix(wearA[0], wearA[1], e);
-              if (diffuseColor.a > .9 && w > .18 + n * .42) diffuseColor.rgb = mix(wearB[0], wearB[1], e);
-              if (diffuseColor.a > .6 && w > .68 + n * .5) diffuseColor.rgb = mix(wearC[0], wearC[1], e);
+              // Actual footsteps grade into compacted soil: blend the three
+              // existing wear stages instead of replacing a whole texel.
+              // Keep original alpha eligibility and the zero-wear substrate.
+              float a1=(diffuseColor.a>.9?smoothstep(.025+n*.09,.17+n*.12,w):0.);
+              float a2=(diffuseColor.a>.9?smoothstep(.13+n*.21,.41+n*.22,w):0.);
+              float a3=(diffuseColor.a>.6?smoothstep(.62+n*.20,.78+n*.17,w):0.);
+              vec3 trodden=mix(wearA[0],wearA[1],e);
+              vec3 compacted=mix(wearB[0],mix(wearB[1],mix(cobM[1],cobB[1],n),.43),e);
+              vec3 core=mix(wearC[0],mix(wearC[1],cobM[1],.48),e);
+              diffuseColor.rgb=mix(diffuseColor.rgb,trodden,a1);
+              diffuseColor.rgb=mix(diffuseColor.rgb,compacted,a2);
+              diffuseColor.rgb=mix(diffuseColor.rgb,core,a3);
               if (diffuseColor.a > .6 && w > .985) { // cobbles: staggered rows of stones, each its own shade, in mortar; pale grey for Good, slate for Evil
                 vec2 q = vWear.xz * vec2(4., 5.); q.x += step(1., mod(floor(q.y), 2.)) * .5; vec2 f = fract(q); float h = fract(sin(dot(floor(q), vec2(7.13, 31.7))) * 917.3);
                 diffuseColor.rgb = f.x < .13 || f.y < .16 ? mix(cobM[0], cobM[1], e) : mix(mix(cobA[0], cobA[1], e), mix(cobB[0], cobB[1], e), h); }

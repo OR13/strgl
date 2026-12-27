@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {Sim,PIER} from '../src/sim.js';
+import {trackRibbonWeight} from '../src/view.js';
 import {W,H,idx,WATER,OPEN,ROCK,BRIDGES,bridgeOpen,ruinZone,HARBOR_PLOTS} from '../src/map.js';
 for(let seed=1;seed<=60;seed++){
  const g=new Sim({seed}),M=g.map,r=g.region();assert.deepEqual(M.openLanes,[0,1]);assert.equal(bridgeOpen(3),false);
@@ -15,6 +16,23 @@ for(let seed=1;seed<=60;seed++){
   assert.equal(deck.size,h.boardwalk.length);let connected=new Set();
   for(const c of h.boardwalk){assert.equal(M.cells[c],OPEN);assert.equal(r[c],g.mainRegion);assert.ok(!seen.has(c));assert.ok(!connected.size||[c-1,c+1,c-W,c+W].some(n=>connected.has(n)));connected.add(c);assert.equal(g.boardwalkBuilt[c],0);}
   assert.ok(h.track.length>3);for(let j=0;j<h.track.length;j++){const i=h.track[j];assert.equal(M.cells[i],OPEN);assert.equal(r[i],g.mainRegion);if(j){const d=Math.abs(i-h.track[j-1]);assert.ok(d===1||d===W);}}
+  // The dirt ribbon follows real track cells: connected seams retain full
+  // coverage at the crossing, soft shoulders agree just across the boundary,
+  // and an unconnected edge paints neither the next cell nor a square pad.
+  const track=new Set(h.track);
+  for(const i of track){const x=i%W,z=i/W|0;
+   for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+    const nx=x+dx,nz=z+dz,connect=nx>=0&&nx<W&&nz>=0&&nz<H&&track.has(idx(nx,nz));
+    const bx=x+.5+dx*.5,bz=z+.5+dz*.5;
+    for(const grain of [-.025,0,.025])for(const t of [-.42,-.24,0,.24,.42]){
+     const px=bx-dz*t,pz=bz+dx*t,epsilon=.0001;
+     const inside=trackRibbonWeight(track,px-dx*epsilon,pz-dz*epsilon,grain);
+     const outside=trackRibbonWeight(track,px+dx*epsilon,pz+dz*epsilon,grain);
+     if(connect){assert.ok(Math.abs(inside-outside)<.0025,'seam continuity');if(t===0)assert.equal(inside,1,'continuous dirt centerline');}
+     else {assert.equal(inside,0,'no cut-off shoulder at unrelated edge');assert.equal(outside,0,'no dirt outside track');}
+    }
+   }
+  }
   const coast=ts.map(([x,y],k)=>({x,y,k,d:M.terrain.shoreY(x+.5)-y-.5})).filter(v=>v.d<=3.6);assert.equal(coast.length,1,`one coast post seed ${seed} side ${side}`);const {x,y,k,d}=coast[0];assert.equal(k,2);assert.ok(d>=.9);assert.equal(r[idx(x,y)],g.mainRegion);assert.ok(!seen.has(idx(x,y)));const [sx,sy]=h.shipyard;assert.ok(Math.hypot(x+.5-sx-1.5,y+.5-sy-1)<=12,`coastal tower near shipyard seed ${seed} side ${side}`);
  }
 }
