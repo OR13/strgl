@@ -48,10 +48,12 @@ export function partitionRules(names){
   if(shards.some(s=>!s.length)||all.length!==names.length||new Set(all).size!==names.length||!names.every(n=>all.includes(n)))throw new Error('Incomplete hosted rule partition');
   return shards;
 }
-export async function runRules({entry=ruleEntry,workers=workerCount(),filters=[],shard,write=s=>process.stdout.write(s),signal}={}){
+export async function runRules({entry=ruleEntry,workers=workerCount(),filters=[],exactNames,shard,write=s=>process.stdout.write(s),signal}={}){
   const all=listRules(entry);
   if(shard!==undefined&&(!Number.isInteger(shard)||shard<0||shard>=HOSTED_RULE_SHARDS||filters.length))throw new Error('Invalid hosted rule shard');
-  const names=shard===undefined?all.filter(n=>!filters.length||filters.some(f=>n.includes(f))):partitionRules(all)[shard];
+  if(exactNames!==undefined&&(!Array.isArray(exactNames)||!exactNames.length||filters.length||new Set(exactNames).size!==exactNames.length||JSON.stringify(all.filter(n=>exactNames.includes(n)))!==JSON.stringify(exactNames)))throw new Error('Invalid or unordered exact rule selection');
+  const selection=exactNames??all.filter(n=>!filters.length||filters.some(f=>n.includes(f)));
+  const names=shard===undefined?selection:partitionRules(selection)[shard];
   if(!names.length)throw new Error('No matching rule tests');
   if(!Number.isInteger(workers)||workers<1||workers>4)throw new Error('Invalid worker count');
   write('rule-manifest '+JSON.stringify(names)+'\n');
@@ -89,6 +91,9 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
     if(arg!==undefined){
       if(args.length!==1||!/^--shard=[0-3]$/.test(arg))throw new Error('Expected only --shard=0, 1, 2 or 3');
       if(!await runRules({shard:Number(arg.slice(8)),signal:controller.signal}))process.exitCode=1;
+    }else if(args.some(a=>a.startsWith('--exact-list'))){
+      if(args.length!==1||!args[0].startsWith('--exact-list='))throw new Error('Expected only --exact-list=JSON');
+      if(!await runRules({exactNames:JSON.parse(args[0].slice(13)),signal:controller.signal}))process.exitCode=1;
     }else if(!await runRules({filters:args,signal:controller.signal}))process.exitCode=1;
   }
   catch(e){console.error(e.message);process.exitCode=1;}

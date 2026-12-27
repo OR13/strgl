@@ -3,6 +3,8 @@ on:
   push: { branches: [main] }
   workflow_dispatch:
 permissions: { contents: read }
+# Full is the release default until the shadow impact pilot is accepted.
+env: { STRGL_IMPACT_PROFILE: full }
 concurrency: { group: pages, cancel-in-progress: true }
 jobs:
   rules:
@@ -15,7 +17,7 @@ jobs:
         shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - name: Run exact rule shard
@@ -24,10 +26,7 @@ jobs:
           SHARD: "${{ matrix.shard }}"
         run: |
           set -o pipefail
-          {
-            printf 'hosted-rule-shard %s %s %s\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$SHARD"
-            node tools/rule-runner.mjs "--shard=$SHARD"
-          } | tee "$RUNNER_TEMP/strgl-rules-$SHARD.log"
+          node tools/release/hosted-rules.mjs run "$SHARD" | tee "$RUNNER_TEMP/strgl-rules-$SHARD.log"
       - uses: actions/upload-artifact@v4
         with:
           name: strgl-rules-${{ matrix.shard }}
@@ -41,7 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 0 }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
       - run: node tools/check-release-hygiene.mjs
