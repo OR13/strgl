@@ -2830,7 +2830,7 @@ export class View {
     const n=hit?6:spawn?7:9,seed=(e.id||0)*.723,calm=this.weatherOpts?.reducedMotion;
     for(let i=0;i<n;i++){
       const a=i*2.39996+seed,r=calm?.10:spawn?.15:hit?.06:.12,v=calm?.18:hit?.85:spawn?.52:.69,
-        h=bird?(hit?.70:spawn?.76:.84):(hit?.18:spawn?.12:.20);
+        h=bird?(hit?.70:spawn?1.42:1.46):(hit?.18:spawn?.12:.20);
       this.bit({x:x+Math.cos(a)*r,y:h+(i%3)*.055,z:z+Math.sin(a)*r,
         vx:Math.cos(a)*v,vz:Math.sin(a)*v,vy:bird?(calm?.18:.55+i%3*.20):hit?.54:.25,
         g:bird?-.15:3,life:(spawn?.48:hit?.36:.62)+i%3*.045,
@@ -2842,7 +2842,7 @@ export class View {
         for(let i=1;i<=2;i++)this.bit({x:lerp(e.x,x,i/3),y:.78,z:lerp(e.y,z,i/3),vy:.30,g:0,
           life:.22,size:.065,c:'#f5b85a',k:'glow'});
       }
-      this.light(x,.85,z,'#ffc272',hit?5:4,.26);
+      this.light(x,hit?.85:1.48,z,'#ffc272',hit?5:4,.26);
     }
   }
   dispatchEvent(e) {
@@ -3290,7 +3290,7 @@ export class View {
     const x = lerp(u.px, u.x, alpha), z = lerp(u.py, u.y, alpha);
     let turn = u.dir - (u.face ??= u.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); u.face += turn * Math.min(1, dt * 12);
     const y=unitSupportY(sim,x,z,this.unitGroundSampler), delta=this.unitGroundSampler?y-legacyUnitSupportY(sim.map,x,z):0; drawUnit(p, u, x, y, z, u.face, t, alpha, Math.max(0,(u.duelMealUntil||0)-sim.time));
-    if (u.hp < u.max * 0.995 || ['champion','ranger','archmage'].includes(u.type)) this.bar(x, y + (['champion','ranger','archmage'].includes(u.type) ? u.type === 'archmage' ? 1.98 : 1.7 : u.type === 'heavy' ? 2.2 : u.type==='slime'?.88:u.type==='firebird'?1.55:1.65), z, u.type === 'champion' ? 1.4 : 0.8, u.hp / u.max, u.s);
+    if (u.hp < u.max * 0.995 || ['champion','ranger','archmage'].includes(u.type)) this.bar(x, y + (['champion','ranger','archmage'].includes(u.type) ? u.type === 'archmage' ? 1.98 : 1.7 : u.type === 'heavy' ? 2.2 : u.type==='slime'?.88:u.type==='firebird'?2.15:1.65), z, u.type === 'champion' ? 1.4 : 0.8, u.hp / u.max, u.s);
     if (u.ward > sim.time) { const k = Math.min(1, (u.ward - sim.time) / 0.5); p.at(x, y + 0.07, z); for (let i = 0; i < 6; i++) { const a = (this.weatherOpts.reducedMotion?0:t*1.4)+i*1.0472; p.put('glow', Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42, 0.16 * k, 0.04, 0.05, i & 1 ? FX[0].main : FX[0].alt, 0, -a - 1.5708, 0); } } // a Good ward: a slow gold and blue circle at the feet
     if (u.curse > sim.time) { const h = y + (u.type === 'heavy' ? 1.85 : u.type === 'archmage' ? 1.5 : 1.3), k = Math.min(1, (u.curse - sim.time) / 0.5); p.at(x, h, z); for (let i = 0; i < 3; i++) { const a = (this.weatherOpts.reducedMotion?0:-t*2.2)+i*2.0944; p.put('glow', Math.cos(a) * 0.24, Math.sin(t * 3 + i) * 0.04, Math.sin(a) * 0.24, 0.07 * k, 0.07 * k, 0.07 * k, i ? FX[1].main : FX[1].core); } } // an Evil curse: motes circling the head
     if (u.doom > sim.time) { p.at(x, y + (u.type === 'heavy' ? 2.05 : 1.5), z, (this.weatherOpts.reducedMotion?0:t*.8)); p.box(0, (this.weatherOpts.reducedMotion?0:Math.sin(t*2+u.id)*.04), 0, 0.16, 0.14, 0.14, '#e3dcc4').glow(-0.04, (this.weatherOpts.reducedMotion?0:Math.sin(t*2+u.id)*.04), 0.07, 0.035, 0.035, 0.02, FX[1].alt).glow(0.04, (this.weatherOpts.reducedMotion?0:Math.sin(t*2+u.id)*.04), 0.07, 0.035, 0.035, 0.02, FX[1].alt); } // Raise Dead: a little bone skull hangs over the cursed

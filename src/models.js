@@ -480,7 +480,7 @@ export function drawArcaneSummon(p,u,x,y,z,dir,t){
     // An original golden firebird: pointed golden beak, swept orange
     // feathers and a distinct three-feather tail. Wings beat above the
     // real ground support, with an elongated dive on an actual strike.
-    const hover=.91+.10*Math.sin(phase*.51)-strike*.22,
+    const hover=1.50+.10*Math.sin(phase*.51)-strike*.18,
       flap=.18+.67*Math.sin(phase),plume=left===1?'#dc6530':'#ee8840';
     p.at(x,y,z,dir,1);
     p.put('blob',0,.02,0,.55,.035,.47,'#382d28');

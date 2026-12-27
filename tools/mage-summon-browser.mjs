@@ -59,7 +59,7 @@ try{
       });
       assert(setup.costs.every(w=>w.some(n=>n>0)));assert.equal(setup.wizards.length,2);
       const captures=new Set();
-      for(let i=0;i<12&&captures.size<6;i++){
+      for(let i=0;i<12&&captures.size<8;i++){
         const batch=await page.evaluate(()=>{
           const F=window.mageArtFixture,{g,v}=F;let requests=[];
           for(;F.ticks<400&&!requests.length;F.ticks++){
@@ -82,6 +82,14 @@ try{
               if(!F.seen.includes(key)){F.seen.push(key);requests.push({key,...F.records.at(-1)});}
             }
             g.events.length=0;
+            // A real moving body, before its first landed strike. This is
+            // a visual checkpoint only, not a synthetic event or hit.
+            for(const a of g.units)if(a.summon==='mage'&&a.hp>0&&a.hitsLeft===3&&a.moving){
+              const start=F.records.find(e=>e.type==='mageSummon'&&e.id===a.id),key=a.s+'-movement';
+              if(start&&!F.seen.includes(key)&&Math.hypot(a.x-start.spot[0],a.y-start.spot[1])>.20){
+                F.seen.push(key);requests.push({key,type:'movement',s:a.s,id:a.id,kind:a.type,spot:[a.x,a.y]});
+              }
+            }
           }
           return {requests,done:F.ticks>=400};
         });
@@ -102,7 +110,7 @@ try{
         if(batch.done)break;
       }
       const records=await page.evaluate(()=>window.mageArtFixture.records);
-      assert.equal(captures.size,6,'both actual creatures captured at summon/hit/expiry');
+      assert.equal(captures.size,8,'both actual creatures captured at summon/movement/hit/expiry');
       for(const s of [0,1]){
         const kind=s?'slime':'firebird',events=records.filter(e=>e.s===s);
         assert(events.every(e=>e.kind===kind));
@@ -111,7 +119,7 @@ try{
         const expiry=events.filter(e=>e.type==='mageExpire');assert.equal(expiry.length,1);assert.equal(expiry[0].reason,'spent');
       }
       assert.deepEqual(errors,[]);assert(!warnings.some(w=>/batch.*full|overflow/i.test(w)));
-      console.log('ok   '+name+': 1 scenario (both paid casters, 3 actual strikes each, spent expiry, 6 actual model/FX captures)');
+      console.log('ok   '+name+': 1 scenario (both paid casters, 3 actual strikes each, spent expiry, 8 actual model/FX captures)');
     }finally{await ctx.close();}
   }
 }finally{await browser?.close();server.close();}

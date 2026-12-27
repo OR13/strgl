@@ -24,7 +24,7 @@ for(const [s,type] of [[0,'firebird'],[1,'slime']])for(const id of [1,2,7,17,33,
   assert.equal(JSON.stringify(u),prior,type+' no mutation in renderer');
   assert(a.length<=28,type+' bounded parts');max=Math.max(max,a.length);
   const A=extent(a),B=extent(b);
-  assert(A.lo.y>=-.012&&A.hi.y<1.65&&A.hi.x-A.lo.x<1.65&&A.hi.z-A.lo.z<1.65,type+' bounded physical silhouette');
+  assert(A.lo.y>=-.012&&A.hi.y<(type==='slime'?1.65:2.10)&&A.hi.x-A.lo.x<1.65&&A.hi.z-A.lo.z<1.65,type+' bounded physical silhouette');
   assert(Math.abs(B.lo.y-A.lo.y-1.44)<1e-7&&Math.abs(B.hi.y-A.hi.y-1.44)<1e-7,type+' absolute shared terrain height applied exactly once');
   for(let i=0;i<a.length;i++)assert(Math.abs(b[i].m.elements[13]-a[i].m.elements[13]-1.44)<1e-7);
   const strike=draw({...u,swing:.175},.36);assert.notDeepEqual(signature(a),signature(strike),type+' strike motion follows actual swing value');
@@ -36,7 +36,7 @@ for(const [s,type] of [[0,'firebird'],[1,'slime']])for(const id of [1,2,7,17,33,
     assert(a.some(o=>o.k==='cone'&&o.c==='f7db91'),'beak');
     assert.equal(a.filter(o=>o.k==='blob'&&o.c==='f3ac55').length,2,'paired articulated wing shoulders');
     assert.equal(a.filter(o=>o.k==='cone'&&o.c==='c9572c').length,3,'three identifiable tail feathers');
-    assert(A.hi.y>.9,'airborne body');
+    assert(A.hi.y>1.45,'airborne body visibly above infantry');
   }
 }
 console.log('36 actual unit model streams; flight/squash, strike, seed and absolute support; maximum parts',max);
