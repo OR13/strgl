@@ -4,7 +4,7 @@ import * as data from './data.js';
 // here is derived from data.js, and during a match the live figures come from the same read-only Sim calls the radial
 // menus use (techState, unitCost, census, armyBlock ...). The Guide never buys, recruits, selects or spawns anything:
 // every purchase stays on a building's own radial menu on the battlefield.
-import { TECH, TECH_IDS, researchFor, researchTier, GROUPS, HOTKEYS, FACTIONS, RULES, BUILDINGS, UNITS, HEROES, HERO_LEVELS, XP, TAVERN, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, UPGRADES, UPGRADE_IDS, SPELLS, JOBS, reqOk } from './data.js';
+import { TECH, TECH_IDS, researchFor, researchTier, GROUPS, HOTKEYS, FACTIONS, RULES, BUILDINGS, BUILDING_DESCRIPTIONS, UNITS, HEROES, HERO_LEVELS, XP, TAVERN, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, UPGRADES, UPGRADE_IDS, SPELLS, JOBS, reqOk } from './data.js';
 import { icon, displayResources, resourceLabels, costResources } from './icons.js';
 
 export const TABS = [['research', 'Research'], ['recruiting', 'Recruiting'], ['heroes', 'Heroes']];
@@ -90,6 +90,14 @@ export function makeGuide({ root, sim, me, live, onBack }) {
     const s = side, f = F(), out = [intro('Research', [
       `Research is bought only on the battlefield, at the building that sells it: tap the building, pick the upgrade on its ring, then Confirm. This scroll only explains; nothing here can be bought or chosen.`,
       `Lines are prerequisites; a dotted line marks an either-or prerequisite, where one of the pair will do. Good and Evil have different paths to forestry, baking and war mastery. Research that raises a building needs that building standing to take effect.`])];
+    // A collapsed field notebook keeps the main research tree uncluttered.
+    // Each faction has its own model descriptions; no controls buy anything.
+    const notebook=el('details','gd-building-notes'), summary=el('summary',null,'Building designs');
+    const entries=el('dl','gd-building-list');
+    for(const [kind,descriptions] of Object.entries(BUILDING_DESCRIPTIONS)){
+      const title=el('dt',null,f.buildings[kind]),body=el('dd',null,descriptions[s]);title.dataset.building=kind;body.dataset.building=kind;entries.append(title,body);
+    }
+    notebook.append(summary,entries);out.push(notebook);
     // The graph: TECH coordinates on a large sheet that scrolls and pans inside its frame; zoom spreads the nodes, never shrinks text.
     const wrap = el('section', 'gd-sec gd-graph-sec'), bar = el('div', 'gd-zoom'), vp = el('div', 'gd-graph'), sheet = el('div', 'gd-sheet');
     wrap.append(el('h3', null, 'The research tree'), bar, vp);

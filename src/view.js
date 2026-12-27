@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, buildingArt, drawPierCell, drawBoardwalkCell, drawPortPlatform, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, drawStableAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent } from './models.js';
+import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, buildingArt, drawPierCell, drawBoardwalkCell, drawPortPlatform, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, drawStableAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent, goodSmokeRate, goodBuildingVent } from './models.js';
 import { islandScorch } from './habitat.js';
 export { islandScorch } from './habitat.js';
 import { drawCoastalWildlife } from './coastal-view.js';
@@ -2729,7 +2729,7 @@ export class View {
       case 'dare': for (const [x, y] of [[e.x, e.y], [e.tx, e.ty]]) this.bit({ x, y: e.adult && x === e.tx ? 2.1 : 1.05, z: y, vy: 0.4, life: 0.9, c: '#ff6a32', k: 'glow', size: 0.09, bang: true }); break; // a little "!" over both
       case 'spar': this.burst(3, e.x, 0.45, e.y, 0.9, { c: '#e3d9b8', life: 0.3, size: 0.06 }); break; // bone dust, no sparks
       case 'rally': this.burst(4, e.x, 0.3, e.y, 0.6, { c: '#b89b71', life: 0.4, size: 0.06 }); break; // dusts itself off
-      case 'bake': if (Math.random() < 0.6) this.bit({ x: e.x + 0.6, y: 1.6 + (e.s ? 0.4 : 0), z: e.y - 0.2, vy: 0.8, vx: 0.15, life: 1.6, c: e.s ? '#3a3646' : '#b3aeb8', size: 0.15 }); break; // oven smoke while bread bakes
+      case 'bake': if (Math.random() < 0.6) this.bit({ x: e.x + (e.s?.6:.58), y: e.s?2.0:1.31, z: e.y - 0.2, vy: 0.8, vx: 0.15, life: 1.6, c: e.s ? '#3a3646' : '#b3aeb8', size: 0.15 }); break; // oven smoke while bread bakes
       case 'ration': this.burst(3, e.x, 0.6, e.y, 0.6, { c: e.s ? '#7a5030' : '#e0b070', life: 0.35, size: 0.06 }); break; // a loaf handed to a soldier
       case 'loaf': this.burst(5, e.x, 0.8, e.y, 0.8, { c: e.s ? '#7a5030' : '#e0b070', life: 0.4, size: 0.07 }); for (let i = 0; i < 3; i++) this.bit({ x: e.x + (Math.random() - 0.5) * 0.4, y: 0.7, z: e.y + 0.3, vy: 1.2, life: 0.7, c: '#c6ffb0', k: 'glow', plus: true, size: 0.09 }); break; // a soldier eats
       case 'tend': this.burst(2, e.x, 0.7, e.y, 1, { c: e.s ? '#c070ff' : '#8fd06a', life: 0.4, size: 0.07 }); break; // pruning, watering
@@ -3006,8 +3006,15 @@ export class View {
     if(b.done && b.type==='forestry' && b.s===EVIL && Math.random()<dt*2.6) {
       this.bit({x:bx+.69+(Math.random()-.5)*.12,y:base+.83,z:bz-.49,vy:.27,vx:.035,life:1.35,c:'#b39465',size:.045,wind:1});
     }
-    if (b.done && b.type === 'farm' && Math.random() < dt * 1.2) this.bit({ x: bx + 0.5, y: base+1.9, z: bz - 0.5, vy: 0.7, vx: 0.25 * (1 - fx.wind), life: 1.8, c: '#a5a5b1', size: 0.16, wind: 1 });
-    if (b.done && b.type === 'tavern' && Math.random() < dt * 2.2) this.bit({ x: bx + 0.45, y: base+2.2, z: bz - 0.5, vy: 0.75, vx: 0.2 * (1 - fx.wind), life: 1.9, c: '#b3aeb8', size: 0.17, wind: 1 });
+    if (b.done && b.s && b.type === 'farm' && Math.random() < dt * 1.2) this.bit({ x: bx + 0.5, y: base+1.9, z: bz - 0.5, vy: 0.7, vx: 0.25 * (1 - fx.wind), life: 1.8, c: '#a5a5b1', size: 0.16, wind: 1 });
+    if (b.done && b.s && b.type === 'tavern' && Math.random() < dt * 2.2) this.bit({ x: bx + 0.45, y: base+2.2, z: bz - 0.5, vy: 0.75, vx: 0.2 * (1 - fx.wind), life: 1.9, c: '#b3aeb8', size: 0.17, wind: 1 });
+    if(b.done&&!b.s){
+      const rate=goodSmokeRate(b);
+      if(rate&&Math.random()<dt*rate){
+        const [x,y,z,size]=goodBuildingVent(b,art);
+        this.bit({x:bx+x,y:base+y,z:bz+z,vy:.65,vx:.20*(1-fx.wind),life:1.7,c:'#b3aeb8',size,wind:1});
+      }
+    }
     if (b.done && b.type === 'home' && Math.random() < dt * 0.55) { const [x,y,z]=homeVent(b); this.bit({ x: bx+x, y:base+y, z: bz+z, vy: 0.6, vx: 0.2 * (1 - fx.wind), life: 1.5, c: b.s ? '#6e6672' : '#b3aeb8', size: 0.095, wind: 1 }); } // chimney or smoke hole
     if (b.done && b.type === 'tavern' && night > 0.3) lamps.push({ x: bx - 0.3, y: base+1, z: bz + 1.2, c: '#ffb860', power: 2 + night * 7 });
     if(!b.done&&b.accessWaiting&&b.progress>=.9){p.at(bx,base+roofOf(b)+.32,bz,0,1,-PITCH).put('flat',0,0,0,.50,.36,.02,'#27242a').put('flat',-.12,.045,.03,.18,.13,.02,'#a6a099').put('flat',.08,-.055,.035,.22,.13,.02,'#c7b88a');}

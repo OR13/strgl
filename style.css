@@ -161,6 +161,13 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 .gd-paper button { color: var(--ink-c); text-shadow: none; }
 .gd-paper button:focus-visible { outline: 3px solid var(--ink-red); outline-offset: 2px; }
 .gd-head { padding-bottom: 4px; }
+.gd-building-notes { margin: 12px 0 0; border-block: 1px solid var(--rule); }
+.gd-building-notes summary { cursor: pointer; min-height: 44px; padding: 9px 3px; color: var(--ink-red); font-size: 24px; }
+.gd-building-notes summary:focus-visible { outline: 3px solid var(--ink-red); outline-offset: -2px; }
+.gd-building-list { display: grid; grid-template-columns: minmax(110px, .38fr) minmax(0, 1fr); gap: 7px 14px; margin: 5px 0 13px; font-size: 18px; line-height: 1.25; }
+.gd-building-list dt { color: var(--ink-red); }
+.gd-building-list dd { margin: 0; }
+@media (max-width: 480px) { .gd-building-list { display: block; } .gd-building-list dt { margin-top: 9px; } .gd-building-list dd { margin: 2px 0 8px; } }
 .gd-live { color: var(--ink-red); }
 .gd-paper .resources { flex-wrap: wrap; } .gd-paper .resources li { font-size: 18px; }
 .gd-cost .sr { position: static; width: auto; height: auto; clip-path: none; }
