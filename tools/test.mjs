@@ -1145,6 +1145,34 @@ const tests = {
       if(seed===1)console.log('    fixed instances, seed 1:',JSON.stringify(n),'cap',FIXED_CAP);
     }
     await import('./rock-art-cache-test.mjs');
+    // The very same dynamic pool holds developed towns and the actors drawn
+    // after them. A natural 35-minute match requested 8,987 boxes; stress
+    // it beyond that high-water mark before asking for all real actor parts.
+    const THREE=await import('../vendor/three.module.js'),{makeDynamicBatches,makeBatches,Pen,drawUnit}=await import('../src/models.js');
+    const busy=makeDynamicBatches(new THREE.Scene()),reference=makeDynamicBatches(new THREE.Scene());
+    const p=new Pen(busy),q=new Pen(reference),prior=9500;
+    assert.equal(busy.box.max,14000);
+    const normal=makeBatches(new THREE.Scene(),7000);
+    for(const k of Object.keys(busy))if(k!=='box')assert.equal(busy[k].max,normal[k].max,k+' unchanged capacity');
+    p.at(0,0,0);for(let i=0;i<prior;i++)p.box(0,0,0,1,1,1,'#332b2a');
+    assert.equal(busy.box.n,prior,'world boxes survive beyond the former 7000-instance limit');
+    for(const side of [0,1])for(const type of ['worker','melee','pike','ranged','caster','wizard','bard','heavy','champion','ranger','archmage']){
+      const u={id:17,s:side,type,moving:true,swing:.2,carry:true,carryKind:'gold'};
+      drawUnit(p,u,15,.14,18,.35,3);drawUnit(q,u,15,.14,18,.35,3);
+    }
+    for(const k of Object.keys(busy)){
+      const a=busy[k],b=reference[k],start=k==='box'?prior:0;
+      assert.equal(a.dropped,0,k+' no dropped parts');
+      assert.equal(a.n,start+b.n,k+' all body, gear and glow instance counts match');
+      assert.deepEqual(a.m.instanceMatrix.array.subarray(start*16,a.n*16),b.m.instanceMatrix.array.subarray(0,b.n*16),k+' raw matrices match');
+      assert.deepEqual(a.m.instanceColor.array.subarray(start*3,a.n*3),b.m.instanceColor.array.subarray(0,b.n*3),k+' raw colors match');
+      const count=a.n;a.flush();assert.equal(a.m.count,count);assert.equal(a.dropped,0);
+    }
+    // Future overflow cannot silently pass the runtime diagnostic, and an
+    // exact full batch is valid until an additional instance is requested.
+    p.at(0,0,0);for(let i=0;i<=busy.box.max;i++)p.box(0,0,0,1,1,1,'#332b2a');
+    assert.equal(busy.box.n,busy.box.max);assert.equal(busy.box.dropped,1);busy.box.flush();assert.equal(busy.box.dropped,0);
+
   },
   'the garrison drills on the forecourt, directly before the gate of its keep'(){
     for(const seed of [2,6,9])for(const s of [0,1]){

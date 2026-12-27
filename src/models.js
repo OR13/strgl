@@ -11,26 +11,26 @@ const WHITE = new THREE.Color(1.1, 1.05, 0.95), tmp = new THREE.Color();
 
 export class Batch {
   constructor(scene, geo, mat, max, shadow = true) {
-    this.m = new THREE.InstancedMesh(geo, mat, max); this.max = max; this.n = 0;
+    this.m = new THREE.InstancedMesh(geo, mat, max); this.max = max; this.n = 0; this.dropped = 0; this.overflowWarned = false;
     this.m.setColorAt(0, col('#ffffff')); this.m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.m.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.m.castShadow = shadow; this.m.receiveShadow = shadow; this.m.frustumCulled = false; this.m.count = 0;
     scene.add(this.m);
   }
-  add(mat, c) { if (this.n >= this.max) return; mat.toArray(this.m.instanceMatrix.array, this.n * 16); c.toArray(this.m.instanceColor.array, this.n * 3); this.n++; }
+  add(mat, c) { if (this.n >= this.max) { this.dropped++; return; } mat.toArray(this.m.instanceMatrix.array, this.n * 16); c.toArray(this.m.instanceColor.array, this.n * 3); this.n++; }
   flush() {
     this.m.count = this.n;
     for (const [a, k] of [[this.m.instanceMatrix, 16], [this.m.instanceColor, 3]]) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * k); a.needsUpdate = true; }
-    this.n = 0;
+    this.n = 0; this.dropped = 0;
   }
 }
 
-export function makeBatches(scene, max) {
+export function makeBatches(scene, max, boxMax = max) {
   const lit = new THREE.MeshLambertMaterial({ flatShading: true }), glow = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.9, 1.9, 1.9) }), flat = new THREE.MeshBasicMaterial();
   const cone = new THREE.ConeGeometry(0.7071, 1, 4); cone.rotateY(Math.PI / 4);
   const cube = new THREE.BoxGeometry(1, 1, 1);
   const crystal = new THREE.MeshLambertMaterial({ transparent: true, opacity: .76, depthWrite: false });
   return {
-    box: new Batch(scene, cube, lit, max),
+    box: new Batch(scene, cube, lit, boxMax),
     crystal: new Batch(scene, cube, crystal, Math.min(64, max >> 1), false),
     pyr: new Batch(scene, cone, lit, max >> 1),
     cone: new Batch(scene, new THREE.ConeGeometry(0.5, 1, 7), lit, max >> 1),
@@ -39,6 +39,14 @@ export function makeBatches(scene, max) {
     glow: new Batch(scene, new THREE.BoxGeometry(1, 1, 1), glow, max >> 1, false),
     flat: new Batch(scene, new THREE.BoxGeometry(1, 1, 1), flat, max >> 1, false),
   };
+}
+
+// Late naturally grown towns share the lit box pool with both armies. The
+// 7,000-box allocation silently dropped body parts (8,987 requested in a
+// real full match). Reserve 14,000 boxes once, leaving the other seven
+// batch capacities unchanged: no extra draws or per-frame allocations.
+export function makeDynamicBatches(scene) {
+  return makeBatches(scene, 7000, 14000);
 }
 
 export class Pen {

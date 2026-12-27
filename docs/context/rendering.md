@@ -43,6 +43,8 @@ The scene is rendered procedurally in Three.js and pixelized as a final image. P
 
 Use shared primitives/instancing, bounded fixed/dynamic batches and the low-resolution pixel pipeline. Prefer cached scenery, material reuse and explicit batch capacities over per-frame allocation or unbounded detail. Verify actual browser renders and performance, including desktop and phone zoom, seeded parity, root/door support, raised terrain, live effects and budget saturation.[^perf] See [maintenance](maintenance.md).
 
+The dynamic lit-box pool reserves 14,000 instances once (8,987 requested in a naturally grown 35-minute Watch match); other shapes retain their 7,000-based limits. A saturation episode warns instead of hiding dropped parts. Keep both faction actors intact under late-town load; do not spend the box budget on invisible detail.
+
 Cache only proven immutable consecutive model streams. Preserve original batch order and raw geometry/color; invalidate on map, terrain, support or relevant cell changes, and redraw normally if a capacity limit would truncate the stream. Dynamic forest, shore and civic dressing still follow their real state. Measure large frame gaps as well as average frame rate; desktop touch emulation does not establish physical handset performance.[^rock-cache]
 
 [^view]: Scene renderer and batch budgets.

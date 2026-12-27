@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, buildingArt, drawPierCell, drawBoardwalkCell, drawPortPlatform, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, canBeForestWillow, drawStump, drawSapling, drawAnimal, drawStableAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent, goodSmokeRate, goodBuildingVent, forgeVent } from './models.js';
+import { makeBatches, makeDynamicBatches, Pen, drawUnit, drawShip, drawBuilding, buildingArt, drawPierCell, drawBoardwalkCell, drawPortPlatform, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, canBeForestWillow, drawStump, drawSapling, drawAnimal, drawStableAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent, goodSmokeRate, goodBuildingVent, forgeVent } from './models.js';
 import { islandScorch } from './habitat.js';
 export { islandScorch } from './habitat.js';
 import { drawCoastalWildlife } from './coastal-view.js';
@@ -1430,7 +1430,7 @@ export class View {
     this.hemi = new THREE.HemisphereLight('#bcd4ff', '#5a4a38', 1.3);
     this.scene.add(this.sun, this.sun.target, this.hemi);
     this.lamps = Array.from({ length: 6 }, () => { const l = new THREE.PointLight('#fff', 0, 9, 1.4); this.scene.add(l); return l; });
-    this.dyn = makeBatches(this.scene, 7000); this.pen = new Pen(this.dyn);
+    this.dyn = makeDynamicBatches(this.scene); this.pen = new Pen(this.dyn);
     this.fixed = makeBatches(this.scene, FIXED_CAP); this.fpen = new Pen(this.fixed);
     this.look = { x: W / 2, y: H / 2 }; this.goal = { x: W / 2, y: H / 2 }; this.zoom = 21; this.auto = true;
     this.ray = new THREE.Raycaster(); this.box = new THREE.Box3(); this.v3 = new THREE.Vector3(); this.cue = false; this.cues = new Set(); // cues: ids of the player's buildings with an upgrade to buy now
@@ -3576,7 +3576,13 @@ export class View {
     this.drawShapes(p, dt);
     this.drawBits(p,dt,fx);
     for (const f of this.flashes) f.age += dt; this.flashes = this.flashes.filter(f => f.age < f.life);
-    for (const b of Object.values(D)) b.flush();
+    for (const b of Object.values(D)) {
+      // Report a new saturation episode rather than silently rendering a
+      // partial character/building or flooding the console every frame.
+      if (b.dropped && !b.overflowWarned) console.warn('strgl: dynamic batch full, visual parts dropped: '+b.dropped+' (cap '+b.max+')');
+      b.overflowWarned = b.dropped > 0;
+      b.flush();
+    }
     lamps.sort((a, b) => b.power - a.power);
     this.lamps.forEach((l, i) => { const s = lamps[i]; l.intensity = s ? s.power : 0; if (s) { l.position.set(s.x, s.y, s.z); l.color.set(s.c); } });
     this.pix.render(this.scene, C);
