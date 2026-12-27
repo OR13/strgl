@@ -2371,6 +2371,24 @@ export class View {
           vec3 whitewater=mix(vec3(.44,.84,.90),vec3(.48,.76,.42),toxin);
           c=mix(c,whitewater,foamFan*.72);
         }
+        // The river separates around the island. Long broken current
+        // packets follow the actual inner-bank distance, rather than the
+        // original large intersecting cells which looked like floating
+        // pink/teal scraps. Keep the local poison field and both banks.
+        if(vCoast.x<-999.&&pond<.5&&abs(dz)<20.5&&q.y>24.){
+          float forkGate=(1.-smoothstep(15.3,20.5,abs(dz)))*smoothstep(24.,25.8,q.y)*smoothstep(.10,.70,min(edge.x,edge.y));
+          vec2 fork=vec2(edge.x*1.24+sign(center)*9.7,q.y*.25-flow*.45);
+          float bend=wNoise(vec2(q.y*.12-flow*.065,sign(center)*13.1));
+          fork.x+=bend*.73;
+          float current=wNoise(fork)*.80+.37*wNoise(fork*vec2(1.85,1.7)+vec2(7.2,13.1));
+          float lift=smoothstep(-.72,.80,current);
+          vec3 clear=mix(vec3(.025,.102,.155),vec3(.040,.168,.213),lift);
+          vec3 sick=mix(vec3(.022,.076,.047),vec3(.056,.156,.086),lift);
+          float ripple=smoothstep(.44,.89,current)*smoothstep(-.38,.64,wNoise(fork*.67+vec2(2.1,6.4)));
+          vec3 sheen=mix(vec3(.073,.236,.275),vec3(.096,.222,.118),toxin);
+          vec3 running=mix(mix(clear,sick,toxin),sheen,ripple*.34);
+          c=mix(c,running,forkGate*.88);
+        }
         // Inner-island sediment shoals share the seeded deposition gaps.
         if(vCoast.x<-999.&&pond<.5&&abs(dz)<15.9&&center<-.5){
           float ph=${islandSiltPhase(T.seed).toFixed(6)};
