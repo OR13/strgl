@@ -223,6 +223,14 @@ export function coastFoamSupport(T,x,z,line=coastWaterline(T,x),slope=0,stackEdg
   }
   return out;
 }
+// A broad irregular swash on soft sediments, narrow around exposed bedrock.
+// Visual reach only; no navigation/support elevations change.
+export function coastSwashReach(T,x,z){
+  const cape=T.rockCapeStrength(x,z),mud=marshBank(x,T);
+  const edge=1-smooth(.10,.72,cape);
+  return .78+edge*(2.35-.86*mud)*(.84+.16*Math.sin(x*.29+T.seed*.037));
+}
+const SWASH_OFFSETS=[-3.4,-2.95,-2.45,-1.95,-1.45,-.97,-.50,-.08,.32,.78,1.43,2.35];
 // One narrow conformal ribbon, only drawn within a few feet of the coast.
 // Fade across the actual waterline and close around exposed cape toes;
 // no plane or square shoreline, no new physics or terrain modifications.
@@ -234,12 +242,12 @@ export function coastSwashGeometry(map){
     const cape=T.rockCapeStrength(x,z0-.15),mud=marshBank(x,T)*(.76+.24*marshProfile(x,T.seed));
     const inlet=(1-smooth(3.0,8.5,Math.abs(x-riverX(z0))))*(1-smooth(.08,.75,cape));
     const nearPort=ports.reduce((m,p)=>Math.max(m,1-smooth(2.2,9,Math.abs(x-p))),0);
-    const exposure=(.68+.30*cape)*(1-.54*mud)*(1-.49*nearPort);
+    const exposure=(.74+.24*cape)*(1-.38*mud)*(1-.32*nearPort),reach=coastSwashReach(T,x,z0-.15);
     const fade=Number(line.valid)*(1-inlet)*smooth(-5,0,x)*(1-smooth(W,W+5,x));
     for(let j=0;j<=rows;j++){
-      const d=-1.45+j*3.8/rows,z=z0+d,h=groundY(T,x,z);
+      const d=SWASH_OFFSETS[j],z=z0+d,h=groundY(T,x,z);
       positions.push(x,Math.max(-.275,h+.048),z);
-      params.push(d,exposure,mud,fade*(1-smooth(.34,.98,h+.3)));
+      params.push(d,exposure,mud,fade*(1-smooth(.34,.98,h+.3))*smooth(-reach-.15,-reach+.40,d));
       if(i&&j){const k=i*(rows+1)+j;indices.push(k-rows-2,k-rows-1,k-1,k-rows-1,k,k-1);}
     }
   }
@@ -260,19 +268,20 @@ function coastSwashMaterial(uniforms){
      float retreat=smoothstep(.44,.77,phase);
      float ragged=.13*sin(p.x*3.1+p.y*1.3)+.11*sin(p.x*6.7-p.y*3.5);
      float power=clamp(ex*(.85+.45*rain+.12*length(wind)),.16,1.);
-     float front=.62-1.60*surge*power+ragged;
-     float crest=1.-smoothstep(.05,.19,abs(d-front));
+     float front=.70-3.80*surge*power+ragged;
+     float crest=1.-smoothstep(.06,.28,abs(d-front));
      float packet=.59*lobes+.31*sin(p.x*1.57-flow*.48+sin(p.x*.41)*1.8);
      float fingers=smoothstep(-.30,.73,packet+.38*sin(p.x*4.5+p.y*5.1+flow*.85));
      float lace=smoothstep(-.12,.82,sin(p.x*9.8+p.y*8.2+sin(p.x*3.3)*1.2));
-     float sheet=smoothstep(front-.12,front+.17,d)*(1.-smoothstep(.55,1.9,d));
-     float ebb=sheet*(1.-smoothstep(.10,.83,retreat))*fingers;
+     float sheet=smoothstep(front-.20,front+.22,d)*(1.-smoothstep(.42,1.9,d));
+     // Receding film persists independently of the broken white fringe.
+     float ebb=sheet*(.56+.44*fingers)*(1.-smoothstep(.50,.97,retreat));
      float washed=(1.-smoothstep(.12,.52,abs(d-front-.24)))*retreat*fingers*.35;
      float foam=clamp(crest*fingers*(.40+.60*lace)*(1.-retreat*.62)+washed*.58,0.,1.);
-     float fade=valid*(1.-smoothstep(1.45,2.35,d))*smoothstep(-1.45,-1.15,d);
-     vec3 wet=mix(vec3(.11,.29,.30),vec3(.14,.19,.074),mud);
+     float fade=valid*(1.-smoothstep(1.45,2.35,d))*smoothstep(-3.40,-2.95,d);
+     vec3 wet=mix(mix(vec3(.24,.20,.135),vec3(.12,.29,.27),smoothstep(-1.45,.70,d)),vec3(.14,.19,.074),mud);
      vec3 froth=mix(vec3(.68,.79,.73),vec3(.41,.47,.23),mud);
-     float opacity=fade*(ebb*.22+foam*(.55+.15*power))*(1.-mud*.56);
+     float opacity=fade*(ebb*.29+foam*(.55+.15*power))*(1.-mud*.45);
      if(opacity<.015)discard;
      gl_FragColor=vec4(mix(wet,froth,foam)*sun+flash*.08,opacity);
    }`});
@@ -1328,7 +1337,7 @@ export class View {
     const vergeAsh=['#645c50','#736659','#554e4a','#857463'].map(hex);
     const talusMoss=['#747b59','#85876a','#666b52','#98987b'].map(hex);
     const talusAsh=['#70665b','#868072','#5d5854','#918375'].map(hex);
-    const beachDry=['#d9bf86','#cdb17a','#e2c991','#d0b681'].map(hex),beachDune=['#bfaa76','#c4ad78','#cbb982'].map(hex),dampSand=['#aa9169','#9b8461','#bca071'].map(hex),tidalSilt=['#544e3d','#494c35','#646247','#3b4035'].map(hex);
+    const beachDry=['#d9bf86','#cdb17a','#e2c991','#d0b681'].map(hex),beachDune=['#bfaa76','#c4ad78','#cbb982'].map(hex),dampSand=['#ac956e','#a48c67','#b39b74'].map(hex),saturatedSand=['#a1885f','#967b56','#aa8e64'].map(hex),tidalSilt=['#544e3d','#494c35','#646247','#3b4035'].map(hex);
     const bankRGB=[0,0,0],slickRGB=[0,0,0];
     const litter = [['#82974d', '#3b6a31'], ['#79695a', '#49413f']].map(l => l.map(hex));
     const cinder = ['#343135', '#3d3739', '#2c2b2e', '#4a4140'].map(hex);
@@ -1371,6 +1380,11 @@ export class View {
     const mineWest=Math.max(...faces.filter(m=>m.s===0).map(m=>m.x+5.4)),mineEast=Math.min(...faces.filter(m=>m.s===1).map(m=>m.x-5.4));
     const pixels = im.data, GW = W + PAD * 2, GH = H + PAD * 2;
     const coastByColumn=Float32Array.from({length:gw},(_,i)=>T.shoreY(i/K-PAD+.5/K));
+    const coastStep=.5, coastLines=Array.from({length:Math.ceil((W+PAD*2)/coastStep)+1},(_,i)=>{
+      const x=i*coastStep-PAD,line=coastWaterline(T,x);return line.valid?line.z:T.shoreY(x);
+    });
+    const actualCoastByColumn=Float32Array.from({length:gw},(_,i)=>{const q=(i+.5)/(K*coastStep),j=Math.floor(q);return lerp(coastLines[j],coastLines[j+1],q-j);});
+
     const beachByColumn=Float32Array.from({length:gw},(_,i)=>T.beachW(i/K-PAD+.5/K));
     const marshByColumn=Float32Array.from({length:gw},(_,i)=>marshProfile(i/K-PAD+.5/K,map.seed));
     // Road distance is exact only near a road: one sample per tile first, and a tile more than 3.5 cells off every road
@@ -1555,15 +1569,18 @@ export class View {
         if(coastFade>.01&&cape<.93){
           const bog=smooth(-2,11,x-rowRiverX),mats=marshByColumn[i],wrack=.63*Math.sin(x*.75+delta*1.75)+.37*Math.sin(x*.36-delta*2.1);
           const wetPatch=habitat+tuft*.12+.34*mats+.19*wrack;
-          const wetEdge=(1-smooth(.0,2.8,-delta))*smooth(-.5,.35,delta+1.6);
+          const coastD=y-actualCoastByColumn[i],rough=.42*wrack+.24*broadNoise+.13*detail;
+          const wetEdge=smooth(-3.45,-.30,coastD+rough);
           const mudGate=coastFade*(1-smooth(.26,.95,cape)),slimeGate=smooth(.24,.93,wetPatch);
           const dryCore=smooth(-sandWidth-.38,-sandWidth+1.15,delta+.35*broadNoise);
           c=mix(c,pick(beachDune,k),mudGate*(1-bog)*(.86+.14*westBeach));
           c=mix(c,pick(beachDry,k),mudGate*(1-bog)*dryCore*.91);
           // Wet sand remains warm ochre, with a narrow darker line where waves
           // wash the actual tidal edge. No beach-coloured material is in the sea.
-          const dampBand=smooth(-2.05,-.12,delta+.16*wrack);
-          c=mix(c,pick(dampSand,k),mudGate*(1-bog)*dampBand*.83);
+          const dampBand=smooth(-3.55,-.45,coastD+rough);
+          const soaked=smooth(-1.65,-.08,coastD+.85*rough);
+          c=mix(c,pick(dampSand,k),mudGate*(1-bog)*dampBand*.88);
+          c=mix(c,pick(saturatedSand,k),mudGate*(1-bog)*soaked*.70);
           if(westBeach>.5&&delta<-.25&&delta>-3.3&&q>.94){
             const wrackRate=smooth(.30,.91,wrack)*smooth(-3.3,-.7,delta);
             c=mix(c,pick(wet,k),wrackRate*westBeach*.30);
@@ -1947,6 +1964,14 @@ export class View {
         c=mix(c,mud,marsh*.98);
         float algae=smoothstep(.56,.94,ooze)*(.55+.45*smoothstep(-.6,1.,a))*marsh*(1.-smoothstep(3.1,7.3,vCoast.x));
         c=mix(c,vec3(.119,.151,.052),algae*.78);
+        // Water over shallow sediment is less saturated than offshore teal.
+        // The true intersection drives both coasts, not a tan strip at capes.
+        float shoreD=max(0.,seaFoam.x),shoreRag=.35*sin(q.x*.73+q.y*.41)+.22*sin(q.x*1.63-q.y*.69);
+        float softCoast=smoothstep(12.,22.,min(q.x,${W.toFixed(1)}-q.x));
+        float sediment=seaFoam.z*step(-999.,vCoast.x)*brackish*softCoast*(1.-smoothstep(.26,2.95+shoreRag,shoreD));
+        vec3 shoal=mix(mix(vec3(.062,.338,.303),vec3(.051,.237,.238),smoothstep(-.9,1.,a)),vec3(.105,.121,.063),clamp(vCoast.y*1.25+toxin*.33,0.,1.));
+        c=mix(c,shoal,sediment*(.74+.18*smoothstep(-.5,.55,shoreRag)));
+
         // Still, enclosed backwaters near burned earth are oily slate pools with a
         // reflective surface, not the green meadow-looking colour of the flowing channel.
         float pond=step(190.,edge.y)*(1.-step(-999.,vCoast.x)), oily=pond*smoothstep(.20,.72,toxin);
