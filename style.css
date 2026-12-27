@@ -425,53 +425,39 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 
 .power-row button[data-challenge][hidden] { display:none }
 
-/* The loading gate is a carved plaque, using the same stone, arcade and
-   worn metal as the faction HUD. Stage marks report completed work, not time. */
+/* A quiet opening slate. One real progress bar, two heraldic accents,
+   and the existing game fonts are all that is needed before the world appears. */
 #loading { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center;
-  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
-  background: #141217; overflow: auto; outline: none; }
-#loading[hidden], #load-retry[hidden], .load-tip[hidden] { display: none; }
-.load-stone { position: relative; width: min(100%, 640px); padding: clamp(24px, 3vw, 32px);
-  display: grid; gap: 17px; text-align: center; background: var(--mottle), var(--st-3);
-  box-shadow: inset 3px 3px 0 var(--st-4), inset -3px -3px 0 var(--st-2), var(--rim), 0 16px 36px #000a;
-  image-rendering: pixelated; }
-.load-stone::before, .load-stone::after { content: ''; position: absolute; height: 14px; left: 10px; right: 10px;
-  top: 7px; background: var(--frieze) center / 24px 14px repeat-x; pointer-events: none; }
-.load-stone::after { top: auto; bottom: 7px; transform: scaleY(-1); }
-.load-hero { min-width: 0; display: grid; gap: 9px; }
-.load-heading { display: flex; align-items: baseline; justify-content: center; gap: 10px; }
-.load-heading h2 { color: var(--gold); font: 400 clamp(64px, 16vw, 98px)/.84 Jacquard, serif; margin: 4px 0 0; text-shadow: 3px 3px var(--st-0); }
-#load-version { color: #eee1b6; font-size: 20px; line-height: 1; letter-spacing: .01em; }
-.load-valley { display: block; width: 100%; height: auto; background: #1b1d2e;
-  border: 3px solid var(--st-0); box-shadow: 0 0 0 1px var(--metal), 0 3px 0 var(--st-2); }
-.load-body { display: grid; gap: 12px; min-width: 0; }
-.load-message { background: var(--st-1); box-shadow: var(--well); padding: 13px 10px 11px; }
-#load-status { font-size: clamp(24px, 5.8vw, 30px); color: var(--text); line-height: 1.15; }
-#load-detail { color: #d7d0df; margin-top: 5px; font-size: 18px; line-height: 1.25; text-wrap: balance; }
-.load-stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; list-style: none; padding: 0; margin: 0; }
-.load-stages li { display: grid; gap: 5px; color: #e3dce4; font-size: clamp(15px, 4vw, 18px); }
-.load-stages i { display: block; min-height: 12px; background: var(--st-1); box-shadow: var(--well); }
-.load-stages li[aria-current="step"] { color: var(--gold); }
-.load-stages li[aria-current="step"] i { background: #ad7a2e; box-shadow: inset 2px 2px #573c26, inset -2px -2px #e7bd68, 0 0 0 1px var(--st-0); }
-.load-stages li.done i { background: #dfb05a; box-shadow: inset 2px 2px #8f6433, inset -2px -2px #f9d581, 0 0 0 1px var(--st-0); }
-.load-hint { text-align: left; background: #30281f; color: #f0e3c6; border: 1px solid #a28b63; box-shadow: inset 2px 2px #51432e, inset -2px -2px #1c1817;
-  padding: 8px 12px 9px; min-height: 79px; }
-.load-hint span { display: block; color: #e5bb70; font-size: 17px; line-height: 1.1; margin-bottom: 3px; }
-.load-tip { font-size: 18px; line-height: 1.18; text-wrap: pretty; }
-#loading[data-stage="error"] .load-stages, #loading[data-stage="error"] .load-hint { display: none; }
-#load-retry { min-height: 44px; margin-bottom: 1px; }
-/* Short landscape keeps the artwork and the real status side by side. */
-@media (max-height: 470px) and (min-width: 560px) {
-  .load-stone { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; width: min(100%, 790px); gap: 20px; padding: 24px 22px; }
-  .load-heading h2 { font-size: 70px; }
-}
-@media (max-height: 550px) and (max-width: 559px) {
-  .load-stone { gap: 11px; padding: 24px 14px; }
-  .load-hero { gap: 5px; }
-  .load-heading h2 { font-size: 60px; }
-  .load-body { gap: 8px; }
-  .load-message { padding-block: 7px; }
+  padding: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
+  background: #121115 radial-gradient(ellipse at 50% 44%, #201e23 0%, #121115 68%); overflow: auto; outline: none; }
+#loading[hidden], #load-retry[hidden], #load-detail[hidden], .load-tip[hidden] { display: none; }
+.load-content { width: min(100%, 420px); display: grid; justify-items: center; text-align: center; gap: 26px; }
+.load-crest { display: block; width: 104px; height: 32px; }
+.load-heading { display: grid; justify-items: center; gap: 8px; }
+.load-heading h2 { color: #e8d6aa; font: 400 clamp(82px, 20vw, 112px)/.76 Jacquard, serif; letter-spacing: -.025em; }
+#load-version { color: #aaa196; font-size: 17px; line-height: 1; letter-spacing: .035em; }
+.load-progress { width: 100%; display: grid; gap: 9px; }
+#load-status { color: #dbd4c6; font-size: 21px; line-height: 1.15; }
+#load-progress-bar { appearance: none; border: 0; border-radius: 0; display: block; width: 100%; height: 3px;
+  background: #38333a; color: #c8a45e; }
+#load-progress-bar::-webkit-progress-bar { background: #38333a; }
+#load-progress-bar::-webkit-progress-value { background: #c8a45e; }
+#load-progress-bar::-moz-progress-bar { background: #c8a45e; }
+#load-detail { color: #c8bfb1; font-size: 18px; line-height: 1.3; text-wrap: balance; }
+.load-hint { min-height: 66px; display: grid; align-content: start; gap: 7px; width: 100%; }
+.load-hint span { color: #bb9f6d; font-size: 16px; line-height: 1.1; text-transform: uppercase; letter-spacing: .1em; }
+.load-tip { color: #c8bfb1; font-size: 19px; line-height: 1.3; text-wrap: balance; }
+#loading[data-stage="error"] #load-progress-bar, #loading[data-stage="error"] .load-hint { display: none; }
+#load-retry { min-height: 44px; padding-inline: 18px; }
+@media (max-height: 470px) {
+  .load-content { gap: 15px; }
+  .load-crest { width: 88px; height: 27px; }
+  .load-heading h2 { font-size: 78px; }
   .load-hint { min-height: 0; }
+}
+@media (max-height: 320px) {
+  .load-content { gap: 10px; }
+  .load-heading h2 { font-size: 64px; }
 }
 
 /* Named battlefield heroes, carved into the same stone HUD as research.

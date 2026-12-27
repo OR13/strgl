@@ -15,13 +15,8 @@ let sim, me = -1, speed = readSpeed(), lastSpeed = speed, acc = 0, rate = 1, sta
 
 let view;
 const loadScreen = $('#loading'), loadStatus = $('#load-status'), loadDetail = $('#load-detail');
-const loadStages = $$('.load-stages li');
-const stageText = [
-  ['Loading renderer', 'Preparing the battlefield.'],
-  ['Generating valley', 'Carving mountains, rivers and towns.'],
-  ['Placing world', 'Building terrain, settlements and wildlife.'],
-  ['Ready', 'The valley awaits.']
-];
+const loadProgress = $('#load-progress-bar');
+const stageText = ['Loading renderer', 'Generating valley', 'Placing world', 'Ready'];
 let loading = true;
 // Give the browser a real paint between expensive synchronous phases. Two
 // animation frames are not a fake timer: the first commits the stage, and the
@@ -32,12 +27,9 @@ const afterPaint = () => new Promise(done => {
 });
 async function showStage(n) {
   loadScreen.dataset.stage = String(n);
-  [loadStatus.textContent, loadDetail.textContent] = stageText[n];
-  for (const [i,el] of loadStages.entries()) {
-    el.classList.toggle('done', i < n);
-    if (i === n) el.setAttribute('aria-current','step');
-    else el.removeAttribute('aria-current');
-  }
+  loadStatus.textContent = stageText[n];
+  loadProgress.value = n === 3 ? 4 : n; // completed milestones, not elapsed time
+  loadDetail.hidden = true;
   await afterPaint();
 }
 function showLoadError(error, renderer = false) {
@@ -45,6 +37,7 @@ function showLoadError(error, renderer = false) {
   loadScreen.dataset.stage = 'error';
   loadStatus.textContent = 'Could not load the valley';
   loadDetail.textContent = renderer ? 'This game needs WebGL. Enable hardware acceleration and reload.' : 'The world could not be prepared. Reload to try again.';
+  loadDetail.hidden = false;
   $('#load-retry').hidden = false;
   $('#load-retry').focus({ preventScroll:true });
 }

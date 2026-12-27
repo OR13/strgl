@@ -79,122 +79,31 @@
 </div>
 <!-- Present in the initial HTML, so the loading screen works during module downloads too. -->
 <div id="loading" role="dialog" aria-modal="true" aria-labelledby="load-name" tabindex="-1" data-stage="0">
-  <div class="load-stone">
-    <div class="load-hero">
-      <div class="load-heading"><h2 id="load-name">strgl</h2><span id="load-version"></span></div>
-      <!-- Original pixel geometry: a little carved panorama of the two sides
-           and their central river. It exists before any game assets arrive. -->
-      <svg class="load-valley" aria-hidden="true" viewBox="0 0 256 90" shape-rendering="crispEdges">
-        <path fill="#1b1d2e" d="M0 0h256v90H0z"/>
-        <path fill="#303b50" d="M0 31h9V20h12V10h7V4h5v6h6v9h13v10h9v-8h10V10h11V2h7v8h12v15h12v9h15v-8h11V12h10V5h8v7h9v8h14v9h8V20h9V11h7V6h7v8h13v15h9l15 8v17H0z"/>
-        <path fill="#677886" d="M14 24h7V10h7V4h5v6h6v9h5v4H33v-4h-9v4h-6v7h-4zM67 20h4V10h11V2h7v8h12v10h-4v-6H83v9h-7v-5h-5zM137 21h2v-9h10V5h8v7h9v8h-6v-5h-12v6h-6v6h-5zM197 21v-10h7V6h7v8h13v12h-8v-6h-11v5z"/>
-        <path fill="#a9afb1" d="M27 10h2V4h4v6h6v5h-5v-3h-7zM81 10V2h8v8h8v4h-8v-3h-6v5h-5v-6zM149 5h8v7h8v4h-8v-4h-8zM204 6h7v8h7v4h-8v-4h-6z"/>
-        <path fill="#35503f" d="M0 34l20-5h18l17 6h18l18-6 16 9 17 1 7 15-14 21H0z"/>
-        <path fill="#54403c" d="M256 32l-17-5h-18l-18 7-18-4-14 8-16-5-21 9-8 13 9 35h121z"/>
-        <path fill="#244136" d="M0 54h22v-5h14v7h15v-7h16v4h17l12-8h12l7 18L94 83H0z"/>
-        <path fill="#46333c" d="M256 47h-26v5h-16v-7h-11v7h-17v-5h-13l-20 3 4 21-10 19h109z"/>
-        <!-- Water forks around the central duel island; the left stream is
-             clear blue, the right poisoned olive, mirroring the live map. -->
-        <path fill="#2d6077" d="M114 19h9l4 15-9 13-5 11 4 12-12 20H83l19-22-3-12 10-17z"/>
-        <path fill="#58684a" d="M123 19h7l7 17 9 11 7 11-2 12 15 20h-31l-9-13 12-14-5-10-12-10z"/>
-        <path fill="#8eb0a0" d="M113 32h3v7h-3zM104 49h3v8h-3zM108 71h3v5h-3zM96 83h7v2h-7zM142 50h3v6h-3zM148 76h4v3h-4z"/>
-        <path fill="#536344" d="M124 49h9l5 6 1 8-6 7h-12l-5-6v-8z"/>
-        <path fill="#ae9266" d="M123 53h10l3 5-2 6h-10l-4-4zM71 65h28v4H71zM150 65h35v4h-35z"/>
-        <path fill="#a78a63" d="M98 62h18v5H98zM139 62h14v5h-14z"/>
-        <path fill="#55483d" d="M98 62h18v1H98zM139 62h14v1h-14z"/>
-        <!-- Good: blue roofs, pale masonry, gate and standard. -->
-        <path fill="#1b262b" d="M10 69h83v4H10z"/>
-        <path fill="#7d806f" d="M22 43h9v-6h9v6h7v-8h15v8h7v-6h10v7h9v25H22z"/>
-        <path fill="#c9c0a2" d="M25 43h7v-4h6v4h9v-6h15v6h9v-4h6v4h8v22H25z"/>
-        <path fill="#e0d5b6" d="M25 45h60v3H25zM42 52h28v2H42zM24 63h62v2H24zM30 55h9v2h-9zM70 59h10v2H70z"/>
-        <path fill="#244b70" d="M18 42h26v-3h-4v-6H22v6h-4zM43 34h25v-4h-4v-8H47v8h-4zM66 42h26v-3h-4v-6H70v6h-4z"/>
-        <path fill="#5792bd" d="M22 33h18v3H22zM47 22h17v4H47zM70 33h18v3H70z"/>
-        <path fill="#192334" d="M49 56h15v13H49zM30 49h5v7h-5zM76 49h5v7h-5zM53 40h7v9h-7z"/>
-        <path fill="#ac8656" d="M46 56h21v2H46zM46 58h3v11h-3zM64 58h3v11h-3z"/>
-        <path fill="#2470a7" d="M56 17h2v-3h14v10h-5v-2h-9v13h-2z"/>
-        <path fill="#d7c47d" d="M60 16h2v5h-2zM66 16h2v5h-2z"/>
-        <!-- Evil: dark irregular stronghold, crimson hides and bone spires. -->
-        <path fill="#2d242e" d="M170 69h78v5h-78z"/>
-        <path fill="#513737" d="M174 45h9V34h11v10h7V31h20v13h7v-9h10v10h8v24h-72z"/>
-        <path fill="#8e593e" d="M179 46h13v-3h13v-5h10v6h12v-3h13v25h-61z"/>
-        <path fill="#3c2832" d="M182 37h12v-4h-3v-6h-6v6h-3zM199 34h24v-6h-4v-5h-4v-8h-8v8h-4v5h-4zM228 39h13v-4h-3v-6h-6v6h-4z"/>
-        <path fill="#a04237" d="M179 41h18v-4h-18zM197 35h29v-5h-29zM226 43h17v-4h-17zM178 51h62v3h-62z"/>
-        <path fill="#ad9575" d="M181 28h3v-6h3v5h3v5h-9zM239 30h3v-7h3v6h2v6h-8zM199 28h3v-6h3v5h-1v5h-5zM218 25h3v-7h3v7h1v5h-7z"/>
-        <path fill="#211b28" d="M203 55h15v14h-15zM185 48h5v6h-5zM231 48h5v6h-5zM209 40h7v8h-7z"/>
-        <path fill="#d28f49" d="M186 50h2v3h-2zM233 50h2v3h-2zM211 42h3v4h-3z"/>
-        <path fill="#a44335" d="M211 15h2V9h14v10h-6v-3h-8v12h-2z"/>
-        <!-- Native woodland and mushroom silhouettes at either bank. -->
-        <path fill="#18342f" d="M0 43h8v-5h3v-6h4v6h4v6h5v12H0zM4 67h5v-5h3v-6h4v6h4v6h4v12H4zM85 41h4v-6h3v-6h4v7h4v5h4v9H85zM75 74h4v-6h3v-5h4v5h5v6h4v9H75z"/>
-        <path fill="#66814f" d="M9 38h3v-6h3v6h3v3H9zM13 61h3v-5h3v5h3v3h-9zM92 30h4v6h3v3h-8z"/>
-        <path fill="#7b563e" d="M251 48h3v13h-3zM162 70h3v10h-3zM246 71h3v10h-3z"/>
-        <path fill="#9d5949" d="M247 44h3v-3h6v3h3v6h-12zM157 66h4v-4h6v4h3v5h-13zM243 67h3v-3h6v3h4v5h-13z"/>
-        <path fill="#c5ab87" d="M252 44h2v2h-2zM162 64h2v2h-2zM248 66h2v2h-2z"/>
-        <path fill="#171d2a" d="M0 86h82l7-3h15v7H0zM160 87h11l10-3h75v6h-96z"/>
-        <!-- Broken snow ledges, mineral strata and dark ravines. -->
-        <path fill="#d0d0c5" d="M28 5h3v3h-3zM32 11h4v1h-4zM22 14h3v2h-3zM82 4h4v3h-4zM88 11h5v1h-5zM76 15h4v1h-4zM150 7h3v4h-3zM158 12h4v2h-4zM207 8h3v3h-3zM214 15h4v1h-4z"/>
-        <path fill="#455669" d="M9 30h7v-3h4v1h-3v4H9zM33 21h8v3h7v2h-9v-3h-6zM73 28h6v-2h4v1h-3v3h-7zM92 20h6v3h6v3h5v2h-7v-3h-6v-3h-4zM140 33h7v-4h7v-2h3v3h-7v4h-10zM158 19h5v3h7v3h8v2h-10v-3h-6v-3h-4zM207 23h8v3h6v3h8v2h-10v-3h-6v-3h-6z"/>
-        <path fill="#263542" d="M40 28h4v2h7v2h-8v-2h-3zM61 30h6v2h-6zM88 24h4v5h4v5h5v3h-7v-6h-4v-4h-2zM153 20h3v7h3v4h-5v-6h-1zM179 33h7v2h-7zM224 33h6v3h8v2h-9v-3h-5z"/>
-        <!-- Sparse stars and distance haze, not a repeated texture. -->
-        <path fill="#73808b" d="M6 9h1v1H6zM51 8h1v1h-1zM111 7h1v1h-1zM174 5h1v1h-1zM235 9h1v1h-1zM245 17h1v1h-1z"/>
-        <path fill="#627d55" d="M4 35h5v2H4zM40 31h5v1h-5zM66 36h5v2h-5zM96 38h5v1h-5zM9 61h3v1H9zM29 74h5v2h-5zM45 80h3v1h-3zM61 72h5v1h-5zM68 84h7v1h-7z"/>
-        <path fill="#94664e" d="M175 38h5v1h-5zM188 27h6v2h-6zM245 35h5v2h-5zM168 57h3v1h-3zM177 78h7v1h-7zM201 83h4v2h-4zM219 76h3v1h-3zM235 83h6v1h-6z"/>
-        <!-- Extra small pine silhouettes and layered branches in the foreground. -->
-        <path fill="#18362f" d="M5 75h2v-5h1v-5h2v5h2v5h3v7H3v-3h2zM21 49h2v-4h2v-5h2v5h2v5h2v6H20zM65 78h2v-6h2v-5h2v6h2v5h3v5H63zM93 54h2v-5h2v-5h2v5h2v5h2v5H91z"/>
-        <path fill="#52764b" d="M8 66h1v5h2v3H6v-3h2zM25 41h1v5h2v3h-5v-3h2zM69 68h1v5h2v4h-5v-4h2zM97 45h1v5h2v3h-5v-3h2z"/>
-        <path fill="#799154" d="M7 72h3v1H7zM24 47h3v1h-3zM68 74h3v1h-3zM96 51h3v1h-3z"/>
-        <!-- Good castle roof tiles, worn lintels, mortar and blue sash. -->
-        <path fill="#1d436c" d="M22 36h4v1h-4zM29 36h4v1h-4zM36 36h4v1h-4zM47 26h5v1h-5zM55 26h4v1h-4zM61 26h3v1h-3zM70 36h4v1h-4zM77 36h4v1h-4zM84 36h4v1h-4zM18 41h7v1h-7zM68 41h7v1h-7z"/>
-        <path fill="#8cb1ca" d="M22 34h5v1h-5zM35 34h4v1h-4zM47 23h7v1h-7zM59 23h4v1h-4zM70 34h5v1h-5zM83 34h4v1h-4z"/>
-        <path fill="#8b8876" d="M25 48h3v1h-3zM38 49h5v1h-5zM46 45h5v1h-5zM60 46h5v1h-5zM69 51h4v1h-4zM79 47h5v1h-5zM27 61h5v1h-5zM34 60h5v1h-5zM43 63h3v2h-3zM68 64h5v1h-5zM81 62h4v1h-4z"/>
-        <path fill="#e9dbb8" d="M26 50h2v3h-2zM37 52h5v1h-5zM43 54h5v1h-5zM66 54h5v1h-5zM78 55h4v1h-4zM25 65h12v1H25zM68 65h16v1H68z"/>
-        <path fill="#d0a960" d="M31 51h2v3h-2zM77 51h2v3h-2zM54 42h2v4h-2zM58 42h1v4h-1z"/>
-        <path fill="#5f4a38" d="M49 59h1v10h-1zM53 58h1v11h-1zM59 58h1v11h-1zM63 58h1v11h-1zM53 64h2v1h-2zM59 64h2v1h-2z"/>
-        <path fill="#3d7fae" d="M57 15h1v10h-1zM58 14h14v1H58z"/>
-        <!-- Evil: patched red hide hems, weathered ribs and ember windows. -->
-        <path fill="#6c302b" d="M181 39h7v1h-7zM191 39h4v1h-4zM199 32h5v1h-5zM206 32h6v1h-6zM217 32h8v1h-8zM228 41h6v1h-6zM238 41h4v1h-4zM178 51h7v1h-7zM192 51h8v1h-8zM220 52h6v1h-6zM234 51h6v1h-6z"/>
-        <path fill="#ba7651" d="M181 46h2v18h-2zM195 44h2v6h-2zM195 55h2v11h-2zM222 44h2v7h-2zM222 55h2v11h-2zM238 46h2v18h-2zM206 56h1v10h-1zM215 56h1v11h-1z"/>
-        <path fill="#483037" d="M179 65h23v2h-23zM219 65h22v2h-22zM184 53h2v11h-2zM191 56h2v6h-2zM228 57h2v8h-2z"/>
-        <path fill="#f0ae50" d="M187 50h1v2h-1zM234 50h1v2h-1zM211 43h2v2h-2zM199 57h2v3h-2zM218 57h2v3h-2z"/>
-        <path fill="#c9a782" d="M183 23h2v6h-2zM240 24h2v6h-2zM221 19h2v5h-2zM203 23h2v5h-2z"/>
-        <path fill="#bb7050" d="M213 10h12v1h-12zM222 13h3v4h-3z"/>
-        <!-- River silt, separated ripples, weathered wooden bridge rails. -->
-        <path fill="#396f80" d="M116 24h3v4h-3zM115 40h3v4h-3zM110 57h3v4h-3zM105 70h2v4h-2zM98 78h3v4h-3zM117 80h2v4h-2z"/>
-        <path fill="#79926e" d="M128 24h2v4h-2zM134 39h3v4h-3zM145 55h3v4h-3zM142 71h3v5h-3zM151 83h4v2h-4z"/>
-        <path fill="#b6c5ab" d="M116 30h3v1h-3zM110 45h2v2h-2zM105 58h4v1h-4zM99 75h3v1h-3zM92 85h3v1h-3zM137 49h3v1h-3zM146 61h4v1h-4zM146 80h4v1h-4z"/>
-        <path fill="#947b51" d="M99 66h16v1H99zM140 66h12v1h-12zM99 63h16v1H99zM140 63h12v1h-12z"/>
-        <path fill="#594a38" d="M101 62h1v5h-1zM105 62h1v5h-1zM109 62h1v5h-1zM113 62h1v5h-1zM141 62h1v5h-1zM145 62h1v5h-1zM149 62h1v5h-1z"/>
-        <!-- Irregular gravel at the island rim with a small arena pennant. -->
-        <path fill="#8b8c69" d="M120 51h3v1h-3zM133 51h3v2h-3zM116 60h2v3h-2zM121 67h3v1h-3zM132 66h3v1h-3zM137 58h1v3h-1z"/>
-        <path fill="#d8bc7d" d="M124 55h7v1h-7zM122 59h2v1h-2zM131 61h3v1h-3zM125 63h4v1h-4z"/>
-        <path fill="#473e36" d="M127 55h1v5h-1z"/><path fill="#d9c29a" d="M128 55h4v2h-4z"/>
-        <!-- Scattered mushroom spots, wet rocks and reeds at the water. -->
-        <path fill="#d6b28b" d="M249 45h1v1h-1zM255 47h1v1h-1zM158 68h2v1h-2zM166 68h2v1h-2zM244 69h2v1h-2zM252 69h1v1h-1z"/>
-        <path fill="#626c56" d="M99 52h3v2h-3zM105 69h3v2h-3zM150 73h3v2h-3zM158 82h4v2h-4z"/>
-        <path fill="#82934f" d="M95 57h1v5h-1zM98 55h1v5h-1zM94 79h1v5h-1zM153 71h1v5h-1zM155 72h1v6h-1z"/>
-      </svg>
+  <div class="load-content">
+    <svg class="load-crest" aria-hidden="true" viewBox="0 0 104 32" fill="none">
+      <path d="M0 16h24m56 0h24" stroke="#50473a"/>
+      <path d="M27 7l10-4 10 4v9c0 5-4 9-10 12-6-3-10-7-10-12z" stroke="#7196b2" stroke-width="1.3"/>
+      <path d="M37 7v15m-5-11h10" stroke="#7196b2" stroke-width="1.3"/>
+      <path d="M57 7l10-4 10 4v9c0 5-4 9-10 12-6-3-10-7-10-12z" stroke="#a96759" stroke-width="1.3"/>
+      <path d="M63 8l4 7 4-7m-4 7v7" stroke="#a96759" stroke-width="1.3"/>
+      <path d="M52 13l3 3-3 3-3-3z" fill="#b79b62"/>
+    </svg>
+    <div class="load-heading"><h2 id="load-name">strgl</h2><span id="load-version"></span></div>
+    <div class="load-progress">
+      <p id="load-status" role="status" aria-live="polite" aria-atomic="true">Loading renderer</p>
+      <progress id="load-progress-bar" aria-label="Loading progress" value="0" max="4"></progress>
+      <p id="load-detail" hidden>Preparing the battlefield.</p>
     </div>
-    <div class="load-body">
-      <div class="load-message">
-        <p id="load-status" role="status" aria-live="polite" aria-atomic="true">Loading renderer</p>
-        <p id="load-detail">Preparing the battlefield.</p>
-      </div>
-      <ol class="load-stages" aria-label="Loading stages">
-        <li aria-current="step"><i aria-hidden="true"></i>Renderer</li>
-        <li><i aria-hidden="true"></i>Valley</li>
-        <li><i aria-hidden="true"></i>World</li>
-        <li><i aria-hidden="true"></i>Ready</li>
-      </ol>
-      <aside class="load-hint" aria-label="Gameplay hint">
-        <span>Field notes</span>
-        <p class="load-tip">Tap a building to see its upgrades. Tap a ready upgrade again to buy it.</p>
-        <p class="load-tip" hidden>Win a hero duel to unlock your faction’s powers beneath the health statue.</p>
-        <p class="load-tip" hidden>Just Watch lets both towns run themselves. Open Menu to take either side.</p>
-        <p class="load-tip" hidden>The main menu pauses battle. Building upgrade menus keep the world moving.</p>
-        <p class="load-tip" hidden>Workers gather and carry resources on their own. Research improves their work.</p>
-        <p class="load-tip" hidden>Read the Guide to discover which buildings unlock soldiers and heroes.</p>
-      </aside>
-      <button type="button" id="load-retry" hidden>Reload game</button>
-    </div>
+    <aside class="load-hint" aria-label="Gameplay hint">
+      <span>Tip</span>
+      <p class="load-tip">Tap a building to see its upgrades. Tap a ready upgrade again to buy it.</p>
+      <p class="load-tip" hidden>Win a hero duel to unlock your faction’s powers beneath the health statue.</p>
+      <p class="load-tip" hidden>Just Watch lets both towns run themselves. Open Menu to take either side.</p>
+      <p class="load-tip" hidden>The main menu pauses battle. Building upgrade menus keep the world moving.</p>
+      <p class="load-tip" hidden>Workers gather and carry resources on their own. Research improves their work.</p>
+      <p class="load-tip" hidden>Read the Guide to discover which buildings unlock soldiers and heroes.</p>
+    </aside>
+    <button type="button" id="load-retry" hidden>Reload game</button>
   </div>
 </div>
 <noscript><style>#loading, #title { display: none; }</style>strgl needs JavaScript and WebGL.</noscript>
@@ -221,7 +130,8 @@
     if (screen.dataset.stage === 'error') return;
     screen.dataset.stage = 'error';
     document.getElementById('load-status').textContent = 'Could not load the game';
-    document.getElementById('load-detail').textContent = 'Check your connection and reload to try again.';
+    const detail = document.getElementById('load-detail');
+    detail.textContent = 'Check your connection and reload to try again.'; detail.hidden = false;
     const retry = document.getElementById('load-retry'); retry.hidden = false; retry.focus();
   });
 </script>

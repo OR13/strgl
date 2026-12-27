@@ -21,9 +21,9 @@ try{
       const el=document.querySelector('#loading');
       if(!el)return;
       for(const record of records)if(record.target===el&&record.attributeName==='data-stage'){
-        const stage=el.dataset.stage;
-        window.loadStages.push({stage,kind:'change',time:performance.now()});
-        requestAnimationFrame(()=>window.loadStages.push({stage,kind:'paint',time:performance.now()}));
+        const stage=el.dataset.stage, progress=document.querySelector('#load-progress-bar')?.value;
+        window.loadStages.push({stage,progress,kind:'change',time:performance.now()});
+        requestAnimationFrame(()=>window.loadStages.push({stage,progress,kind:'paint',time:performance.now()}));
       }
     }).observe(document,{subtree:true,attributes:true,attributeFilter:['data-stage']});
   });
@@ -40,13 +40,15 @@ try{
   await page.screenshot({path:out+'/'+name+'-initial.png'});
   assert.equal(await page.locator('#load-status').innerText(),'Loading renderer');
   assert.equal(await page.locator('#load-version').textContent(),version);
+  assert.equal(await page.locator('#load-progress-bar').evaluate(el=>el.value),0);
+  assert.equal(await page.locator('#load-progress-bar').count(),1);
   assert.equal(await page.locator('.load-tip:visible').count(),1);
   const firstTip=await page.locator('.load-tip:visible').textContent();
   assert(firstTip.length>35,'readable gameplay tip available before module download');
-  const fitted=await page.evaluate(()=>['.load-stone','.load-valley','.load-tip:not([hidden])','#load-version'].every(sel=>{
+  const fitted=await page.evaluate(()=>['.load-content','.load-crest','#load-progress-bar','.load-tip:not([hidden])','#load-version'].every(sel=>{
     const {left,right,top,bottom}=document.querySelector(sel).getBoundingClientRect();return left>=0&&right<=innerWidth&&top>=0&&bottom<=innerHeight;
   }));
-  assert(fitted,name+' version, artwork, status and hint fit the viewport');
+  assert(fitted,name+' version, crest, progress and hint fit the viewport');
   assert.equal(await page.evaluate(()=>typeof __strgl),'undefined');
   assert(await page.locator('#title').evaluate(x=>x.inert));
   assert.equal(await page.locator('#loading').evaluate(el=>getComputedStyle(el).display),'grid');
@@ -84,6 +86,7 @@ try{
   assert.equal(after.storage,'4');assert.notEqual(after.tip,firstTip,'next real load selects a new hint');assert.equal(after.inert,false);
   assert.equal(await page.evaluate(()=>__strgl.audio.state),'running');
   assert.deepEqual(after.stages.filter(s=>s.kind==='change').map(s=>s.stage),['1','2','3']);
+  assert.deepEqual(after.stages.filter(s=>s.kind==='change').map(s=>s.progress),[1,2,4]);
   for(const stage of ['1','2','3'])assert(after.stages.some(s=>s.kind==='paint'&&s.stage===stage),'stage presented to animation frame: '+stage);
   assert(frames.length>1,'screencast rendered multiple frames');
   assert.deepEqual(errors,[]);
