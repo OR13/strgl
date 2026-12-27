@@ -463,11 +463,14 @@ function waterfallMaterial(uniforms){
       void main(){
         vec2 q=floor(vFall.xz*12.)/12.;float u=floor(vRapid.x*20.)/20.;
         float strength=vRapid.y,pool=vRapid.z;
-        float braid=u+.035*sin(q.y*2.5+u*6.)+.022*sin(q.y*6.2-u*21.);
-        float ribbon=sin(braid*31.+sin(q.y*5.-flow*3.8)*.95)+.51*sin(braid*79.+q.y*3.1-flow*4.1);
-        float froth=sin(q.y*23.-flow*12.+sin(u*23.)*2.)+hash(floor(q*10.))*1.35;
-        float white=smoothstep(.15,1.02,ribbon*.51+froth*.29+strength*.45);
-        float streak=smoothstep(.68,.97,sin(braid*48.+sin(q.y*13.-flow*10.)*.68));
+        // Broad advecting ribbons leave blue/green channels between falling
+        // whitewater, with finer strands carried through the same downflow.
+        float braid=u+.035*sin(q.y*2.5+u*6.)+.022*sin(q.y*6.2-u*21.)+.020*sin(q.x*2.7+q.y*1.3);
+        float ribbon=sin(braid*17.+sin(q.y*2.1-flow*3.1)*1.1)+.46*sin(braid*37.+q.y*2.5-flow*3.8);
+        float pocket=.55+.45*sin(q.x*.91+q.y*.63-flow*.35)*sin(q.y*1.3-flow*.6+q.x*.45);
+        float froth=pocket*(.54+.46*sin(q.y*7.8-flow*5.3+sin(u*8.)*1.2));
+        float white=smoothstep(.12,1.03,ribbon*.54+froth*.61+strength*.43);
+        float streak=smoothstep(.68,.97,sin(braid*29.+sin(q.y*6.8-flow*5.0)*.78));
         float foamCells=smoothstep(.35,.82,hash(floor(vec2(q.x*11.,q.y*10.-flow*9.))));
         float eddy=max(vEddy.x*.92,vEddy.y*(.46+.54*foamCells));
         float broken=hash(floor(vec2(u*36.,q.y*25.-flow*16.)));
