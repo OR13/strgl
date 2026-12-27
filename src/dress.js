@@ -160,6 +160,36 @@ export function dress(p, map, sim, ground = () => 0, placementGround=ground) {
     else if (k < 0.75) bonepile(p, cx, cy, ry, s, rr);
     else skullsite(p, cx, cy, ry, s, rr);
   }
+  // Scattered stranded wood and pebble colonies, on real dry Good sand.
+  // A separate seed stream and bounded four-part clusters leave the existing
+  // scenery and live timber unchanged; all ends stay off routes and plots.
+  const wrackRng=rng(seed+424243),wrackSpots=[];
+  const wrackFree=(x,z)=>{
+    if(x<12||x>=W/2-9||z<0||z>=H||x>=riverX(z)-8)return false;
+    const i=idx(x|0,z|0),d=T.shoreY(x)-z;
+    return cells[i]===0&&!block[i]&&rockBlock[i]&&!rural.has(i)&&!grazing.has(i)&&
+      T.beach(x,z)&&!T.sea(x,z)&&d>.48&&d<Math.min(4.8,T.beachW(x)-.12)&&T.rockCapeStrength(x,z)<.13&&distToLane(x,z)>3&&ground(x,z)>=-.1;
+  };
+  if(T)for(let n=0;n<240&&wrackSpots.length<12;n++){
+    const x=14+wrackRng()*(W/2-25),z=T.shoreY(x)-(.72+wrackRng()*Math.min(3.9,Math.max(.5,T.beachW(x)-1.07)));
+    const gap=3.2+wrackRng()*3.0;
+    if(!wrackFree(x,z)||wrackSpots.some(a=>Math.hypot(a.x-x,a.z-z)<gap)||wrackSpots.filter(a=>Math.abs(a.x-x)<9.0).length>=2)continue;
+    const slope=T.shoreY(x+.4)-T.shoreY(x-.4),ry=-Math.atan2(slope,.8)+(wrackRng()-.5)*.48;
+    const len=1.50+wrackRng()*.68,dx=Math.cos(ry),dz=-Math.sin(ry);
+    const safe=(u,v)=>wrackFree(x+u*dx-v*dz,z+u*dz+v*dx);
+    if(!safe(-len*.58,0)||!safe(len*.58,0)||!safe(0,.32)||!safe(0,-.32))continue;
+    wrackSpots.push({x,z});
+    p.at(x,ground(x,z),z,ry);
+    if(wrackRng()<.68){
+      p.box(0,.096,0,len,.19,.26,'#78654e',0,0,.025);
+      p.box(len*.10,.083,.20,len*.46,.14,.16,'#a58d69',0,-.6);
+      p.box(-len*.48,.097,0,.065,.16,.225,'#c2ab86');
+    }else{
+      p.put('blob',-.25,.07,0,.64,.19,.48,'#8b8171',.04,.45);
+      p.put('blob', .32,.055,-.06,.40,.15,.29,'#a59b88',0,.2);
+    }
+    p.put('blob',.12,.040,-.24,.24,.11,.20,'#817866');
+  }
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
     const v = cells[idx(x, y)];
     if (block[idx(x, y)] || v === TREE || v === WATER || v === ROCK_CELL) continue;
