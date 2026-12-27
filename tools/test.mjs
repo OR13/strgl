@@ -3403,6 +3403,7 @@ const tests = {
     const a = new Sim({ seed: 2 }), c = new Sim({ seed: 2 }); for (const x of [a, c]) { for (const T of x.sides) T.think = 1e9; x.waveAt = 1e9; const b = x.place(0, 'fishery', 0, true), u = x.spawn(0, 'worker', x.sides[0].keep); Object.assign(u, { state: 'job', job: b, cargo: null }); run(x, 240); }
     assert.equal(JSON.stringify(a.wild.fish.map(f => [f.id, f.x, f.y])), JSON.stringify(c.wild.fish.map(f => [f.id, f.x, f.y])), 'deterministic'); assert.equal(a.sides[0].econ.caught, c.sides[0].econ.caught);
   },
+  async 'war galleys contest the permanently ruined bridge through real water, paid repairs and reengagement'(){await import('./bridge-sea-control-test.mjs');},
   'fishery: researched at the lodge after it, built once at full price, its nets bought only at the house, and the AI researches it before naval buildings'() {
     const T = TECH.t7; assert.equal(T.at, 'lodge'); assert.equal(T.building, 'fishery'); assert.deepEqual(T.req, ['l1']); assert.ok(TECH_IDS.indexOf('t7')<TECH_IDS.indexOf('n1')); assert.equal(HOTKEYS.t7, 'K');
     assert.deepEqual(FACTIONS.map(f => f.buildings.fishery), ["Fisherman's house", 'Eel shack']); assert.deepEqual(T.name, ["Fisherman's house", 'Eel shack']); assert.ok(T.cost.gold > 0 && T.cost.gems > 0);

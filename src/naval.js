@@ -9,6 +9,7 @@ export const SHIPS = Object.freeze({
   galley: { names:['War galley','Ram galley'], tech:'n4', cap:2, gold:120, wood:130, stone:10, time:24, hp:520, speed:2.5, range:5.5, dmg:24, cd:2.6 },
 });
 export const NAVAL = Object.freeze({ enabled:true, fleetCap:6, offshore:10, riverLimit:H-16, spawnGrace:4, wreckTime:20, repairRate:4 });
+export const BRIDGE_WATERS=Object.freeze({reach:14,leash:17,homeDefense:10,postGap:2.4,posts:4});
 const RESOURCE = ['gold','wood','grain','gems','stone'];
 const DIR = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];
 const distance = (a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
@@ -20,7 +21,7 @@ export class Naval {
     this.sim=sim; this.ships=[]; this.shots=[]; this.queue=[[],[]]; this.nextId=1;
     this.ledger=Array.from({length:2},()=>({fish:0,food:0,loaded:0,returned:0,tradeGold:0,lostCargo:0,lostFish:0}));
     this.width=W; this.height=H+NAVAL.offshore; this.nav=new Uint8Array(W*this.height);
-    this.fields=new Map(); this.channelCells=new Set();this.initializing=true; this.berths=[[],[]]; this.shoals=[]; this.buoys=[]; this.guards=[null,null]; this.towerAt=new Map();
+    this.fields=new Map(); this.channelCells=new Set();this.initializing=true; this.berths=[[],[]]; this.shoals=[]; this.buoys=[]; this.guards=[null,null]; this.towerAt=new Map(); this.bridgeBattle=null;
     if(!NAVAL.enabled||!sim.layout?.harbor?.[0]||!sim.layout?.harbor?.[1])return;
     // Permit only water south of the ruined crossing; flood from the outer ocean.
     const {map}=sim; const wet=new Uint8Array(this.nav.length),deck=new Set();
@@ -59,7 +60,23 @@ export class Naval {
       if(n){this.contested=n;this.shoals.push({...n,s:-1,fish:32,max:32,regen:0});}
     }
     this.initializing=false;
+    // The ruined low crossing sits just above the ocean-connected navigation
+    // limit. Only actual flood-connected water on the southern approach counts;
+    // the ruined span and every land route are left untouched.
+    const ruin=sim.layout.ruins?.[0];
+    if(ruin){
+      const center=this.nearest(ruin.x,ruin.y),posts=[[],[]],used=new Set();
+      if(center&&distance(center,ruin)<BRIDGE_WATERS.reach){
+        for(const s of [0,1])for(let k=0;k<BRIDGE_WATERS.posts;k++){
+          const x=ruin.x+(s?1:-1)*1.9,y=Math.max(ruin.y+3,NAVAL.riverLimit+1.5)+k*BRIDGE_WATERS.postGap;
+          const p=this.nearest(x,y,s);
+          if(p&&!used.has(p.i)&&distance(p,ruin)<BRIDGE_WATERS.reach&&!sim.map.ruin?.[p.i]){posts[s].push(p);used.add(p.i);}
+        }
+        if(posts.every(p=>p.length))this.bridgeBattle={x:ruin.x,y:ruin.y,center,posts};
+      }
+    }
   }
+  bridgeThreat(s){return !!this.bridgeBattle&&this.ships.some(a=>a.s!==s&&a.type==='galley'&&alive(a)&&distance(a,this.bridgeBattle)<BRIDGE_WATERS.reach);}
   cell(x,y){return x>=0&&y>=0&&x<W&&y<this.height?Math.floor(y)*W+Math.floor(x):-1;}
   pass(x,y,s=-1){
     const i=this.cell(x,y);if(i<0||!this.nav[i]||(!this.initializing&&this.channelCells.has(i)&&!this.sim.dredged?.[i]))return false;
@@ -95,8 +112,22 @@ export class Naval {
     this.fields.set(key,f);return f;
   }
   clear(a,b,s){
-    const d=distance(a,b),n=Math.max(1,Math.ceil(d*4));
-    for(let k=1;k<=n;k++){const t=k/n;if(!this.pass(a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,s))return false;}
+    const dx=b.x-a.x,dy=b.y-a.y,d=distance(a,b),n=Math.max(1,Math.ceil(d*4));
+    // A sampled long ray can skip a tiny sliver of beach at a cell corner:
+    // it then claims a direct path that its very next sailing step rejects.
+    // Walk the exact grid boundaries as the field does; no cut corners, and
+    // still sample real positions for the continuous rival-berth clearance.
+    let x=Math.floor(a.x),y=Math.floor(a.y);
+    const sx=Math.sign(dx),sy=Math.sign(dy),txd=dx?Math.abs(1/dx):Infinity,tyd=dy?Math.abs(1/dy):Infinity;
+    let tx=dx?((sx>0?x+1:x)-a.x)/dx:Infinity,ty=dy?((sy>0?y+1:y)-a.y)/dy:Infinity;
+    for(;Math.min(tx,ty)<1-1e-10;){
+      if(Math.abs(tx-ty)<1e-10){
+        if(!this.pass(x+sx+.5,y+.5,s)||!this.pass(x+.5,y+sy+.5,s))return false;
+        x+=sx;y+=sy;tx+=txd;ty+=tyd;
+      }else if(tx<ty){x+=sx;tx+=txd;}else{y+=sy;ty+=tyd;}
+      if(!this.pass(x+.5,y+.5,s))return false;
+    }
+    for(let k=1;k<=n;k++){const t=k/n;if(!this.pass(a.x+dx*t,a.y+dy*t,s))return false;}
     return true;
   }
   sail(a,b,dt){
@@ -110,7 +141,13 @@ export class Naval {
       for(const [dx,dy]of DIR){const xx=x+dx+.5,yy=y+dy+.5,j=this.cell(xx,yy);
         if(j>=0&&f[j]<best&&this.clear(a,{x:xx,y:yy},a.s)){best=f[j];goal={x:xx,y:yy};}
       }
-      if(!goal){a.moving=0;return false;}
+      if(!goal){
+        // An off-centre hull can reach its cell centre, then take the
+        // cardinal/diagonal step already proven by the water field.
+        const c={x:x+.5,y:y+.5};
+        if(f[i]===65535||distance(a,c)<.025||!this.clear(a,c,a.s)){a.moving=0;return false;}
+        goal=c;
+      }
     }
     const dx=goal.x-a.x,dy=goal.y-a.y,len=Math.hypot(dx,dy)||1,k=Math.min(len,SHIPS[a.type].speed*dt*(1+.05*Math.min(5,this.sim.upLevel?.(a.s,'navy')||0)));
     const p={x:a.x+dx*k/len,y:a.y+dy*k/len};
@@ -153,7 +190,9 @@ export class Naval {
     const d=SHIPS[a.type], S=this.sim.sides[a.s],home=this.home(a);
     if(!home)return;
     if(!this.yard(a.s)||(a.type==='fishing'&&!this.dock(a.s))){a.state='anchor';this.sail(a,this.guards[a.s],dt);return;}
-    if(this.threat(a,d.fear||6)){a.state='return';a.calm=this.sim.time+10;}
+    // A fishing boat headed for a compromised shoal turns back before reaching
+    // the cannon exchange; quieter home shoals remain available on its next trip.
+    if(this.threat(a,d.fear||6)||(a.type==='fishing'&&a.state==='fish'&&a.goal&&this.threat({...a.goal,s:a.s},d.fear))){a.state='return';a.calm=this.sim.time+10;}
     if(a.state==='anchor')a.state='return';
     if(a.state==='return'){
       if(this.sail(a,home,dt)){this.deliver(a);a.state='home';}return;
@@ -193,6 +232,7 @@ export class Naval {
       if(this.sail(a,home,dt)&&this.yard(a.s)){if(a.hp>=a.max*.8)a.retire=false;}
       return;
     }
+    if(this.bridgeBattle)return this.fightBridge(a,home,dt);
     let target=null,best=Infinity;
     for(const b of this.ships){
       if(b.s===a.s||!alive(b))continue;
@@ -210,6 +250,46 @@ export class Naval {
     const p=center(target),dist=distance(a,p);a.state='fight';
     if(dist>d.range){this.sail(a,p,dt);return;}
     a.moving=0;if(a.cd<=0){a.cd=d.cd;this.shoot(a,target,target.w?d.dmg*.5:d.dmg);}
+  }
+  fightBridge(a,home,dt){
+    const B=this.bridgeBattle,K=BRIDGE_WATERS,d=SHIPS.galley;
+    const line=this.ships.filter(b=>b.s===a.s&&b.type==='galley'&&alive(b)&&!b.retire).sort((x,y)=>x.id-y.id);
+    const posts=B.posts[a.s],slot=Math.max(0,line.indexOf(a)),post=posts[slot%posts.length];
+    let target=null,best=Infinity;
+    for(const b of this.ships){
+      if(b.s===a.s||!alive(b))continue;
+      const gap=distance(a,b),war=b.type==='galley';
+      // Give enemy combat ships the priority near the crossing. A withdrawing
+      // enemy is not pursued all the way across the ocean: the surviving fleet
+      // stays to control the bridge. A nearby raid on its own harbour still counts.
+      const atBridge=distance(b,B)<K.reach&&distance(a,B)<K.leash;
+      const defending=war&&distance(a,home)<K.homeDefense&&distance(b,home)<K.homeDefense;
+      if(gap>=14||(!atBridge&&!defending))continue;
+      const score=gap+(war?0:9)+(b.retire?2:0);
+      if(score<best){target=b;best=score;}
+    }
+    if(target){
+      const gap=distance(a,target);
+      a.state='fight';
+      if(gap<=d.range&&this.clear(a,target,-1)){
+        // Turn the hull's side cannons toward the opposing ship, choosing
+        // the nearer of the two broadside headings. The view eases the turn.
+        const bearing=Math.atan2(target.y-a.y,target.x-a.x),port=bearing+Math.PI/2,starboard=bearing-Math.PI/2;
+        const turn=h=>Math.abs(Math.atan2(Math.sin(h-a.dir),Math.cos(h-a.dir)));
+        a.dir=turn(port)<=turn(starboard)?port:starboard;a.moving=0;
+        if(a.cd<=0){a.cd=d.cd;this.shoot(a,target,d.dmg);}
+        return;
+      }
+      this.sail(a,target,dt);
+      if(a.moving)return;
+      // A target behind an impassable bank is not a reason to stand stuck
+      // forever; the ship can fall back on a reachable actual holding post.
+    }
+    a.state='guard';
+    if(this.sail(a,post,dt)){
+      a.dir=Math.atan2(B.y-a.y,B.x-a.x);
+      a.state='hold';a.moving=0;
+    }
   }
   damage(a,amt,s){
     if(!alive(a)||this.sim.time<a.grace)return;

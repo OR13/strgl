@@ -1079,13 +1079,13 @@ export class Sim {
     }
   }
 
-  // One bounded investment in a first warship, only after the town has an actual working fleet.
+  // One bounded investment in a first warship, after a working fleet or a real enemy at the ruined crossing.
   // The hull is still charged at the shipyard. Emergency farms, workers, defense and real repairs take priority.
   watchGalleySaving(S) {
     if(!this.watchingTown()||S.watchGalleyPaid||!S.tech.has('n4')||
        !this.finished(S.s,'shipyard')||!this.finished(S.s,'navy')||
        !this.naval.ships.some(a=>a.s===S.s&&a.type==='fishing'&&a.hp>0)||
-       !this.naval.ships.some(a=>a.s===S.s&&a.type==='shipping'&&a.hp>0))return false;
+       (!this.naval.ships.some(a=>a.s===S.s&&a.type==='shipping'&&a.hp>0)&&!this.naval.bridgeThreat(S.s)))return false;
     S.watchGalleyAt??=this.time;
     return this.time-S.watchGalleyAt<180&&(!this.watchFinished||this.time-this.watchSiegeAt<240)&&
       !S.wants&&!S.muster&&!this.urgentRepair(S.keep)&&S.grain>=24;
