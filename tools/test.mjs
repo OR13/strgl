@@ -1,7 +1,7 @@
 // Rule checks that need no browser: node tools/test.mjs
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { Sim as GameSim, WEAR, PAVE, SOLDIERS, MINING, FOOD_STORE, TOWN_LOTS, DEFEND, WATCH, DUEL_RITUAL, SPEC } from '../src/sim.js';
+import { Sim as GameSim, FARM_STOCK, WEAR, PAVE, SOLDIERS, MINING, FOOD_STORE, TOWN_LOTS, DEFEND, WATCH, DUEL_RITUAL, SPEC } from '../src/sim.js';
 class Sim extends GameSim { constructor(opts={}) { super({startingHeroes:false,startingTowers:false,watchDevelopment:false,...opts}); } }
 const Sim0=Sim;
 // Place real spectators in the combat-rule fixtures where only the heroes were previously present.
@@ -1802,7 +1802,8 @@ const tests = {
     const T2=g.place(0,'tavern',0,true);S.grain=100;hero.mealAt=0;run(30,()=>!!hero.meal);assert.ok(hero.meal&&hero.meal.at===T2);g.launchWave();assert.equal(hero.state,'guard');
     run(30,()=>!hero.meal);hero.hp=hero.max;hero.rest=false;hero.hungry=false;g.launchWave();assert.equal(hero.state,'march');assert.equal(hero.meal,null);
   },
-  'Good farms keep only chickens and Evil farms only pigs, two or three each, roaming inside a fixed bound, smoothly, on open ground, with domestic care separate from war'(){
+  async 'larger actual forest herds and all stocked pastures stay bounded and roam without clipping'(){await import('./animal-density-test.mjs');},
+  'Good farms keep larger chicken flocks and Evil farms larger pig herds, roaming inside a fixed bound on open ground, with domestic care separate from war'(){
     // Ordinary wandering still consumes its own random stream. Disable only the intentional domestic care and
     // social brawls in this comparison: a worker choosing a pig rather than a child genuinely changes its route.
     const a=new Sim({seed:9}),b=new Sim({seed:9});a.social.quiet=b.social.quiet=true;a.careStep=b.careStep=()=>false;b.stepAnimals=()=>{};
@@ -1812,7 +1813,7 @@ const tests = {
     assert.equal(a.rand(),b.rand(),'farm roaming advanced the battle RNG');
     const g=new Sim({seed:9});g.waveAt=1e9;g.social.quiet=true;assert.equal(g.animals.length,0);g.step();
     const herd=f=>g.animals.filter(x=>x.hx===g.cx(f)&&x.hy===g.cy(f)),species=()=>{const farms=g.buildings.filter(f=>f.type==='farm'&&f.done);assert.ok(farms.some(f=>f.s===0)&&farms.some(f=>f.s===1));let n=0;
-      for(const f of farms){const h=herd(f);n+=h.length;assert.ok(h.length===2||h.length===3,'a farm keeps '+h.length+' animals');for(const x of h){assert.equal(x.s,f.s);assert.equal(x.kind,f.s?'pig':'chicken','a '+x.kind+' at a '+(f.s?'Evil':'Good')+' farm');}}
+      for(const f of farms){const h=herd(f);n+=h.length;const [lo,hi]=FARM_STOCK[f.s?'pig':'chicken'];assert.ok(h.length>=lo&&h.length<=hi,'a farm keeps '+h.length+' animals');for(const x of h){assert.equal(x.s,f.s);assert.equal(x.kind,f.s?'pig':'chicken','a '+x.kind+' at a '+(f.s?'Evil':'Good')+' farm');}}
       assert.equal(g.animals.length,n,'an animal without a home farm');assert.ok(g.animals.every(x=>x.kind===(x.s?'pig':'chicken')));return farms.length;};
     const first=species(),food=new Sim({seed:9}).sides.map(S=>[S.cap,S.grain]);assert.deepEqual(g.sides.map(S=>[S.cap,S.grain]).map(v=>v[0]),food.map(v=>v[0]),'farm output changed');
     const bounds=new Map(g.animals.map(x=>[x.id,x.bound])),shoved=new Set();assert.ok(g.animals.every(x=>x.bound>2&&x.bound<=5));
@@ -1832,14 +1833,21 @@ const tests = {
         assert.ok(step<=.8*.05+1e-9||!g.open(x.px|0,x.py|0),'an animal jumped '+step.toFixed(3));assert.ok(home<=5,'strayed '+home.toFixed(1)+' from the farm');
         if(!g.open(x.px|0,x.py|0))shoved.add(x.id);assert.ok(home<=x.bound+1e-9||shoved.has(x.id),x.kind+' left its bound: '+home.toFixed(2));assert.equal(x.bound,bounds.get(x.id)??x.bound,'the bound changed');
         const d=x.dir-(turned.get(x.id)??x.dir);if(step>0&&g.open(x.px|0,x.py|0))assert.ok(Math.abs(Math.atan2(Math.sin(d),Math.cos(d)))<=3.2*.05+1e-9,'an animal snapped round');turned.set(x.id,x.dir);
-        assert.ok(g.open(x.x|0,x.y|0),'an animal is inside a structure, tree or water');assert.ok(!g.plotMask()[idx(x.x|0,x.y|0)],'an animal is standing on a building plot');
+        assert.ok(g.open(x.x|0,x.y|0),'an animal is inside a structure, tree or water');assert.ok(!g.plotMask()[idx(x.x|0,x.y|0)],'an animal is standing on a building plot');assert.ok(x.pasture.has(idx(x.x|0,x.y|0)),'animal left its actual assigned pasture');
       }
     }
     assert.ok(care.every(n=>n>0),'both towns actually care for their own livestock: '+care);
     assert.equal(g.animals.map(x=>x.id).join().startsWith(ids),true,'animals persist');assert.ok(species()>first,'the farms built mid-roam were not stocked');
     for(const x of g.animals.filter(x=>ids.includes(x.id)))assert.ok(walked.get(x.id)>4,x.kind+' barely moved: '+walked.get(x.id).toFixed(1));
     const far=g.animals.map(x=>Math.hypot(x.x-x.hx,x.y-x.hy));assert.ok(Math.max(...far)>2,'nobody wandered');
-    assert.ok(g.units.every(u=>u.type!=='pig'&&u.type!=='chicken'));const farm=g.buildings.find(f=>f.type==='farm'&&f.s===1),mine=()=>g.animals.filter(x=>x.hx===g.cx(farm)&&x.hy===g.cy(farm)).length,n=mine();assert.ok(n===2||n===3,'the home farm must have a valid herd');farm.hp=0;g.reap();for(let i=0;i<40;i++)g.step();assert.equal(mine(),n,'animals outlive their farm');
+    assert.ok(g.units.every(u=>u.type!=='pig'&&u.type!=='chicken'));const farm=g.buildings.find(f=>f.type==='farm'&&f.s===1),mine=()=>g.animals.filter(x=>x.hx===g.cx(farm)&&x.hy===g.cy(farm)).length,n=mine();assert.ok(n>=FARM_STOCK.pig[0]&&n<=FARM_STOCK.pig[1],'the home farm must have a valid herd');farm.hp=0;g.reap();for(let i=0;i<40;i++)g.step();assert.equal(mine(),n,'animals outlive their farm');
+    // A real paid replacement on that lot keeps the persistent flock rather
+    // than adding another group.
+    for(const k of RESOURCES)g.sides[1][k]=1000;
+    const replacement=g.build(1,'farm');assert.ok(replacement&&!replacement.done);assert.deepEqual([replacement.x,replacement.y],[farm.x,farm.y]);
+    const hand=g.units.find(u=>u.s===1&&u.type==='worker');Object.assign(hand,{state:'build',site:replacement,wallMove:null,carry:0});
+    for(let i=0;i<2000&&!replacement.done;i++){g.time+=.05;g.stepWorker(hand,.05);}assert.ok(replacement.done);
+    g.stepAnimals(.05);assert.equal(mine(),n,'a rebuilt pasture cannot mint another herd');
   },
   'heroes perform distinct special abilities'(){
     const g=new Sim({human:0}), S=g.sides[0];

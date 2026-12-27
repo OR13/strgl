@@ -12,6 +12,7 @@ const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -
 const SOLDIERS = ['melee', 'pike', 'ranged', 'caster', 'wizard', 'heavy', 'bard'];
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const DRILL_ORDER = ['pike', 'melee', 'ranged', 'caster', 'bard', 'wizard', 'heavy'];
+export const FARM_STOCK=Object.freeze({chicken:[5,6],pig:[4,5]});
 const ANIMAL_BOUND = FARM_PASTURE.radius; // how far, in cells, a farm animal may ever roam from the middle of its home farm
 const SPACING = 0.72; // room one soldier needs in a fighting line
 // Defending the town (planDefense). every: seconds between a side's looks; reach: how far from a building under attack
@@ -3317,7 +3318,7 @@ export class Sim {
   }
 
   // ---------- farm animals ----------
-  // Every finished farm keeps two or three animals of its faction's own kind: Good farms keep chickens and only chickens,
+  // Every finished farm keeps a small persistent flock or sounder of its faction's own kind: Good farms keep chickens and only chickens,
   // Evil farms keep pigs and only pigs. Each is bound for life to a fixed radius around its home farm (a.bound) and wanders
   // inside it, around buildings, trees and water, pausing to peck or root. They take no part in the war and nothing targets them.
   plotMask() { // every cell a building may ever stand on, for both towns: animals keep off them
@@ -3328,28 +3329,52 @@ export class Sim {
   }
   stepAnimals(dt) {
     const r = this.arand, M = this.plotMask(), clear = (x, y) => this.open(x | 0, y | 0) && !M[idx(x | 0, y | 0)], free = (x, y) => clear(x, y) && this.open((x + 0.3) | 0, y | 0) && this.open((x - 0.3) | 0, y | 0) && this.open(x | 0, (y + 0.3) | 0) && this.open(x | 0, (y - 0.3) | 0);
-    for (const b of this.buildings) if (b.type === 'farm' && b.done && !b.stock) {
-      b.stock = true;
-      const kind = b.s ? 'pig' : 'chicken', count = 2 + (r() < 0.5 ? 1 : 0);
-      for (let n = 0; n < count; n++) {
-        const hx = this.cx(b), hy = this.cy(b); let x = hx, y = hy + 1.5;
-        for (let i = 0; i < 30; i++) { const a = r() * 6.283, d = 1.5 + r() * 2, ax = hx + Math.cos(a) * d, ay = hy + Math.sin(a) * d; if (free(ax, ay)) { x = ax; y = ay; break; } }
-        this.animals.push({ id: this.animals.length + 1, s: b.s, kind, hx, hy, bound: ANIMAL_BOUND, x, y, px: x, py: y, dir: r() * 6.283, tx: null, ty: 0, wait: r() * 3, moving: 0, peck: 0, ...(kind==='pig'?{type:'pig',hp:PIG_RITUAL.hp,max:PIG_RITUAL.hp,r:PIG_RITUAL.radius,cd:0,swing:0,flash:0,socialAt:this.time+15,born:this.time,blood:0}: {}) });
+    for(const b of this.buildings)if(b.type==='farm'&&b.done&&!b.stock){
+      b.stock=true;
+      const s=b.s,kind=s?'pig':'chicken',hx=this.cx(b),hy=this.cy(b),range=FARM_STOCK[kind];
+      // Rebuilding the same farm must not mint another herd: the actual survivors
+      // remain to graze in their own pasture.
+      if(this.animals.some(a=>a.s===s&&a.hx===hx&&a.hy===hy))continue;
+      const pasture=new Set(this.layout.farmPastures[s][b.slot]);
+      const legal=[...pasture].filter(c=>{const x=c%W+.5,y=(c/W|0)+.5;return Math.hypot(x-hx,y-hy)<=ANIMAL_BOUND-.2&&free(x,y);});
+      const desired=range[0]+(r()<.5?1:0),count=Math.min(desired,Math.floor(legal.length/4));
+      // Sample without replacement, with clear physical separation between the
+      // actual bodies; no fallback spawns inside the barn or another plot.
+      for(let n=0;n<count&&legal.length;n++){
+        const i=Math.floor(r()*legal.length),c=legal.splice(i,1)[0],x=c%W+.5,y=(c/W|0)+.5;
+        this.animals.push({id:this.animals.length+1,s,kind,hx,hy,bound:ANIMAL_BOUND,pasture,x,y,px:x,py:y,dir:r()*6.283,tx:null,ty:0,wait:r()*3,moving:0,peck:0,...(kind==='pig'?{type:'pig',hp:PIG_RITUAL.hp,max:PIG_RITUAL.hp,r:PIG_RITUAL.radius,cd:0,swing:0,flash:0,socialAt:this.time+15,born:this.time,blood:0}: {})});
       }
     }
+    // Small per-pasture groups bound body separation work by a single herd,
+    // even after both towns raise every farm.
+    const herds=new Map();for(const a of this.animals)if(a.pasture){let h=herds.get(a.pasture);if(!h)herds.set(a.pasture,h=[]);h.push(a);}
+    const tending=new Map();for(const u of this.units)if(u.hp>0&&u.care?.target?.pasture)tending.set(u.care.target,u);
     for (const a of this.animals) {
       a.px = a.x; a.py = a.y; a.moving = 0;
       if (!this.open(a.x | 0, a.y | 0)) { // something was built here: step off it, back toward home
         const d = Math.hypot(a.hx - a.x, a.hy - a.y) || 1; let best = null, bd = 1e9;
-        for (let y = (a.y | 0) - 2; y <= (a.y | 0) + 2; y++) for (let x = (a.x | 0) - 2; x <= (a.x | 0) + 2; x++) if (this.open(x, y)) { const q = Math.hypot(x + 0.5 - a.x, y + 0.5 - a.y); if (q < bd) { bd = q; best = [x + 0.5, y + 0.5]; } }
+        for (let y = (a.y | 0) - 2; y <= (a.y | 0) + 2; y++) for (let x = (a.x | 0) - 2; x <= (a.x | 0) + 2; x++) if (clear(x+.5,y+.5)&&(!a.pasture||a.pasture.has(idx(x,y)))) { const q = Math.hypot(x + 0.5 - a.x, y + 0.5 - a.y); if (q < bd) { bd = q; best = [x + 0.5, y + 0.5]; } }
         if (best) { const v = Math.min(bd, dt); a.x += (best[0] - a.x) / bd * v; a.y += (best[1] - a.y) / bd * v; a.dir = Math.atan2(best[0] - a.x, best[1] - a.y); a.moving = 1; }
         a.tx = null; continue;
       }
       if (this.social.actPig(a,dt)) continue;
       if(a.careUntil>this.time){a.peck=0;continue;}
+      // Livestock recognize their real approaching carer, walk a little toward
+      // her on their own grazing ground, then stop to root or peck for the visit.
+      // Neither a new worker task nor a resource is created; duties can recall her.
+      const carer=tending.get(a),toward=carer?Math.hypot(carer.x-a.x,carer.y-a.y):Infinity;
+      if(toward<5.5){
+        let meet=null;
+        if(toward>1.05)for(let d=Math.min(toward-.9,1.4);d>.08;d-=.2){
+          const x=a.x+(carer.x-a.x)/toward*d,y=a.y+(carer.y-a.y)/toward*d;
+          if(Math.hypot(x-a.hx,y-a.hy)<=a.bound&&free(x,y)&&a.pasture.has(idx(x|0,y|0))&&this.clearLine(a,x,y)){meet=[x,y];break;}
+        }
+        if(meet){[a.tx,a.ty]=meet;a.wait=0;}
+        else{a.tx=null;a.wait=Math.max(a.wait,.5);a.peck=1;continue;}
+      }
       if (a.wait > 0) { a.wait -= dt; a.peck = a.wait > 0 && a.wait < 1.6 ? 1 : 0; continue; }
       if (a.tx == null) { // somewhere new, between about one and four steps from the farm
-        for (let i = 0; i < 4 && a.tx == null; i++) { const ang = r() * 6.283, d = 1.4 + r() * (a.bound - 1.4), x = a.hx + Math.cos(ang) * d, y = a.hy + Math.sin(ang) * d; if (free(x, y) && this.clearLine(a, x, y)) { a.tx = x; a.ty = y; } }
+        for (let i = 0; i < 4 && a.tx == null; i++) { const ang = r() * 6.283, d = 1.4 + r() * (a.bound - 1.4), x = a.hx + Math.cos(ang) * d, y = a.hy + Math.sin(ang) * d; if (free(x, y) && (!a.pasture||a.pasture.has(idx(x|0,y|0))) && this.clearLine(a, x, y)) { a.tx = x; a.ty = y; } }
         if (a.tx == null) { a.wait = 0.4; continue; }
       }
       const dx = a.tx - a.x, dy = a.ty - a.y, d = Math.hypot(dx, dy);
@@ -3358,7 +3383,9 @@ export class Sim {
       let turn = Math.atan2(dx, dy) - a.dir; turn = Math.atan2(Math.sin(turn), Math.cos(turn)); a.dir += clamp(turn, -3.2 * dt, 3.2 * dt);
       const v = Math.min(d, (a.kind === 'pig' ? 0.5*(1+PIG_RITUAL.gain*(a.blood||0)) : 0.8) * dt * Math.max(0.25, Math.cos(turn))), nx = a.x + Math.sin(a.dir) * v, ny = a.y + Math.cos(a.dir) * v;
       const out = Math.hypot(nx - a.hx, ny - a.hy);
-      if (!clear(nx, ny) || (out > a.bound && out > Math.hypot(a.x - a.hx, a.y - a.hy))) { a.tx = null; a.wait = 0.3; continue; } // never onto a plot, never further out than its bound
+      if (!clear(nx, ny) || (a.pasture&&!a.pasture.has(idx(nx|0,ny|0))) || (out > a.bound && out > Math.hypot(a.x - a.hx, a.y - a.hy))) { a.tx = null; a.wait = 0.3; continue; } // never onto a plot, never further out than its bound
+      const minimum=a.kind==='pig'?.68:.42;
+      if(herds.get(a.pasture)?.some(o=>o!==a&&Math.abs(o.x-nx)<minimum&&Math.abs(o.y-ny)<minimum&&Math.hypot(o.x-nx,o.y-ny)<minimum&&Math.hypot(o.x-nx,o.y-ny)+.001<Math.hypot(o.x-a.x,o.y-a.y))){a.tx=null;a.wait=.3;continue;}
       a.x = nx; a.y = ny; a.moving = 1;
     }
   }

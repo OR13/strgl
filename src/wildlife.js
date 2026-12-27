@@ -9,11 +9,11 @@ import { W, H, REAR, WATER, TREE, ROCK, idx, inside, rng, riverX, bankHalf, isle
 // cap: most animals one bank's woods will carry; trees: forest cells needed per animal; scare: how near anyone may come.
 export const WILD = {
   // big: large game a hunter walks further for. males: born male or female (a herd needs a female to breed).
-  deer: { cap: 5, trees: 70, walk: 0.8, run: 3.6, scare: 3.6, roam: 4.5, edge: 2, breed: 55, grow: 50, meat: 24, hp: 2, herds: [3, 2], big: true, males: true },
+  deer: { cap: 8, trees: 70, walk: 0.8, run: 3.6, scare: 3.6, roam: 4.5, edge: 2, breed: 55, grow: 50, meat: 24, hp: 2, herds: [3, 2], big: true, males: true },
   // The giant beetle stands in for the deer on Evil's bank: the same woods, numbers, meat and two arrows, so a hunt
   // there feeds a town exactly as one on Good's bank does. Only the animal, and how it is drawn, differs.
-  beetle: { cap: 5, trees: 70, walk: 0.8, run: 3.6, scare: 3.6, roam: 4.5, edge: 2, breed: 55, grow: 50, meat: 24, hp: 2, herds: [3, 2], big: true, males: true },
-  rabbit: { cap: 7, trees: 45, walk: 1.1, run: 3.2, scare: 2.6, roam: 3.2, edge: 2, breed: 30, grow: 30, meat: 8, hp: 1, herds: [3, 2, 2] },
+  beetle: { cap: 8, trees: 70, walk: 0.8, run: 3.6, scare: 3.6, roam: 4.5, edge: 2, breed: 55, grow: 50, meat: 24, hp: 2, herds: [3, 2], big: true, males: true },
+  rabbit: { cap: 11, trees: 45, walk: 1.1, run: 3.2, scare: 2.6, roam: 3.2, edge: 2, breed: 30, grow: 30, meat: 8, hp: 1, herds: [3, 2, 2] },
   birds: 6, fish: 24, migrate: 75, perch: 2, ripples: 24,
   // fishBack: seconds after a fish is landed before another swims in from the river's end (top and bottom by turns),
   // never more than `fish` in the river. hookPull: how fast a hooked fish is drawn toward the line, in cells a second.
@@ -46,6 +46,7 @@ export class Wildlife {
     this.islandLedger = [0, 1].map(() => ({ killed: 0, butchered: 0, delivered: 0, cooked: 0, eaten: 0, lost: 0, wood: 0 }));
     this.islandHearths=[0,1].map(s=>({id:-1-s,s,...sim.feastCenter(s),raw:0,ready:0,heat:0,turn:0,island:true}));
     this.populateIsland();
+    this.extraRand=rng(seed*359+22481);this.populateExtra();
     this.birthAt = KINDS.map(ks => Object.fromEntries(ks.map(k => [k, WILD[k].breed]))); this.loneAt = KINDS.map(ks => Object.fromEntries(ks.map(k => [k, null])));
   }
 
@@ -195,6 +196,34 @@ export class Wildlife {
       f.px = f.x; f.py = f.y; f.palt = f.alt; this.fish.push(f);
     }
   }
+  // Additional founding herds inhabit real, spaced forest edges. A separate
+  // initial stream leaves the original wildlife, birds, fish and island ids/dice
+  // intact. No extra herd is created beyond the actual timber carrying capacity.
+  populateExtra() {
+    const r=this.extraRand;
+    for(const bank of [0,1])for(const kind of KINDS[bank]){
+      const K=WILD[kind],sites=this.sites[bank],homes=this.prey.filter(a=>a.bank===bank&&a.kind===kind).map(a=>[a.hx,a.hy]);
+      let remaining=this.capacity(bank,kind)-this.count(bank,kind);
+      while(remaining>0&&sites.length){
+        let home=null;
+        for(let i=0;i<60&&!home;i++){const c=sites[Math.floor(r()*sites.length)],x=c%W+.5,y=(c/W|0)+.5;
+          if(homes.every(h=>Math.hypot(h[0]-x,h[1]-y)>7))home=[x,y];}
+        if(!home){let best=-1;for(const c of sites){const x=c%W+.5,y=(c/W|0)+.5,d=Math.min(...homes.map(h=>Math.hypot(h[0]-x,h[1]-y)));
+          if(d>best){best=d;home=[x,y];}}}
+        if(!home)break;
+        homes.push(home);
+        const n0=Math.min(remaining,K.big?3:2);
+        for(let n=0;n<n0;n++){
+          let x=home[0],y=home[1];
+          for(let i=0;i<12;i++){const a=r()*6.283,d=.5+r()*1.6,ax=home[0]+Math.cos(a)*d,ay=home[1]+Math.sin(a)*d;
+            if(this.pass(ax,ay,bank)&&this.cover[idx(ax|0,ay|0)]<=1){x=ax;y=ay;break;}}
+          const a=this.addPrey(kind,bank,x,y,r()*6.283,home[0],home[1],K.grow,!!K.males&&n===0,r()*6);
+          a.extraStock=true;
+        }
+        remaining-=n0;
+      }
+    }
+  }
   addPrey(kind, bank, x, y, dir, hx, hy, age, male, wait) {
     const a = { id: this.nextId++, kind, bank, x, y, px: x, py: y, dir, hx, hy, age, male, hp: WILD[kind].hp, state: 'graze', wait, tx: 0, ty: 0, moving: 0, hidden: this.hiddenAt(x, y), threat: null, fright: null, mother: 0 };
     this.prey.push(a); return a;
@@ -245,7 +274,7 @@ export class Wildlife {
   // (flee), where they stand still (hide) until it has been quiet for a while. Under the canopy they hold their nerve
   // far longer than in the open.
   stepPrey(a, dt) {
-    const K = WILD[a.kind], r = a.bank === 2 ? this.islandRand : this.rand;
+    const K = WILD[a.kind], r = a.bank === 2 ? this.islandRand : a.extraStock ? this.extraRand : this.rand;
     a.px = a.x; a.py = a.y; a.moving = 0; a.age += dt;
     if (!this.pass(a.x, a.y, a.bank,false,a.homeSide??null)) return this.stepOff(a, dt); // something was built where they stood
     this.live(a, K, r, dt); a.hidden = this.hiddenAt(a.x, a.y);
@@ -361,7 +390,7 @@ export class Wildlife {
       if (adults.length >= 2 && !lone) {
         const mums = adults.filter(a => !a.male && a.state !== 'flee' && a.state !== 'migrate' && this.cover[idx(a.x | 0, a.y | 0)] <= 1); if (!mums.length) continue;
         const m = mums[(r() * mums.length) | 0], y = this.addPrey(kind, bank, m.x, m.y, m.dir, m.hx, m.hy, 0, !!K.males && r() < 0.4, 1 + r() * 2);
-        y.mother = m.id; this.birthAt[bank][kind] = now + K.breed * (0.8 + r() * 0.4);
+        y.mother = m.id; if(m.extraStock)y.extraStock=true; this.birthAt[bank][kind] = now + K.breed * (0.8 + r() * 0.4);
       } else if (lone) {
         if (now - (this.loneAt[bank][kind] ??= now) < WILD.migrate) continue; // word of an empty wood takes a while to travel
         if(this.immigrant(kind,bank,r))this.loneAt[bank][kind]=now;

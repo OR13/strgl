@@ -103,7 +103,7 @@ async function suite(name, opts) {
     const A = await page.evaluate(() => { const g = __strgl.sim, f = g.buildings.find(b => b.s === 0 && b.type === 'farm' && b.done); const e = g.buildings.find(b => b.s === 1 && b.type === 'farm' && b.done);
       return { n: g.animals.length, herds: g.buildings.filter(b => b.type === 'farm' && b.done).map(b => ({ s: b.s, kinds: g.animals.filter(a => a.hx === g.cx(b) && a.hy === g.cy(b)).map(a => a.kind) })), x: f.x + 1, y: f.y + 1, ex: e.x + 1, ey: e.y + 1, at: g.animals.map(a => [a.x, a.y]) }; });
     assert.ok(A.herds.some(h => h.s === 0) && A.herds.some(h => h.s === 1), 'both towns need a finished farm');
-    for (const h of A.herds) { assert.ok(h.kinds.length === 2 || h.kinds.length === 3, 'two or three animals per farm: ' + JSON.stringify(h)); assert.ok(h.kinds.every(k => k === (h.s ? 'pig' : 'chicken')), 'Good farms keep only chickens, Evil farms only pigs: ' + JSON.stringify(h)); }
+    for (const h of A.herds) { assert.ok(h.kinds.length >= (h.s?4:5) && h.kinds.length <= (h.s?5:6), 'larger bounded herd per farm: ' + JSON.stringify(h)); assert.ok(h.kinds.every(k => k === (h.s ? 'pig' : 'chicken')), 'Good farms keep only chickens, Evil farms only pigs: ' + JSON.stringify(h)); }
     assert.equal(A.n, A.herds.reduce((n, h) => n + h.kinds.length, 0), 'an animal without a home farm');
     await look(A.x + 2, A.y + 1, 9); await shot('animals-1');
     const B = await page.evaluate(at => { const g = __strgl.sim; let jump = 0; for (let i = 0; i < 200; i++) { g.step(); for (const a of g.animals) jump = Math.max(jump, Math.hypot(a.x - a.px, a.y - a.py)); }
