@@ -45,6 +45,8 @@ Open [http://localhost:8080](http://localhost:8080). No dependencies need to be 
 
 ## Development
 
+Before making changes, read the [STRGL context map](docs/context/index.md), an Open Knowledge Format (OKF) bundle of game experience, faction identity, system contracts, and maintenance guidance.
+
 ```sh
 npm test                          # deterministic game rules
 npm run check:local               # local asset, syntax and browser checks
