@@ -55,23 +55,31 @@ export class Pets {
 
   step(dt) {
     const g = this.sim, t = g.time;
-    for (const b of g.buildings) if (b.done && b.hp > 0 && (b.type === 'keep' || b.type === 'tavern') && b.s < 2 && !this.homes.has(b.id)) {
-      this.homes.add(b.id);
+    for (const b of g.buildings) if (b.done && b.hp > 0 && (b.type === 'keep' || b.type === 'tavern') && b.s < 2 && !this.homes.has(b.s + b.type)) {
+      this.homes.add(b.s + b.type); // stocked once per side and role, not per building
       for (const kind of K.kinds[b.s]) {
         const hx = g.cx(b), hy = b.y + b.h + 0.8, x = hx + (kind === K.kinds[b.s][0] ? -0.7 : 0.7);
-        this.list.push({ id: this.list.length + 1, s: b.s, kind, hx, hy, x, y: hy, px: x, py: hy, dir: 0, moving: 0,
+        this.list.push({ id: this.list.length + 1, s: b.s, kind, role: b.type, home: b.id, hx, hy, x, y: hy, px: x, py: hy, dir: 0, moving: 0,
           state: 'roam', tx: null, ty: 0, wait: 0, with: 0, until: 0, next: t + this.span(K.first), owner: 0, fond: 0, loyalty: 0 });
       }
     }
     const alarm = [GOOD, EVIL].map(s => g.social.emergency(s));
     for (const p of this.list) {
       p.px = p.x; p.py = p.y; p.moving = 0;
+      const re = p.state === 'rehome';
       if (p.owner) { // loyalty fades between visits; at nothing the pet wanders off
         const o = g.units.find(u => u.id === p.owner);
         if (!o || o.hp <= 0) this.orphan(p);
         else if ((p.loyalty -= K.fade * dt) <= 0) { p.loyalty = 0; o.pet = 0; p.owner = 0; p.fond = 0; this.stats.strays++; g.emit('strayed', { s: p.s, kind: p.kind, x: p.x, y: p.y }); }
       }
-      if (alarm[p.s]) { p.state = 'home'; p.with = 0; trot(g, p, p.hx, p.hy, K.speed[p.kind] * 1.2, dt); continue; }
+      if (re) p.state = 'rehome';
+      // Home: its live role building, else its own side's other keep/tavern; with neither it stays put and makes no visits.
+      const ok = b => b.done && b.hp > 0 && b.s === p.s, cur = g.buildings.find(b => b.id === p.home && ok(b));
+      const h = cur && cur.type === p.role ? cur : g.buildings.find(b => ok(b) && b.type === p.role) || cur || g.buildings.find(b => ok(b) && (b.type === 'keep' || b.type === 'tavern'));
+      if (!h) { p.home = 0; p.state = 'rehome'; p.with = 0; p.tx = null; continue; }
+      if (h.id !== p.home) { p.home = h.id; p.hx = g.cx(h); p.hy = h.y + h.h + 0.8; p.state = 'rehome'; p.with = 0; p.tx = null; p.wait = 0; }
+      if (alarm[p.s]) { if (p.state !== 'rehome') p.state = 'home'; p.with = 0; trot(g, p, p.hx, p.hy, K.speed[p.kind] * 1.2, dt); continue; }
+      if (p.state === 'rehome') { if (Math.hypot(p.x - p.hx, p.y - p.hy) <= K.home || trot(g, p, p.hx, p.hy, K.speed[p.kind], dt) <= K.home) p.state = 'roam'; continue; }
       if (p.state === 'home') p.state = 'roam';
       if (p.state === 'visit' || p.state === 'nuzzle') { this.visit(p, dt); continue; }
       if (t >= p.next && this.choose(p)) continue;

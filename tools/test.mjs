@@ -2510,6 +2510,7 @@ const tests = {
     assert.ok(h.units.filter(u=>u.s===1&&u.type==='worker').length<SOCIAL.minWorkers);for(let i=0;i<40;i++){hs.next[1]=0;hs.plan(1);}assert.equal(hs.stats.duels,0);
   },
   // ---------- town pets (src/pets.js) ----------
+  async 'pets retain identity, bounded role stock and bonds across real destroyed and relocated taverns'(){await import('./pet-rehome-test.mjs');},
   'pets: each finished keep and tavern stocks its faction\'s pair once; they persist, are never units, roll their own dice and stay near home'(){
     const g=new Sim({seed:9});g.waveAt=1e9;g.social.quiet=true;assert.equal(g.pets.list.length,0);g.step();
     const kinds=s=>g.pets.list.filter(p=>p.s===s).map(p=>p.kind).sort().join();
