@@ -1475,10 +1475,10 @@ export class View {
       for(let k=0;k<3;k++)out[k]=Math.round(lerp(a[k],b[k],t));
       return out;
     },mix=(a,b,t)=>blendInto(blended,a,b,t),mixSecondary=(a,b,t)=>blendInto(secondary,a,b,t);
-    // Seeded nonperiodic cinder pockets: smooth 2D lattice noise, not diagonal waves.
+    // Seeded nonperiodic soil pockets: smooth 2D lattice noise, not diagonal waves.
     const cinderLoam=hex('#5f5048'),cinderHollow=hex('#3e3940'),cinderRim=hex('#67564a'),cinderDrift=hex('#6d6760'),cinderSlope=hex('#56535a'),cinderRGB=[0,0,0];
     const cinderHash=(X,Y)=>{let n=(Math.imul(X,374761393)+Math.imul(Y,668265263)+Math.imul(map.seed,144665))|0;n=Math.imul(n^n>>>13,1274126177);return((n^n>>>16)>>>0)/4294967296;};
-    const cinderField=(wx,wy)=>{let v=0,amp=.62,fr=.33;
+    const soilField=(wx,wy)=>{let v=0,amp=.62,fr=.33;
       for(let o=0;o<2;o++){const gx=Math.floor(wx*fr),gy=Math.floor(wy*fr),fx=wx*fr-gx,fy=wy*fr-gy,sx=fx*fx*(3-2*fx),sy=fy*fy*(3-2*fy);
         v+=amp*lerp(lerp(cinderHash(gx,gy),cinderHash(gx+1,gy),sx),lerp(cinderHash(gx,gy+1),cinderHash(gx+1,gy+1),sx),sy);amp*=.5;fr*=2.1;}
       return v;};
@@ -1699,7 +1699,7 @@ export class View {
         // warm rims and soft drift; taper at actual roads, water and mountains.
         if(evil&&x>rowRiverX+3.5&&shore>2.2&&lane>2.2&&cape<.34&&high<.8&&delta<-beachWidth-.8){
           const gate=smooth(2.2,4.4,shore)*smooth(2.2,4,lane)*(1-smooth(.3,.8,high))*(1-smooth(.12,.34,cape))*(1-smooth(-beachWidth-3,-beachWidth-.8,delta));
-          if(gate>.02){const v=cinderField(x,y),hollow=1-smooth(.22,.52,v),rim=smooth(.25,.52,v)*(1-smooth(.52,.80,v)),drift=smooth(.45,.85,v),slope=smooth(.28,.80,high*.6+cape*.9);
+          if(gate>.02){const v=soilField(x,y),hollow=1-smooth(.22,.52,v),rim=smooth(.25,.52,v)*(1-smooth(.52,.80,v)),drift=smooth(.45,.85,v),slope=smooth(.28,.80,high*.6+cape*.9);
             for(let ch=0;ch<3;ch++){let soil=lerp(cinderLoam[ch],cinderHollow[ch],hollow*.80);
               soil=lerp(soil,cinderRim[ch],rim*.45);soil=lerp(soil,cinderDrift[ch],drift*.72);soil=lerp(soil,cinderSlope[ch],slope*.45);
               cinderRGB[ch]=Math.round(soil+(q-.5)*8+detail*.4);}
@@ -1886,6 +1886,20 @@ export class View {
             const h=Math.max(2.0,high+mineRelief(map,x,y,faces));
             c=mix(c,mountainRGB(h,x,y,map.seed,detail*.73+(q-.5)*.38,grade(i,j),evil,aspect(i,j)),mineral*.94);
             if(mineral>.56)turf=128;
+          }
+        }
+        // Living Good meadow: seeded moss hollows, dry green grass and rare
+        // botanical flecks only on the original final wearable green substrate.
+        if(!evil&&turf===255&&c[1]>c[0]+4&&c[1]>c[2]+8&&x>=0&&x<W&&y>=0&&y<H&&x<rowRiverX-3.5&&shore>2.2&&lane>2.2&&high<.8&&cape<.34&&delta<-beachWidth-.8){
+          const cell=idx(x|0,y|0);
+          const gd=(mineApron.has(cell)||forestryTrack.has(cell)||portTrack.has(cell)?0:1)*smooth(2.2,5.2,shore)*smooth(2.2,3.4,lane)*(1-smooth(.3,.8,high))*(1-smooth(.12,.34,cape))*(1-smooth(-beachWidth-3,-beachWidth-.8,delta));
+          if(gd>.02){const np=soilField(x+11.3,y-7.7),mossy=1-smooth(.24,.50,np),dry=smooth(.47,.79,np);
+            for(let ch=0;ch<3;ch++){
+              const green=lerp(grass[1][ch],moss[2][ch],mossy*.80);
+              secondary[ch]=Math.round(lerp(green,meadow[1][ch],dry*.70)+(q-.5)*8+detail*.35);
+            }
+            if(q>.991&&dry>.35){secondary[0]=q>.997?190:156;secondary[1]=q>.997?184:166;secondary[2]=q>.997?138:94;}
+            c=mix(c,secondary,gd*.88);
           }
         }
         const offset = (j * gw + i) * 4;
