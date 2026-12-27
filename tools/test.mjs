@@ -2996,7 +2996,7 @@ const tests = {
   async 'the Evil river has grounded and bounded swamp colonies, with genuine damp island and delta banks'(){await import('./evil-river-marsh-test.mjs');},
   async 'dark wilting riverbank trees and stranded branches occupy legal supported shore cells, within existing art budgets'(){await import('./evil-river-wood-test.mjs');},
   async 'the actual Evil river bank never renders wrongly bright Good-tree foliage'(){await import('./evil-tree-family-test.mjs');},
-  async 'seeded willows replace selected Evil fungal woodland cells with working harvest, regrowth and perches'(){await import('./willow-forest-test.mjs');},
+  async 'seeded willows replace selected Evil fungal woodland cells with working harvest, regrowth and perches'(){await import('./willow-forest-test.mjs');await import('./evil-willow-style-test.mjs');},
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {
     const record = g => { const calls = []; const pen = { at(x,y,z) { calls.push(['at',x,y,z]); }, box(...a) { calls.push(['box',...a]); }, put(...a) { calls.push(['put',...a]); } }; shore(pen,g.map); return calls; };
     let outer=0,inner=0,pond=0,outcrop=0;
@@ -3939,7 +3939,7 @@ const tests = {
     }
     assert.ok(developed.every(n=>n>seeds.length/2),`visible neighborhoods by faction: ${developed}/${seeds.length}`);
   },
-  async 'both factions have coherent distinct architecture, seeded model bounds, real vent anchors and unique building descriptions'(){await import('./good-building-art-test.mjs');await import('./evil-building-art-test.mjs');await import('./good-roof-palette-test.mjs');await import('./armory-roof-test.mjs');},
+  async 'both factions have coherent distinct architecture, seeded model bounds, real vent anchors and unique building descriptions'(){await import('./good-building-art-test.mjs');await import('./evil-building-art-test.mjs');await import('./good-roof-palette-test.mjs');await import('./armory-roof-test.mjs');await import('./building-foundation-art-test.mjs');await import('./cottage-art-test.mjs');},
   async 'working smithies have clear adult street bays, grounded anvil/hearth and real bounded smoke vents'(){await import('./forge-art-test.mjs');},
   async 'small homes: seeded and repeatable, a stone cottage for Good and a round hide hut for Evil'() {
     const { drawBuilding } = await import('../src/models.js');
