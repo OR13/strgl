@@ -10,6 +10,7 @@ import { sha256, verifyFiles, reusableCheck, validateReceipt, checkCompletion, v
 import { manifest, verifyStage } from './artifact.mjs';
 import { browserPlan, matrixHash, expectedEvidence, exactDelta, baseProof } from './browser-matrix.mjs';
 import { listRules, workerCount } from '../rule-runner.mjs';
+import { deriveUnitImpact } from './unit-impact.mjs';
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const git=(...args)=>execFileSync('git',args,{cwd:repo,encoding:'utf8'}).trim();
 const head=()=>git('rev-parse','HEAD');
@@ -76,12 +77,12 @@ async function preflight(base,out,profile='full'){
     const archive=execFileSync('git',['archive',candidate],{cwd:repo,maxBuffer:60*1024*1024});
     execFileSync('tar',['-xf','-','-C',snapshot],{input:archive});
     let playwrightVersion='unknown';try{playwrightVersion=createRequire(import.meta.url)('playwright/package.json').version}catch{}
-    const unitHash=sha256(JSON.stringify(listRules(path.join(snapshot,'tools/test.mjs')))),unitWorkers=workerCount();
-    const build=browserBuild(),config={candidate,base,node:process.version,platform:process.platform,arch:process.arch,playwrightVersion,build,paths:sha256(JSON.stringify([process.env.NODE_PATH,process.env.PLAYWRIGHT_BROWSERS_PATH,process.env.STRGL_CHROME_CHANNEL,process.env.STRGL_ANGLE,process.env.STRGL_GPU])),gateVersion:8,browserProfile:profile,browserMatrixHash:matrixHash(plan),unitHash,unitWorkers};
+    const unitPlan=deriveUnitImpact({allNames:listRules(path.join(snapshot,'tools/test.mjs')),paths:delta,mechanical,profile}),unitHash=unitPlan.manifestHash,unitWorkers=workerCount();
+    const build=browserBuild(),config={candidate,base,node:process.version,platform:process.platform,arch:process.arch,playwrightVersion,build,paths:sha256(JSON.stringify([process.env.NODE_PATH,process.env.PLAYWRIGHT_BROWSERS_PATH,process.env.STRGL_CHROME_CHANNEL,process.env.STRGL_ANGLE,process.env.STRGL_GPU])),gateVersion:9,browserProfile:profile,browserMatrixHash:matrixHash(plan),unitPlanHash:sha256(JSON.stringify(unitPlan)),unitHash,unitWorkers};
     const jobs=plan.required,browser=[];let cursor=0,problem=null,unit;
     // CPU-only deterministic unit suite overlaps the two isolated browser workers.
     // A failed suite still blocks publication; retaining the independent evidence avoids idle rechecks.
-    const unitRun=cachedRun(snapshot,sha256(JSON.stringify({...config,job:'unit'})),['tools/rule-runner.mjs'],path.join(dir,'unit'),'unit',build,{STRGL_RULE_WORKERS:String(unitWorkers)},unitHash)
+    const unitRun=cachedRun(snapshot,sha256(JSON.stringify({...config,job:'unit'})),['tools/rule-runner.mjs','--exact-list='+JSON.stringify(unitPlan.names)],path.join(dir,'unit'),'unit',build,{STRGL_RULE_WORKERS:String(unitWorkers)},unitHash)
       .then(result=>{unit=result;}).catch(e=>{problem=e;stopAll();});
     async function worker(){while(!problem&&!stopped&&cursor<jobs.length){const j=jobs[cursor++],jobDir=path.join(dir,j.suite,j.device);try{const key=sha256(JSON.stringify({...config,...j}));const result=await cachedRun(snapshot,key,[`tools/${j.suite}.mjs`,'0'],jobDir,j.device,build,{STRGL_ONLY:j.device,STRGL_PART:'',STRGL_PREVIEWS:path.join(jobDir,'previews'),STRGL_SHOTS:path.join(jobDir,'shots')},null,expectedEvidence(j));browser.push({...j,...result});}catch(e){problem=e;stopAll();}}}
     // Keep GPU load bounded to at most two browsers; wait for every exact candidate receipt.
@@ -90,7 +91,7 @@ async function preflight(base,out,profile='full'){
     await verifyPublicBase(candidate,base,profile);
     clean();if(head()!==candidate)throw Error('candidate changed during final base verification');
     const passed=!stopped&&unit.passed&&browser.length===jobs.length&&browser.every(j=>j.passed);
-    const receipt={schema:2,base,candidate,changed:delta,selected,publicBaseProof,browserPlan:plan,config,unit,browser,manifest:m.files,version:m.version,node:process.version,passed};
+    const receipt={schema:2,base,candidate,changed:delta,selected,publicBaseProof,browserPlan:plan,unitPlan,config,unit,browser,manifest:m.files,version:m.version,node:process.version,passed};
     await atomic(dest,receipt);console.log(JSON.stringify({candidate,passed,receipt:dest}));if(!passed)process.exitCode=1;
   }finally{if(snapshot)await rm(snapshot,{recursive:true,force:true});await rm(lock,{recursive:true,force:true});}
 }
@@ -100,14 +101,16 @@ async function live(receiptPath,url,candidate,base,profile='full'){
   execFileSync('git',['merge-base','--is-ancestor',base,candidate],{cwd:repo});
   // Derive the expected complete rule list independently from the exact candidate, not the stored receipt.
   const snapshot=await mkdtemp(path.join(os.tmpdir(),'strgl-live-rules-'));
-  let unitHash, frozen, plan;
+  let unitHash, frozen, plan, unitPlan;
   try{
     const archive=execFileSync('git',['archive',candidate],{cwd:repo,maxBuffer:60*1024*1024});
     execFileSync('tar',['-xf','-','-C',snapshot],{input:archive});
-    unitHash=sha256(JSON.stringify(listRules(path.join(snapshot,'tools/test.mjs'))));
     frozen=await import(pathToFileURL(path.join(snapshot,'tools/release/browser-matrix.mjs')).href);
     const {paths:delta,mechanical}=frozen.exactDelta(repo,base,candidate);
     plan=frozen.browserPlan(delta,profile,mechanical);
+    const unitModule=await import(pathToFileURL(path.join(snapshot,'tools/release/unit-impact.mjs')).href);
+    unitPlan=unitModule.deriveUnitImpact({allNames:listRules(path.join(snapshot,'tools/test.mjs')),paths:delta,mechanical,profile});unitHash=unitPlan.manifestHash;
+    unitModule.validateUnitPlanReceipt(r,unitPlan);
   }finally{await rm(snapshot,{recursive:true,force:true});}
   const required=plan.required;
   validateReceipt(r,{candidate,base,required,manifest:m.files,version:m.version});
@@ -125,4 +128,4 @@ async function live(receiptPath,url,candidate,base,profile='full'){
   console.log(JSON.stringify({candidate,version:m.version,...result},null,2));if(!result.passed)process.exitCode=1;
 }
 const [action,a,b,c,d,e]=process.argv.slice(2);
-try{if(action==='stage'&&a&&b)await verifyStage(b,manifest(exact(a)).files);else if(action==='plan'&&a){const candidate=exact(head()),base=exact(a);clean();execFileSync('git',['merge-base','--is-ancestor',base,candidate],{cwd:repo});const {paths:delta,mechanical}=exactDelta(repo,base,candidate);const plan=browserPlan(delta,b||'shadow',mechanical);console.log(JSON.stringify({candidate,base,plan,matrixHash:matrixHash(plan)},null,2));}else if(action==='preflight'&&a&&b)await preflight(a,b,c||'full');else if(action==='live'&&a&&b&&c&&d)await live(a,b,c,d,e||'full');else throw new Error('usage: plan BASE_SHA [shadow|full|nightly|selective] | preflight BASE_SHA OUT_DIR [full|nightly|selective] | live RECEIPT URL EXPECTED_SHA EXPECTED_BASE_SHA [full|nightly|selective]');}catch(e){console.error(e.message);process.exitCode=1;}
+try{if(action==='stage'&&a&&b)await verifyStage(b,manifest(exact(a)).files);else if(action==='plan'&&a){const candidate=exact(head()),base=exact(a);clean();execFileSync('git',['merge-base','--is-ancestor',base,candidate],{cwd:repo});const {paths:delta,mechanical}=exactDelta(repo,base,candidate);const profile=b||'shadow', plan=browserPlan(delta,profile,mechanical),unitPlan=deriveUnitImpact({allNames:listRules(),paths:delta,mechanical,profile});console.log(JSON.stringify({candidate,base,plan,unitPlan,matrixHash:matrixHash(plan)},null,2));}else if(action==='preflight'&&a&&b)await preflight(a,b,c||'full');else if(action==='live'&&a&&b&&c&&d)await live(a,b,c,d,e||'full');else throw new Error('usage: plan BASE_SHA [shadow|full|nightly|selective] | preflight BASE_SHA OUT_DIR [full|nightly|selective] | live RECEIPT URL EXPECTED_SHA EXPECTED_BASE_SHA [full|nightly|selective]');}catch(e){console.error(e.message);process.exitCode=1;}

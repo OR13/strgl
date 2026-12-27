@@ -100,7 +100,7 @@ test('version-only metadata is proved from both exact file contents and modes; a
 test('selective plan evidence binds independent base, candidate, profile, true path list, jobs and public base manifest',()=>{
   const candidate='c'.repeat(40),base='b'.repeat(40),profile='selective',manifest={'index.html':sha256('index'),'release.json':sha256('release')};
   const plan=browserPlan(['src/shore.js'],'selective'),proof=baseProof(candidate,base,profile,manifest);
-  const r={schema:2,candidate,base,config:{candidate,base,gateVersion:8,browserProfile:profile,browserMatrixHash:matrixHash(plan)},changed:plan.changed,selected:plan.required.map(j=>j.suite+':'+j.device),publicBaseProof:proof,browserPlan:plan};
+  const r={schema:2,candidate,base,config:{candidate,base,gateVersion:9,browserProfile:profile,browserMatrixHash:matrixHash(plan)},changed:plan.changed,selected:plan.required.map(j=>j.suite+':'+j.device),publicBaseProof:proof,browserPlan:plan};
   const expected={candidate,base,profile,plan,proof};
   assert(validatePlanReceipt(r,expected));
   for(const bad of [{...r,base:candidate},{...r,candidate:base},{...r,config:{...r.config,browserProfile:'full'}},{...r,config:{...r.config,browserMatrixHash:sha256('tampered')}},{...r,changed:[]},{...r,selected:r.selected.slice(1)},{...r,browserPlan:{...plan,required:plan.required.slice(1)}},{...r,browserPlan:{...plan,skipped:[]}},{...r,publicBaseProof:{...proof,base:candidate}},{...r,publicBaseProof:null}]){

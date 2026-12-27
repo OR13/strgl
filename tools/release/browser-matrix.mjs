@@ -84,7 +84,7 @@ export function baseProof(candidate,base,profile,files){
 }
 
 export function validatePlanReceipt(r,{candidate,base,profile,plan,proof}){
-  if(r?.candidate!==candidate||r.base!==base||r.config?.candidate!==candidate||r.config?.base!==base||r.config?.gateVersion!==8||r.config?.browserMatrixHash!==matrixHash(plan)||r.config?.browserProfile!==profile||plan.profile!==profile||
+  if(r?.candidate!==candidate||r.base!==base||r.config?.candidate!==candidate||r.config?.base!==base||r.config?.gateVersion!==9||r.config?.browserMatrixHash!==matrixHash(plan)||r.config?.browserProfile!==profile||plan.profile!==profile||
      JSON.stringify(r.browserPlan)!==JSON.stringify(plan)||JSON.stringify(r.changed)!==JSON.stringify(plan.changed)||
      JSON.stringify(r.selected)!==JSON.stringify(plan.required.map(j=>j.suite+':'+j.device))||
      JSON.stringify(r.publicBaseProof)!==JSON.stringify(proof))throw Error('stale or incomplete browser plan');

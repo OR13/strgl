@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {listRules,runRules,partitionRules} from '../rule-runner.mjs';
-import {deriveUnitImpact,UNIT_CATALOGS,UNIT_GROUPS} from './unit-impact.mjs';
+import {deriveUnitImpact,validateUnitPlanReceipt,UNIT_CATALOGS,UNIT_GROUPS} from './unit-impact.mjs';
 import {sha256,checkCompletion} from './gate.mjs';
 import {mechanicalVersionPaths} from './browser-matrix.mjs';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
@@ -52,4 +52,17 @@ test('runner executes only exact canonical selected names, refuses incomplete or
  assert.equal(checkCompletion(logs.join(''),'unit',sha256(JSON.stringify(names))).count,0);
  for(const exactNames of [[],['unknown'],['C','A longer'],['A','A']])await assert.rejects(runRules({entry,exactNames}));
  await assert.rejects(runRules({entry,exactNames:chosen,filters:['A']}));
+});
+
+test('unit receipt binds exact selected names, full plan and profile',()=>{
+  const plan=select(['src/audio.js']),receipt={unitPlan:plan,config:{unitPlanHash:sha256(JSON.stringify(plan)),unitHash:plan.manifestHash}};
+  assert(validateUnitPlanReceipt(receipt,plan));
+  for(const bad of [
+    {...receipt,unitPlan:{...plan,names:plan.names.slice(1)}},
+    {...receipt,unitPlan:{...plan,profile:'full'}},
+    {...receipt,config:{...receipt.config,unitPlanHash:'0'.repeat(64)}},
+    {...receipt,config:{...receipt.config,unitHash:'0'.repeat(64)}},
+    {...receipt,unitPlan:{...plan,proposedNames:[]}},
+  ])assert.throws(()=>validateUnitPlanReceipt(bad,plan));
+  assert.throws(()=>validateUnitPlanReceipt(receipt,select(['src/audio.js'],[],'full')));
 });

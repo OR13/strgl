@@ -120,3 +120,9 @@ export function deriveUnitImpact({allNames,paths,mechanical=[],profile='full'}={
   const domainList=[...domains].sort(),reason=[...new Set(reasons)].sort().join(',')||(profile==='full'||profile==='nightly'?'explicit-full':profile==='shadow'?'shadow-full':'reviewed-impact');
   return {profile,mode:names.length===allNames.length?'full':'selective',reason,domains:domainList,names,proposedNames,manifestHash:hash(names),proposedHash:hash(proposedNames),catalogHash};
 }
+
+// The stored receipt cannot substitute a different selection, profile, order or catalog.
+export function validateUnitPlanReceipt(receipt,expected){
+  if(JSON.stringify(receipt?.unitPlan)!==JSON.stringify(expected)||receipt?.config?.unitPlanHash!==hash(expected)||receipt?.config?.unitHash!==expected.manifestHash)throw new Error('stale or incomplete unit impact plan');
+  return true;
+}
