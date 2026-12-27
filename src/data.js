@@ -203,7 +203,7 @@ export const FACTIONS = [
 ];
 // Faction-specific building field notes: appearance and actual function, read only.
 export const BUILDING_DESCRIPTIONS = Object.freeze({
-  keep: Object.freeze(["A pale limestone citadel of four tiered towers with blue trim, climbing ivy and flowers beside its banner-hung gate.", "Sharpened stakes ring a dark basalt drum, where iron chains and a oxblood hide-capped watchtower flank a crimson portcullis."]),
+  keep: Object.freeze(["A pale limestone citadel of four tiered towers with blue trim, climbing ivy and flowers beside its banner-hung gate.", "Sharpened stakes ring a dark basalt drum, where iron chains and an oxblood hide-capped watchtower flank a crimson portcullis."]),
   farm: Object.freeze(["A brown-shingled farmhouse with flowers and a smoking chimney, beside a worn yard where chickens roam.", "A squat red-hide-roofed sty hut stands behind broken rails and a trough where the warband's pigs wallow."]),
   barracks: Object.freeze(["A half-timbered drill hall under dark dormered slate, its blue shield-post and sword drawing soldiers to muster.", "A crimson hide-roofed war lodge flanked by tusks, red shields and an empty iron rack where axe warriors muster."]),
   pikehall: Object.freeze(["An open timber pavilion where pikemen drill beneath a dark slate gable beside a straw dummy and steel-tipped pikes.", "An oxblood hide-roofed drill pavilion whose steep spear-tip canopy shelters pikemen, flanked by tall practice pikes."]),

@@ -3918,7 +3918,7 @@ const tests = {
     }
     assert.ok(developed.every(n=>n>seeds.length/2),`visible neighborhoods by faction: ${developed}/${seeds.length}`);
   },
-  async 'both factions have coherent distinct architecture, seeded model bounds, real vent anchors and unique building descriptions'(){await import('./good-building-art-test.mjs');await import('./evil-building-art-test.mjs');},
+  async 'both factions have coherent distinct architecture, seeded model bounds, real vent anchors and unique building descriptions'(){await import('./good-building-art-test.mjs');await import('./evil-building-art-test.mjs');await import('./good-roof-palette-test.mjs');},
   async 'small homes: seeded and repeatable, a stone cottage for Good and a round hide hut for Evil'() {
     const { drawBuilding } = await import('../src/models.js');
     const draw = (s, look) => {
