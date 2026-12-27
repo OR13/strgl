@@ -42,6 +42,7 @@ test('release versions preserve the exact runtime allowlist', () => {
   assert.deepEqual(requiredAssets('0.2.25','MIT'), [...meadow,'LICENSE']);
   const footage=[...meadow,'media/load-watch.webm','media/load-watch.mp4','media/load-watch-poster.jpg'];
   assert.deepEqual(requiredAssets('0.2.26','MIT'), [...footage,'LICENSE']);
+  assert.deepEqual(requiredAssets('0.2.27','MIT'), [...footage,'LICENSE']);
   assert.deepEqual(requiredAssets('0.3.0'), footage);
   assert.deepEqual(requiredAssets('1.0.0'), footage);
   assert.equal(new Set(terrain).size, terrain.length);

@@ -6,7 +6,7 @@ try{for(const name of ['desktop','android']){
  p.on('pageerror',e=>errors.push(e.message));p.on('console',e=>{if(e.type()==='error')errors.push(e.text());if(e.type()==='warning')warnings.push(e.text())});
  await p.goto('http://127.0.0.1:'+server.address().port+'/?seed=7');await p.waitForFunction(()=>globalThis.__strgl?.sim,{timeout:45000});await pressControl(p,'#watch',false);
  const data=await p.evaluate(async()=>{
-  const g=__strgl.sim,v=__strgl.view,{W,OPEN,TREE,idx}=await import('/src/map.js?v=0.2.26');
+  const g=__strgl.sim,v=__strgl.view,{W,OPEN,TREE,idx}=await import('/src/map.js?v=0.2.27');
   g.waveAt=1e9;g.social.quiet=true;g.civ.adults=false;v.auto=false;
   for(const S of g.sides){S.think=1e9;for(const k of ['gold','wood','grain','gems','stone'])S[k]=1000;
    S.tech.add('t1');const mill=g.place(S.s,'mill',0,true);if(S.s===0&&!g.buyAt(S.s,mill,'t5'))throw Error('orchard research locked');if(!g.buyAt(S.s,mill,'t8'))throw Error('research locked');

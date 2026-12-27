@@ -6,7 +6,7 @@ const {chromium}=createRequire(import.meta.url)('playwright'),server=await start
 try{for(const name of ['desktop','android']){
  const ctx=await browser.newContext(devices[name]),page=await ctx.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));await page.goto('http://127.0.0.1:'+server.address().port+'/?seed=7');
  await pressControl(page,'#sides [data-side="0"]',!!devices[name].hasTouch);
- const placements=await page.evaluate(async()=>{ const {idx}=await import('/src/map.js?v=0.2.26');
+ const placements=await page.evaluate(async()=>{ const {idx}=await import('/src/map.js?v=0.2.27');
   const g=__strgl.sim,v=__strgl.view;v.auto=false;g.waveAt=1e9;
   const result=[];
   for(const S of g.sides){S.gold=S.wood=S.gems=S.grain=S.stone=100000;S.think=1e9;
