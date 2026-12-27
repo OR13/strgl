@@ -1,9 +1,22 @@
 import assert from 'node:assert/strict';
 import {Sim} from '../src/sim.js';
-import {W,H,idx,ISLE,ISLAND,DUEL_STANDS,POOLS,WATER,OPEN,riverDist,onIsland,poolDist} from '../src/map.js';
+import {W,H,idx,ISLE,ISLAND,DUEL_STANDS,POOLS,WATER,OPEN,riverDist,onIsland,poolDist,riverX,isleHalf,shoreDist} from '../src/map.js';
+import {islandSiltArc} from '../src/view.js';
 assert.equal(POOLS.length,2,'only overlapping capsules of one natural inlet');
 for(let seed=1;seed<=60;seed++){
  const g=new Sim({seed}),M=g.map,R=g.region(),waterSeen=new Set(),q=[];
+ // Native bank deposition must have true gaps as well as visible arcs,
+ // across the actual west island bends, not a continuous painted ring.
+ let bare=0,deposited=0,feather=0;
+ for(let z=ISLE.y-15;z<=ISLE.y+15;z+=.1){
+   if(Math.abs(z-ISLE.y)<4.5)continue;
+   const x=riverX(z)-isleHalf(z)+.8;
+   if(!onIsland(x,z)||shoreDist(x,z)<=0)continue;
+   const a=islandSiltArc(z,M.seed);assert.ok(a>=0&&a<=1&&Number.isFinite(a));
+   if(a===0)bare++;else if(a>.6)deposited++;else feather++;
+ }
+ assert.ok(bare>15&&deposited>15&&feather>10,'interrupted, tapered actual island arcs');
+
  for(let i=0;i<M.cells.length;i++)if(M.cells[i]===WATER&&!M.island[i]){q.push(i);waterSeen.add(i);}
  for(let h=0;h<q.length;h++){const i=q[h],x=i%W,y=i/W|0;for(const [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){
    const nx=x+dx,ny=y+dy,j=idx(nx,ny);if(nx>=0&&nx<W&&ny>=0&&ny<H&&M.cells[j]===WATER&&!waterSeen.has(j)){q.push(j);waterSeen.add(j);}

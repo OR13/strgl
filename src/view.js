@@ -121,6 +121,9 @@ export const BACK = { step: 3, x: 150, z: 240 };
 export const roofOf = b => b.type === 'keep' ? KEEP_TOP : b.type === 'tower' ? 3.4 : b.type === 'home' ? homeRoofHeight(b) : b.type==='dock'?1.78:b.type==='shipyard'?2.38:b.type==='navy'?2.35:b.type==='forestry'?1.91:b.type==='academy'?3.34:b.type==='wall'?(b.s?1.36:1.26):b.type==='mill'?(b.s?4.23:5.39):2.4; // drawn height of each building, for picking and markers
 const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
+const islandSiltPhase=seed=>(seed%997)*.037;
+// The shore raster and inner-river shader share the same along-bank arcs.
+export function islandSiltArc(z,seed){const ph=islandSiltPhase(seed);return smooth(.05,.64,.64*Math.sin(z*.51+ph+.55*Math.sin(z*.19+ph))+.36*Math.sin(z*.87-ph*1.5));}
 // Screen-relative impact locality, independent of pan and zoom. No shake beyond the central 55% of view radius.
 export function impactWeight(look, zoom, aspect, x, z) {
   if(!look || !Number.isFinite(x) || !Number.isFinite(z) || !(zoom>0&&aspect>0))return 0;
@@ -1925,6 +1928,22 @@ export class View {
             }
           }
         }
+        // Intermittent point-bar sediment on western island bends. The
+        // gaps retain the original bank; the same field tints the adjacent shoal.
+        if(isInner&&x<rowRiverX-.5&&lane>2.6&&yard>2&&Math.abs(y-ISLE.y)>3&&Math.hypot(x-ISLE.x,y-ISLE.y)>ISLE.len+3&&shore<3.5){
+          const arc=islandSiltArc(y,map.seed);
+          if(arc>.001){
+            const sd=shoreDist(x,y),width=.72+2.1*arc+.12*broadNoise;
+            if(sd>0&&sd<3.3){
+              const clear=smooth(2.6,4.1,lane)*smooth(2,3.5,yard)*smooth(.5,2.5,rowRiverX-x)*smooth(3,4.5,Math.abs(y-ISLE.y));
+              const pocket=arc*(1-smooth(.48,Math.max(.65,width),sd+.13*detail))*clear;
+              secondary[0]=161+(q-.5)*10;secondary[1]=154+(q-.5)*10;secondary[2]=135+(q-.5)*10;
+              c=mix(c,secondary,pocket*.91);
+              secondary[0]=96;secondary[1]=91;secondary[2]=77;
+              c=mix(c,secondary,arc*(1-smooth(.20,1.02,sd+.09*detail))*clear*.72);
+            }
+          }
+        }
         const offset = (j * gw + i) * 4;
         pixels[offset] = c[0]; pixels[offset + 1] = c[1]; pixels[offset + 2] = c[2]; pixels[offset + 3] = turf;
       }
@@ -2227,6 +2246,15 @@ export class View {
           *smoothstep(-.9,.6,downstream)*(1.-smoothstep(3.,6.9,downstream));
         wake*=smoothstep(.03,.84,sin(downstream*2.3-flow*2.2+heapX));
         c=mix(c,mix(vec3(.53,.68,.68),vec3(.48,.56,.32),toxin),wake*.59);
+        // Inner-island sediment shoals share the seeded deposition gaps.
+        if(vCoast.x<-999.&&pond<.5&&abs(dz)<15.9&&center<-.5){
+          float ph=${islandSiltPhase(T.seed).toFixed(6)};
+          float arc=smoothstep(.05,.64,.64*sin(q.y*.51+ph+.55*sin(q.y*.19+ph))+.36*sin(q.y*.87-ph*1.5));
+          float shoal=arc*smoothstep(3.,4.5,abs(dz))*(1.-smoothstep(13.6,15.9,abs(dz)))*(1.-smoothstep(-2.,-.5,center));
+          shoal*=1.-smoothstep(.22,.75+1.10*arc,edge.x);
+          vec3 silt=mix(vec3(.055,.155,.18),vec3(.099,.252,.222),smoothstep(-1.1,1.,a));
+          c=mix(c,silt,shoal*.84);
+        }
         float surf=1.-smoothstep(.12,.68,min(edge.x,edge.y));
         surf*=smoothstep(-.2,1.2,a)*(.70+.30*sin(local.y*2.7-flow*1.1));
         // Sea swell bends along the true coast/rock waterline. Shoreward
