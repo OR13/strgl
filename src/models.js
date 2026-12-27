@@ -491,7 +491,17 @@ function drawConjured(p, u, x, y, z, dir, t) {
 }
 
 // ---------- buildings (origin = footprint centre, front faces +z / camera) ----------
-const STONE = ['#9da1ac', '#5a4f55'], STONE2 = ['#7d818f', '#443a41'], ROOF = ['#2f63cc', '#8a231c'], ROOF2 = ['#1f469c', '#5a1717'], WALL = ['#d9c79c', '#6b4a35'], BEAM = ['#6b432a', '#2e2226'];
+// Good's vernacular: three shingle materials, one consistent painted blue
+// trim, pale limestone and dark oak. Evil's palette stays independently owned.
+export const GOOD_BLUE='#3976a6';
+const GOOD_ROOFS=Object.freeze({
+  brown:[['#846047','#503d33'],['#75533e','#49372e'],['#8d6a50','#594336']],
+  slate:[['#5c636a','#343e43'],['#50595f','#30383e'],['#687077','#3d4449']],
+  verdigris:[['#476e70','#29494e'],['#3d6167','#293e46'],['#527c7c','#35555a']]
+});
+const GOOD_ROOF_STYLE=Object.freeze({farm:'brown',stable:'brown',forestry:'brown',lodge:'brown',bakery:'brown',fishery:'brown',barracks:'slate',forge:'slate',range:'slate',pikehall:'slate',musichall:'verdigris',tavern:'verdigris',keep:'verdigris',temple:'verdigris',academy:'verdigris',guild:'verdigris',mill:'verdigris',dock:'slate',shipyard:'brown',navy:'verdigris',tower:'verdigris'});
+const goodRoof=(type,variant)=>GOOD_ROOFS[GOOD_ROOF_STYLE[type]||'slate'][variant%3];
+const STONE = ['#b4b6b1', '#5a4f55'], STONE2 = ['#90908a', '#443a41'], ROOF = ['#476e70', '#8a231c'], ROOF2 = [GOOD_BLUE, '#5a1717'], WALL = ['#ded4b8', '#6b4a35'], BEAM = ['#523828', '#2e2226'];
 const spikes = (p, y, r, n = 4) => { for (let i = 0; i < n; i++) { const a = i / n * 6.283 + 0.78; p.put('cone', Math.cos(a) * r, y, Math.sin(a) * r, 0.2, 0.7, 0.2, '#e3d9b8', Math.sin(a) * -0.3, 0, Math.cos(a) * -0.3); } };
 // Evil silhouette vocabulary: curved bone horns, twin tusks and a bone lintel. Small static hunks that read as
 // tusks/gothic crests at normal zoom and never change a footprint or a roofline used for picking.
@@ -793,7 +803,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
   // Art is drawn for a nominal footprint (2×2, keeps 3×3, barracks/stable 3×2, towers 1×1); scale safely onto the real w×h.
   const nom = b.type==='home'?[b.w,b.h]:b.type === 'keep' ? [3, 3] : (['barracks', 'stable', 'dock', 'shipyard','mill'].includes(b.type)) ? [3, 2] : (b.type === 'tower' || b.type === 'home') ? [1, 1] : [2, 2];
   if (b.w !== nom[0] || b.h !== nom[1]) p.span(b.w / nom[0], b.h / nom[1]);
-  const window_ = (wx, wy, wz, w = 0.2, h = 0.28) => lit ? p.glow(wx, wy, wz, w, h, 0.06, win) : p.box(wx, wy, wz, w, h, 0.06, '#26283a');
+  const window_ = (wx, wy, wz, w = 0.2, h = 0.28) => (!s||lit) ? p.glow(wx, wy, wz, w, h, 0.06, lit?win:'#ae8d60') : p.box(wx, wy, wz, w, h, 0.06, '#26283a');
   const door = (dx,dz,w=.5,h=.65) => {
     // Workers stand ~1.0 units tall. The larger civic halls have enough wall
     // above their old undersized apertures for a clearer full-height entrance.
@@ -817,6 +827,8 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
     }
   };
   const gable = (gx, gy, gz, w, h, d, c, c2) => { // stepped pitched roof, ridge along x
+    if(!s){[c,c2]=goodRoof(b.type,art.variant);}
+    const eaveColor=s?c2:GOOD_BLUE;
     if(materialRoof && w>=.7){
       // Inset solid courses beneath continuous sloping slate, with short,
       // staggered individual repairs instead of broad alternating stripes.
@@ -840,11 +852,11 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         }
       }
       p.box(gx,gy+h+.025,gz,w-.08,.068,.105,roofMix(c,c2,.69));
-      for(const side of [-1,1])p.box(gx,gy+.012,gz+side*span,w+.02,.065,.065,roofMix(c,c2,.63));
+      for(const side of [-1,1])p.box(gx,gy+.012,gz+side*span,w+.02,.065,.065,s?roofMix(c,c2,.63):eaveColor);
       return;
     }
-    for (let i = 0; i < 4; i++) p.box(gx, gy + h * (i + 0.5) / 4, gz, w - i * 0.05, h / 4 + 0.01, d * (1 - i / 4.4), i % 2 ? c : c2);
-    p.box(gx, gy + 0.025, gz - d / 2, w + 0.04, 0.07, 0.08, c2).box(gx, gy + 0.025, gz + d / 2, w + 0.04, 0.07, 0.08, c2);
+    for (let i = 0; i < 4; i++) p.box(gx, gy + h * (i + 0.5) / 4, gz, w - i * 0.05, h / 4 + 0.01, d * (1 - i / 4.4), s?(i%2?c:c2):roofMix(c,c2,[.20,.28,.34,.25][i%4]));
+    p.box(gx, gy + 0.025, gz - d / 2, w + 0.04, 0.07, 0.08, eaveColor).box(gx, gy + 0.025, gz + d / 2, w + 0.04, 0.07, 0.08, eaveColor);
     p.box(gx, gy + h + 0.015, gz, w - 0.12, 0.07, 0.12, c2); // continuous eaves and ridge tie the stepped courses together
   };
   const dormer = (dx, dy, dz, w, c, c2) => { // a framed face embedded in the front slope, with its own cross-gable
@@ -856,7 +868,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
   switch (b.type) {
     case 'keep': {
       if (!s) { // a limestone citadel: weighty curtain walls, four tiered towers and a ceremonial south gate
-        const wall = '#b9b8ae', light = '#d8d1bd', shade = '#858b96';
+        const wall = '#d2cfc1', light = '#eee7d5', shade = '#9b9c92';
         p.box(0, .15, -.09, 2.28, .25, 2.08, shade)
           .box(0, 1.12, -.1, 2.12, 1.68, 1.9, wall).box(0, .5, -.1, 2.2, .16, 1.98, shade)
           .box(0, 1.82, -.1, 2.26, .18, 2.04, light).box(0, 2, -.1, 2.3, .16, 2.08, shade);
@@ -866,7 +878,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         for (const i of [-1, 1]) {
           const rx = i * .98, tx = i * 1.04, tz = .73;
           p.put('drum', rx, 1.35, -.82, .72, 2.2, .72, wall).put('drum', rx, .53, -.82, .82, .16, .82, shade)
-            .put('drum',rx,2.32,-.82,.86,.18,.86,light).put('cone',rx,2.82+art.trim*.05,-.82,.94,.85+art.trim*.1,.94,['#2f63cc','#376fa9','#2b59b7'][art.variant]);
+            .put('drum',rx,2.32,-.82,.86,.18,.86,light).put('cone',rx,2.82+art.trim*.05,-.82,.94,.85+art.trim*.1,.94,goodRoof('keep',art.variant)[0]);
           p.box(tx, 1.16, tz, .68, 1.84, .72, wall).box(tx, .48, tz, .76, .16, .8, shade)
             .box(tx, 1.86, tz, .76, .14, .8, light).box(tx, 2.1, tz, .84, .2, .88, shade)
             .box(tx, 2.25, tz, .74, .12, .78, wall).box(tx, 2.325, tz, .5, .05, .54, ROOF2[0]);
@@ -981,7 +993,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
       if(!s){
         // Quiet white limestone chapel: slender bell gable, stained glass and
         // low wall buttresses, not a generic tall box on a square platform.
-        const stone='#e3dbca',trim='#b9ae95',blue=['#466d99','#3e5d91','#537ba5'][art.variant];
+        const stone='#e3dbca',trim='#b9ae95',blue=goodRoof('temple',art.variant)[0];
         p.box(0,.73,-.10,1.14,1.36,1.55,stone).box(0,.24,-.10,1.29,.23,1.62,trim);
         gable(0,1.39,-.10,1.36,.63*art.pitch,1.67,blue,'#2b4c76');
         for(const x of [-.54,.54]){
@@ -1059,7 +1071,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
       // A tall, tapered stone tower mill. The ground-level working room is
       // subordinate, not a wide barn swallowing the tower. The broad sails
       // sit high on an elevated axle; the canvas is readable at watch zoom.
-      const light='#bdb39c',dark='#888478',beam='#66482d',cap='#496c89',trim='#2b486f',cx=-.06,cz=-.14,hub=3.48;
+      const light='#bdb39c',dark='#888478',beam='#66482d',cap=goodRoof('mill',art.variant)[0],trim=GOOD_BLUE,cx=-.06,cz=-.14,hub=3.48;
       p.put('drum',0,.075,0,2.60,.14,1.74,dark);
       // Dramatically upright three courses; subtle stepped taper suggests
       // dressed masonry rather than a squat silo.
@@ -1262,7 +1274,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
           }
         } else {
           p.box(0,.67,0,1.62,1.26,1.62,['#c3b79e','#b5b5ae','#cbbda2'][art.variant]);
-          p.box(0,1.36,0,1.74,.12,1.74,['#4d6b91','#496283','#3e5b8b'][art.variant]);
+          p.box(0,1.36,0,1.74,.12,1.74,GOOD_BLUE);
           for(const x of [-.68,.68])p.box(x,.49,.78,.22,.74,.21,STONE2[s]);
           for(const y of [.36,.81,1.15])p.box(0,y,.817,1.38,.035,.03,'#9c9182');
           for(let i=0;i<4;i++){
@@ -1286,7 +1298,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         // a brass sighting tube. The evil diviner's hall is a lower basalt
         // circle with bone ribs and a glowing scrying stone instead.
         const wall=GOOD?['#b4b6ac','#b8b3a6','#a9b5af'][art.variant]:['#534148','#5d454b','#4c4146'][art.variant],
-          band=GOOD?'#d1cbb7':'#766258',baseRoof=GOOD?['#45688d','#426b83','#3e617d'][art.variant]:['#744145','#673843','#793d43'][art.variant];
+          band=GOOD?'#d1cbb7':'#766258',baseRoof=GOOD?goodRoof('guild',art.variant)[0]:['#744145','#673843','#793d43'][art.variant];
         p.put('drum',0,.69,-.08,1.42,1.36,1.40,wall)
           .put('drum',0,.16,-.08,1.51,.18,1.49,band)
           .put('drum',0,1.34,-.08,1.54,.13,1.52,band);
@@ -1301,7 +1313,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         p.box(0,1.06,.68,.74,.12,.19,band);
         if(GOOD){
           p.put('blob',0,1.64,-.08,1.51,.66,1.49,baseRoof);
-          p.put('drum',0,1.43,-.08,1.58,.08,1.55,'#3c576c');
+          p.put('drum',0,1.43,-.08,1.58,.08,1.55,GOOD_BLUE);
           // Brass telescope seated on a gimbal at the roof's ridge.
           p.put('drum',.27,1.86,.02,.31,.22,.30,'#8a7755');
           p.box(.30,2.05,.02,.09,.46,.09,'#574d40');
@@ -1325,7 +1337,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
       if(kind==='academy'){
         // A broad library and an offset stair tower; the huge open-book crest reads at battlefield scale.
         const stone=GOOD?'#b9b5a7':'#463b42', trim=GOOD?'#e0d6b9':'#79615b', ink=GOOD?'#343b50':'#1d171e';
-        const roof=GOOD?['#405d91','#4d6686','#405f83'][art.variant]:['#762c35','#753d47','#713137'][art.variant], paper=GOOD?'#eee1b7':'#c7ad8b', magic=GOOD?'#a98cf0':'#ff6540';
+        const roof=GOOD?goodRoof('academy',art.variant)[0]:['#762c35','#753d47','#713137'][art.variant], paper=GOOD?'#eee1b7':'#c7ad8b', magic=GOOD?'#a98cf0':'#ff6540';
         if (s) {
           p.put('drum',0,.52,-.15,1.7,1.04,1.42,stone);
           hideCap(0, 1.12, -.15, 1.9, .52, 1.62, roof, '#48303b');
@@ -1339,7 +1351,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
           // The tower is square and tiered, not another cone rising directly from the foundation.
           p.box(-.48,1.43,-.32,.62,1.72,.7,stone).box(-.48,.75,-.32,.72,.14,.8,trim)
             .box(-.48,1.82,-.32,.72,.14,.8,trim).box(-.48,2.14,-.32,.54,.56,.62,stone)
-            .box(-.48,2.43,-.32,.74,.14,.82,trim).put('pyr',-.48,2.77,-.32,.9,.62,.94,roof);
+            .box(-.48,2.43,-.32,.74,.14,.82,GOOD_BLUE).put('pyr',-.48,2.77,-.32,.9,.62,.94,roof);
         }
         p.box(-.48,3.12,-.32,.06,.22,.06,STEEL).glow(-.48,3.27,-.32,.12,.12,.12,magic);
         window_(-.48,1.37,.034,.19,.38); window_(-.48,2.15,.002,.18,.28);
@@ -1367,7 +1379,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
     }
     case 'tavern': {
       if (!s) { // A two-storey jettied inn: stone taproom, timber lodging floor, deep porch and brewery annex.
-        const timber='#62402b',plaster=['#d9c28f','#cfb995','#d5c8a7'][art.variant],roof=['#3f5f7d','#51718a','#415b72'][art.variant],roofDark='#293f58';
+        const timber='#62402b',plaster=['#e4d6b6','#d4c6aa','#e1d4bb'][art.variant],roof=goodRoof('tavern',art.variant)[0],roofDark=goodRoof('tavern',art.variant)[1];
         p.box(-.12, .43, -.18, 1.52, .7, 1.22, '#9a917b').box(-.12, .19, -.18, 1.62, .2, 1.32, STONE2[0])
           .box(-.12, .98, -.18, 1.7, .58, 1.34, plaster).box(-.12, .73, -.18, 1.82, .14, 1.44, timber)
           .box(-.12, 1.25, -.18, 1.82, .1, 1.44, timber);
@@ -1426,7 +1438,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
     case 'musichall': { // Minstrels' timber hall / war drum lodge.
       const beat=b.train?Math.abs(Math.sin(t*7)):0; // an apprentice practices only while training
       if(!s){
-        const wood='#785338',trim='#c2ae83',roof=['#466780','#506e8b','#3e6183'][art.variant];
+        const wood='#785338',trim='#c2ae83',roof=goodRoof('musichall',art.variant)[0];
         p.box(0,.52,-.25,1.57,1.04,1.13,WALL[0])
           .box(0,.12,-.25,1.65,.16,1.20,'#9a9786');
         for(const xx of [-.74,.74])p.box(xx,.56,.31,.11,1.06,.09,wood);
@@ -1434,7 +1446,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         gable(0,1.06,-.24,1.84,.70*art.pitch,1.32,roof,'#394b60');
         door(-.36,.32,.44,.94);window_(.32,.64,.33,.23,.27);
         for(const xx of [-.79,.79])p.box(xx,.59,.70,.09,1.18,.09,wood);
-        p.box(0,1.12,.63,1.72,.08,.50,'#657c92',.10).box(0,1.075,.88,1.72,.09,.045,trim);
+        p.box(0,1.12,.63,1.72,.08,.50,'#657c92',.10).box(0,1.075,.88,1.72,.09,.045,GOOD_BLUE);
         // The instrument is a recognisable gilt lute on a wooden sign
         // above and in front of the porch, not lost underneath the roof.
         p.box(.68,1.30,.77,.10,.50,.10,wood);
@@ -1483,7 +1495,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         // Sawing rack under a small cantilevered shelter, with the end grain visible.
         p.box(.67,.56,-.52,.09,1.04,.09,'#775236').box(.67,.56,.11,.09,1.04,.09,'#775236');
         for(let j=0;j<3;j++)p.box(.61,1.075,-.51+j*.31,.69,.087,.31,j%2?'#c2bba0':'#ded1ae',0,0,.16);
-        p.box(.93,1.025,-.20,.07,.07,.95,'#729061');
+        p.box(.93,1.025,-.20,.07,.07,.95,GOOD_BLUE);
         p.box(.64,.28,-.21,.47,.12,.69,'#6e4d30');
         for(const [xx,yy] of [[.47,.37],[.72,.37],[.60,.52]])p.put('drum',xx,yy,-.22,.21,.71,.21,'#785334',Math.PI/2).put('drum',xx,yy,.145,.17,.025,.17,'#d3b47b',Math.PI/2);
         // Nursery beds set into soil rather than on a square platform; a front path stays open.
@@ -1590,7 +1602,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
     }
     case 'market': { // A fabric-covered trading yard, with actual order stock on its counter.
       const wood=s?'#4a3433':'#745337',trim=s?'#85604d':'#b48d61',
-        goods=b.stall==='timber'?'wood':b.stall,cloth=['#4b7795','#51798b','#55718e'][art.variant];
+        goods=b.stall==='timber'?'wood':b.stall,cloth=GOOD_BLUE;
       // The broad counter is back from the open southern apron. Its four
       // legs and shelf look like furniture rather than a second building.
       p.box(0,.60,-.31,1.48,.11,.60,trim).box(0,.23,-.31,1.40,.075,.53,wood);
@@ -1681,7 +1693,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         horn(p,X,1.99,-.52,.07,.31,.23,'#d9c9aa');
       } else {
         p.box(-1.10,.42,-.38,.51,.83,.85,WALL[0]); gable(-1.10,.83,-.38,.70,.44,1.01,ROOF[0],ROOF2[0]);
-        window_(-1.10,.57,.05,.19,.18); p.box(X,.89,-.38,.28,.44,.04,TEAM[0].main);
+        window_(-1.10,.57,.05,.19,.18); p.box(X,.89,-.38,.28,.44,.04,GOOD_BLUE);
       }
       // High braced gantry and weathered timber store.
       p.box(X,.98,-.52,.12,1.54,.11,wood,0,0,-.34);
@@ -1719,7 +1731,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
       p.box(0,.87,-.80,1.02,.10,.37,s?'#79423b':'#617d99');
       // Hanging ensign and the chart chest on a weather-beaten bench.
       p.box(-.89,.8,.62,.06,1.6,.06,BEAM[s]);
-      p.box(-.70,1.44,.62,.35,.29,.04,TEAM[s].main);
+      p.box(-.70,1.44,.62,.35,.29,.04,s?TEAM[s].main:GOOD_BLUE);
       p.box(-.70,1.44,.648,.09,.25,.02,s?'#d4c7a7':'#f2d576');
       p.box(.44,.28,.58,.63,.1,.51,BEAM[s]).box(.44,.36,.58,.42,.07,.34,s?'#a99b78':'#e5d3a9',0,-.18);
       p.box(.46,.4,.58,.27,.014,.026,s?'#7b3b32':'#4d7da0',0,.18);
@@ -1835,7 +1847,7 @@ function home(p,b,t,lit,win) {
   const v=b.look>>>0,k1=v&3,k2=v>>>2&3,k3=v>>>4&1,k4=v>>>5&3,side=k3?1:-1;
   const {width,depth,eave,rise,ridge,longX,shift,doorWidth,doorHeight}=homeDimensions(b);
   const dw=doorWidth,dh=doorHeight,wallW=width*[.85,.81,.75,.88][k1],wallD=depth*[.83,.84,.78,.84][k1],front=wallD*.5-.025;
-  const pane=(x,y,z,w,h)=>lit?p.glow(x,y,z,w,h,.035,win):p.box(x,y,z,w,h,.035,'#26283a');
+  const pane=(x,y,z,w,h)=>(!b.s||lit)?p.glow(x,y,z,w,h,.035,lit?win:'#ae8d60'):p.box(x,y,z,w,h,.035,'#26283a');
   // Ivy creeps up one return wall, around a corner and onto a few eaves.
   // Narrow plots keep the frontal adult doorway free. Stable seed determines
   // height, side, and color, never animation time or simulation random state.
@@ -1891,8 +1903,8 @@ function home(p,b,t,lit,win) {
     }
   };
   if(!b.s){
-    const stone=['#a9a69a','#9b9789','#b3ab97','#a1998a'][k2],daub=['#e0d2ac','#d6c49a','#e6dcc0','#d9caa6'][k4],beam='#5e3d27';
-    const roof=[['#b99a5a','#9c7f44'],['#5f6b7a','#4d5866'],['#9a5a3c','#7c452d'],['#a8925c','#87733f']][k1];
+    const stone=['#b1b0a0','#a9a69b','#c4bdaa','#b2aa9c'][k2],daub=['#e0d2ac','#d6c49a','#e6dcc0','#d9caa6'][k4],beam='#513826';
+    const roof=[GOOD_ROOFS.brown[k2%3],GOOD_ROOFS.slate[k2%3],GOOD_ROOFS.brown[(k2+1)%3],GOOD_ROOFS.verdigris[k2%3]][k1];
     // Fitted stone footing, masonry lower storey and timbered upper walls.
     // Nothing projects beyond the real two-cell parcel: soil surrounds a
     // low weathered collar instead of a broad artificial pavement tile.
@@ -1922,7 +1934,7 @@ function home(p,b,t,lit,win) {
       p.box(j*(wallW*.5-.025),(eave-.22)*.5+.16,front,.055,eave-.16,.055,beam);
       p.box(j*(wallW*.5-.025),.23,front+.025,.12,.07,.035,'#8d897d');
     }
-    p.box(0,.45,front,wallW,.065,.05,beam).box(0,eave-.03,front,wallW,.07,.05,beam);
+    p.box(0,.45,front,wallW,.065,.05,beam).box(0,eave-.03,front,wallW,.07,.05,GOOD_BLUE);
     for(const j of [-1,1]){
       p.box(j*(wallW*.5+.008),.45,0,.047,.064,wallD,beam);
       p.box(j*(wallW*.5+.008),eave-.045,0,.047,.066,wallD,beam);
@@ -1949,7 +1961,7 @@ function home(p,b,t,lit,win) {
       for(const j of [-1,1]){
         const sx=j*(wallW*.5+.015);
         const z=-depth*.16;
-        if(lit)p.glow(sx,.73,z,.035,.25,.24,win);else p.box(sx,.73,z,.035,.25,.24,'#26283a');
+        p.glow(sx,.73,z,.035,.25,.24,lit?win:'#ae8d60');
         p.box(sx,.57,z,.055,.055,.29,beam);
       }
     }
