@@ -1911,7 +1911,17 @@ export class View {
               const green=lerp(grass[1][ch],moss[2][ch],mossy*.80);
               secondary[ch]=Math.round(lerp(green,meadow[1][ch],dry*.70)+(q-.5)*8+detail*.35);
             }
+            // Flowers and clover follow small meadow habitats, rather than
+            // uniform confetti. The original moss hollows and paths remain.
+            const bloom=smooth(.51,.76,soilField(x*.81+27.5,y*.81-20.2)),margin=smooth(3.1,4.5,lane),prob=bloom*margin*.10;
+            for(let ch=0;ch<3;ch++)secondary[ch]=Math.round(lerp(secondary[ch],moss[1][ch],bloom*margin*.21));
             if(q>.991&&dry>.35){secondary[0]=q>.997?190:156;secondary[1]=q>.997?184:166;secondary[2]=q>.997?138:94;}
+            else if(gd>.25&&prob>.005&&q>1-prob){
+              const flower=q>.966,cream=q>.985,amount=.60+.40*smooth(1-prob,Math.min(1,1-prob+.022),q);
+              secondary[0]=lerp(secondary[0],flower?(cream?205:186):155,amount);
+              secondary[1]=lerp(secondary[1],flower?(cream?192:173):148,amount);
+              secondary[2]=lerp(secondary[2],flower?(cream?134:103):169,amount);
+            }
             c=mix(c,secondary,gd*.88);
           }
         }
