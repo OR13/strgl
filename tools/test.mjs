@@ -105,10 +105,11 @@ const tests = {
     assert.ok(gap()>=(a.r+b.r)*.5,'anchored fighters must separate, even with active squeeze grace');
   },
   'same seed gives the same match'() { const f = () => { const g = run(new Sim({ seed: 7 }), 200); return JSON.stringify([g.units.map(u => [u.x, u.y, u.hp]), g.sides.map(s => s.gold)]); }; assert.equal(f(), f()); },
-  'extended river valley: four bridges, central island, mountains and beach, reachable plots'() {
+  'seeded valley: bridges, island, mountains, beach, reachable plots, camps and lodge doors'() {
     assert.equal(BRIDGES.length,4); assert.equal(BRIDGES.filter(b=>b[3]===1).length,2);
     for (let seed=1;seed<=150;seed++){
       const g=new Sim({seed}),m=g.map,region=g.region(),occupied=new Set();
+      // Share only the fresh, unstepped map: valley, camps and lodge-door checks are read-only.
       let island=0, arena=0, mountain=0, sea=0;
       for(let i=0;i<m.cells.length;i++){
         const x=i%W+.5,y=(i/W|0)+.5;
@@ -147,6 +148,17 @@ const tests = {
           const mouth=idx(m.x,m.y+m.h);assert.ok(g.open(m.x,m.y+m.h)&&region[mouth]===g.mainRegion,'rear mine mouth reachable');
         }
       }
+      for(const c of g.camps)assert.equal(g.regionAt(c.x,c.y),g.mainRegion,`camp ${c.id} sealed in on seed ${seed}`);
+      // Inspect the unbuilt lodge door before placing any sites.
+      const M=g.plotMask();
+      for(const s of [0,1]){const [x,y]=g.plot(s,'lodge',0),d=g.door({type:'lodge',x,y}),cx=d.x|0,cy=d.y|0;
+        assert.deepEqual([cx,cy],[x,y+2],'the doorstep is the cell south of the west half');assert.ok(g.open(cx,cy),`doorstep blocked, side ${s} seed ${seed}`);assert.ok(!M[idx(cx,cy)],'the doorstep is on a building plot');
+        assert.ok(g.fieldTo(g.sides[s].keep)[idx(cx,cy)]<1e9,'doorstep unreachable from the keep');assert.equal(g.region()[idx(cx,cy)],g.mainRegion);}
+      // Preserve the original 12-seed occupied-town branch as a separate mutation phase.
+      if(seed>12)continue;
+      // Even with every plot in both towns built on, people can still walk from the keep to the door.
+      for(const s of [0,1])for(const t in PLOTS)PLOTS[t].forEach((_,i)=>{if(!g.buildings.some(b=>b.s===s&&b.type===t&&b.slot===i))g.place(s,t,i,true);});
+      for(const s of [0,1]){const b=g.lodge(s),d=g.door(b);assert.ok(b&&g.open(d.x|0,d.y|0));assert.ok(g.fieldTo(g.sides[s].keep)[idx(d.x|0,d.y|0)]<1e9,'a full town walls the lodge door in, seed '+seed);assert.ok(g.open(g.door(g.sides[s].keep).x|0,g.door(g.sides[s].keep).y|0));}
     }
   },
   'rear countryside stays connected to both built towns and the valley'() {
@@ -417,8 +429,7 @@ const tests = {
     hero.state='march';hero.x=camp.x;hero.y=camp.y+5;assert.ok(!g.findTarget(hero)||g.findTarget(hero).s!==2);
     hero.state='guard';assert.equal(g.findTarget(hero).s,2);hero.rest=true;assert.ok(!g.findTarget(hero)||g.findTarget(hero).s!==2);
   },
-  'every camp is reachable, and heroes hunt them between waves for the usual reward'(){
-    for(let seed=1;seed<=150;seed++){const g=new Sim({seed});g.region();for(const c of g.camps)assert.equal(g.regionAt(c.x,c.y),g.mainRegion,`camp ${c.id} sealed in on seed ${seed}`);}
+  'heroes hunt reachable camps between waves for the usual reward'(){
     const g=new Sim({seed:3,human:0}),S=g.sides[0];g.waveAt=1e9;g.sides[1].gold=0;S.losses.melee=99;
     const b=g.place(0,'barracks',0,true);b.train='champion';const hero=g.spawn(0,'champion',b);b.train=null;
     const gold=S.gold,mine=g.camps.filter(c=>c.x<W/2);let paid=0,seen=new Set();
@@ -1597,7 +1608,8 @@ const tests = {
           assert.equal(S.recruited,started[S.s]);for(const k of RESOURCES)assert.ok(S[k]>=-1e-6&&Number.isFinite(S[k]));assert.ok(c.food<=c.cap+3,'population over its housing');}
       }
       for(const s of [0,1]){assert.ok(soldiers[s]<=started[s],'side '+s+': '+soldiers[s]+' soldiers from '+started[s]+' paid recruitments');assert.ok(soldiers[s]>=started[s]-8);assert.ok(started[s]>12,'too few recruits to judge: '+started[s]);assert.ok(waves[s]>=3);}
-      assert.ok(peak>=5,'a modest army never formed: '+peak); // intentional smaller waves: five ordinary bodies still demonstrate a real armyassert.ok(topPct>=130,'prices never rose: '+topPct);assert.ok(followers[0]+followers[1]>=4,'workers never marched');assert.ok(hands[0]+hands[1]>=12+fallen-8,`lost workers were not replaced: ${hands} hired for ${fallen} fallen`); // every worker killed, on campaign or at home
+      assert.ok(peak>=5,'a modest army never formed: '+peak); // intentional smaller waves: five ordinary bodies still demonstrate a real army
+      assert.ok(topPct>=130,'prices never rose: '+topPct);assert.ok(followers[0]+followers[1]>=4,'workers never marched');assert.ok(hands[0]+hands[1]>=12+fallen-8,`lost workers were not replaced: ${hands} hired for ${fallen} fallen`); // every worker killed, on campaign or at home
     }
   },
   'a few workers march with each wave: a small share, never the builders, never below the minimum workforce'(){
@@ -1712,17 +1724,6 @@ const tests = {
   'the hunting lodge: researched, paid for, built over time, one per town, with a doorstep that stays open'(){
     const L=BUILDINGS.lodge;assert.deepEqual([L.w,L.h],[2,2]);assert.ok(L.gold>0&&L.wood>0&&L.time>=10&&L.hp>0);assert.ok(unique('lodge'));assert.equal(TECH.l1.building,'lodge');assert.deepEqual(TECH.l1.req,[]);
     assert.equal(PLOTS.lodge.length,1);assert.equal(new Set(Object.values(HOTKEYS)).size,TECH_IDS.length,'every research has its own hotkey');assert.deepEqual(FACTIONS.map(f=>f.buildings.lodge),['Hunting lodge','Hunting den']);
-    // Placement comes from the plot table like every other building, mirrored for Evil; the doorstep comes from the building's data.
-    for(let seed=1;seed<=150;seed++){
-      const g=new Sim({seed}),M=g.plotMask();
-      for(const s of [0,1]){const [x,y]=g.plot(s,'lodge',0),d=g.door({type:'lodge',x,y}),cx=d.x|0,cy=d.y|0;
-        assert.deepEqual([cx,cy],[x,y+2],'the doorstep is the cell south of the west half');assert.ok(g.open(cx,cy),`doorstep blocked, side ${s} seed ${seed}`);assert.ok(!M[idx(cx,cy)],'the doorstep is on a building plot');
-        assert.ok(g.fieldTo(g.sides[s].keep)[idx(cx,cy)]<1e9,'doorstep unreachable from the keep');assert.equal(g.region()[idx(cx,cy)],g.mainRegion);}
-      if(seed>12)continue;
-      // Even with every plot in both towns built on, people can still walk from the keep to the door.
-      for(const s of [0,1])for(const t in PLOTS)PLOTS[t].forEach((_,i)=>{if(!g.buildings.some(b=>b.s===s&&b.type===t&&b.slot===i))g.place(s,t,i,true);});
-      for(const s of [0,1]){const b=g.lodge(s),d=g.door(b);assert.ok(b&&g.open(d.x|0,d.y|0));assert.ok(g.fieldTo(g.sides[s].keep)[idx(d.x|0,d.y|0)]<1e9,'a full town walls the lodge door in, seed '+seed);assert.ok(g.open(g.door(g.sides[s].keep).x|0,g.door(g.sides[s].keep).y|0));}
-    }
     for(const s of [0,1]){
       const g=new Sim({seed:6,human:s}),S=g.sides[s],rich=()=>{S.gold=5000;S.wood=5000;S.gems=50;S.grain=500;};rich();
       const step=n=>{for(let i=0;i<n;i++){g.step();g.events.length=0;}};

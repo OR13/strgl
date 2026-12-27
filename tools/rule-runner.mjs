@@ -25,7 +25,8 @@ const priorityRules = [
   'diverse army over long matches: bounded, varied, both sides keep fighting',
   'real matches: every soldier was paid for at the current price, armies stay under the cap, towns keep their workers',
   'towns grow from the square outward: each purchased hall takes the free lot nearest the courtyard or pit along the streets, sites never overlap, every door stays reachable',
-  'every camp is reachable, and heroes hunt them between waves for the usual reward',
+  'seeded valley: bridges, island, mountains, beach, reachable plots, camps and lodge doors',
+  'heroes hunt reachable camps between waves for the usual reward',
   'forward watchtower plots: out toward the bridges beside each road, clear of stands, camps, river and mines, reachable, and only ever paid for',
   'the hunting lodge: researched, paid for, built over time, one per town, with a doorstep that stays open',
   'small homes: both prosperous towns raise full neighborhoods, one at a time, through their own workers'
