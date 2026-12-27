@@ -2988,18 +2988,27 @@ export function drawTree(p, x, z, ry, k, blight, y, willow=false, denseDead=fals
   const side = k % 0.22 < 0.11 ? -1 : 1, twist = Math.sin(ry * 2.17);
   if (deadTree(k,blight,denseDead)) { drawSnag(p,k,side,twist,blight,denseDead); return; }
   if (blight < 0.5) {
-    const c = [['#24552c', '#478c3e'], ['#315f28', '#5a963f'], ['#1d4c32', '#327a45']][(k * 97 | 0) % 3];
+    // The same coherent canopy habitat crosses the rooted tree cells:
+    // cool pine shadows, greener firs and warm sunlit deciduous crowns.
+    const habitat=.8*Math.sin(x*.29+z*.21)+.6*Math.sin(z*.16-x*.27)+(k-.5)*.12;
+    const zone=habitat>.42?0:habitat<-.38?1:2;
+    const c=(k>.45?[['#234b38','#3f7854'],['#2d572b','#518943'],['#3c582e','#648541']]:
+      [['#325d3b','#57945e'],['#3d6832','#74a24f'],['#48642f','#78994b']])[zone];
     if (k > 0.45) {
-      // Three uneven, stepped shelves, not a stack of centred identical cones.
+      // Dense broad firs and airy slender pines share the same real rooted
+      // tree and crown landing point. Only their overlapping shelves vary.
+      const narrow=side>0,spread=narrow?.78:1.19;
       p.box(0, 0.28, 0, 0.17, 0.56, 0.17, '#493426');
-      p.put('cone', twist * 0.05, 0.82, 0, 1.04, 0.86, 1.04, c[0], 0, 0.12)
-        .put('cone', -side * 0.1 - twist * 0.02, 1.31, side * 0.035, 0.82, 0.78, 0.78, c[1], 0, -0.16)
-        .put('cone', side * 0.13 + twist * 0.04, 1.75, -side * 0.04, 0.48, 0.7, 0.52, c[1], 0, 0.24);
+      p.put('cone', twist * 0.05, 0.82, 0, 1.04*spread, 0.86, 1.04*spread, c[0], 0, 0.12)
+        .put('cone', -side * 0.1 - twist * 0.02, 1.31, side * 0.035, 0.82*spread, 0.78, 0.78*spread, c[1], 0, -0.16)
+        .put('cone', side * 0.13 + twist * 0.04, 1.75, -side * 0.04, narrow?.35:.60, 0.7, narrow?.36:.62, c[1], 0, 0.24);
     } else {
-      // A dark, broad core and an off-centre angular crown make lopsided deciduous silhouettes.
+      // Broad rounded crowns and narrower oval leaves break the forest edge
+      // without changing trunk position, height, or shared bird perches.
+      const round=side>0;
       p.box(0, 0.34, 0, 0.24, 0.68, 0.22, '#6a4830', 0, 0, side * 0.06);
-      p.put('blob', -side * 0.06, 0.95, 0, 1.02, 1.0, 1.08, c[0], twist * 0.06, side * 0.18, -side * 0.08)
-        .put('blob', side * 0.22, 1.37, side * 0.12, 0.76, 0.7, 0.72, c[1], -twist * 0.12, -side * 0.22, side * 0.1);
+      p.put('blob', -side * 0.06, 0.95, 0, round?1.08:1.26, 1.0, round?1.10:.83, c[0], twist * 0.06, side * 0.18, -side * 0.08)
+        .put('blob', side * 0.22, 1.37, side * 0.12, round?.84:.95, 0.7, round?.86:.57, c[1], -twist * 0.12, -side * 0.22, side * 0.1);
     }
   } else {
     const cap = fungalCrown(k, twist, side, blight);
