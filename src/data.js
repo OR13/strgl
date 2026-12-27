@@ -45,6 +45,10 @@ export const UNITS = {
   elfArcher: {hp:48,dmg:9,cd:1.2,range:5,speed:2.1,sight:7.5,food:0,r:.29,siege:.35},
   goblinArcher: {hp:44,dmg:9,cd:1.1,range:4.6,speed:2.2,sight:7,food:0,r:.27,siege:.35},
   skeleton: {hp:52,dmg:8,cd:1.1,range:.45,speed:1.7,sight:6,food:0,r:.30,siege:.4},
+  // Called by an ordinary wizard (mageCast): transient, never trained (no building), no food, no price; they vanish after
+  // three hits or in time, and their end counts as no death, loss, kill or experience.
+  firebird: {hp:24,dmg:7,cd:1.25,range:.55,speed:2.6,sight:7,food:0,r:.23,siege:0},
+  slime: {hp:24,dmg:7,cd:1.25,range:.55,speed:2.6,sight:7,food:0,r:.23,siege:0},
 };
 export const HEROES = {
   champion:{class:'melee',losses:5,names:['Vanguard','Dreadlord'],ability:'Cleave, healing aura and a signature shockwave'},
@@ -247,7 +251,7 @@ export const TECH = {
  t3: tech(50,87,{gold:90,wood:40,gems:3},['t2','a2'],'Masonry','Buildings gain 50% health; workers repair them 50% faster while the armory stands.','armory','armory'),
  m1: tech(29,69,{gold:35,wood:15},[],'Clerics','Build a chapel. Clerics heal wounded allies.','temple'),
  m4: tech(39,57,{gold:55,wood:35,gems:1},['m1'],'Minstrels',"Build a minstrels' hall to train bards. A bard's refrain heals nearby wounded soldiers. Wizards need the hall finished.",'musichall','temple'),
- m2: tech(71,69,{gold:60,wood:30,gems:2},['m4'],'Wizards','Build a wizard tower. Wizards launch area-damage spells. Needs a finished minstrels\' hall.','academy','temple',null,'musichall'),
+ m2: tech(71,69,{gold:60,wood:30,gems:2},['m4'],'Wizards','Build a wizard tower. Wizards launch area-damage spells; now and then one instead calls a firebird of its own that fades after three hits or a short time (other attacks remain spells). Needs a finished minstrels\' hall.','academy','temple',null,'musichall'),
  m3: tech(28,87,{gold:75,wood:35,gems:3},['m1','m2'],'Arcane guild','Build an arcane guild; stronger heals and broader explosions.','guild','academy'),
  c1: tech(50,12,{gold:100,wood:50,gems:4},['h3','a2'],'War mastery','All soldiers gain 20% attack speed while the forge stands.','forge','forge'),
  c2: tech(72,87,{gold:95,wood:40,gems:4},['m3','t2'],'Battle magic','Every 20 seconds, a powerful spell heals allies or strikes foes while the guild stands.','guild','guild'),
@@ -277,7 +281,7 @@ TECH.t5.name[1] = 'Fungus cellar'; TECH.t5.text[1] = 'Dig a fungus cellar. A thr
 TECH.t6.name[1] = 'Black market'; TECH.t6.text[1] = 'Build a black market. A thrall barters one order at a time, gold for wood, wood for gold, gold for food or a gem, food for wood, sells surplus on its own, and carts it to the fortress.';
 TECH.h4.name[1] = 'Crossbow wright'; TECH.h4.text[1] = 'A wright works at the range: 2 wood and 10 seconds make a heavy bolt, two on the rack, carried to a crossbowman. Its next shot at an enemy soldier deals 60% more damage.';
 TECH.t4.name[1] = 'Black oven'; TECH.t4.text[1] = 'Build a black oven. A thrall carries 3 food from the mill, bakes black bread and hands it to a soldier in the ranks, who eats it when wounded: 20 health.';
-TECH.m2.name[1] = 'Warlocks'; TECH.m2.text[1] = 'Build a warlock tower. Warlocks hurl area-damage hexes. Needs a finished war drum lodge.';
+TECH.m2.name[1] = 'Warlocks'; TECH.m2.text[1] = 'Build a warlock tower. Warlocks hurl area-damage hexes; now and then one instead calls a slime of its own that fades after three hits or a short time (other attacks remain hexes). Needs a finished war drum lodge.';
 // Shared ids, prices, hosts and unlocks; the two cultures take different paths to
 // three halls/skills. Good learns forestry through orchard stewardship, Evil learns
 // baking through fungus farming and military mastery through its war drummers.

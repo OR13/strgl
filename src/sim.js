@@ -634,7 +634,7 @@ export class Sim {
   census(s) {
     let food = 0, cap = 0, army = 0, town = 0, workers = 0; const roles = {}, cottage = this.upLevel(s, 'farm') * UPGRADES.farm.k; for (const t of SOLDIERS) roles[t] = 0;
     const count = type => { if (type === 'worker') workers++; else if (!HEROES[type]) { army++; roles[type]++; } };
-    for (const u of this.units) if (u.s === s && u.hp > 0) { if (u.summon) { army++; continue; } // a conjured body (god power) holds a place in the army, in no class, eating nothing
+    for (const u of this.units) if (u.s === s && u.hp > 0) { if (u.summon === 'mage') continue; /* a wizard's transient summon holds no place at all */ if (u.summon) { army++; continue; } // a conjured body (god power) holds a place in the army, in no class, eating nothing
       food += UNITS[u.type].food; count(u.type); if (u.type === 'worker' && u.state !== 'march' && u.state !== 'return') town++; }
     for (const b of this.buildings) if (b.s === s && b.hp > 0) { if (b.done) cap += SPEC(b.type).food + (b.type === 'farm' ? cottage : 0); if (b.train) { food += UNITS[b.train].food; count(b.train); } if (b.next) { food += UNITS[b.next].food; count(b.next); } } // b.next: a paid, queued hero
     return { food, cap, army, town, workers, roles };
@@ -1294,6 +1294,7 @@ export class Sim {
     if (u.swing > 0) u.swing -= dt;
     u.cd -= dt;
     if(u.s===2) return this.stepCreep(u,dt);
+    if (u.summon === 'mage') return this.stepMageSummon(u, dt); // a wizard's transient summon: its own clock and hit count first
     if (u.state === 'return') return this.stepReturn(u,dt);
     if (u.type === 'worker') return this.stepWorker(u, dt);
     if (!u.summon) { const max=this.maxHp(u.s,u.type)*this.heroK(u,'hp'); if(max!==u.max){u.hp*=max/u.max;u.max=max;} }
@@ -2119,7 +2120,7 @@ export class Sim {
     if (bolt) { u.bolt = 0; this.sides[u.s].econ.used++; }
     if (u.type === 'ranged'||u.type==='ranger'||u.type==='elfArcher'||u.type==='goblinArcher') { this.shoot(from,t,bolt?d*JOBS.range.bolt:d,bolt?'bolt':'arrow',.28);if(u.type==='ranger')for(const a of this.units.filter(a=>a!==t&&a.s!==u.s&&a.hp>0&&this.dist(u,a)<6&&!this.apart(u,a)).slice(0,2))this.shoot(from,a,d*.65,'arrow',.28); }
     else if (u.type === 'caster') { const p = this.shoot(from,t,d,'smite',.3); if (u.s === EVIL) p.drain = u; } // a necromancer's bolt steals what it deals
-    else if (u.type === 'wizard'||u.type==='archmage') this.shoot(from,t,d,'fireball',.55);
+    else if (u.type === 'wizard'||u.type==='archmage') { if (u.type !== 'wizard' || !this.mageCast(u, t)) this.shoot(from,t,d,'fireball',.55); } // an ordinary wizard's summon replaces this one fireball
     else {
       this.hurt(t, d, u.s, siege, HEROES[u.type] ? u : false);
       if(u.type==='champion')this.blast(this.cx(t),this.cy(t),1.4,d*.5,u.s,t,.5,u);
@@ -2354,6 +2355,49 @@ export class Sim {
     for (const b of this.buildings) if (b.s === 1 - s && b.hp > 0 && this.dist({ x: p.tx, y: p.ty, r: 0 }, b) < C.r * 0.7) this.hurt(b, p.dmg, s, C.siege, false);
     this.emit('boom', { x: p.tx, y: p.ty, r: C.r + 0.6, big: true, s, god: true });
     this.fires.push({ x: p.tx, y: p.ty, r: 1.4, s, left: C.fire, spare: true });
+  }
+  // Transient mage summons: a wizard's firebird (Good) or slime (Evil) lasts 14s or three real blows, near its caster.
+  // May u (a mage summon, or the casting wizard) strike t? A live enemy soldier only: no worker, creep, building or gone body,
+  // nothing set apart by the duel, no spectator, seat or arena fighter while a challenge stands, nothing past the watched front.
+  mageFoe(u, t) {
+    const D = this.duel;
+    return !!t && !t.w && !t.gone && t.hp > 0 && (t.s === GOOD || t.s === EVIL) && t.s !== u.s && t.type !== 'worker' && !this.apart(u, t)
+      && !(D.challenge && (t.watch || u.watch || D.seat[t.s] === t || D.seat[u.s] === u || this.onIsle(t) || this.onIsle(u)))
+      && !(this.watchingDevelopment() && (t.x - MID) * (u.s ? -1 : 1) > WATCH_DEVELOPMENT.patrolPush + 4);
+  }
+  // An ordinary wizard with a fair target calls one summon onto open ground within 2 (no teleport, no water). No RNG, no price.
+  mageCast(u, t) {
+    const D = this.duel;
+    if (u.type !== 'wizard' || u.summon || u.hp <= 0 || u.gone || this.winner >= 0 || this.time < (u.mageAt || 0) || D.truce || u.watch || (D.challenge && this.onIsle(u)) || !this.mageFoe(u, t)) return false;
+    const live = this.units.filter(m => m.summon === 'mage' && m.hp > 0 && m.s === u.s);
+    if (live.length >= 2 || live.some(m => m.mageOwner === u.id)) return false;
+    const p = this.openNear(u.x, u.y);
+    if (!p || Math.hypot(p[0] - u.x, p[1] - u.y) > 2 || this.regionAt(p[0], p[1]) !== this.regionAt(u.x, u.y)) return false;
+    const type = u.s === GOOD ? 'firebird' : 'slime', m = this.conjure(u.s, type, p[0], p[1], 'mage');
+    m.mageOwner = u.id; m.hitsLeft = 3; m.until = this.time + 14; m.target = t; u.mageAt = this.time + 18;
+    this.emit('mageSummon', { s: u.s, kind: type, id: m.id, x: m.x, y: m.y });
+    return true;
+  }
+  // One tick of a mage summon: expire with its caster or its time; hold through the truce and the arena; else fight near the caster.
+  stepMageSummon(u, dt) {
+    const o = this.units.find(a => a.id === u.mageOwner), D = this.duel;
+    if (!o || o.hp <= 0 || o.gone || o.type !== 'wizard' || o.summon) { u.hp = 0; u.mageEnd = 'caster'; return; }
+    if (this.time >= u.until) { u.hp = 0; u.mageEnd = 'timeout'; return; }
+    if (D.truce || (D.challenge && (this.onIsle(u) || this.onIsle(o)))) { u.target = null; u.anchor = false; u.still = 0; return; }
+    const ok = e => this.mageFoe(u, e) && this.dist(u, e) <= 7 && Math.hypot(e.x - o.x, e.y - o.y) <= 9 && this.regionAt(e.x, e.y) === this.regionAt(u.x, u.y) && this.reachable(u, e);
+    let t = ok(u.target) ? u.target : null;
+    if (!t) { let bd = 1e9; for (const e of this.units) if (ok(e)) { const d = this.dist(u, e); if (d < bd) { bd = d; t = e; } } }
+    u.target = t;
+    if (!t) { u.anchor = false; if (Math.hypot(o.x - u.x, o.y - u.y) > 2) this.approach(u, o, dt); return; }
+    u.dir = Math.atan2(this.cx(t) - u.x, this.cy(t) - u.y);
+    if (this.dist(u, t) > UNITS[u.type].range) { u.anchor = false; return this.approach(u, t, dt); }
+    u.anchor = true; u.still = 0;
+    if (u.cd > 0) return;
+    u.cd = UNITS[u.type].cd; u.swing = 0.35;
+    if (!this.mageFoe(u, t) || this.hurt(t, this.dmg(u), u.s, 0, false) <= 0) return;
+    u.hitsLeft--;
+    this.emit('mageHit', { s: u.s, kind: u.type, id: u.id, x: u.x, y: u.y, tx: t.x, ty: t.y, hitsLeft: u.hitsLeft });
+    if (u.hitsLeft <= 0) { u.hp = 0; u.mageEnd = 'spent'; }
   }
   // A body a power calls up: no building, no price, no class; all advance to fight and remain until killed.
   conjure(s, type, x, y, kind) {
@@ -3471,6 +3515,7 @@ export class Sim {
       for (const u of dead) {
         u.gone = true; this.social.died(u); this.pets.died(u);
         if(u.duelRation){this.emit('duelRationLost',{s:u.s,unit:u.id,amount:u.duelRation});u.duelRation=0;}
+        if (u.summon === 'mage') { this.emit('mageExpire', { s: u.s, kind: u.type, id: u.id, x: u.x, y: u.y, reason: u.mageEnd || 'killed' }); continue; } // a wizard's transient summon: no death, loss, kill, experience or rising
         if (u.summon) { this.emit('death', { s: u.s, unit: u.type, kind: u.summon, x: u.x, y: u.y }); continue; } // conjured: no loss, kill, experience or rising
         if ((u.s === GOOD || u.s === EVIL) && this.duel.seat[u.s] === u) this.duelDeath(u); // before the seat is freed: was it the 1v1's kill?
         if(u.carryKind==='grain'&&u.carry){this.sides[u.s].econ.harvestLost+=u.carry;u.carry=0;}
