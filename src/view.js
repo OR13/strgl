@@ -573,11 +573,16 @@ export function alpineRockRGB(h,x,z,seed,grain=0,slope=.85,evil=false,aspect=0,a
   const mineral=.46+.38*Math.sin(h*1.7+x*.25-z*.37+fold*1.3)+.16*grain;
   const fractured=(1-smooth(.045,.24,Math.abs(Math.sin(h*1.9+x*.54+z*.29+fold*1.55))))*smooth(-.26,.65,fold+.22*grain);
   const exposed=smooth(4.4,6.2,h)*cold;
-  const rock=base.map((v,i)=>v+exposed*((mineral-.5)*[15,17,20][i]-fractured*[11,13,15][i]));
   // A thin broken ice/mineral glaze clings only to actual high-loch
   // shoreline rock above its water level. The gorge and river stay liquid.
   const ice=iceSupport*
     smooth(-.55,.72,fold+.18*grain)*(.44+.56*shelter);
+  // Weathered beds are strongest on the real steep exposed flanks.
+  // Warped strata break along mineral ribs rather than painting circles.
+  const ang=smooth(.55,1.75,slope+.25*aspect);
+  const bedding=.55*Math.sin(h*2.45+fold*2.1+1.2*Math.sin(x*.41-z*.63+p))+.45*Math.sin(x*.71+z*.52+p*1.3-.9*fold);
+  const detail=exposed*ang*(1-.62*smooth(.12,.75,snow)-.35*ice)*bedding;
+  const rock=base.map((v,i)=>v+exposed*((mineral-.5)*[15,17,20][i]-fractured*[11,13,15][i])+detail*[23,25,27][i]);
   const frost=[200+grain*7,214+grain*6,226+grain*4],glaze=[126+grain*7,166+grain*6,184+grain*5];
   return rock.map((v,i)=>Math.round(Math.max(0,Math.min(255,lerp(lerp(v,glaze[i],ice*.74),frost[i],snow*.91)))));
 }
