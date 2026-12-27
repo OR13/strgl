@@ -2156,6 +2156,17 @@ export class View {
         float riffle=sin(local.x*3.7+sin(local.y*.66-flow*.41)*.83+sin(local.y*.23+local.x*1.7)*.6);
         float swell=sin(local.y*mix(2.4,3.0,brackish)-flow*1.55+sin(local.x*1.55)*1.38+sin(local.x*3.6+local.y*.44)*.55);
         float a=riffle*.46+swell*.67+.24*sin(local.x*7.2+local.y*1.7-flow*.96)+.18*wm*sin(dot(q,wd)*5.5-flow*2.4);
+        // Fresh running channels carry long, irregular streak packets instead
+        // of rounded intersecting wave cells. Leave every offshore/pond/inner
+        // shoal and cascade coordinate on its original material.
+        if(vCoast.x<-999.&&edge.y<190.&&q.y>18.5&&q.y<mouth.y-11.&&edge.x>1.8){
+          float gate=smoothstep(18.5,21.5,q.y)*(1.-smoothstep(mouth.y-13.,mouth.y-11.,q.y))*smoothstep(1.8,2.5,edge.x);
+          vec2 sp=vec2(local.x*1.34,local.y*.20-flow*.40);
+          float drift=wNoise(vec2(local.x*.29,local.y*.12-flow*.09));
+          float driftSpacing=1.0-.30*drift;
+          float stream=wNoise(vec2((sp.x+.52*drift)*driftSpacing,sp.y))*.96+.37*wNoise(sp*vec2(2.15*driftSpacing,1.7)+vec2(3.1,8.4))+.18*wm*sin(dot(q,wd)*5.5-flow*2.4)+.19*riffle;
+          a=mix(a,stream,gate*.76);
+        }
         float thread=smoothstep(.69,.99,riffle)*smoothstep(.62,.95,sin(local.y*.95-flow*1.34+sin(local.x*2.4)*2.1))*(1.-brackish);
 
         vec2 cg=q*1.25,id=floor(cg),fc=fract(cg)-.5;float h=fract(sin(dot(id,vec2(127.1,311.7)))*43758.5453),ph=fract(flow*.9+h);
@@ -2256,6 +2267,17 @@ export class View {
           *smoothstep(-.9,.6,downstream)*(1.-smoothstep(3.,6.9,downstream));
         wake*=smoothstep(.03,.84,sin(downstream*2.3-flow*2.2+heapX));
         c=mix(c,mix(vec3(.53,.68,.68),vec3(.48,.56,.32),toxin),wake*.59);
+        // A sparse, broken current filament follows the actual outer bank
+        // using river-following coordinates. It travels downstream rather
+        // than flickering as a tile pattern, and never enters pond or sea.
+        if(vCoast.x<-999.&&pond<.5&&edge.x>1.8&&edge.y<3.8&&q.y>17.25&&q.y<mouth.y-11.){
+          float bankFlow=smoothstep(17.25,18.8,q.y)*(1.-smoothstep(mouth.y-13.,mouth.y-11.,q.y));
+          bankFlow*=smoothstep(1.8,2.5,edge.x)*smoothstep(.30,.90,edge.y)*(1.-smoothstep(2.1,3.8,edge.y));
+          vec2 st=vec2(edge.y*1.22+sign(center)*8.3,q.y*.22-flow*.49);
+          float fil=wNoise(st)+.36*wNoise(st*2.15+vec2(9.2,3.1));
+          float current=smoothstep(.32,.78,fil)*bankFlow;
+          c=mix(c,c*1.32+vec3(.010,.016,.006)+toxin*vec3(.022,.040,.007),current*.58);
+        }
         // Inner-island sediment shoals share the seeded deposition gaps.
         if(vCoast.x<-999.&&pond<.5&&abs(dz)<15.9&&center<-.5){
           float ph=${islandSiltPhase(T.seed).toFixed(6)};
