@@ -278,7 +278,7 @@ export function updateHud(sim) {
     updateHeroHud(sim, S.s, h, living, training);
     for (const [key, { li, n, label }] of Object.entries(h.counters)) {
       const count = String(Math.floor(S[key] ?? 0));
-      if (n.textContent !== count) { n.textContent = count; li.setAttribute('aria-label', label + ': ' + count); }
+      if (n.textContent !== count) { n.textContent = count; li.style.setProperty('--digits',count.length); li.toggleAttribute('data-wide',count.length>3); li.setAttribute('aria-label', label + ': ' + count); }
     }
     if (f !== h.f) {
       const y = TOP + SPAN * (1 - f); h.f = f;
@@ -314,6 +314,27 @@ export function updateHud(sim) {
 
 
 export const powers = data.GOD_POWERS || {};
+// The strip is anchored by CSS to the statue's own size. Only reflow the supporting
+// panels when their natural rectangles collide; observe layout changes, never the tick.
+function keepPowerAnchor(row) {
+  const keep=row.closest('.keep'),orb=keep.querySelector('.orb'),ups=keep.querySelector('.ups'),resources=keep.querySelector('.hud-resources'),roster=keep.querySelector('.hero-roster');
+  let last='';
+  const intersects=(a,b)=>a.left<b.right-.5&&a.right>b.left+.5&&a.top<b.bottom-.5&&a.bottom>b.top+.5;
+  function layout(){
+    const key=[keep.clientWidth,innerWidth,innerHeight,ups.childElementCount,...[...resources.children].map(li=>li.querySelector('b').textContent.length),...[...roster.children].map(li=>li.hidden?'':li.textContent),...Array.from(row.children,b=>b.hidden?0:1)].join('|');
+    if(key===last)return;last=key;
+    keep.classList.remove('hud-stacked','hud-shifted','hud-roster-below');
+    const p=row.getBoundingClientRect(),o=orb.getBoundingClientRect(),u=ups.getBoundingClientRect(),r=resources.getBoundingClientRect();
+    if(intersects(p,u)||intersects(p,r)){
+      const overhang=Math.max(0,p.width-o.width);
+      if(!intersects(p,r)&&keep.clientWidth-p.width>=Math.min(120,u.width)){
+        keep.style.setProperty('--power-overhang',overhang+'px');keep.classList.add('hud-shifted');
+      }else keep.classList.add('hud-stacked');
+    }else if(intersects(p,roster.getBoundingClientRect()))keep.classList.add('hud-roster-below');
+  }
+  const observer=new ResizeObserver(layout);for(const el of [keep,orb,ups,resources,roster,row])observer.observe(el);
+  window.addEventListener('resize',layout);layout();
+}
 export function mountPowers(select, challenge) {
   const slots = [], calls = [];
   for (const side of [0, 1]) {
@@ -334,7 +355,7 @@ export function mountPowers(select, challenge) {
       button.dataset.challenge=side;button.hidden=true;button.disabled=true;button.append(icon('up:melee',side),badge);
       button.onclick=()=>challenge(side);row.append(button);calls.push({side,button,badge});
     }
-    if (row.childElementCount) document.querySelector('#orb' + side).after(row);
+    if (row.childElementCount) { document.querySelector('#orb' + side).after(row); keepPowerAnchor(row); }
   }
   return (sim, player, armed) => {
     for(const {side,button,badge} of calls){

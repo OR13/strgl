@@ -21,13 +21,14 @@ try{
    return [...document.querySelectorAll('.keep')].map(k=>{
     const ups=k.querySelector('.ups'),power=k.querySelector('.power-row'),roster=k.querySelector('.hero-roster'),orb=k.querySelector('.orb'),res=k.querySelector('.hud-resources'),clock=document.querySelector('#clock');
     const u=r(ups),p=r(power),h=r(roster),o=r(orb),a=r(res),c=r(clock);
-    return {count:ups.children.length,width:u.width,bottom:u.bottom,viewH:innerHeight,within:[...ups.children].every(li=>{const b=r(li);return b.left>=u.left-.5&&b.right<=u.right+.5&&b.bottom<=u.bottom+.5;}),
+    const css=getComputedStyle(ups),tile=parseFloat(css.getPropertyValue('--tile')),gap=parseFloat(css.getPropertyValue('--tg')),pad=parseFloat(css.getPropertyValue('--tp')),cols=Math.max(1,Math.floor((u.width-2*pad+gap+.01)/(tile+gap))),rows=Math.ceil(ups.children.length/cols),budget=2*pad+rows*(tile+gap)-gap;
+    return {count:ups.children.length,width:u.width,bottom:u.bottom,viewH:innerHeight,anchor:p.top-o.bottom,packed:Math.abs(u.height-budget)<1,startsAfterPower:u.top>=p.bottom-.5?Math.abs(u.top-p.bottom)<1:true,within:[...ups.children].every(li=>{const b=r(li);return b.left>=u.left-.5&&b.right<=u.right+.5&&b.bottom<=u.bottom+.5;}),
       icons:[...ups.querySelectorAll('canvas')].every(c=>r(c).width>=12&&c.getContext('2d').getImageData(0,0,12,12).data.some(v=>v)),
       overlap:[p,h,o,a,c].some(b=>overlap(u,b)),powerHeroOverlap:overlap(p,h),pass: [...ups.children].every(li=>{const b=r(li);return document.elementFromPoint(b.x+b.width/2,b.y+b.height/2)?.id==='view';})};
    });
   });
   await page.screenshot({path:out+'/'+name+'.png'});
-  for(const k of L){assert(k.within&&k.icons&&k.pass&&!k.overlap&&!k.powerHeroOverlap,JSON.stringify(k));assert(k.bottom<k.viewH*(name==='small'?.21:.16),JSON.stringify(k));}
+  for(const k of L){assert(k.within&&k.icons&&k.pass&&!k.overlap&&!k.powerHeroOverlap,JSON.stringify(k));assert(Math.abs(k.anchor)<1&&k.packed&&k.startsAfterPower,JSON.stringify(k));assert(k.bottom<k.viewH*(name==='small'?.28:.20),JSON.stringify(k));}
   assert.deepEqual(errors,[]);console.log(name,L);
   await ctx.close();
  }

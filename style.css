@@ -38,7 +38,7 @@ canvas { image-rendering: pixelated; display: block; }
 /* Battle HUD (src/hud.js): a low stone parapet hung from the top edge. Each side runs from its statue niche (a kneeling
    angel or crouching demon facing inward, cradling a glass globe of keep health) through a socketed tray of learned upgrades to the carved clock pendant at the
    centre. The angel's parapet hangs lobed corbels, the demon's hangs thorns. The health orbs and duel button take pointer input. */
-#top { --pad-t: env(safe-area-inset-top, 0px); --edge-l: env(safe-area-inset-left, 0px); --edge-r: env(safe-area-inset-right, 0px); --gap: 8px; --orb-w: 102px; --rail: 14px; --tile: 26px; --tg: 2px; --tp: 5px; --cols: 7; --u: 2px;
+#top { --pad-t: env(safe-area-inset-top, 0px); --edge-l: env(safe-area-inset-left, 0px); --edge-r: env(safe-area-inset-right, 0px); --gap: 8px; --orb-w: 102px; --orb-h: calc(var(--orb-w) * 36 / 34); --power-h: 46px; --rail: 14px; --tile: 26px; --tg: 2px; --tp: 5px; --cols: 7; --u: 2px;
   position: absolute; top: 0; left: 0; right: 0; padding: var(--pad-t) var(--edge-r) 0 var(--edge-l);
   display: flex; justify-content: space-between; align-items: flex-start; gap: var(--gap); pointer-events: none; text-shadow: 2px 2px 0 var(--ink); image-rendering: pixelated; }
 .keep { position: relative; isolation: isolate; flex: 1 1 0; min-width: 0; display: flex; align-items: flex-start; gap: 0; --glow: 63, 130, 221; } .keep.evil { flex-direction: row-reverse; --glow: 226, 85, 58; }
@@ -48,7 +48,7 @@ canvas { image-rendering: pixelated; display: block; }
 .keep.evil::before { background-position: right bottom, 0 0; }
 .keep::after { top: var(--rail); height: 8px; background: var(--corbel-good) left top / 24px 8px repeat-x; filter: drop-shadow(0 2px 2px #0008); }
 .keep.evil::after { background: var(--corbel-evil) right top / 16px 8px repeat-x; }
-.orb { background: var(--mottle), var(--st-3); box-shadow: inset 2px 0 0 var(--st-4), inset -2px 0 0 var(--st-0), inset 0 -2px 0 var(--st-0); padding: 0; pointer-events: auto; touch-action: manipulation; position: relative; flex: none; width: var(--orb-w); height: calc(var(--orb-w) * 36 / 34); filter: drop-shadow(1px 0 0 var(--ink)) drop-shadow(-1px 0 0 var(--ink)) drop-shadow(0 1px 0 var(--ink)) drop-shadow(0 -1px 0 var(--ink)) drop-shadow(0 3px 0 #0b0a1280); }
+.orb { background: var(--mottle), var(--st-3); box-shadow: inset 2px 0 0 var(--st-4), inset -2px 0 0 var(--st-0), inset 0 -2px 0 var(--st-0); padding: 0; pointer-events: auto; touch-action: manipulation; position: relative; flex: none; width: var(--orb-w); height: var(--orb-h); filter: drop-shadow(1px 0 0 var(--ink)) drop-shadow(-1px 0 0 var(--ink)) drop-shadow(0 1px 0 var(--ink)) drop-shadow(0 -1px 0 var(--ink)) drop-shadow(0 3px 0 #0b0a1280); }
 .orb::before { content: ''; position: absolute; inset: 0; background: radial-gradient(circle at var(--gx, 65%) 61%, rgba(var(--glow), .45) 0 15%, rgba(var(--glow), 0) 30%); } .keep.evil .orb::before { --gx: 35%; } /* centred on the globe the statue cradles */
 .orb.low::before { animation: ebb 1.4s ease-in-out infinite alternate; } @keyframes ebb { to { opacity: .15; } }
 /* Continue the wall behind the statue through its beveled corners and safe-area gutters. */
@@ -292,14 +292,18 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 }
 @media (max-height: 520px) { .gd-graph { max-height: 78dvh; } .gd-bar { padding-top: 4px; padding-bottom: 4px; } #top { --orb-w: 68px; } .card { padding: 20px 24px; } .card::before, .card::after { display: none; } }
 
-.power-row { position:absolute; top:100%; left:0; display:flex; gap:2px; padding:2px; background:var(--mottle),var(--st-3); border:2px outset #716d77; pointer-events:auto }
+.power-row { position:absolute; top:var(--orb-h); left:0; height:var(--power-h); display:flex; align-items:stretch; gap:2px; padding:2px; background:var(--mottle),var(--st-3); border:2px outset #716d77; pointer-events:auto }
 .evil > .power-row { left:auto; right:0 }
+/* The optional duel control grows inward; it never moves the god-power buttons. */
+.evil > .power-row > [data-challenge] { order:-1 }
 .power-row button { width:clamp(30px, 3vw, 42px); padding:2px 0; display:grid; justify-items:center; gap:2px; background:#28272d; color:#e9e0cc; border:1px inset #807984; font:10px/1.2 system-ui }
 .power-row canvas { width:18px; height:18px; image-rendering:pixelated }
 .power-row small { font:inherit; white-space:nowrap }
-@media(max-width:760px) { .power-row button { width:35px; font-size:9px; } }
+@media(max-width:760px),(max-height:520px) { .power-row button { width:35px; font-size:9px; } }
+@media(min-width:761px) and (max-width:1166px) { .power-row button { font-size:9px; } }
 .power-row button:disabled { opacity:1; cursor:default }
 .power-row button:disabled canvas { filter:saturate(.5) }
+.power-row button[data-state=unavailable] small { font-size:8px; }
 .power-row button[aria-pressed=true] { outline:2px solid var(--gold); background:#494030 }
 #view.targeting { cursor:crosshair }
 #power-cue { position:absolute; left:50%; bottom:18%; transform:translateX(-50%); width:max-content; max-width:85%; padding:6px 12px; text-align:center; color:#f1e5cc; background:#232127ed; border:1px solid #94846d; pointer-events:none }
@@ -487,7 +491,7 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 @media (max-width:760px) {
   /* The small portrait's tray is too narrow for the longest names. Use the
      whole faction rail below the power controls without changing their hit areas. */
-  .hero-roster { position: absolute; top: calc(100% + 48px); left: 0; width: max-content;
+  .hero-roster { position: absolute; top: calc(var(--orb-h) + var(--power-h) + 2px); left: 0; width: max-content;
     max-width: 100%; flex-direction: column; align-items: stretch; padding: 2px; }
   .keep.evil .hero-roster { left: auto; right: 0; }
   .hero-roster li { font-size: 14px; gap: 3px; padding: 2px 3px; }
@@ -511,18 +515,41 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
   @keyframes dense-learned { from { box-shadow:inset 0 0 0 2px var(--gold); } }
   @media (prefers-reduced-motion:reduce) { .ups:has(li:nth-child(16)) .new { animation:none; } }
 }
-@media (max-width:350px) {
-  /* At very narrow widths the resource column is only a few icons wide.
-     Lay the fully populated tray across the whole faction, *below* its
-     statue and resource counters, keeping the map and opposing HUD clear. */
-  .keep:has(.ups li:nth-child(16)) { display:grid; grid-template-columns:var(--orb-w) minmax(0,1fr); grid-template-rows:auto auto; }
-  .keep.evil:has(.ups li:nth-child(16)) { grid-template-columns:minmax(0,1fr) var(--orb-w); }
-  .keep:has(.ups li:nth-child(16)) .keep-tray { display:contents; }
-  .keep:has(.ups li:nth-child(16)) .orb { grid-column:1; grid-row:1; }
-  .keep.evil:has(.ups li:nth-child(16)) .orb { grid-column:2; }
-  .keep:has(.ups li:nth-child(16)) .hud-resources { grid-column:2; grid-row:1; align-self:start; margin-top:calc(-1 * var(--pad-t)); }
-  .keep.evil:has(.ups li:nth-child(16)) .hud-resources { grid-column:1; }
-  .keep:has(.ups li:nth-child(16)) .ups { grid-column:1/-1; grid-row:2; --tile:13px; background-size:14px 14px,auto; }
+/* The controls are always attached to the statue; if the actual tray would cross
+   them, the research and hero plaques use the full faction width underneath.
+   This is opt-in from the measured layout, never based on a magic upgrade count. */
+/* On a roomy rail keep the research beside the statue, only move its edge
+   inward beyond the powers. A lone overlapping hero plaque can hang below
+   the powers without shifting the resource/research tray at all. */
+.keep.hud-shifted .keep-tray { flex-basis:calc(var(--cols) * (var(--tile) + var(--tg)) - var(--tg) + 2 * var(--tp) + var(--power-overhang)); }
+.keep.hud-shifted .ups,.keep.hud-shifted .hero-roster { margin-left:var(--power-overhang); }
+.keep.hud-shifted .hero-roster { position:static; width:auto; max-width:none; }
+.keep.evil.hud-shifted .ups,.keep.evil.hud-shifted .hero-roster { margin-left:0; margin-right:var(--power-overhang); }
+.keep.hud-roster-below .hero-roster { position:absolute; top:calc(var(--orb-h) + var(--power-h) + 2px); left:0; width:max-content; max-width:100%; }
+.keep.evil.hud-roster-below .hero-roster { left:auto; right:0; }
+.keep.hud-stacked { display:grid; grid-template-columns:var(--orb-w) minmax(0,1fr); grid-template-rows:var(--orb-h) var(--power-h) auto auto; }
+.keep.evil.hud-stacked { grid-template-columns:minmax(0,1fr) var(--orb-w); }
+.keep.hud-stacked .keep-tray { display:contents; }
+.keep.hud-stacked .orb { grid-column:1; grid-row:1; }
+.keep.evil.hud-stacked .orb { grid-column:2; }
+.keep.hud-stacked .hud-resources { grid-column:2; grid-row:1; align-self:start; margin-top:calc(-1 * var(--pad-t)); }
+.keep.evil.hud-stacked .hud-resources { grid-column:1; }
+.keep.hud-stacked .ups { grid-column:1/-1; grid-row:3; }
+.keep.hud-stacked .hero-roster { grid-column:1/-1; grid-row:4; position:static; width:100%; max-width:100%; }
+@media (max-width:350px) { .keep.hud-stacked .ups:has(li:nth-child(16)) { --tile:13px; background-size:14px 14px,auto; } }
+/* Wider balances continue to display exact integers, with the symbol above the
+   amount instead of spilling into the next cell. Very narrow portrait rails
+   use one compact inline counter per row, fitting all five beside the statue. */
+@media(max-width:1100px),(max-height:520px) { .hud-resources:has([data-wide]) li { flex-direction:column; gap:1px; padding-block:1px; } }
+.hud-resources li { container-type:inline-size; }
+.hud-resources li b { font-size:min(1em,calc(100cqw / var(--digits,2) * 1.7)); }
+@media(max-width:350px) {
+  .hud-resources:has([data-wide]) { grid-template-columns:minmax(0,1fr); padding-block:calc(var(--pad-t) + 1px) 1px; }
+  .hud-resources:has([data-wide]) li { flex-direction:row; justify-content:flex-start; padding-inline:1px; }
+}
+@media(max-width:760px),(max-height:520px) {
+  .hero-roster { position:absolute; top:calc(var(--orb-h) + var(--power-h) + 2px); left:0; max-width:100%; }
+  .keep.evil .hero-roster { left:auto; right:0; }
 }
 
 /* Faction choice is part of the main page; controls live directly above its final spectator action. */
