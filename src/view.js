@@ -1,7 +1,7 @@
 // Turns simulation state into a lit 3D scene, then hands it to the pixelizer.
 import * as THREE from '../vendor/three.module.js';
 import { Pixelizer } from './post.js';
-import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, buildingArt, drawPierCell, drawBoardwalkCell, drawPortPlatform, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, drawStump, drawSapling, drawAnimal, drawStableAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent, goodSmokeRate, goodBuildingVent } from './models.js';
+import { makeBatches, Pen, drawUnit, drawShip, drawBuilding, buildingArt, drawPierCell, drawBoardwalkCell, drawPortPlatform, drawFarmBed, drawGateStall, drawMine, drawMountain, drawTree, canBeForestWillow, drawStump, drawSapling, drawAnimal, drawStableAnimal, treePerch, drawPet, drawKid, TEAM, homeRoofHeight, homeVent, goodSmokeRate, goodBuildingVent } from './models.js';
 import { islandScorch } from './habitat.js';
 export { islandScorch } from './habitat.js';
 import { drawCoastalWildlife } from './coastal-view.js';
@@ -1192,6 +1192,20 @@ function drawEvilCave(p,c,T){
     .put('blob',-.22,h*.98,-.05,w*.59,h*.24,.43,'#665d56',-.06,.18,-.14);
   p.put('blob',w*.34,.035,.35,.22,.08,.20,'#5c524d').put('blob',-w*.27,.04,.39,.25,.09,.18,'#71625a');
 }
+// Pure cell/seed habitat assignment, independent of current timber occupancy:
+// chopping, rebuilding the static batch, and eventual regrowth cannot reroll
+// a species. Damp poisoned banks get clustered willows; inland pockets are rare.
+export function forestWillowAt(map,x,z,k,ry,px=x+.5,pz=z+.5){
+  const i=idx(x,z),T=map.terrain,blight=blightAt(x,z)+(Math.fround(ry)/6.28-.5)*.4;
+  if(x<=MID||z<17||z>=H-2||map.island[i]||!canBeForestWillow(Math.fround(k),blight))return false;
+  const cx=x+.5,cz=z+.5,shore=shoreDist(cx,cz),coast=T.shoreY(cx)-cz;
+  if(shore<1.9||coast<2.0||shoreDist(px,pz)<1.7||T.shoreY(px)-pz<1.7||T.mountain(cx,cz)>.25||T.mountain(px,pz)>.28||T.rockCapeStrength(cx,cz)>.13)return false;
+  const wet=Math.max(1-smooth(3.2,11.8,shore),1-smooth(T.beachW(cx)+.7,T.beachW(cx)+8,coast));
+  const phase=map.seed*.081,patch=smooth(-.45,.72,.62*Math.sin(cx*.44+Math.sin(cz*.61+phase)*1.7+phase)+.38*Math.cos(cz*.52-cx*.31+phase));
+  let hash=Math.imul(i+1,0x45d9f3b)^Math.imul(map.seed+1,0x27d4eb2d);hash=Math.imul(hash^(hash>>>16),0x45d9f3b);hash^=hash>>>16;
+  const chance=(.13+wet*.65)*(.23+.77*patch);
+  return (hash>>>0)/4294967296<chance;
+}
 export function forest(p,map,stumps,treePos,block,ruinCells,foothills) {
   const { cells, seed } = map, r = rng(seed + 77), tops = new Map(), palmByCell=new Map((map.layout.palms||[]).map(p=>[p.cell,p]));
   const T = map.terrain;
@@ -1216,7 +1230,7 @@ export function forest(p,map,stumps,treePos,block,ruinCells,foothills) {
     const cx=x+.5+(b-.5)*.45, cz=y+.5+(c-.5)*.45;
     // Preserve all four seeded draws and every treePos write, but terrain is only
     // needed by the branches that actually test a slope or place geometry on it.
-    const cell=out?-1:idx(x,y);
+    const cell=out?-1:idx(x,y),willow=!out&&(cells[cell]===TREE||stumps?.has(cell))&&forestWillowAt(map,x,y,a*.999,d*6.28,Math.fround(cx),Math.fround(cz));
     if(!out) {
       const i=cell;
       if(treePos) {const j=i*4;treePos[j]=cx;treePos[j+1]=cz;treePos[j+2]=a*.999;treePos[j+3]=d*6.28;}
@@ -1229,7 +1243,7 @@ export function forest(p,map,stumps,treePos,block,ruinCells,foothills) {
       // Drawing depends only on a genuine chopped cell. A regrown tree supersedes the stump.
       if(stumps?.has(i)&&cells[i]===0&&!block?.[i]) {
         const island=!!map.island?.[i],mix=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
-        drawStump(p,cx,cz,d*6.28,a*.999,mix+(d-.5)*.4,Math.max(0,meadowGroundY(T,cx,cz)));
+        drawStump(p,cx,cz,d*6.28,a*.999,mix+(d-.5)*.4,Math.max(0,meadowGroundY(T,cx,cz)),willow);
       }
     }
     const slopeCell=out||cells[cell]===3;
@@ -1269,10 +1283,10 @@ export function forest(p,map,stumps,treePos,block,ruinCells,foothills) {
       tops.set(idx(x,y),[cx-lean*h*.65*Math.cos(d*6.28),h*1.1,cz+lean*h*.65*Math.sin(d*6.28)]);
       continue;
     }
-    const treeY=cz<17&&shoreDist(cx,cz)<9?Math.max(0,groundY(T,cx,cz,hillside)):meadowSupportY(T,cx,cz);
-    drawTree(p, cx, cz, d * 6.28, a * 0.999, mixed + (d - 0.5) * 0.4, treeY);
+    const treeY=willow?Math.max(0,meadowGroundY(T,cx,cz)):cz<17&&shoreDist(cx,cz)<9?Math.max(0,groundY(T,cx,cz,hillside)):meadowSupportY(T,cx,cz);
+    drawTree(p, cx, cz, d * 6.28, a * 0.999, mixed + (d - 0.5) * 0.4, treeY, willow);
     if (!out) {
-      const [dx, by, dz] = treePerch(a * .999, mixed + (d - .5) * .4, d * 6.28);
+      const [dx, by, dz] = treePerch(a * .999, mixed + (d - .5) * .4, d * 6.28,willow);
       tops.set(idx(x, y), [x + .5 + (b - .5) * .45 + dx, by+treeY, y + .5 + (c - .5) * .45 + dz]);
     }
   }
@@ -3020,7 +3034,7 @@ export class View {
     for(const [cell,g] of sim.saplings || []) {
       if(!this.treePos || sim.map.cells[cell]!==0 || sim.block[cell])continue;
       const j=cell*4,x=this.treePos[j],z=this.treePos[j+1],k=this.treePos[j+2],ry=this.treePos[j+3];
-      drawSapling(p,x,z,ry,k,g.s,g.duration>0?g.age/g.duration:0,Math.max(0,meadowGroundY(sim.map.terrain,x,z)));
+      drawSapling(p,x,z,ry,k,g.s,g.duration>0?g.age/g.duration:0,Math.max(0,meadowGroundY(sim.map.terrain,x,z)),forestWillowAt(sim.map,cell%W,cell/W|0,k,ry,x,z));
     }
     // Actual paid timber access. Pier cells remain sea in the map; only completed planks carry workers.
     // The dry boardwalk is bought piecemeal by the academy's actual builders;

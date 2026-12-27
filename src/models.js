@@ -2694,10 +2694,35 @@ function drawSnag(p, k, side, twist, blight) {
     }
   }
 }
+// Forest willows are small, low-cost relatives of the ornate tidal willows.
+// Only living non-scarlet fungi are eligible for replacement, preserving every
+// dead snag and rare fly-agaric. Four foliage pieces fit in the replaced
+// bracket/morel canopy budget; long tassels make the olive crown read as willow.
+export function canBeForestWillow(k,blight){
+  return blight>=.65&&!deadTree(k,blight)&&(k*97|0)%3!==0;
+}
+const willowCrown=(k,ry)=>{const side=k%.22<.11?-1:1;return [side*.11+Math.sin(ry*2.17)*.04,2.02+k*.17,0];};
+export function drawForestWillow(p,x,z,ry,k,y,progress=1){
+  const size=(.85+k*.4)*(.16+.84*Math.max(0,Math.min(1,progress)));
+  const [cx,top]=willowCrown(k,ry),side=cx<0?-1:1,deep='#493c33',bark='#665144',leaf=['#303c28','#414e30','#64704a'];
+  p.at(x,y,z,ry,size);
+  const limb=(ax,ay,bx,by,w,c,zz=0)=>p.box((ax+bx)*.5,(ay+by)*.5,zz,w,Math.hypot(bx-ax,by-ay),w*.83,c,0,0,-Math.atan2(bx-ax,by-ay));
+  limb(0,0,side*.17,.84,.25,deep);limb(side*.17,.84,cx,top-.38,.18,bark);
+  // Lopsided fork with tall central crown and two lowered drapes.
+  limb(cx,top-.62,-side*.64,top-.10,.105,bark,-.09);
+  limb(cx,top-.52,side*.64,top-.26,.11,deep,.10);
+  p.put('blob',cx,top-.28,0,1.20,.56,.88,leaf[1],.03,.20,side*.08)
+   .put('blob',-side*.59,top-.63,-.11,.61,.93,.60,leaf[0],.09,.13,side*.09)
+   .put('blob',side*.58,top-.75,.09,.55,1.02,.56,leaf[1],-.08,.28,-side*.10)
+   .put('blob',cx*.6,top-.67,.35,.66,.84,.45,leaf[2],.08,-.18,side*.07);
+  // Ragged fine leaves hang from the rounded masses, not from floating tips.
+  for(const [bx,bz,h,lean,c] of [[-side*.78,-.10,.91,.09,0],[-side*.48,.16,.68,-.08,1],[-side*.25,.36,.79,.06,2],[side*.75,.12,1.0,-.07,0],[side*.39,.29,.78,.08,1],[side*.12,.45,.65,-.11,2]])
+    p.box(bx,top-.79-h*.40,bz,.15,h,.13,leaf[c],.07,0,lean);
+}
 // Stumps are small persistent cut cross-sections, not a claim that a tree still exists.
 // Evil's fungus has a ragged fibrous core, while timber has visible annual growth rings.
-export function drawStump(p,x,z,ry,k,blight,y=0){
-  const evil=blight>=.5,w=.23+k*.13,h=.14+k*.12;
+export function drawStump(p,x,z,ry,k,blight,y=0,willow=false){
+  const evil=blight>=.5&&!willow,w=.23+k*.13,h=.14+k*.12;
   const bark=evil?'#6d594b':'#64432e',cut=evil?'#b89d7a':'#d3ad77';
   const s=.85+k*.4;
   p.at(x,y,z,ry,s).put('drum',0,h*.47,0,w,h,w*.91,bark)
@@ -2712,7 +2737,8 @@ export function drawStump(p,x,z,ry,k,blight,y=0){
   // Low broken surface root makes the stump legible without any collision footprint.
   p.box(-w*.42,.035,.015,w*.64,.07,w*.32,bark,0,.34);
 }
-export function drawSapling(p,x,z,ry,k,s,progress,y=0){
+export function drawSapling(p,x,z,ry,k,s,progress,y=0,willow=false){
+  if(willow){drawForestWillow(p,x,z,ry,k,y,progress);return;}
   const g=.16+.84*Math.max(0,Math.min(1,progress)),evil=s!==GOOD;
   p.at(x,y,z,ry,g*(.85+k*.4));
   if(evil){
@@ -2729,10 +2755,11 @@ export function drawSapling(p,x,z,ry,k,s,progress,y=0){
     } else p.put('cone',0,.63,0,.52,.62,.52,'#3c6d36').put('cone',.025,1.01,.025,.40,.57,.40,'#659453');
   }
 }
-export function treePerch(k, blight, ry) {
+export function treePerch(k, blight, ry, willow=false) {
   const s = .85 + k * .4, side = k % .22 < .11 ? -1 : 1, twist = Math.sin(ry * 2.17);
   let x, y, z;
-  if (deadTree(k, blight)) [x,y,z] = [0,snagTop(k),0];
+  if(willow) [x,y,z]=willowCrown(k,ry);
+  else if (deadTree(k, blight)) [x,y,z] = [0,snagTop(k),0];
   else if (blight < .5) {
     if (k > .45) [x,y,z] = [side*.13+twist*.04, 2.1, -side*.04];
     else [x,y,z] = [side*.22, 1.72, side*.12];
@@ -2743,7 +2770,8 @@ export function treePerch(k, blight, ry) {
   return [s*(x*Math.cos(ry)+z*Math.sin(ry)), s*y, s*(-x*Math.sin(ry)+z*Math.cos(ry))];
 }
 // Trees blend from summer green to fungal woodland as x crosses the river.
-export function drawTree(p, x, z, ry, k, blight, y) {
+export function drawTree(p, x, z, ry, k, blight, y, willow=false) {
+  if(willow){drawForestWillow(p,x,z,ry,k,y);return;}
   p.at(x, y, z, ry, 0.85 + k * 0.4);
   const side = k % 0.22 < 0.11 ? -1 : 1, twist = Math.sin(ry * 2.17);
   if (deadTree(k,blight)) { drawSnag(p,k,side,twist,blight); return; }
