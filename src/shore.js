@@ -316,6 +316,66 @@ export function evilRiverMarsh(p,map,elevation=bankY,avoid=[]){
   return plan;
 }
 
+// Sparse woody succession: compact willow/snag silhouettes beside actual
+// open river and tidal landing pockets, plus tiny stranded broken branches.
+// Existing decorations supply exclusion sites; no map or navigation mutation.
+const riverWoodCache=new WeakMap();
+export function evilRiverWoodPlan(map,reserved,shoreRoots,marshRoots,coastalRoots=[]){
+  if(riverWoodCache.has(map))return riverWoodCache.get(map);
+  const T=map.terrain,r=rng(map.seed+73629),trees=[],wrack=[],port=map.layout.harbor?.[1];
+  const avoid=[...shoreRoots,...marshRoots.map(a=>[a.x,a.z]),...coastalRoots];
+  const safe=(x,z,tree,coast=false)=>{
+    if(x<1||x>W-1||z<10||z>H-1||x<=riverX(z)+1)return false;
+    const i=idx(x|0,z|0),d=coast?T.shoreY(x)-z:shoreDist(x,z);
+    if(map.cells[i]!==OPEN||reserved?.[i]||T.sea(x,z)||T.mountain(x,z)>.24||distToLane(x,z)<(tree?4.5:3.85)||standEdge(x,z)<1.5||Math.hypot(x-ISLE.x,z-ISLE.y)<ISLE.len+2.15)return false;
+    if(d<(tree?1.35:.12)||d>(tree?4.8:1.70))return false;
+    if(port&&['dock','shipyard','navy'].some(k=>Math.hypot(x-port[k][0]-1.4,z-port[k][1]-1)<(tree?3.8:2.5)))return false;
+    if(CAMPS.some(c=>Math.abs(x-c.x)<3.0&&Math.abs(z-c.y)<3.0))return false;
+    if(avoid.some(q=>Math.hypot(x-q[0],z-q[1])<(tree?.96:.44)))return false;
+    if(trees.some(q=>Math.hypot(x-q.x,z-q.z)<(tree?3.0:1.2))||wrack.some(q=>Math.hypot(x-q.x,z-q.z)<.72))return false;
+    if(tree){for(const [dx,dz] of [[-.65,0],[.65,0],[0,-.65],[0,.65]]){const j=idx(Math.floor(x+dx),Math.floor(z+dz));if(map.cells[j]!==OPEN||reserved?.[j])return false;}}
+    return true;
+  };
+  // Reserve trees independently by river reach; roots favor irregular ground
+  // near the water but never a path, bridge, port deck or existing tree cell.
+  for(const [inner,lo,hi,most] of [[false,13,38,3],[false,45,H-5,3],[true,TY+1,H-TY-1,2]]){
+    let made=0;
+    for(let j=0;j<75&&made<most;j++){
+      const z=lo+r()*(hi-lo),d=1.6+r()*1.75;if(inner&&isleHalf(z)<3.0)continue;
+      const x=riverX(z)+(inner?isleHalf(z)-d:bankHalf(z)+d);
+      if(!safe(x,z,true))continue;
+      trees.push({x,z,ry:r()*6.28,k:.16+r()*.64,snag:r()<.27});made++;
+    }
+  }
+  if(port){
+    const cx=(port.dock[0]+port.shipyard[0])*.5+1.5;let made=0;
+    for(let j=0;j<55&&made<2;j++){
+      const x=cx+(r()<.5?-1:1)*(5.3+r()*7),z=T.shoreY(x)-(2.0+r()*2.55);
+      if(!safe(x,z,true,true))continue;
+      trees.push({x,z,ry:r()*6.28,k:.16+r()*.60,snag:r()<.24,coast:true});made++;
+    }
+  }
+  for(const [inner,lo,hi,most] of [[false,14,38,5],[false,46,H-5,6],[true,TY+1,H-TY-1,5]]){
+    let made=0;
+    for(let j=0;j<55&&made<most;j++){
+      const z=lo+r()*(hi-lo),d=.20+r()*1.34;if(inner&&isleHalf(z)<1.6)continue;
+      const x=riverX(z)+(inner?isleHalf(z)-d:bankHalf(z)+d);
+      if(!safe(x,z,false))continue;
+      wrack.push({x,z,ry:r()*6.28,len:.42+r()*.41});made++;
+    }
+  }
+  const result={trees,wrack};riverWoodCache.set(map,result);return result;
+}
+export function drawEvilRiverWrack(p,plan,elevation){
+  for(const a of plan.wrack){
+    const base=elevation(a.x,a.z);p.at(a.x,base,a.z,a.ry)
+      .box(0,.035,0,a.len,.08,.11,'#4b392e',.03,0,.08)
+      .box(a.len*.14,.09,.055,.28,.057,.065,'#706047',0,.76,.17)
+      .box(-a.len*.24,.07,-.08,.22,.045,.075,'#41432b',0,-.63)
+      .box(.05,.045,.095,.22,.045,.12,'#54633b',0,.14);
+  }
+}
+
 // Coupled coastal habitat field for the Evil tidal flats and the plume offshore. No
 // simulation state or terrain masks are changed by the ecology. The rocky cape remains distinct.
 export function marshProfile(x, seed) {
@@ -540,4 +600,5 @@ export function swampCoast(p,map,reserved,elevation) {
       }
     }
   }
+  return [...seen,...willows];
 }

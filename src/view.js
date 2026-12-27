@@ -14,7 +14,7 @@ import { groundY, baseGroundY, meadowSupportY, meadowGroundY, setMeadowField, me
 import { meadowRelief } from './meadow-relief.js';
 import { RELIEF_VERT_DECL, RELIEF_VERT_MAIN, RELIEF_FRAG_DECL, RELIEF_FRAG_MAIN } from './relief-cue.js';
 export { groundY } from './ground.js'; // backwards-compatible view/test export
-import { shore, shoreProfile, evilRiverMarshProfile, evilRiverMarsh, marshProfile, marshBank, swampCoast } from './shore.js';
+import { shore, shoreProfile, evilRiverMarshProfile, evilRiverMarsh, evilRiverWoodPlan, drawEvilRiverWrack, marshProfile, marshBank, swampCoast } from './shore.js';
 import * as WX from './weather.js';
 import { WEAR, PASTURE_WEAR } from './sim.js';
 import { NAVAL } from './naval.js';
@@ -1416,6 +1416,8 @@ export class View {
     const talusAsh=['#70665b','#868072','#5d5854','#918375'].map(hex);
     const beachDry=['#d9bf86','#cdb17a','#e2c991','#d0b681'].map(hex),beachDune=['#bfaa76','#c4ad78','#cbb982'].map(hex),dampSand=['#ac956e','#a48c67','#b39b74'].map(hex),saturatedSand=['#a1885f','#967b56','#aa8e64'].map(hex),tidalSilt=['#544e3d','#494c35','#646247','#3b4035'].map(hex);
     const bankRGB=[0,0,0],slickRGB=[0,0,0];
+    const harborMud=['#68523a','#5c4935','#735b40','#594936'].map(hex),harborOoze=['#45502e','#4f5937','#414a31','#657045'].map(hex);
+    const evilPort=map.layout.harbor?.[1],portX=evilPort?(evilPort.dock[0]+evilPort.shipyard[0])*.5+1.5:Infinity;
     const litter = [['#82974d', '#3b6a31'], ['#79695a', '#49413f']].map(l => l.map(hex));
     const cinder = ['#343135', '#3d3739', '#2c2b2e', '#4a4140'].map(hex);
     // Packed basalt chips and old ash in the contested dueling floor. This palette
@@ -1688,6 +1690,20 @@ export class View {
           if(slick>.001){
             const t=smooth(-.46,.46,seep);for(let ch=0;ch<3;ch++)slickRGB[ch]=lerp(tidalSilt[3][ch],slime[0][ch],t);
             c=mix(c,slickRGB,slick*.78);
+          }
+          // The working eastern landing is damp silt, not a bare grey apron.
+          // Organic pockets follow actual shore-normal wetting. The dedicated
+          // worker path below still overrides the surrounding material.
+          if(evil&&x>rowRiverX+2&&cape<.18&&bog>.25&&coastD<.45){
+            const landing=1-smooth(5.4,13.5,Math.abs(x-portX)+.40*rough);
+            const estuary=(1-smooth(2.2,8.5,Math.abs(x-rowRiverX-outerBank)))*.53;
+            const fringe=Math.max(landing,estuary)*smooth(-7.4,-2.3,coastD+.75*rough)*(1-smooth(-.12,.45,coastD));
+            if(fringe>.003){
+              const wetClay=fringe*(.62+.28*smooth(-.5,.85,habitat));
+              c=mix(c,pick(harborMud,k),wetClay);
+              const tidePocket=smooth(-.25,.86,.50*habitat+.52*seep+.43*wrack)*smooth(-4.5,-.45,coastD+rough);
+              c=mix(c,pick(harborOoze,k),fringe*tidePocket*.76);
+            }
           }
           if(mudGate>.38)turf=180;
         }
@@ -2065,6 +2081,23 @@ export class View {
         vec3 shoal=mix(mix(vec3(.062,.338,.303),vec3(.051,.237,.238),smoothstep(-.9,1.,a)),vec3(.105,.121,.063),clamp(vCoast.y*1.25+toxin*.33,0.,1.));
         c=mix(c,shoal,sediment*(.74+.18*smoothstep(-.5,.55,shoreRag)));
 
+        // The true east tidal channel must read as water even on the fixed
+        // palette: teal-green currents between olive mud fringes. Keep the
+        // wider poisoned ocean green and leave the western sea untouched.
+        float eastTide=step(-999.,vCoast.x)*smoothstep(.18,.65,vCoast.y)*smoothstep(.48,.85,toxin)
+          *(1.-smoothstep(12.,24.,shoreD));
+        float estuaryTide=(1.-step(-999.,vCoast.x))*smoothstep(mouth.y-11.,mouth.y+1.,q.y)
+          *smoothstep(.56,.9,toxin)*smoothstep(3.,9.,center)*brackish;
+        float tidalWater=max(eastTide,estuaryTide*.66);
+        float current=smoothstep(-1.05,1.0,a*.72+swell*.28);
+        vec3 aquatic=mix(vec3(.014,.085,.058),vec3(.040,.172,.134),current);
+        float siltLip=(1.-smoothstep(.35,3.45+shoreRag,shoreD))*eastTide;
+        aquatic=mix(aquatic,vec3(.085,.126,.060),siltLip*.48);
+        // Thin moving reflective strands rather than random meadow patches.
+        float gleam=smoothstep(.66,.96,swell+.14*riffle)*(.42+.58*smoothstep(-.4,.65,ooze));
+        aquatic=mix(aquatic,vec3(.076,.236,.208),gleam*.54);
+        c=mix(c,aquatic,tidalWater*.88);
+
         // Still, enclosed backwaters near burned earth are oily slate pools with a
         // reflective surface, not the green meadow-looking colour of the flowing channel.
         float pond=step(190.,edge.y)*(1.-step(-999.,vCoast.x)), oily=pond*smoothstep(.20,.72,toxin);
@@ -2073,6 +2106,7 @@ export class View {
         vec3 crestTint=mix(mix(vec3(.34,.59,.69),vec3(.40,.67,.66),brackish),vec3(.36,.46,.20),toxin);
         crestTint=mix(crestTint,vec3(.29,.43,.45),oily);
         crestTint=mix(crestTint,vec3(.36,.38,.24),marsh*.9);
+        crestTint=mix(crestTint,vec3(.22,.39,.32),tidalWater*.64);
         c=mix(c,crestTint,clamp(crest*.67+rp*.55+thread*.32,0.,1.)*(1.-marsh*.61));
         // Local foamy eddies peel downstream from the two heaps of collapsed bridge timbers.
         float bx=${BRIDGES[3][0].toFixed(3)}, bz=${BRIDGES[3][1].toFixed(3)}, bw=${(BRIDGES[3][2]/2).toFixed(3)};
@@ -2403,7 +2437,7 @@ export class View {
     }
     // Rooted marsh ecology follows the true tidal line, clustered by the same habitat
     // profile as the water's offshore sediment and algae plume. Clear of active port berths.
-    const T=map.terrain;swampCoast(p,map,reserved,(x,z)=>groundY(T,x,z));
+    const T=map.terrain,coastalRoots=swampCoast(p,map,reserved,(x,z)=>groundY(T,x,z));
     for(const pit of (map.layout.evilGraph?.pits||[]).filter(p=>!p.main)){
       const dice=rng(map.seed+Math.floor(pit.x*541+pit.y*73)),paths=map.layout.evilGraph.planned;
       for(let k=0;k<24;k++){
@@ -2517,7 +2551,26 @@ export class View {
       put(kind,x,y,z,w,h,d,c,...args){p.put(kind,x,y,z,w,h,d,this.color(x,z,c),...args);return this;}
     };
     const shoreRoots=shore(scorchPen,this.sim.map,(x,z)=>groundY(map.terrain,x,z));
-    evilRiverMarsh(scorchPen,map,(x,z)=>groundY(map.terrain,x,z),shoreRoots);
+    const marshRoots=evilRiverMarsh(scorchPen,map,(x,z)=>groundY(map.terrain,x,z),shoreRoots);
+    const woody=evilRiverWoodPlan(map,reserved,shoreRoots,marshRoots,coastalRoots);
+    for(const a of woody.trees){
+      const y=groundY(T,a.x,a.z);
+      // Existing dark forest-willow geometry is bounded to four canopy blobs.
+      if(!a.snag)drawTree(scorchPen,a.x,a.z,a.ry,a.k,1,y,true);
+      else{
+        scorchPen.at(a.x,y,a.z,a.ry);
+        scorchPen.box(0,.50,0,.20,1.03,.22,'#493b30',.06,0,.28)
+          .box(-.17,1.04,.04,.15,.48,.13,'#65503d',.12,0,.42)
+          .box(.14,.72,-.06,.10,.48,.10,'#4c3c30',.08,0,-.87);
+      }
+      p.at(a.x,y,a.z,a.ry);
+      for(let k=0;k<3;k++){
+        const ang=a.ry+k*2.094,dx=Math.cos(ang)*.31,dz=Math.sin(ang)*.31;
+        const gy=groundY(T,a.x+dx,a.z+dz)-y;
+        p.box(dx*.65,gy+.075,dz*.65,.48,.105,.11,'#48382d',.10,-ang,.12);
+      }
+    }
+    drawEvilRiverWrack(p,woody,(x,z)=>groundY(T,x,z));
     // Scattered blackened splinters and ash pebbles, never on the duel floor, stands, or road.
     const charDice=rng(map.seed+21077);
     for(let i=0;i<map.cells.length;i++){
