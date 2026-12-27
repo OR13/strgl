@@ -3190,7 +3190,16 @@ const tests = {
       }
       // Real blows on an enemy soldier, melee, missiles, smites and fireballs alike, scale with the level.
       const foeB = g.place(1 - s, 'barracks', 0, true), v = g.spawn(1 - s, 'melee', foeB); v.max = v.hp = 5000;
-      const dealt = (t, n) => { const u = units[t]; S.ups[keyOf(t)] = n; Object.assign(v, { hp: v.max, ward: 0, x: u.x + 0.8, y: u.y }); u.cd = 0; u.curse = 0; g.shots.length = 0; g.attack(u, v); g.stepShots(10); g.fires.length = 0; S.ups[keyOf(t)] = 0; return v.max - v.hp; };
+      // The ordinary mage first conjures instead of firing. Exercise the real
+      // summon, then measure its normal fireball during the per-caster cooldown.
+      // Summon damage/lifetime and actual landed blows have their own rule.
+      const mage = units.wizard;
+      Object.assign(v, { hp: v.max, ward: 0, x: mage.x + 0.8, y: mage.y });
+      mage.cd = 0; g.shots.length = 0; g.attack(mage, v);
+      assert.equal(g.shots.length, 0, 'first ordinary wizard attack conjures, not fires');
+      const conjured = g.units.find(u => u.s === s && u.summon === 'mage' && u.mageOwner === mage.id);
+      assert.ok(conjured && conjured.hitsLeft === 3 && mage.mageAt > g.time, 'a real limited-hit summon starts the cooldown');
+      const dealt = (t, n) => { const u = units[t]; S.ups[keyOf(t)] = n; Object.assign(v, { hp: v.max, ward: 0, x: u.x + 0.8, y: u.y }); u.cd = 0; u.curse = 0; g.shots.length = 0; g.attack(u, v); if (t === 'wizard') assert.ok(g.shots.some(p => p.kind === 'fireball' && p.t === v), 'cooldown preserves the actual wizard fireball'); g.stepShots(10); g.fires.length = 0; S.ups[keyOf(t)] = 0; return v.max - v.hp; };
       for (const t of attackers) { const d0 = dealt(t, 0), d4 = dealt(t, 4); assert.ok(d0 > 0, t); assert.ok(Math.abs(d4 / d0 - attackK(4)) < 1e-9, t + ' deals more in combat'); }
       // Ordinary soldiers still never wound a neutral creep, however upgraded; a hero's upgraded blow does more to one.
       for (const k of edges) S.ups[k] = 10;
