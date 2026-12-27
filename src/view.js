@@ -2435,22 +2435,6 @@ export class View {
           lkC+=mix(vec3(.048,.078,.093),vec3(.032,.061,.037),toxin)*lkIce*.48;
           c=mix(c,lkC,lkFade*.96);
         }
-        // Both overlapping river and sea triangles use one world-space material at the mouth.
-        // Full core covers the actual ribbon; only the outside feathers into coastal surf.
-        if(q.y>mouth.y-11.&&q.y<mouth.y+14.){
-          float mg=smoothstep(mouth.y-11.,mouth.y-6.,q.y)*(1.-smoothstep(mouth.y+3.,mouth.y+14.,q.y));
-          float ml=smoothstep(1.3*mouth.z,2.4*mouth.z,abs(q.x-mouth.x));
-          mg*=clamp((1.-ml)*(1.+.12*ml*sin(q.y*.71+q.x*.39-flow*.16)),0.,1.);
-          if(mg>.0){
-            vec3 cm=mix(river,oldSea,smoothstep(mouth.y-6.,mouth.y+2.,q.y));
-            vec3 cp=mix(vec3(.010,.040,.024),vec3(.020,.084,.057),smoothstep(-1.2,1.,a));
-            cm=mix(cm,cp,toxin*.91);
-            float plumeMix=(1.-smoothstep(.18*mouth.z,1.8*mouth.z,abs(q.x-mouth.x+.6*sin(q.y*.72-flow*.15))))*(.55+.45*smoothstep(-.65,.85,swirl));
-            cm=mix(cm,mix(vec3(.046,.150,.164),vec3(.023,.062,.045),toxin),plumeMix*.26);
-            cm=mix(cm,mix(vec3(.40,.67,.66),vec3(.09,.16,.095),toxin),clamp(crest*.36+rp*.42+thread*.22,0.,.6));
-            c=mix(c,cm,mg);
-          }
-        }
         // Thin broken silt and reflective scum follow the real poisoned waterline,
         // not a screen-space outline. The high lake and clean western water stay untouched.
         if(toxin>.58&&q.y>18.5&&pond<.5){
@@ -2466,6 +2450,22 @@ export class View {
           c=mix(c,vec3(.122,.164,.039),lip*scum*.68);
           float glint=lip*smoothstep(.15,.65,riffle)*smoothstep(.35,.80,a);
           c=mix(c,vec3(.084,.229,.145),glint*.67);
+        }
+        // Both overlapping river and sea triangles use one world-space material at the mouth.
+        // Full core covers the actual ribbon; only the outside feathers into coastal surf.
+        if(q.y>mouth.y-11.&&q.y<mouth.y+14.){
+          float mg=smoothstep(mouth.y-11.,mouth.y-6.,q.y)*(1.-smoothstep(mouth.y+3.,mouth.y+14.,q.y));
+          float ml=smoothstep(1.3*mouth.z,2.4*mouth.z,abs(q.x-mouth.x));
+          mg*=clamp((1.-ml)*(1.+.12*ml*sin(q.y*.71+q.x*.39-flow*.16)),0.,1.);
+          if(mg>.0){
+            vec3 cm=mix(river,oldSea,smoothstep(mouth.y-6.,mouth.y+2.,q.y));
+            vec3 cp=mix(vec3(.010,.040,.024),vec3(.020,.084,.057),smoothstep(-1.2,1.,a));
+            cm=mix(cm,cp,toxin*.91);
+            float plumeMix=(1.-smoothstep(.18*mouth.z,1.8*mouth.z,abs(q.x-mouth.x+.6*sin(q.y*.72-flow*.15))))*(.55+.45*smoothstep(-.65,.85,swirl));
+            cm=mix(cm,mix(vec3(.046,.150,.164),vec3(.023,.062,.045),toxin),plumeMix*.26);
+            cm=mix(cm,mix(vec3(.40,.67,.66),vec3(.09,.16,.095),toxin),clamp(crest*.36+rp*.42+thread*.22,0.,.6));
+            c=mix(c,cm,mg);
+          }
         }
         c+=vec3(.45,.62,.90)*flash*(.16+.35*crest);
         gl_FragColor=vec4(c*sun,1.);
