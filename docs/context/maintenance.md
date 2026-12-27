@@ -26,7 +26,7 @@ Start from [experience](experience.md), then read the linked subsystem. This is 
 
 1. Scope work to an isolated candidate and disjoint source areas. A plan or model review is not a completed patch. Keep evidence for actual changes and independent checks; never manufacture receipts.[^orchestration]
 2. Preserve [cultures](factions.md), [rendering contracts](rendering.md) and [gameplay boundaries](experience.md). Keep documentation and implementation synchronized.
-3. Run focused deterministic fixtures and quick real-browser checks. Integrate once, then validate the exact immutable release candidate through the full approved preflight. The quick smoke check does not authorize publication.[^release]
+3. Run focused deterministic fixtures and quick real-browser checks using [experience-led testing](experience-testing.md). Integrate once, then validate the exact immutable release candidate through the full approved preflight. The quick smoke check does not authorize publication.[^release]
 4. Verify desktop and Android layout, actual interactions, performance, runtime asset mapping/version and deployed bytes/visible version from that same approved candidate. Keep only reusable docs, tests and source in the public repo; no private prompts, model transcripts, credentials, personal paths or raw evidence.[^release][^orchestration]
 
 ## Scope

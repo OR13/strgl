@@ -20,6 +20,7 @@ Use this bundle to understand how STRGL’s systems and art fit together before 
 * [Naval and coastal systems](naval.md) - The naval branch, fishing and connected shoreline gameplay.
 * [Rendering, elevation and performance](rendering.md) - How procedural pixel art stays grounded, deterministic and fast.
 * [Maintenance and release evidence](maintenance.md) - The narrow, evidence-led workflow for preserving the game universe.
+* [Experience-led testing](experience-testing.md) - Shared game witnesses, focused feedback and exact-candidate release checks.
 
 ## Format
 
