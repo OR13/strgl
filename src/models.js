@@ -619,8 +619,8 @@ const boneCrest = (p, y, z, w, n, c = '#d8cfae') => { for (let i = 0; i < n; i++
 export const homeScale=b=>.88+((b.look>>>8)&3)*.018;
 export function homeDimensions(b) {
   const v=b.look>>>0,k=v&3,fill=homeScale(b),width=b.w*fill,depth=b.h*fill;
-  const eave=b.s?[1.02,1.08,1.04,1.10][k]:[1.18,1.23,1.15,1.20][k];
-  const rise=b.s?[.61,.52,.74,.66][k]:[.65,.85,.62,.75][k];
+  const eave=b.s?[1.14,1.18,1.15,1.20][k]:[1.24,1.29,1.21,1.26][k];
+  const rise=b.s?[.49,.42,.63,.56][k]:[.59,.79,.56,.69][k];
   const longX=b.w>=b.h,side=(v>>>4)&1?1:-1,short=longX?depth:width;
   // The ridge is never centred identically: old timbers and different slopes preserve the exact lot.
   const shift=side*short*[.06,.11,.15,.09][k];
@@ -2066,7 +2066,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
 function home(p,b,t,lit,win) {
   const v=b.look>>>0,k1=v&3,k2=v>>>2&3,k3=v>>>4&1,k4=v>>>5&3,side=k3?1:-1;
   const {width,depth,eave,rise,ridge,longX,shift,doorWidth,doorHeight}=homeDimensions(b);
-  const dw=doorWidth,dh=doorHeight,wallW=width*(b.s?[.90,.91,.89,.92]:[.85,.81,.75,.88])[k1],wallD=depth*(b.s?[.86,.88,.85,.87]:[.83,.84,.78,.84])[k1],front=wallD*.5-.025;
+  const dw=doorWidth,dh=doorHeight,wallW=width*(b.s?[.90,.91,.89,.92]:[.85,.81,.83,.88])[k1],wallD=depth*(b.s?[.86,.88,.85,.87]:[.83,.84,.78,.84])[k1],front=wallD*.5-.025;
   const pane=(x,y,z,w,h)=>(!b.s||lit)?p.glow(x,y,z,w,h,.035,lit?win:'#ae8d60'):p.box(x,y,z,w,h,.035,'#26283a');
   // Ivy creeps up one return wall, around a corner and onto a few eaves.
   // Narrow plots keep the frontal adult doorway free. Stable seed determines
@@ -2109,12 +2109,12 @@ function home(p,b,t,lit,win) {
     // so they stay readable from the normal elevated camera. No broad trim,
     // no false green roof on every slope.
     if(!blight){
-      const long=longX?width:depth,short=longX?depth:width,layers=[5,6,4,6][k1];
+      const long=longX?width:depth,short=longX?depth:width;
       for(let i=0;i<5+(k4&1);i++){
-        const layer=[0,0,1,1,2,0][i],q=layer/layers,f=1-q*.94,skew=shift*q;
-        const edge=skew+(longX?1:d)*(short*f*.5-.006);
-        const along=longX?d*(long*.34-i*.024):depth*[.29,.26,.24,.18,.21,.15][i];
-        const yy=eave+rise*(layer+1)/layers+.063;
+        const f=[.12,.22,.32,.42,.52,.28][i],j=longX?1:d;
+        const edge=j*short*.45*(1-f)+shift*f;
+        const along=longX?d*(long*.31-i*.024):depth*[.29,.26,.24,.18,.21,.15][i];
+        const yy=eave+rise*f+.08;
         const x=longX?along:edge,z=longX?edge:along;
         const w=longX?.23+(i%2)*.055:.15+(i%2)*.027,dep=longX?.14+(i%2)*.027:.23+(i%2)*.034;
         const px=Math.max(-width*.5+.012+w*.5,Math.min(width*.5-.012-w*.5,x)),pz=Math.max(-depth*.5+.012+dep*.5,Math.min(depth*.5-.012-dep*.5,z));
@@ -2135,11 +2135,11 @@ function home(p,b,t,lit,win) {
     // Broken stone bond along the return walls is visible around the corner
     // in the top-down camera, and gives all four seeded wall colors a shared
     // vernacular without adding a heavy raised foundation.
-    for(const j of [-1,1])for(let i=0;i<3;i++){
-      const z=(i-1)*wallD*.29;
+    for(const j of [-1,1])for(let i=0;i<2;i++){
+      const z=(i-.5)*wallD*.48;
       p.box(j*(wallW*.5+.006),.14+(i%2)*.16,z,.034,.116,wallD*.25,mason[(i+k2+(j>0?1:0))%4]);
     }
-    if(longX)for(const j of [-1,1])for(let i=0;i<2;i++){
+    if(longX)for(const j of [-1,1])for(let i=0;i<1;i++){
       const x=j*(dw*.5+.11+i*.14);
       p.box(x,.21+i*.11,front+.043,.108,.09,.033,mason[(i+k2)%4]);
     }
@@ -2152,9 +2152,8 @@ function home(p,b,t,lit,win) {
     }
     for(const j of [-1,1]){
       p.box(j*(wallW*.5-.025),(eave-.22)*.5+.16,front,.055,eave-.16,.055,beam);
-      p.box(j*(wallW*.5-.025),.23,front+.025,.12,.07,.035,'#8d897d');
     }
-    p.box(0,.45,front,wallW,.065,.05,beam).box(0,eave-.03,front,wallW,.07,.05,GOOD_BLUE);
+    p.box(0,.45,front,wallW,.065,.05,beam).box(0,eave-.03,front,wallW,.07,.05,beam);
     for(const j of [-1,1]){
       p.box(j*(wallW*.5+.008),.45,0,.047,.064,wallD,beam);
       p.box(j*(wallW*.5+.008),eave-.045,0,.047,.066,wallD,beam);
@@ -2168,7 +2167,8 @@ function home(p,b,t,lit,win) {
     // Adult-height entry and latch, aligned to the actual doorstep.
     p.box(0,.10+dh*.5,front+.035,dw+.085,dh+.07,.06,beam)
       .box(0,.10+dh*.5,front+.075,dw,dh,.032,k4&1?'#456b9b':'#69432e')
-      .box(dw*.34,.50,front+.097,.035,.035,.025,'#d2ac5e');
+      .box(dw*.34,.50,front+.097,.035,.035,.025,'#d2ac5e')
+      .box(-dw*.15,.10+dh*.5,front+.094,.025,dh*.91,.018,'#483322');
     p.box(0,.07,Math.min(depth*.5-.04,front+.095),dw+.14,.06,.085,stone);
     // Windows alongside the long face or on the deep return wall when frontage is narrow.
     if(longX){
@@ -2185,21 +2185,34 @@ function home(p,b,t,lit,win) {
         p.box(sx,.57,z,.055,.055,.29,beam);
       }
     }
-    // Different cottage silhouettes: a low pantile gable, steep slate hip, offset shingle ridge,
-    // and rambling thatch. Stepped layers read as pixels, not perfectly repeated identical triangles.
-    const layers=[5,6,4,6][k1],long=longX?width:depth,short=longX?depth:width;
-    for(let i=0;i<layers;i++){
-      const q=i/layers,f=1-q*.94,h=rise/layers,skew=shift*q;
-      const hip=[.08,.32,.16,.25][k1],length=long*(1-hip*q),offset=side*long*.025*q;
-      p.box(longX?offset:skew,eave+h*(i+.5),longX?skew:offset,longX?length:short*f,h+.018,longX?short*f:length,roofMix(roof[0],roof[1],[.24,.31,.38,.29][(i+k2)%4]));
-      // Short weathered eave shingles on one irregularly patched slope, all within footprint.
-      if(i<layers-1&&((i+k2)%3===0)){
-        const a=(i%2?1:-1)*length*.26,edge=skew-side*short*f*.42;
-        p.box(longX?a:edge,eave+h*(i+.82),longX?edge:a,longX?length*.20:.045,.045,longX?.045:length*.20,roof[1]);
-      }
+    // The raised camera often sees the rear wall rather than the doorway.
+    // Give it a real window, stone sill and timber mullions; no blank rectangular end.
+    const rear=-front,backW=longX?.27:.22;
+    p.box(0,.74,rear-.033,backW+.085,.33,.068,beam)
+      .glow(0,.74,rear-.071,backW,.24,.027,lit?win:'#ae8d60')
+      .box(0,.74,rear-.090,.035,.25,.025,GOOD_BLUE)
+      .box(0,.54,rear-.05,backW+.105,.058,.09,stone);
+    p.box(0,.45,rear,wallW,.065,.05,beam)
+      .box(0,eave-.03,rear,wallW,.07,.05,beam);
+    // Two actual sloped continuous shingle faces instead of horizontal roof
+    // stairs; the timber/plaster gable closes the ends under the overhang.
+    const long=longX?width:depth,short=longX?depth:width,reach=short*.46,
+      ridgeSpan=long*[.94,.84,.88,.90][k1],sheetLong=long*.96;
+    for(let i=0;i<3;i++){
+      const f=(i+.5)/4,q=(i+1)/4,sz=short*.86*(1-q),sk=shift*q;
+      // Taper to the *upper* cross-section so corners stay underneath
+      // each actual sloped roof plane, not through the shingle surface.
+      p.box(longX?0:sk,eave+rise*f,longX?sk:0,longX?wallW:sz,rise*.25-.008,longX?sz:wallD,daub);
     }
-    const cap=(1-[.08,.32,.16,.25][k1])*long;
-    p.box(longX?side*long*.025:shift,ridge,longX?shift:side*long*.025,longX?cap:.08,.05,longX?.08:cap,roof[1]);
+    for(const j of [-1,1]){
+      const edge=j*reach,d=edge-shift,angle=Math.atan2(rise,Math.abs(d)),span=Math.hypot(d,rise),mid=(edge+shift)*.5,a=longX?j*angle:0,c=longX?0:-j*angle;
+      p.box(longX?0:mid,eave+rise*.5,longX?mid:0,longX?sheetLong:span,.052,longX?span:sheetLong,j===side?roof[0]:roofMix(roof[0],roof[1],.27),a,0,c);
+      p.box(longX?0:edge,eave+.024,longX?edge:0,longX?sheetLong:.055,.065,longX?.055:sheetLong,roof[1]);
+      // Staggered short shingle patches follow the true pitch, not solid color stripes.
+      const f=.31+(j===side?.32:0),cross=edge*(1-f)+shift*f,along=long*(j===side?-.22:.18)*j,sc=short*.15;
+      p.box(longX?along:cross,eave+rise*f+.035,longX?cross:along,longX?long*.32:sc,.027,longX?sc:long*.32,roofMix(roof[0],roof[1],.18+k2%3*.12),a,0,c);
+    }
+    p.box(longX?0:shift,ridge+.008,longX?shift:0,longX?ridgeSpan:.09,.075,longX?.09:ridgeSpan,roof[1]);
     // Timber awnings, doors and side trims vary independently of the roof; the actual south door never moves.
     const entry=v>>>10&3,awningZ=Math.min(depth*.5-.075,front+.055);
     if(entry===1||entry===3){
@@ -2207,39 +2220,36 @@ function home(p,b,t,lit,win) {
       for(const j of [-1,1])p.box(j*(dw*.5+.06),.62,awningZ+.015,.035,1.04,.035,beam);
     }else if(entry===2)p.box(0,1.17,front+.045,dw+.21,.12,.07,stone);
     if(longX){
-      const xx=side*(wallW*.5-.09),wx=side*(dw*.5+.20);
-      p.box(xx,.48,front+.02,.058,.30,.045,stone);
+      const wx=side*(dw*.5+.20);
       p.box(wx,.88,front+.035,.24,.055,.045,beam);
-      if(k4&1)p.box(-xx,.54,front+.021,.08,.38,.035,beam,0,0,side*.15);
     }else p.box(side*(wallW*.5+.015),.93,-depth*.20,.035,.07,depth*.35,beam);
     const [vx,vy,vz]=homeVent(b);
     p.box(vx,ridge-.015,vz,.14,.40,.14,'#857c70').box(vx,vy-.025,vz,.17,.055,.17,'#6e665c');
     const porch=v>>>10&3;
-    if(porch===1&&longX){p.put('drum',-side*width*.19,ridge+.035,0,.17,.06,.15,'#78603b').put('blob',-side*width*.19,ridge+.065,0,.12,.05,.10,'#a88a53');}
-    else if(porch!==0){
+    if(porch!==0&&porch!==1){
       const lx=side*(dw*.5+.08);
       p.box(lx,.85,front+.047,.06,.05,.06,'#564736').box(lx,.77,front+.073,.085,.105,.067,'#6f542a');
       if(lit)p.glow(lx,.78,front+.11,.05,.07,.026,'#f2c967');
     }
     // A single narrow pot/flower box is anchored inside the occupied sill, never out in the lane.
-    const gx=side*(width*.5-.10),gz=Math.min(depth*.5-.08,front+.035);
+    const gx=side*(width*.5-.10),gz=-Math.min(depth*.5-.08,front+.035);
     if(porch===0||porch===2)p.put('drum',gx,.09,gz,.12,.13,.12,'#966045').put('blob',gx,.18,gz,.15,.13,.14,porch===0?'#91a74b':'#e6b35d');
     else if(porch===3)p.box(gx,.11,gz,.12,.18,.12,'#8a6a45').box(gx,.16,gz,.10,.025,.13,beam);
     vine();
     return;
   }
   const roofRed=[EVIL_RED_HIDE[0],EVIL_RED_HIDE[1],EVIL_RED_HIDE[2],EVIL_RED_DARK[1]][k2],
-    roofShade=[EVIL_RED_DARK[0],EVIL_RED_DARK[2],EVIL_RED_DARK[1],EVIL_RED_HIDE[0]][k2],
+    roofShade=['#583335','#794033','#752e30','#763b3a'][k2],
     hide=['#504135','#45382f','#5c4838','#403739'][k2],dark=['#342c29','#38302e','#40352e','#302a2e'][k2],bone='#e3d9b8',cord='#2f2420';
   p.put('drum',0,.035,0,wallW+.075,.10,wallD+.075,'#3f3329');
   // Adult-sized shelter wall and roof. Elliptical hides follow the actual parcel orientation.
-  p.put('drum',0,.55,0,wallW,.97,wallD,hide)
+  p.put('drum',0,.065+(eave-.065)*.5,0,wallW,eave-.065,wallD,hide)
     .put('drum',0,.19,0,wallW*1.03,.27,wallD*1.03,'#5e5148')
-    .put('drum',0,1.00,0,wallW*1.04,.12,wallD*1.04,roofShade);
+    .put('drum',0,eave-.04,0,wallW*1.04,.12,wallD*1.04,roofShade);
   // Crude timber ribs frame the old hide walls; irregular mineral blocks
   // at their feet weather into native ground instead of a full round slab.
-  for(const j of [-1,1])for(let i=0;i<3;i++){
-    const ang=j*(.63+i*.69),x=Math.sin(ang)*wallW*.46,z=-Math.cos(ang)*wallD*.46;
+  for(const j of [-1,1])for(let i=0;i<2;i++){
+    const ang=j*(.70+i*1.08),x=Math.sin(ang)*wallW*.46,z=-Math.cos(ang)*wallD*.46;
     p.box(x,.58,z,.068,.79,.065,cord,0,0,j*.08);
     p.put('blob',x,.13,z,.15,.15,.15,['#6e5e50','#5f5149','#7a6757'][(i+k2)%3]);
   }
@@ -2249,36 +2259,20 @@ function home(p,b,t,lit,win) {
     p.put('blob',longX?bump:0,.76,longX?0:bump,bw*.96,.25,bd*.96,dark);
   }
   const rx=longX?0:shift,rz=longX?shift:0;
-  // Rounded timber hall below an asymmetric pitched hide roof. Flat
-  // pitched faces and an extended visible ridge identify a dwelling even
-  // on narrow deep lots; the old cone looked like an upright red capsule.
-  // Fitted octagonal courses at the hips close the roof ends. All outer
-  // eaves and the ridge offset are clipped to the original two-cell lot.
+  // A round camp dwelling rather than a narrow coffin-shaped ridge.
+  // One broad faceted rounded hide canopy, a dark collar at its hem, and
+  // an uneven smaller overlapping hide patch. All within the same lot.
   const short=longX?depth:width,long=longX?width:depth,
-    reach=short*.46,roofRise=rise*[.91,.92,.90,.93][k1],
-    ridgeLong=long*[.67,.76,.80,.70][k1],roofLong=long*[.92,.91,.95,.90][k1],
-    ridgeY=eave+roofRise;
-  p.put('drum',0,eave+.02,0,width*.98,.10,depth*.98,dark);
-  for(let i=0;i<3;i++){
-    const f=(i+.5)/3,span=short*(.90-f*.72),length=roofLong*(1-f*.28),offset=shift*f;
-    p.put('drum',longX?0:offset,eave+roofRise*f*.90,longX?offset:0,longX?length:span,roofRise*.32,longX?span:length, i===0?roofShade:roofRed);
-  }
-  for(const j of [-1,1]){
-    // Each face has unequal span/ridge positions, with a weathered
-    // lashed seam crossing a single slope rather than a broad flat stripe.
-    const edge=j*reach,dx=edge-shift*.72,angle=Math.atan2(roofRise,Math.abs(dx)),
-      span=Math.hypot(dx,roofRise),mid=(edge+shift*.72)*.5,
-      yaw=longX?0:j*-angle;
-    p.box(longX?0:mid,eave+roofRise*.50,longX?mid:0,
-      longX?roofLong:span,.065,longX?span:roofLong,j===side?roofRed:roofShade,
-      longX?j*angle:0,0,yaw);
-    for(const f of [j*.29])p.box(longX?f*roofLong:mid,eave+roofRise*.50+.037,longX?mid:f*roofLong,
-      longX?.035:span*.94,.035,longX?span*.94:.035,dark,longX?j*angle:0,0,yaw);
-    p.box(longX?0:edge,eave+.025,longX?edge:0,longX?roofLong:.07,.07,longX?.07:roofLong,dark);
-  }
-  p.box(longX?0:shift*.72,ridgeY+.012,longX?shift*.72:0,longX?ridgeLong:.075,.09,longX?.075:ridgeLong,dark);
+    roofRise=rise*[.93,.95,.92,.94][k1],patch=long*.18*side;
+  p.put('drum',0,eave+.015,0,width*.98,.115,depth*.98,dark);
+  p.put('blob',rx*.20,eave+roofRise*.34,rz*.20,width*.98,roofRise*1.46,depth*.98,roofShade);
+  // A second older leather piece lies at one rounded hip, not on the
+  // entire roof. Its quieter oxblood hue is carried down to the entrance.
+  const pw=longX?long*.48:short*.84,pd=longX?short*.84:long*.48;
+  p.put('blob',longX?patch:rx*.30,eave+roofRise*.30,longX?rz*.30:patch,pw,roofRise*1.20,pd,roofMix(roofShade,roofRed,.42));
+  p.put('drum',rx,eave+roofRise*.88,rz,.20,.12,.21,dark);
   // Timber end panel under the roof rather than a hollow pointed end.
-  p.box(0,.58,front-.035,wallW*.89,.98,.12,hide);
+  p.box(0,eave*.5,front-.035,wallW*.89,eave-.04,.12,hide);
   // A small lit window makes the shelter feel inhabited. On the narrow
   // dwelling it faces both return walls, leaving its full adult door
   // on the actual south frontage. The wide home has a front window.
@@ -2296,11 +2290,17 @@ function home(p,b,t,lit,win) {
         .box(wx,.50,wz,.065,.055,.32,'#82705c');
     }
   }
+  // Opposite the entry a little warm window breaks up the rounded hide
+  // wall. Curved end cap and a narrow oxblood hem keep the tribal silhouette.
+  const back=-wallD*.5+.009,bw=longX?.23:.19;
+  p.box(0,.70,back-.026,bw+.09,.32,.067,cord)
+    .glow(0,.70,back-.067,bw,.21,.026,'#d88242')
+    .box(0,.70,back-.081,.032,.22,.025,cord)
+    .box(0,.49,back-.045,bw+.12,.055,.085,'#82705c');
+  p.box(0,.34,back-.025,wallW*.55,.12,.045,roofRed);
   // Uneven hems and leather repairs on one side, not an ornamental repeated ring.
-  for(let i=0;i<3;i++){
-    const u=-.18+i*.17,xx=longX?u*width:side*width*.31,zz=longX?side*depth*.31:u*depth;
-    p.box(xx,.35+i*.065,zz,longX?width*.13:.055,.15+i*.055,longX?.055:depth*.13,i===1?'#935241':dark,0,0,side*.08);
-  }
+  const patchX=longX?-.15*width:side*width*.31,patchZ=longX?side*depth*.31:-.15*depth;
+  p.box(patchX,.37,patchZ,longX?width*.13:.055,.18,longX?.055:depth*.13,'#935241',0,0,side*.08);
   // One lashed entrance at the front wall, with a substantial upright dark flap and warm interior.
   p.box(0,.10+dh*.5,front+.04,dw+.085,dh+.06,.075,'#422a28')
     .box(0,.10+dh*.5,front+.088,dw,dh,.03,'#1b1518')
@@ -2315,6 +2315,7 @@ function home(p,b,t,lit,win) {
     p.put('blob',post+j*.014,.095,pz,.16,.18,.13,'#908072');
   }
   p.box(0,1.10,front+.07,dw+.14,.085,.085,roofShade);
+  p.box(0,.055,Math.min(depth*.5-.055,front+.09),dw+.10,.07,.10,'#82705c');
   evilSkull(p,0,1.14,Math.min(depth*.5-.045,front+.095),.12);
   p.put('drum',rx,ridge-.055,rz,.15,.115,.16,dark)
     .put('drum',rx,ridge+.012,rz,.19,.04,.19,'#6a5244');

@@ -10,6 +10,10 @@ function inspect(b){
    if(k!=='box')return false;const p=new THREE.Vector3(),q=new THREE.Quaternion(),scale=new THREE.Vector3();m.decompose(p,q,scale);
    return Math.abs(scale.x-D.doorWidth)<1e-5&&Math.abs(scale.y-D.doorHeight)<1e-5&&Math.abs(p.x-cx)<1e-5&&p.z>cz&&p.z<cz+b.h/2;
  });assert(front,'adult opening centred on its actual south entrance');
+ // At normal gameplay camera the rear wall may dominate the silhouette.
+ // A real glowing window faces that side, framed below the eave, on either lot.
+ assert(parts.some(o=>o.k==='glow'&&o.m.elements[14]<cz-b.h*.25&&o.m.elements[13]>.55&&o.m.elements[13]<D.eave),'rear wall is inhabited');
+ assert(D.eave>.10+D.doorHeight+.06,'entry below the actual eave and roof');
  const roof=parts.filter(({m})=>m.elements[13]>D.eave+.12).map(({k,m})=>[k,...m.elements.map(n=>Math.round(n*1000))]);
  const goodLeaves=new Set(['3b602f','568039','82a44b']),evilLeaves=new Set(['5e573b','77734c','8e8154']);
  const leaves=parts.filter(o=>o.k==='blob'&&(b.s?evilLeaves:goodLeaves).has(o.c));
@@ -18,15 +22,21 @@ function inspect(b){
    assert(leaves.length>=13&&leaves.length<=17,'ivy climbs every Good cottage and rests on eaves');
    assert(leaves.some(o=>o.m.elements[13]>D.eave),'roof ivy visible from elevated camera');
    assert(leaves.some(o=>o.m.elements[13]<.3),'ivy grows from low wall');
+   const slopes=parts.filter(o=>{
+     if(o.k!=='box'||o.m.elements[13]<=D.eave+.12)return false;
+     const q=new THREE.Quaternion(),sc=new THREE.Vector3(),p=new THREE.Vector3(),e=new THREE.Euler();
+     o.m.decompose(p,q,sc);e.setFromQuaternion(q);return Math.abs(sc.y-.052)<1e-5&&(D.longX?Math.abs(e.x):Math.abs(e.z))>.35;
+   });
+   assert.equal(slopes.length,2,'real opposing shingle roof planes rather than horizontal steps');
    assert(parts.some(o=>o.c==='7d818f'&&o.m.elements[13]<.08),'low fitted stone collar');
  }else{
    assert(leaves.length<=10,'occasional blighted ivy, not a green blanket');
-   const pitched=parts.filter(o=>{
-     if(o.k!=='box'||o.m.elements[13]<=D.eave+.12)return false;
-     const q=new THREE.Quaternion(),sc=new THREE.Vector3(),p=new THREE.Vector3(),e=new THREE.Euler();
-     o.m.decompose(p,q,sc);e.setFromQuaternion(q);return sc.y>.055&&sc.y<.075&&(D.longX?Math.abs(e.x):Math.abs(e.z))>.35;
+   const dome=parts.filter(o=>{
+     if(o.k!=='blob'||o.m.elements[13]<=D.eave)return false;
+     const sc=new THREE.Vector3(),p=new THREE.Vector3(),q=new THREE.Quaternion();
+     o.m.decompose(p,q,sc);return sc.x>=D.width*.46&&sc.z>=D.depth*.46&&sc.y>D.rise*.95;
    });
-   assert.equal(pitched.length,2,'two substantial differently inclined hide roof faces, not an upright cone');
+   assert.equal(dome.length,2,'rounded leather canopy and a second overlapping hip, not a tall narrow cone');
    const windows=parts.filter(o=>o.k==='glow'&&o.c==='ed9244');
    assert.equal(windows.length,D.longX?1:2,'inhabited wall windows remain visible without obscuring the entry');
    assert(windows.every(o=>o.m.elements[13]<D.eave&&o.m.elements[13]>.45));
