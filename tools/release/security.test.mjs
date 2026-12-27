@@ -5,6 +5,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readFileSync } from 'node:fs';
 import { requiredAssets, verifyStage } from './artifact.mjs';
 import { sha256, verifyJob, checkCompletion } from './gate.mjs';
 
@@ -44,7 +45,9 @@ test('release versions preserve the exact runtime allowlist', () => {
   assert.deepEqual(requiredAssets('0.2.26','MIT'), [...footage,'LICENSE']);
   assert.deepEqual(requiredAssets('0.2.27','MIT'), [...meadow,'LICENSE']);
   assert.deepEqual(requiredAssets('0.2.28','MIT'), [...meadow,'LICENSE']);
-  assert.deepEqual(requiredAssets('0.2.29','MIT'), [...meadow,'LICENSE']);
+  assert.deepEqual(requiredAssets('0.2.29','MIT'), [...meadow,'LICENSE']); // historical allowlist
+  const current=JSON.parse(readFileSync(new URL('../../package.json',import.meta.url),'utf8'));
+  assert.deepEqual(requiredAssets(current.version,current.license), [...meadow,'LICENSE']); // current release, no version literal
   assert.deepEqual(requiredAssets('0.3.0'), meadow);
   assert.deepEqual(requiredAssets('1.0.0'), meadow);
   assert.equal(new Set(terrain).size, terrain.length);
