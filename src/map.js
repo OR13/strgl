@@ -16,6 +16,28 @@ export const TH = 37, TY = (H - TH) / 2; // the town band: rows TY .. TY + TH - 
 
 export const idx = (x, y) => y * W + x;
 export const inside = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+// First cardinal hit in stable breadth-first order; path includes source and goal.
+// Caller owns legal steps, goal/depth policy and direction order (optional per-cell rotation).
+export function firstGridPath(starts, goal, pass, dirs, maxDepth=Infinity, rotation=null) {
+  const q=[...starts], parent=new Map(q.map(i=>[i,-1]));
+  let depth=0, tier=q.length;
+  for(let h=0;h<q.length;h++){
+    if(h===tier){depth++;tier=q.length;}
+    const i=q[h],x=i%W,y=i/W|0;
+    if(goal(i,x,y,depth)){
+      const path=[];for(let j=i;j>=0;j=parent.get(j))path.push(j);
+      return path.reverse();
+    }
+    if(depth>=maxDepth)continue;
+    const turn=rotation?rotation(x,y):0;
+    for(let k=0;k<4;k++){
+      const [dx,dy]=dirs[(k+turn)%4],nx=x+dx,ny=y+dy,j=idx(nx,ny);
+      if(!inside(nx,ny)||parent.has(j)||!pass(j,nx,ny,i))continue;
+      parent.set(j,i);q.push(j);
+    }
+  }
+  return null;
+}
 export function rng(seed) {
   let s = seed >>> 0;
   return () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
@@ -757,18 +779,9 @@ function planEvilGraph(seed,layout,cells,lane,terrain) {
     const d=Math.hypot(x+.5-p.x,y+.5-p.y);if(d<=p.r+.35){reserve.add(idx(x,y));floorCells.add(idx(x,y));if(copy[idx(x,y)]===TREE)copy[idx(x,y)]=OPEN;}
   }
   // Each path meanders between its source and the established graph, staying off footprints and water.
-  const search=(start,target,seedPhase=0)=>{
-    const q=[start],prev=new Map([[start,-1]]);let end=-1;
-    for(let h=0;h<q.length;h++){
-      const i=q[h];if(target(i)){end=i;break;}
-      const x=i%W,y=i/W|0,rot=(Math.floor((Math.sin(x*.37+y*.68+seedPhase)+1)*2))%4;
-      for(let n=0;n<4;n++){const [dx,dy]=DIRS8[(rot+n)%4],nx=x+dx,ny=y+dy,j=idx(nx,ny);
-        if(!canWalk(nx,ny)||prev.has(j)||portTrack.has(j)||pits.some(p=>Math.hypot(nx+.5-p.x,ny+.5-p.y)<p.r-1.05)&&!roads.has(j))continue;prev.set(j,i);q.push(j);
-      }
-    }if(end<0)return null;
-    const path=[];for(let i=end;i>=0;i=prev.get(i))path.push(i);
-    return path.reverse();
-  };
+  const search=(start,target,seedPhase=0)=>firstGridPath([start],target,
+    (j,nx,ny)=>canWalk(nx,ny)&&!portTrack.has(j)&&(!pits.some(p=>Math.hypot(nx+.5-p.x,ny+.5-p.y)<p.r-1.05)||roads.has(j)),
+    DIRS8,Infinity,(x,y)=>Math.floor((Math.sin(x*.37+y*.68+seedPhase)+1)*2)%4);
   for(const i of ring(main))addRoad(i);
   for(const i of C.approach)addRoad(i);
   const attach=(start,phase)=>{const path=search(start,i=>roads.has(i),phase);if(!path)return null;
@@ -1382,20 +1395,12 @@ function placeTowers(seed, layout, cells, lane, terrain) {
       const [x, y] = best;
       // Clear the ground round the post, then an open path from that ring to the road.
       for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (cells[idx(x + i, y + j)] === TREE) cells[idx(x + i, y + j)] = OPEN;
-      const from = new Map(), q = [];
-      for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (i || j) { const c = idx(x + i, y + j); from.set(c, -1); q.push(c); }
-      let end = -1;
-      for (let h = 0; h < q.length; h++) {
-        const c = q[h], cx = c % W, cy = (c / W) | 0;
-        if (lane[c] < 2) { end = c; break; }
-        for (const [dx, dy] of DIRS8.slice(0, 4)) {
-          const nx = cx + dx, ny = cy + dy, n = idx(nx, ny);
-          if (!inside(nx, ny) || from.has(n) || n === idx(x, y) || cells[n] === WATER || cells[n] === ROCK || near(nx, ny, 1, ROCK)) continue;
-          from.set(n, c); q.push(n);
-        }
-      }
-      if (end < 0) throw new Error('no path to tower plot for seed ' + seed + ' side ' + side);
-      for (let c = end; c >= 0; c = from.get(c)) if (cells[c] === TREE) cells[c] = OPEN;
+      const starts=[];
+      for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)if(i||j)starts.push(idx(x+i,y+j));
+      const path=firstGridPath(starts,c=>lane[c]<2,
+        (n,nx,ny)=>n!==idx(x,y)&&cells[n]!==WATER&&cells[n]!==ROCK&&!near(nx,ny,1,ROCK),DIRS8);
+      if(!path)throw new Error('no path to tower plot for seed '+seed+' side '+side);
+      for(const c of path.reverse())if(cells[c]===TREE)cells[c]=OPEN;
       placed.push(best); plots.push(best);
     }
     layout.plots[side].tower = plots;
@@ -1649,13 +1654,9 @@ function allocateHarbors(seed, layout, cells, lane, terrain) {
       const deck=[piers.dock[0]],deckSet=new Set(deck);
       for(const goal of goals){
         if(!apron.has(goal)||!apron.has(deck[0]))return null;
-        const q=[goal],parent=new Map([[goal,-1]]);let end=-1;
-        for(let j=0;j<q.length&&end<0;j++){
-          const c=q[j];if(deckSet.has(c)){end=c;break;}
-          for(const n of [c-1,c+1,c-W,c+W])if(apron.has(n)&&!parent.has(n)){parent.set(n,c);q.push(n);}
-        }
-        if(end<0)return null;
-        for(let c=parent.get(end);c>=0;c=parent.get(c)){deck.push(c);deckSet.add(c);}
+        const path=firstGridPath([goal],c=>deckSet.has(c),n=>apron.has(n),[[-1,0],[1,0],[0,-1],[0,1]]);
+        if(!path)return null;
+        for(const c of path.slice(0,-1).reverse()){deck.push(c);deckSet.add(c);}
       }
       cells.set(trial);
       return { side, kind: side ? 'mud' : 'sand', ...plots, piers, channels, berth: berths.dock, shipBerth: berths.shipyard, yard: [mx(x + yx), y + yy], track: path, boardwalk:deck };

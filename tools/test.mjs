@@ -17,7 +17,7 @@ function awaitRitual(g){
   for(let i=0;i<(DUEL_RITUAL.max+160)*20&&g.duel.phase==='prepare';i++){g.time+=.05;g.stepChallenge();for(const h of g.duel.seat)if(h)g.stepUnit(h,.05);for(const u of guests)g.watchStep(u,.05);g.wild?.step(.05);g.stepDuel();}
 }
 import { SPELLS, TRADES, JOBS, MUSIC, GROUPS, reqOk, rival, TECH, TECH_IDS, UNITS, BUILDINGS, WALL, RESOURCES, LABELS, FARM_YIELD, canPay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, REPEATABLE, unique, RECRUIT, recruitPct, WORKFORCE, ARMY_CAPS, RULES, HOTKEYS, FACTIONS, UPGRADES, UPGRADE_IDS, MARKET, TIER, researchFor, researchTier, ATTACK, attackK } from '../src/data.js';
-import { W, H, MID, REAR, TY, idx, inside, COURT, courtCells, LANES, BRIDGES, bridgeOpen, OPEN_LANES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge, shoreDist } from '../src/map.js';
+import { W, H, MID, REAR, TY, idx, inside, firstGridPath, COURT, courtCells, LANES, BRIDGES, bridgeOpen, OPEN_LANES, CAMPS, makeLayout, TOWN, PLOTS, OPEN, WATER, TREE, ROCK, riverX, bankHalf, DUEL_STANDS, rng, distToLane, ISLE, ISLAND, PIT, GARDEN, inArena, onIsland, poolDist, isleHalf, standEdge, shoreDist } from '../src/map.js';
 import { WILD, HUNT, SPIT, KINDS, bankOf, Wildlife } from '../src/wildlife.js';
 import { shore, shoreProfile } from '../src/shore.js';
 import { SOCIAL, FIGHTERS } from '../src/social.js';
@@ -106,6 +106,16 @@ const tests = {
   },
   'same seed gives the same match'() { const f = () => { const g = run(new Sim({ seed: 7 }), 200); return JSON.stringify([g.units.map(u => [u.x, u.y, u.hp]), g.sides.map(s => s.gold)]); }; assert.equal(f(), f()); },
   'seeded valley: bridges, island, mountains, beach, reachable plots, camps and lodge doors'() {
+    // The shared route kernel must retain the caller's exact tie order, seed order and depth limit.
+    const dirs=[[1,0],[-1,0],[0,1],[0,-1]],a=idx(2,2),r=a+1,b=a+W;
+    assert.deepEqual(firstGridPath([a],i=>i===a,()=>false,dirs,0),[a]);
+    assert.deepEqual(firstGridPath([a],i=>i===r||i===b,()=>true,dirs,1),[a,r]);
+    assert.deepEqual(firstGridPath([a],i=>i===r||i===b,()=>true,dirs,1,()=>2),[a,b]);
+    assert.deepEqual(firstGridPath([b,r],i=>i===r||i===b,()=>false,dirs,0),[b]);
+    assert.equal(firstGridPath([a],i=>i===a+2,()=>true,dirs,1),null);
+    assert.deepEqual(firstGridPath([a],i=>i===a+2,i=>i!==r,dirs,4),[a,b,b+1,b+2,a+2]);
+    assert.equal(firstGridPath([idx(W-1,2)],i=>i===idx(0,3),()=>true,dirs,1),null);
+    assert.equal(firstGridPath([a],()=>false,()=>false,dirs),null);
     assert.equal(BRIDGES.length,4); assert.equal(BRIDGES.filter(b=>b[3]===1).length,2);
     for (let seed=1;seed<=150;seed++){
       const g=new Sim({seed}),m=g.map,region=g.region(),occupied=new Set();

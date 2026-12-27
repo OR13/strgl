@@ -4,7 +4,7 @@
 import { goodHabitat, pollutionAt } from './habitat.js';
 import { CoastalWildlife } from './coastal-wildlife.js';
 import { MountainGoats } from './mountain-goats.js';
-import { W, H, REAR, WATER, TREE, ROCK, idx, inside, rng, riverX, bankHalf, isleHalf, ISLE, standEdge } from './map.js';
+import { W, H, REAR, WATER, TREE, ROCK, idx, inside, rng, firstGridPath, riverX, bankHalf, isleHalf, ISLE, standEdge } from './map.js';
 
 // cap: most animals one bank's woods will carry; trees: forest cells needed per animal; scare: how near anyone may come.
 export const WILD = {
@@ -131,20 +131,12 @@ export class Wildlife {
   entryRoute(bank,gate){
     const start=gate.cell,x0=start%W,z0=start/W|0,c=this.sim.map.cells;
     if(c[start]!==TREE||!this.pass(x0+.5,z0+.5,bank))return null;
-    const home=new Set(this.sites[bank]),q=[start],prev=new Map([[start,-1]]),steps=new Map([[start,0]]);let found=-1;
-    for(let h=0;h<q.length;h++){
-      const i=q[h],x=i%W,z=i/W|0,d=steps.get(i),inward=-(x-x0)*gate.dx-(z-z0)*gate.dz;
-      // At least two cells toward the actual wood; don't count the entrance tree itself.
-      if(i!==start&&d>=3&&inward>=2&&c[i]===TREE&&home.has(i)){found=i;break;}
-      if(d>=8)continue;
-      for(const [dx,dz]of [[-gate.dx,-gate.dz],[gate.dz,-gate.dx],[-gate.dz,gate.dx],[gate.dx,gate.dz]]){
-        const nx=x+dx,nz=z+dz,j=idx(nx,nz);
-        if(!inside(nx,nz)||prev.has(j)||this.cover[j]>2||this.sim.map.lane[j]<=1.3||!this.pass(nx+.5,nz+.5,bank))continue;
-        prev.set(j,i);steps.set(j,d+1);q.push(j);
-      }
-    }
-    if(found<0)return null;
-    const route=[];for(let i=found;i!==start;i=prev.get(i))route.push([i%W+.5,(i/W|0)+.5]);return route.reverse();
+    const home=new Set(this.sites[bank]);
+    // At least two cells toward the actual wood; don't count the entrance tree itself.
+    const path=firstGridPath([start],(i,x,z,d)=>d>=3&&-(x-x0)*gate.dx-(z-z0)*gate.dz>=2&&c[i]===TREE&&home.has(i),
+      (j,nx,nz)=>!(this.cover[j]>2||this.sim.map.lane[j]<=1.3)&&this.pass(nx+.5,nz+.5,bank),
+      [[-gate.dx,-gate.dz],[gate.dz,-gate.dx],[-gate.dz,gate.dx],[gate.dx,gate.dz]],8);
+    return path?.slice(1).map(i=>[i%W+.5,(i/W|0)+.5])??null;
   }
   immigrant(kind,bank,r){
     const gates=this.gates[bank],first=Math.floor(r()*gates.length),K=WILD[kind];
@@ -521,19 +513,11 @@ export class Wildlife {
     return true;
   }
   feastPath(u,goal) {
-    const start=idx(u.x|0,u.y|0), prev=new Int32Array(W*H).fill(-1), q=[start];prev[start]=start;
-    for(let h=0;h<q.length;h++) {
-      const i=q[h],x=i%W,y=i/W|0;
-      if(goal(x+.5,y+.5)&&this.feastOpen(x,y,u.s)) {
-        const path=[];for(let j=i;j!==start;j=prev[j])path.push({x:j%W+.5,y:(j/W|0)+.5});
-        return {path:path.reverse(),x:x+.5,y:y+.5};
-      }
-      for(const [dx,dy] of [[0,1],[1,0],[0,-1],[-1,0]]) {
-        const nx=x+dx,ny=y+dy,j=idx(nx,ny);
-        if(this.feastOpen(nx,ny,u.s)&&prev[j]===-1){prev[j]=i;q.push(j);}
-      }
-    }
-    return null;
+    const path=firstGridPath([idx(u.x|0,u.y|0)],(i,x,y)=>goal(x+.5,y+.5)&&this.feastOpen(x,y,u.s),
+      (j,nx,ny)=>this.feastOpen(nx,ny,u.s),[[0,1],[1,0],[0,-1],[-1,0]]);
+    if(!path)return null;
+    const i=path.at(-1);
+    return {path:path.slice(1).map(j=>({x:j%W+.5,y:(j/W|0)+.5})),x:i%W+.5,y:(i/W|0)+.5};
   }
   feastWalk(u,f,dt) {
     const p=f.route?.[0]; if(!p)return true;

@@ -1,6 +1,6 @@
 // Headless simulation: no rendering, no DOM. Runs in the browser and in Node.
 import { RULES as R, UNITS, BUILDINGS, TECH, TECH_IDS, GOOD, EVIL, canPay, pay, HEROES, REPAIR, HERO_LEVELS, XP, TAVERN, unique, recruitPct, WORKFORCE, ARMY_CAPS, GROUPS, reqOk, rival, MUSIC, JOBS, TRADES, LABELS, FACTIONS, SPELLS, MARKET, UPGRADES, UPGRADE_IDS, attackK, researchFor, researchTier, RESOURCES, GOD_POWERS, GOD_POWER_IDS, GOD, HOMES, WALL, FARM_YIELD } from './data.js';
-import { W, H, MID, OPEN, TREE, WATER, ROCK, idx, inside, rng, makeMap, LANES, PLOTS, CAMPS, COURT, riverX, bankHalf, ISLE, DUEL_STANDS, courtCells, TOWN, GARDEN, FARM_PASTURE } from './map.js';
+import { W, H, MID, OPEN, TREE, WATER, ROCK, idx, inside, rng, makeMap, firstGridPath, LANES, PLOTS, CAMPS, COURT, riverX, bankHalf, ISLE, DUEL_STANDS, courtCells, TOWN, GARDEN, FARM_PASTURE } from './map.js';
 import { ISLAND_ROUNDS, Wildlife, SPIT } from './wildlife.js';
 import { Social, PIG_RITUAL } from './social.js';
 import { Pets } from './pets.js';
@@ -961,17 +961,10 @@ export class Sim {
         (x<MID)===(s===GOOD)&&Math.hypot(x-this.cx(K),y-this.cy(K))>=GARDEN.radius-.1;
     };
     const accessPath=(door,footprint)=>{
-      const q=[[door]],seen=new Set([door]);
-      for(let h=0;h<q.length;h++){
-        const route=q[h],c=route.at(-1),x=c%W;
-        if(root(c))return route;
-        if(route.length>HOMES.approach||!safe(c))continue;
-        for(const n of [c-W,c+W,x>0?c-1:-1,x<W-1?c+1:-1]){
-          if(n<0||n>=W*H||seen.has(n)||footprint.includes(n)||!safe(n))continue;
-          seen.add(n);q.push([...route,n]);
-        }
-      }
-      return null;
+      if(root(door))return [door];
+      if(!safe(door))return null;
+      return firstGridPath([door],root,n=>!footprint.includes(n)&&safe(n),
+        [[0,-1],[0,1],[-1,0],[1,0]],HOMES.approach);
     };
     const cands=[];
     // A wide cottage or a narrow deep dwelling: both occupy exactly two cells, so a winding camp's
@@ -2926,20 +2919,11 @@ export class Sim {
       };
       if(this.square[start]||this.streetParent[start]>=0)return true;
       if(!allowed(start))return false;
-      const todo=[start],parent=new Int32Array(W*H).fill(-2);parent[start]=-1;
-      let end=-1;
-      for(let h=0;h<todo.length&&end<0;h++){
-        const i=todo[h],cx=i%W,cy=i/W|0;
-        if(this.square[i]||this.streetParent[i]>=0){end=i;break;}
-        for(const [dx,dy] of [[1,0],[-1,0],[0,1],[0,-1]]){
-          const nx=cx+dx,ny=cy+dy;if(!inside(nx,ny)||(nx<MID)!==(S.s===0))continue;
-          const j=idx(nx,ny);if(parent[j]!==-2||!allowed(j))continue;
-          parent[j]=i;todo.push(j);
-        }
-      }
-      if(end<0)return false;
-      for(let i=end;parent[i]>=0;i=parent[i]){
-        const prev=parent[i];this.streetParent[prev]=i;
+      const path=firstGridPath([start],i=>this.square[i]||this.streetParent[i]>=0,
+        (j,nx)=>((nx<MID)===(S.s===0))&&allowed(j),DIRS);
+      if(!path)return false;
+      for(let i=path.length-2;i>=0;i--){
+        const prev=path[i];this.streetParent[prev]=path[i+1];
         if(!this.layout.streets.includes(prev))this.layout.streets.push(prev);
       }
       return true;
