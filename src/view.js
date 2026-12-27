@@ -310,13 +310,6 @@ float poisonField(vec2 q,float clock,vec3 mouth){
   float east=smoothstep(0.,3.,center)*smoothstep(-spread*.2,spread*.85+4.,q.x-mouth.x-sweep+tide)*estuary;
   return mix(legacy,1.,east);
 }`.replace('$HM',(H/2).toFixed(3));
-// Coast seepage varies with mud habitat and actual coast distance, not distance from
-// the river's mouth. Shallow silt blooms taper away into clear saltwater.
-export function coastalPlume(T,x,z,clock=0){
-  const d=z-T.shoreY(x),mud=marshBank(x,T)*(.76+.24*marshProfile(x,T.seed));
-  const reach=11+2.4*Math.sin(x*.19)+1.5*Math.sin(x*.43+clock*.11);
-  return mud*smooth(-.85,.1,d)*(1-smooth(1.0,reach,d));
-}
 export function waterPoison(x,z,clock,mouth){
   const center=x-riverX(z),swirl=Math.sin(z*.25-clock*.14+Math.sin(center*.4)*.72)+.25*Math.sin(z*.63-clock*.22);
   const spread=Math.max(mouth[2],1)*(.7+smooth(mouth[1]-14,mouth[1]+13,z)*1.7);

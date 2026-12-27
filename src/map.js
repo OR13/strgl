@@ -171,7 +171,6 @@ export const RUINED = new Set([3]);
 export const bridgeOpen = k => !RUINED.has(k);
 export const LANE_OPEN = LANES.map((_, l) => BRIDGES.every((b, k) => b[3] !== l || bridgeOpen(k)));
 export const OPEN_LANES = LANE_OPEN.flatMap((open, l) => open ? [l] : []);
-export const routeLane = l => LANE_OPEN[l] ? l : 1;
 const RUIN_ZONE = { x: 3, y: 4 }; // past each end of the fallen span, and either side of its row
 export const ruinZone = (x, y) => { for (const k of RUINED) { const [bx, by, span] = BRIDGES[k]; if (Math.abs(y - by) < RUIN_ZONE.y && Math.abs(x - bx) < span / 2 + RUIN_ZONE.x) return true; } return false; };
 

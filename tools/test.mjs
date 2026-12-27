@@ -3112,7 +3112,7 @@ const tests = {
     for (let i = 0; i < T.n; i++) { const z = -9 + (i + 0.5) / T.n * (H + 18), v = T.min + (T.data[i * 4] * 256 + T.data[i * 4 + 1]) / 65535 * T.range; assert.ok(Math.abs(v - riverX(z)) < 1e-3); }
     const view = readFileSync(new URL('../src/view.js', import.meta.url), 'utf8');
     assert.ok(/depthWrite: false/.test(view) && /m\.raycast = \(\) => \{\}/.test(view) && /this\.rain\.visible = rn > 0/.test(view), 'rain draws nothing while dry and is never picked');
-    for (const k of ['RAIN_VERT', 'RAIN_FRAG', 'SPLASH_VERT', 'SPLASH_FRAG', 'WATER_FRAG', 'GROUND_FRAG_MAIN']) { const g = WX[k]; assert.equal(g.split('{').length, g.split('}').length, k); assert.equal(g.split('(').length, g.split(')').length, k); }
+    for (const k of ['RAIN_VERT', 'RAIN_FRAG', 'SPLASH_VERT', 'SPLASH_FRAG', 'GROUND_FRAG_MAIN']) { const g = WX[k]; assert.equal(g.split('{').length, g.split('}').length, k); assert.equal(g.split('(').length, g.split(')').length, k); }
   },
   'every asset url is versioned'() {
     const at = f => new URL('../' + f, import.meta.url), html = readFileSync(at('index.html'), 'utf8'), v = JSON.parse(readFileSync(at('package.json'), 'utf8')).version;

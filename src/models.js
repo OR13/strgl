@@ -608,12 +608,10 @@ export function goodBuildingVent(b,art){
 }
 const STONE = ['#b4b6b1', '#5a4f55'], STONE2 = ['#90908a', '#443a41'], ROOF = [GOOD_ROOFS.blue[0][0], '#8a231c'], ROOF2 = [GOOD_BLUE, '#5a1717'], WALL = ['#ded4b8', '#6b4a35'], BEAM = ['#523828', '#2e2226'];
 const spikes = (p, y, r, n = 4) => { for (let i = 0; i < n; i++) { const a = i / n * 6.283 + 0.78; p.put('cone', Math.cos(a) * r, y, Math.sin(a) * r, 0.2, 0.7, 0.2, '#e3d9b8', Math.sin(a) * -0.3, 0, Math.cos(a) * -0.3); } };
-// Evil silhouette vocabulary: curved bone horns, twin tusks and a bone lintel. Small static hunks that read as
+// Evil silhouette vocabulary: curved bone horns and twin tusks. Small static hunks that read as
 // tusks/gothic crests at normal zoom and never change a footprint or a roofline used for picking.
 const horn = (p, x, y, z, w, h, lean = 0.6, c = '#e3d9b8') => p.put('cone', x, y, z, w, h, w, c, 0, 0, lean);
 const hornPair = (p, y, z, spread, w, h, c = '#e3d9b8') => { horn(p, -spread, y, z, w, h, 0.55, c); horn(p, spread, y, z, w, h, -0.55, c); };
-const boneArch = (p, y, z, w, h, c = '#cfc4a0') => p.box(-w / 2, y + h / 2, z, 0.07, h, 0.07, c).box(w / 2, y + h / 2, z, 0.07, h, 0.07, c).box(0, y + h, z, w + 0.07, 0.07, 0.07, c);
-const boneCrest = (p, y, z, w, n, c = '#d8cfae') => { for (let i = 0; i < n; i++) horn(p, -w / 2 + i * (w / (n - 1)), y, z, 0.06, 0.28 + (i % 2) * 0.08, 0, c); };
 
 // World scale reference: the standing worker is ~1.0 units tall; cottages should have
 // a genuine adult doorway and a roof near twice that height. Each dwelling has two

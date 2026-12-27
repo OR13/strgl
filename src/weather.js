@@ -181,24 +181,6 @@ void main() {
   gl_FragColor = vec4(mix(uColGround, uColWater, vWater), uAlpha * (1.0 - vK));
 }`;
 
-// The river: the same pixel-snapped waves as before, now advected by a phase the wind speeds up, crossed by a chop
-// running along the wind, pocked by quantized rain rings and glinting under lightning. With no wind, rain or flash,
-// flow is the old clock and the result is the old water, pixel for pixel.
-export const WATER_FRAG = `
-varying vec3 p; uniform float flow, rain, flash; uniform vec2 wind; uniform vec3 sun;
-void main(){
-  vec2 q = floor(p.xz * 6.) / 6., wd = length(wind) > 1e-4 ? normalize(wind) : vec2(.7, .7); float wMag = length(wind);
-  float a = sin(q.x * 3. + sin(q.y * 1.6 + flow * .7 + wind.x * .35) * 1.5) + sin(q.y * 3.4 - flow * 1.6 + sin(q.x * 2.) * 1.2) + .22 * wMag * sin(dot(q, wd) * 7.5 - flow * 3.2);
-  vec2 cg = q * 1.25, id = floor(cg), fc = fract(cg) - .5;
-  float h = fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453), ph = fract(flow * .9 + h);
-  float rd = length(fc - (vec2(fract(h * 13.7), fract(h * 29.3)) - .5) * .45);
-  float rp = step(.08, rain) * step(h, rain * .85) * step(abs(rd - ph * .42), .055) * (1. - ph);
-  float crest = step(mix(1.72, 1.58, clamp(wMag + rain * .4, 0., 1.)), a);
-  vec3 base = mix(vec3(.018,.075,.25), vec3(.035,.16,.42), smoothstep(-1.2, 1., a));
-  vec3 c = mix(base, vec3(.3,.58,.85), clamp(crest + rp * .75, 0., 1.));
-  c += vec3(.45, .62, .9) * flash * (.16 + .35 * crest);
-  gl_FragColor = vec4(c * sun, 1.); }`;
-
 // The ground, patched into its Lambert material: wet ground darkens, flat ground away from the lanes mirrors the sky in
 // its puddles, rain rings open in them and lightning glints across them. aShore is filled by view.js from makeGround.
 export const GROUND_VERT_DECL = 'attribute float aShore; varying float vShore; varying vec3 vWPos;\n';
