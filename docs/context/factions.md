@@ -5,19 +5,19 @@ description: "Cultural, mechanical and visual identities of the rival banks."
 tags: [factions, art, magic]
 sources:
   - id: rules
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/data.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/data.js
     title: "Faction descriptions and research"
   - id: models
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/models.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/models.js
     title: "Procedural building and actor art"
   - id: dress
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/dress.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/dress.js
     title: "Terrain dressing"
   - id: habitat
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/habitat.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/habitat.js
     title: "Habitat logic"
   - id: social
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/social.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/social.js
     title: "Social behavior"
 ---
 

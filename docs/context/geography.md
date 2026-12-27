@@ -5,25 +5,25 @@ description: "Seeded geography, lanes, settlements, wilderness and coastline."
 tags: [world, terrain, layout]
 sources:
   - id: map
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/map.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/map.js
     title: "Map and layout generator"
   - id: ordered-path
     resource: https://github.com/OR13/strgl/blob/78773bf956efd91f0958908fd0af21871d153e9e/src/map.js
     title: "Shared ordered first-hit path search"
   - id: habitat
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/habitat.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/habitat.js
     title: "Habitat placement"
   - id: shore
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/shore.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/shore.js
     title: "Shore geometry"
   - id: ocean
     resource: https://github.com/OR13/strgl/blob/71a0a73df9511fd0e41bd216f85a864d062cdf97/src/view.js
     title: "Ocean breaker packets and tidal shading"
   - id: dress
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/dress.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/dress.js
     title: "Dressing and clearance"
   - id: layout
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/tools/mining-layout-test.mjs
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/tools/mining-layout-test.mjs
     title: "Mining layout regression"
 ---
 

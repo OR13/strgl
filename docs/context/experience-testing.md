@@ -8,7 +8,7 @@ sources:
     resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/tools/test.mjs
     title: "Prior deterministic rule suite"
   - id: release
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/tools/release/README.md
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/tools/release/README.md
     title: "Exact candidate release verification"
 ---
 
@@ -38,7 +38,7 @@ The first consolidation pilot kept the 150-seed valley, camp and lodge-door chec
 
 In a same-host, single-process targeted comparison, four original rules and their candidate equivalents passed. Wall time fell from **214 to 132 seconds (38% less)**, and process CPU time fell about 40%. Both versions rejected injected inaccessible camps and obstructed lodge doors. Three previously commented-out recruitment assertions, including price escalation, wave workers and replacement hiring, were restored and passed at their original thresholds. This is tested subset evidence, not proof of faster full publication or a newer deployed build.
 
-The broader normal-release target is **3–4 minutes** and focused-feedback target **30–45 seconds**; these remain goals, not measured results. Compare paired cold runs on the same host, tool versions, seeds, worker limits and browser configuration. Compare full wall time, actual assertions and event witnesses, failure discrimination and exact-candidate receipts before changing a release obligation. Keep the complete approved coverage available for broader or nightly validation.
+The broader normal-release target is **3–4 minutes** and focused-feedback target **30–45 seconds**; these remain goals, not measured results. Compare paired cold runs on the same host, tool versions, seeds, worker limits and browser configuration. Compare full wall time, actual assertions and event witnesses, failure discrimination and exact-candidate receipts before changing a release obligation. Keep the complete approved coverage available for future broader validation. Scheduled nightly checks are paused with development.
 
 Consult [the current rules](../../tools/test.mjs), [rule runner](../../tools/rule-runner.mjs), and [maintenance safeguards](maintenance.md) before changing tests.
 

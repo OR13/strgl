@@ -7,7 +7,11 @@ license: MIT
 
 # The living game
 
-Use this bundle to understand how STRGL’s systems and art fit together before proposing or reviewing changes. The notes are compact and derived from baseline revision 181d21bed0f2e04c760bec2ba431ea055d9dabc2; consult current implementation for changing details. See [maintenance](maintenance.md) for update guidance.
+STRGL is a living fantasy strategy simulation. The [README](../../README.md) explains how to play; this map explains why the game works the way it does.
+
+**Reference release: 0.3.2**, [verified playable revision](https://github.com/OR13/strgl/tree/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15) (27 December 2026). The concepts below describe the released game, not a backlog or promise of future features. Development is paused at this snapshot. Read current source before making a change.
+
+Start with [experience](experience.md) and [factions](factions.md) for design intent. For a code change, follow the relevant subsystem links and the [maintenance](maintenance.md) and [testing](experience-testing.md) contracts. Each concept points to specific source files.
 
 ## Contexts
 

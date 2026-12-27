@@ -5,19 +5,19 @@ description: "Ordinary warfare, sanctioned duels, feasts, magic and summoning bo
 tags: [combat, heroes, magic]
 sources:
   - id: data
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/data.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/data.js
     title: "Troops, heroes and god powers"
   - id: sim
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/sim.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/sim.js
     title: "Combat, duel and summoning implementation"
   - id: feast
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/tools/mandatory-duel-feast-test.mjs
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/tools/mandatory-duel-feast-test.mjs
     title: "Mandatory duel-feast fixture"
   - id: summon
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/tools/mage-summon-test.mjs
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/tools/mage-summon-test.mjs
     title: "Mage summon fixture"
   - id: truce
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/tools/permanent-summon-truce-probe.mjs
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/tools/permanent-summon-truce-probe.mjs
     title: "Permanent summon truce probe"
 ---
 

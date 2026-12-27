@@ -5,28 +5,28 @@ description: "How procedural pixel art stays grounded, deterministic and fast."
 tags: [rendering, art, performance, elevation]
 sources:
   - id: view
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/view.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/view.js
     title: "Scene renderer and batch budgets"
   - id: rock-cache
     resource: https://github.com/OR13/strgl/blob/f462e36553c94b31bab40603835c145ba0d6c48a/src/view.js
     title: "Bounded immutable scenery reuse"
   - id: models
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/models.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/models.js
     title: "Procedural models and footings"
   - id: post
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/post.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/post.js
     title: "Pixelizer"
   - id: ground
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/ground.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/ground.js
     title: "Shared support and picking heights"
   - id: map
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/map.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/map.js
     title: "Logical map geometry"
   - id: perf
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/tools/art-performance.mjs
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/tools/art-performance.mjs
     title: "Art performance fixture"
   - id: relief
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/meadow-relief.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/meadow-relief.js
     title: "Meadow relief field"
 ---
 
@@ -43,7 +43,7 @@ The scene is rendered procedurally in Three.js and pixelized as a final image. P
 
 Use shared primitives/instancing, bounded fixed/dynamic batches and the low-resolution pixel pipeline. Prefer cached scenery, material reuse and explicit batch capacities over per-frame allocation or unbounded detail. Verify actual browser renders and performance, including desktop and phone zoom, seeded parity, root/door support, raised terrain, live effects and budget saturation.[^perf] See [maintenance](maintenance.md).
 
-The dynamic lit-box pool reserves 14,000 instances once (8,987 requested in a naturally grown 35-minute Watch match); other shapes retain their 7,000-based limits. A saturation episode warns instead of hiding dropped parts. Keep both faction actors intact under late-town load; do not spend the box budget on invisible detail.
+The dynamic lit-box pool reserves 14,000 instances once (8,987 requested in a naturally grown 35-minute Watch match); other shapes retain their 7,000-based limits. A saturation episode warns instead of hiding dropped parts. The maintained browser drill fixture advances seed 19 to 850 seconds in natural Watch mode and asserts that every dynamic primitive submits all requested instances. Keep both faction actors intact under late-town load; do not spend the box budget on invisible detail.
 
 Cache only proven immutable consecutive model streams. Preserve original batch order and raw geometry/color; invalidate on map, terrain, support or relevant cell changes, and redraw normally if a capacity limit would truncate the stream. Dynamic forest, shore and civic dressing still follow their real state. Measure large frame gaps as well as average frame rate; desktop touch emulation does not establish physical handset performance.[^rock-cache]
 

@@ -5,19 +5,19 @@ description: "Real workers, paid construction, production, roads and growing def
 tags: [economy, settlement, workers]
 sources:
   - id: data
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/data.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/data.js
     title: "Resources, buildings and costs"
   - id: sim
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/sim.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/sim.js
     title: "Simulation jobs, transactions and construction"
   - id: civilians
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/civilians.js
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/src/civilians.js
     title: "Civilian roles"
   - id: walls
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/tools/wall-expansion-test.mjs
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/tools/wall-expansion-test.mjs
     title: "Wall expansion fixture"
   - id: eco
-    resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/tools/economy-fixture.mjs
+    resource: https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/tools/economy-fixture.mjs
     title: "Economy fixture"
 ---
 
@@ -33,7 +33,7 @@ Traffic creates wear on actual ground. Workers route through worn paths; street 
 
 Food, markets, orchard/fungus cellar, tavern, bakery/black oven, hunting, fishing, forestry and pets should exhibit grounded activity and deliveries, not invisible economics or decorative props misrepresenting work.[^civilians]
 
-For economy edits, verify transaction costs, job completion, blocked routes, finite harvest, reserves, repair/rebuild and AI progression against the [economy fixture](https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/tools/economy-fixture.mjs). See [geography](geography.md), [research](research-ui.md) and [naval trade](naval.md).
+For economy edits, verify transaction costs, job completion, blocked routes, finite harvest, reserves, repair/rebuild and AI progression against the [economy fixture](https://github.com/OR13/strgl/blob/91a2bd23aed12d26bfbc30c3352e6cfabc6c7f15/tools/economy-fixture.mjs). See [geography](geography.md), [research](research-ui.md) and [naval trade](naval.md).
 
 [^data]: Resources, buildings and costs.
 [^sim]: Simulation jobs, transactions and construction.
