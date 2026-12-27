@@ -277,10 +277,20 @@ export class Wildlife {
     const K = WILD[a.kind], r = a.bank === 2 ? this.islandRand : a.extraStock ? this.extraRand : this.rand;
     a.px = a.x; a.py = a.y; a.moving = 0; a.age += dt;
     if (!this.pass(a.x, a.y, a.bank,false,a.homeSide??null)) return this.stepOff(a, dt); // something was built where they stood
-    this.live(a, K, r, dt); a.hidden = this.hiddenAt(a.x, a.y);
+    this.live(a, K, r, dt);
+    if(a.bank===2){
+      // Sliding along a blocked bank can return "walking" even with no forward progress.
+      // Watch actual displacement, not the animation flag; normal grazing and hiding
+      // deliberately pause, so only a continuously walking animal needs recovery.
+      if(a.state==='walk'&&!a.islandWalk?.length){
+        a.walkStall=Math.hypot(a.x-a.px,a.y-a.py)<K.walk*dt*.15?(a.walkStall||0)+dt:0;
+        if(a.walkStall>=.6){a.walkStall=0;a.islandWalk=this.islandWalkPath(a);if(!a.islandWalk?.length){a.state='graze';a.wait=1;}}
+      }else {a.walkStall=0;if(a.state!=='walk')a.islandWalk=null;}
+    }
+    a.hidden = this.hiddenAt(a.x, a.y);
   }
   stepOff(a, dt) {
-    a.escapePath=null;
+    a.escapePath=null;if(a.bank===2)a.islandWalk=null;
     let best = null, bd = 1e9;
     for (let y = (a.y | 0) - 3; y <= (a.y | 0) + 3; y++) for (let x = (a.x | 0) - 3; x <= (a.x | 0) + 3; x++) if (this.pass(x+.5,y+.5,a.bank,false,a.homeSide??null)) { const d = Math.hypot(x + 0.5 - a.x, y + 0.5 - a.y); if (d < bd) { bd = d; best = [x + 0.5, y + 0.5]; } }
     if (!best) return;
@@ -332,7 +342,58 @@ export class Wildlife {
         }
         if (a.state !== 'walk') a.wait = 1;
       }
-    } else if (this.move(a, a.tx, a.ty, K.walk, 3.5, dt) !== false) { a.state = 'graze'; a.wait = (K.big ? 3 : 1.5) + r() * (K.big ? 6 : 4); }
+    } else {
+      const done=a.bank===2&&a.islandWalk?.length?this.stepIslandWalk(a,K,dt):this.move(a,a.tx,a.ty,K.walk,3.5,dt);
+      if(done!==false){if(a.bank===2)a.islandWalk=null;a.state='graze';a.wait=(K.big?3:1.5)+r()*(K.big?6:4);}
+    }
+  }
+  // A failed direct step is local, not a reason to strand the animal forever.
+  // Search a bounded cardinal neighbourhood, keeping its own habitat and woodland
+  // exposure. Prefer the original grazing destination if reachable; otherwise
+  // select a nearby reachable edge, away from the other herd members when tied.
+  islandWalkPath(a){
+    const x0=a.x|0,y0=a.y|0,start=idx(x0,y0),limit=Math.max(5,this.cover[start]),
+      q=[start],prev=new Map([[start,-1]]),depth=new Map([[start,0]]);
+    let best=-1,score=Infinity;
+    const legal=(x,y)=>this.pass(x,y,2,false,a.homeSide)&&this.cover[idx(x|0,y|0)]<=limit;
+    // Cell centres alone do not certify the continuous Good/pollution boundary.
+    const segment=(x,y,tx,ty)=>{
+      const n=Math.ceil(Math.hypot(tx-x,ty-y)*8);
+      for(let k=1;k<=n;k++)if(!legal(x+(tx-x)*k/n,y+(ty-y)*k/n))return false;
+      return true;
+    };
+    if(!segment(a.x,a.y,x0+.5,y0+.5))return null;
+    for(let h=0;h<q.length;h++){
+      const i=q[h],x=i%W,y=i/W|0,d=depth.get(i),cx=x+.5,cy=y+.5;
+      if(i!==start&&this.islandEdge[a.homeSide]?.[i]&&this.cover[i]<=WILD[a.kind].edge){
+        const crowd=this.prey.some(b=>b!==a&&b.bank===2&&b.homeSide===a.homeSide&&Math.hypot(b.x-cx,b.y-cy)<.65)?1.2:0;
+        const s=Math.hypot(cx-a.tx,cy-a.ty)+d*.12+crowd;
+        if(s<score){best=i;score=s;}
+      }
+      if(d>=10)continue;
+      for(const [dx,dy]of [[0,1],[1,0],[0,-1],[-1,0]]){
+        const nx=x+dx,ny=y+dy,j=idx(nx,ny);
+        if(!inside(nx,ny)||prev.has(j)||!segment(cx,cy,nx+.5,ny+.5))continue;
+        prev.set(j,i);depth.set(j,d+1);q.push(j);
+      }
+    }
+    if(best<0)return null;
+    const route=[];for(let i=best;i>=0;i=prev.get(i))route.push([i%W+.5,(i/W|0)+.5]);
+    return route.reverse();
+  }
+  stepIslandWalk(a,K,dt){
+    const route=a.islandWalk,[x,y]=route[0],dx=x-a.x,dy=y-a.y,d=Math.hypot(dx,dy);
+    if(d<.001){route.shift();return !route.length;}
+    // Slow turn in place, then use the certified centreline rather than sliding
+    // against the same obstacle again. No step exceeds the ordinary walking speed.
+    const off=wrap(Math.atan2(dx,dy)-a.dir);
+    a.dir+=clamp(off,-3.5*dt,3.5*dt);
+    if(Math.abs(off)>.7)return false;
+    const v=Math.min(d,K.walk*dt),nx=a.x+dx/d*v,ny=a.y+dy/d*v;
+    if(!this.pass(nx,ny,2,false,a.homeSide)||this.cover[idx(nx|0,ny|0)]>Math.max(5,this.cover[idx(a.x|0,a.y|0)]))return null;
+    a.x=nx;a.y=ny;a.moving=1;
+    if(v===d){route.shift();return !route.length;}
+    return false;
   }
   // Run for the best cover: trees further from the danger than from me, the deeper the better.
   bolt(a, fx, fy) {
