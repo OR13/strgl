@@ -2266,7 +2266,9 @@ export class View {
         vec3 toxic=mix(vec3(.031,.078,.049),vec3(.098,.159,.068),smoothstep(-1.2,1.,a)) + vec3(.029,.046,.008)*sheen;
         // Deeper poisoned saltwater keeps a darker olive-green swell, distinct
         // from the lighter fresh river and the ochre muddy shore shallows.
-        vec3 toxicSea=mix(vec3(.024,.071,.039),vec3(.075,.141,.052),smoothstep(-1.2,1.,mix(a,oceanValue,oceanGate)))+vec3(.017,.028,.006)*sheen;
+        // A coherent dark teal-olive liquid body keeps moving swells
+        // inside one aquatic hue family rather than alternating with lawn.
+        vec3 toxicSea=mix(vec3(.021,.066,.050),vec3(.047,.136,.101),smoothstep(-1.2,1.,mix(a,oceanValue,oceanGate)))+vec3(.009,.017,.010)*sheen;
         float salt=brackish*smoothstep(mouth.y-12.,mouth.y+9.,q.y)*smoothstep(0.,3.,center);
         toxic=mix(toxic,toxicSea,salt);
         vec3 c=mix(mix(river,sea,brackish)+vec3(.075,.058,.023)*plume,toxic,toxin*.91);
@@ -2308,13 +2310,13 @@ export class View {
         // independent pale-green/teal stripes. The river retains its original
         // current and the contaminated sediment still hugs the shoreline.
         float current=smoothstep(-1.05,1.0,mix(a*.72+swell*.28,oceanValue,oceanGate));
-        vec3 aquatic=mix(mix(vec3(.014,.085,.058),vec3(.019,.097,.079),oceanGate),
-                          mix(vec3(.040,.172,.134),vec3(.042,.172,.148),oceanGate),current);
+        vec3 aquatic=mix(mix(vec3(.014,.085,.058),vec3(.018,.065,.051),oceanGate),
+                          mix(vec3(.040,.172,.134),vec3(.047,.136,.101),oceanGate),current);
         float siltLip=(1.-smoothstep(.35,3.45+shoreRag,shoreD))*eastTide;
         aquatic=mix(aquatic,vec3(.085,.126,.060),siltLip*.48);
         // Thin moving reflective strands rather than random meadow patches.
         float gleam=smoothstep(.66,.96,mix(swell+.14*riffle,oceanRoll,oceanGate))*(.42+.58*smoothstep(-.4,.65,ooze));
-        aquatic=mix(aquatic,vec3(.076,.236,.208),gleam*.54);
+        aquatic=mix(aquatic,mix(vec3(.076,.236,.208),vec3(.090,.205,.160),oceanGate),gleam*mix(.54,.42,oceanGate));
         c=mix(c,aquatic,tidalWater*.88);
 
         // Still, enclosed backwaters near burned earth are oily slate pools with a
