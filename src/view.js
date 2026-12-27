@@ -2200,6 +2200,22 @@ export class View {
         float coastal=clamp(fringe*shallow*(.66+.12*wm)+contact*.27+rockContact*.47,0.,.82)*(1.-marsh*.42);
         vec3 foam=mix(mix(mix(mix(vec3(.60,.76,.70),vec3(.47,.53,.25),toxin),vec3(.47,.56,.52),oily),vec3(.47,.48,.24),marsh),vec3(.74,.88,.86),isSea*(1.-toxin)*(1.-marsh)*.68);
         c=mix(c,foam,mix(surf*.76,coastal,isSea));
+        // Both overlapping river and sea triangles use one world-space material at the mouth.
+        // Full core covers the actual ribbon; only the outside feathers into coastal surf.
+        if(q.y>mouth.y-11.&&q.y<mouth.y+14.){
+          float mg=smoothstep(mouth.y-11.,mouth.y-6.,q.y)*(1.-smoothstep(mouth.y+3.,mouth.y+14.,q.y));
+          float ml=smoothstep(1.3*mouth.z,2.4*mouth.z,abs(q.x-mouth.x));
+          mg*=clamp((1.-ml)*(1.+.12*ml*sin(q.y*.71+q.x*.39-flow*.16)),0.,1.);
+          if(mg>.0){
+            vec3 cm=mix(river,oldSea,smoothstep(mouth.y-6.,mouth.y+2.,q.y));
+            vec3 cp=mix(vec3(.031,.078,.049),vec3(.098,.159,.068),smoothstep(-1.2,1.,a));
+            cm=mix(cm,cp,toxin*.91);
+            float plumeMix=(1.-smoothstep(.18*mouth.z,1.8*mouth.z,abs(q.x-mouth.x+.6*sin(q.y*.72-flow*.15))))*(.55+.45*smoothstep(-.65,.85,swirl));
+            cm=mix(cm,mix(vec3(.046,.150,.164),vec3(.064,.127,.060),toxin),plumeMix*.26);
+            cm=mix(cm,mix(vec3(.40,.67,.66),vec3(.36,.46,.20),toxin),clamp(crest*.36+rp*.42+thread*.22,0.,.6));
+            c=mix(c,cm,mg);
+          }
+        }
         c+=vec3(.45,.62,.90)*flash*(.16+.35*crest);
         gl_FragColor=vec4(c*sun,1.);
       }`;
