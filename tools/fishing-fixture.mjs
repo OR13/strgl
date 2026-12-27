@@ -81,6 +81,6 @@ async function exercise(name, opts, s) {
  } finally {await ctx.close();}
 }
 try { browser=await launchFixtureBrowser(chromium); console.log('browser-build '+browser.version());
- for(const name of selectDevices()) { try { for(const s of [0,1])await exercise(name,devices[name],s); console.log(`ok   ${name}: 2 scenarios`); }catch(e){bad++;console.error(`FAIL ${name}: ${e.stack||e}`); } }
+ for(const name of selectDevices()) { try { for(const s of [0,1]){await exercise(name,devices[name],s);console.log('       - '+(s?'Evil fishing':'Good fishing'));} console.log(`ok   ${name}: 2 scenarios`); }catch(e){bad++;console.error(`FAIL ${name}: ${e.stack||e}`); } }
 } finally {await browser?.close(); server.close();}
 process.exit(bad?1:0);

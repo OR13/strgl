@@ -169,7 +169,7 @@ async function suite(name, opts) {
       await press('#resume'); await sleep(400); const c = await info(); assert.equal(c.speed, 1); assert.ok(!c.paused && c.time > b.t, 'resumed');
     });
     assert.deepEqual(errors, [], 'page errors');
-    console.log(`ok   ${name}: ${done.length} scenarios`);
+    console.log(`ok   ${name}: ${done.length} scenarios`); for (const d of done) console.log('       - ' + d);
   } catch (e) { bad++; console.log(`FAIL ${name}: ${e.message}\n     passed: ${done.join(' | ')}`); await shot('fail'); }
   await ctx.close();
 }

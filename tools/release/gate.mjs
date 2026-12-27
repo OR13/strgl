@@ -45,7 +45,7 @@ export function reusableCheck(prior,key,log) {
     prior.result.exit===0 && prior.result.timedOut===false && prior.result.completion?.count>0 && log.length>0 && sha256(log)===prior.result.logSha256;
 }
 
-export function checkCompletion(log,job,unitHash=null) {
+export function checkCompletion(log,job,unitHash=null,evidence=null) {
   const lines=log.split(/\r?\n/);
   if(lines.some(l=>/^FAIL\b/.test(l)))return {count:0,browserBuild:null};
   if(job==='unit') {
@@ -68,7 +68,22 @@ export function checkCompletion(log,job,unitHash=null) {
   const summaries = lines.filter(line => /^ok\s/.test(line) && /\d+ (?:scenarios?|fixtures?)\b/.test(line));
   const match = summaries.length === 1 && /^ok\s+(?:town life \()?([a-z]+)\b.*?: (\d+) (?:scenarios?|fixtures?)\b/.exec(summaries[0]);
   if (!match || match[1] !== job || builds.length !== 1) return {count:0,browserBuild:null};
-  return {count:Number(match[2]),browserBuild:builds[0].slice(14)};
+  const count=Number(match[2]);
+  if(evidence){
+    const expected=evidence.labels;
+    if(count!==expected.length)return {count:0,browserBuild:null};
+    {
+      const labels=evidence.preview ? lines.flatMap(line=>{
+        const preview=/^ok   preview .*[/\\]strgl-(good|evil|good-loop|evil-loop)\.wav: /.exec(line);
+        if(preview)return [preview[1]];
+        const instrument=/^ok   (instruments (?:Good|Evil)): /.exec(line);
+        if(instrument)return [instrument[1]];
+        return line.startsWith('ok   scores differ: ')?['scores differ']:[];
+      }):lines.filter(l=>l.startsWith('       - ')).map(l=>l.slice(9));
+      if(labels.length!==expected.length||new Set(labels).size!==labels.length||!expected.every(label=>labels.includes(label)))return {count:0,browserBuild:null};
+    }
+  }
+  return {count,browserBuild:builds[0].slice(14)};
 
 }
 export function validateReceipt(r,{candidate,base,required,manifest,version}) {
@@ -79,11 +94,11 @@ export function validateReceipt(r,{candidate,base,required,manifest,version}) {
   return true;
 }
 
-export async function verifyJob(dir,key,device,aggregate,unitHash=null) {
+export async function verifyJob(dir,key,device,aggregate,unitHash=null,evidence=null) {
   const prior = JSON.parse(await readFile(path.join(dir,'check.json'),'utf8'));
   const log = await readFile(path.join(dir,'output.log'));
   const data = log.toString();
-  const actual = checkCompletion(data,device,unitHash);
+  const actual = checkCompletion(data,device,unitHash,evidence);
   if (!data.startsWith('release-job '+key+'\n') || !reusableCheck(prior,key,log) ||
       actual.count !== aggregate.completion.count || !actual.count ||
       actual.browserBuild !== aggregate.completion.browserBuild ||

@@ -85,6 +85,7 @@ try{
   assert.deepEqual(errors,[]);
   console.log(name,layout,'names, levels, death, training, replacement and restart passed');
   await ctx.close();
+  console.log('       - ' + name);
  }
  console.log('ok   heroes: 3 scenarios (desktop, Android, 320px packed heroes and lifecycle)');
 }finally{await browser.close();server.close();}

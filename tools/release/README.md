@@ -11,9 +11,9 @@ Keep evidence in a private directory controlled by the verifier. Live verificati
 
 For releases 0.2.12 and later, preflight requires the exact versioned asset list, including the reviewed 0.2.14 naval, habitat and music-selector modules. Update that list during integration if additional reviewed runtime assets are needed. CI compares the staged tree and generated marker against committed bytes before upload. MIT-declared candidates also require the root game LICENSE in the staged artifact; bundled Three.js and font notices remain separately required. Historical candidates without a game license declaration retain their previous manifest.
 
-During the unit run, preflight also schedules browser-test, browser-townlife, drill-fixture, fixture-test, orb-hud-test, radial-test, music-test, economy-fixture, social-fixture, browser-wildlife, fishing-fixture and god-powers-test once each on desktop and Android emulation. Music previews run once separately. Browser jobs run on two bounded workers using ephemeral loopback ports and record the build reported by the running browser. A candidate lock serializes preflight and successful jobs can be reused for the same verification inputs. Remove a stale lock only after confirming the owner has stopped.
+During the unit run, preflight also schedules browser-test, browser-townlife, drill-fixture, fixture-test, orb-hud-test, radial-test, music-test, economy-fixture, social-fixture, browser-wildlife, fishing-fixture and god-powers-test once each on desktop and Android emulation. Music previews run once separately. Loading and packed-hero fixtures are dedicated multi-viewport jobs, and the mage-summon fixture runs on both devices. Browser jobs run on two bounded workers using ephemeral loopback ports and record the build reported by the running browser. A candidate lock serializes preflight and successful jobs can be reused for the same verification inputs. Remove a stale lock only after confirming the owner has stopped.
 
-Run all 25 browser jobs against the final combined candidate after research, menu options, pet and weather integration. Both device profiles must pass keep picking, radial purchase, pause, overview, resume and layout checks.
+Run all 29 browser jobs against the final combined candidate after research, menu options, pet and weather integration. Both device profiles must pass keep picking, radial purchase, pause, overview, resume and layout checks.
 
 Preflight also checks every newly reachable outgoing commit tree, not only the tip and deployed artifact. This catches private files added and later deleted. Findings are classified without printing paths or contents.
 
@@ -33,3 +33,35 @@ the change. Run the unfiltered rule suite and full immutable preflight once,
 after integration, not for every small visual adjustment. Final validation
 still checks every device, full rule suite, every job receipt and every
 deployed byte; never replace that validation with the developer smoke.
+
+## Browser experience matrix (shadow pilot)
+
+`browser-experiences.json` is the canonical full gate job and named evidence
+registry, including the Android-only radial pinch, four rendered score previews,
+both instrument checks and the two-score comparison. Each frozen fixture emits
+its completed scenario names; counts alone no longer qualify. The matrix and
+its evidence contracts are hashed into the v7 job configuration. Live checks
+load the registry from the exact candidate archive, derive changed paths from
+Git (NUL-separated, including both rename endpoints), then reparse the job
+logs and verify the complete full matrix. Receipts from older gates cannot be
+reused for this new gate.
+
+```
+node tools/release/check.mjs plan FULL_VERIFIED_BASE_SHA shadow
+node tools/release/check.mjs plan FULL_VERIFIED_BASE_SHA nightly
+```
+
+The proposed scope is diagnostic only; the required scope is **all 29 jobs**.
+The proposal keeps actual desktop and Android entry, research and input
+fixtures, then adds affected domains. Unknown or broadly shared paths include
+all domains. Nightly currently proposes all jobs. No permission to skip any
+test or publish follows from this planner. Stage checks, hosted exact rules and
+live byte verification remain unchanged. Standalone naval play, menu-shuffle,
+Watch development/speed and natural summon tools still need explicit mapped
+integration before a future selective gate; do not count a nearby unrelated
+fixture as proof of these experiences.
+
+Before considering a selective exact gate, compare named outcomes in paired
+runs against the full gate on identical frozen candidates and hardware. Retain
+dedicated adverse cases, the real audio durations and device-specific gestures.
+No shortened gate or speedup is claimed in this pilot.

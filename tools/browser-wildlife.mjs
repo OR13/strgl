@@ -113,7 +113,7 @@ async function suite(name, opts) {
     });
     await step('the whole battlefield, as the player sees it', async () => { const [mw, mh] = await page.evaluate(async () => { const m = await import('./src/map.js'); return [m.W, m.H]; }); await look(mw / 2, mh / 2, 1e3); await shot('overview'); });
     assert.deepEqual(errors, [], 'the page reported errors');
-    console.log(`ok   ${name}: ${done.length} scenarios`);
+    console.log(`ok   ${name}: ${done.length} scenarios`); for (const d of done) console.log('       - ' + d);
   } catch (e) { bad++; console.log(`FAIL ${name}\n     ${e.message}${errors.length ? '\n     page: ' + errors.join(' | ') : ''}`); }
   await ctx.close();
 }

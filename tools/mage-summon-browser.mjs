@@ -119,6 +119,7 @@ try{
         const expiry=events.filter(e=>e.type==='mageExpire');assert.equal(expiry.length,1);assert.equal(expiry[0].reason,'spent');
       }
       assert.deepEqual(errors,[]);assert(!warnings.some(w=>/batch.*full|overflow/i.test(w)));
+      console.log('       - both paid casters, 3 actual strikes each, spent expiry, 8 actual model/FX captures');
       console.log('ok   '+name+': 1 scenario (both paid casters, 3 actual strikes each, spent expiry, 8 actual model/FX captures)');
     }finally{await ctx.close();}
   }

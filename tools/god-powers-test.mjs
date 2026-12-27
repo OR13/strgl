@@ -57,10 +57,12 @@ try {
     const meteor = '[data-power="meteorStrike"]';
     await page.waitForSelector(meteor + ':enabled');
     assert.equal(await page.locator('.good [data-power]:enabled').count(), 0);
+    console.log('       - unlock and faction');
     const boxes = await page.locator('.power-row, .orb, #clock, .ups').evaluateAll(els =>
       els.map(el => ({ row: el.matches('.power-row'), ...el.getBoundingClientRect().toJSON() })));
     for (const row of boxes.filter(b => b.row)) for (const b of boxes.filter(b => b !== row))
       assert.ok(row.right <= b.left || row.left >= b.right || row.top >= b.bottom || row.bottom <= b.top);
+    console.log('       - HUD layout');
     await press(meteor);
     await page.keyboard.press('Escape');
     assert.ok(await page.locator('#power-cue').isHidden());
@@ -68,6 +70,7 @@ try {
     await press('#menu');
     await press('#resume');
     assert.ok(await page.locator('#power-cue').isHidden());
+    console.log('       - escape/menu cancel');
     await press(meteor);
     if (options.hasTouch) {
       const cdp = await ctx.newCDPSession(page);
@@ -82,6 +85,7 @@ try {
     }
     assert.ok(await page.locator('#power-cue').isHidden());
     assert.equal(await page.evaluate(() => casts.length), 0);
+    console.log('       - drag or pinch cancel');
     await press(meteor);
     const [x,y] = await page.evaluate(() => __strgl.view.screen(target.x, 0, target.y));
     if (options.hasTouch) await page.touchscreen.tap(x,y);
@@ -90,6 +94,7 @@ try {
     assert.equal(await page.evaluate(() => casts.length), 1);
     assert.match(await page.locator(meteor).innerText(), /\d+s/);
     assert.deepEqual(errors, []);
+    console.log('       - real cast and cooldown');
     console.log('ok   '+name+': 5 scenarios (unlock and faction, HUD layout, escape/menu cancel, drag or pinch cancel, real cast and cooldown)');
     await ctx.close();
   }

@@ -103,6 +103,7 @@ try{
   await page.screenshot({path:out+'/'+name+'-live.png'});
   console.log(name,{before,after,frames:frames.length});
   await ctx.close();
+  console.log('       - ' + name);
  }
  const failed=await browser.newPage(),failedMedia=[];
  failed.on('request',r=>{if(/\/(?:media\/|load-watch)/.test(new URL(r.url()).pathname))failedMedia.push(r.url());});
@@ -114,5 +115,6 @@ try{
  assert(await failed.locator('#load-detail').isVisible());assert(!(await failed.locator('#load-progress-bar').isVisible()));
  assert.deepEqual(failedMedia,[]);
  await failed.close();
+ console.log('       - entry retry');
  console.log('ok   loading: 5 scenarios (desktop, Android, short and tiny reduced-motion, entry retry)');
 }finally{await browser.close();server.close();}

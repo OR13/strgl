@@ -1,0 +1,222 @@
+{
+  "browser-test": {
+    "domains": [
+      "core"
+    ],
+    "scenarios": [
+      "map-first layout",
+      "good player starts at their own castle",
+      "drags, pinches and long presses never open research",
+      "hit zone follows the tall model, not the ground around it",
+      "own castle: research, heroes, purchase, close",
+      "enemy fortress is view only",
+      "menu pauses, resumes and keeps speed",
+      "neutral death, worker repair and all building types",
+      "spectator sees both towns, buys nothing",
+      "evil player buys from the fortress, not the castle"
+    ]
+  },
+  "browser-townlife": {
+    "domains": [
+      "town",
+      "combat"
+    ],
+    "scenarios": [
+      "formation drills are visible in the real town",
+      "both town AIs pay for a tavern and their workers build it over time",
+      "the drilled wave leaves from its ranks and engages",
+      "farm animals roam near their farms",
+      "a hero hunts creeps, levels up, then walks to the tavern for a paid meal",
+      "towers and battle magic still cannot wound creeps",
+      "research screen shows tavern and hero progress (one real tap on the castle)"
+    ]
+  },
+  "drill-fixture": {
+    "domains": [
+      "combat"
+    ],
+    "scenarios": [
+      "real click starts seed 5, real Space pauses, town AI off",
+      "every unit class of both factions, heroes included, is drawn by the real renderer",
+      "formation drills are visible in both towns: class ranks, arms practice, volleys, block march; nobody is hurt",
+      "a real wave musters, leaves from its ranks, fights and deals damage without stacking"
+    ]
+  },
+  "fixture-test": {
+    "domains": [
+      "combat"
+    ],
+    "scenarios": [
+      "real click starts seed 5, real Space pauses, fixture state is pinned",
+      "tower shoots an enemy and ignores a creep in range",
+      "swordsman, archer and wizard splash/fire fight an enemy inside a camp without touching creeps",
+      "hero and creeps fight each other; the hero alone clears the camp and is paid for it",
+      "a column passes the last waypoint, surrounds the fortress and wounds it; no persistent overlap or stalled pile",
+      "real tap on the castle still opens research; Space resumes"
+    ]
+  },
+  "orb-hud-test": {
+    "domains": [
+      "core",
+      "research"
+    ],
+    "scenarios": [
+      "title menu opens navigable read-only parchment guide: all factions, classes and heroes",
+      "battle HUD: both resource balances, orbs and upgrades",
+      "clock, heroes and upgrade tiles leave the map reachable",
+      "keyboard: an orb opens the menu Guide paused; Escape goes back to the menu, still paused; Resume resumes",
+      "orbs track real keep health, liquid clipped in the sphere",
+      "own research: resources shown; first tap selects and spends nothing; second tap spends the exact cost",
+      "no accidental purchase: other node, locked, unaffordable, drag, double fire, held key",
+      "learned upgrades appear beside the orbs; a full set still leaves the map and keep free",
+      "enemy research is read-only",
+      "spectator research is read-only"
+    ]
+  },
+  "music-test": {
+    "domains": [
+      "audio"
+    ],
+    "scenarios": [
+      "silent until a gesture; the menu shuffles its original scores; Sound and Music switches stay independent",
+      "Good starts on the tap that begins the battle",
+      "Music off is silent with no nodes or timer left; back on resumes; Sound is untouched either way; ten quick toggles leave one deck and one timer",
+      "Resume leaves the score alone; Evil crossfades in from bar 0; replaying restarts without stacking",
+      "live source nodes stay bounded",
+      "hidden tab suspends audio with no deck or timer; returning resumes the same score",
+      "battle score fades out when the keep falls; the results menu starts its shuffled score",
+      "Music off survives a reload and a new battle stays silent until it is switched on",
+      "spectator opens on Good, ignores quick pans, follows a camera that stays, and does not flip back"
+    ],
+    "previews": [
+      "good",
+      "evil",
+      "good-loop",
+      "evil-loop",
+      "scores differ",
+      "instruments Good",
+      "instruments Evil"
+    ]
+  },
+  "radial-test": {
+    "domains": [
+      "core",
+      "research"
+    ],
+    "scenarios": [
+      "a tap on the keep opens its ring, the battle keeps running, and the upgrade cue is lit",
+      "a wedge previews; one Confirm buys exactly once",
+      "two deliberate wedge taps buy once",
+      "local upgrade purchases refresh the next level and price, one deliberate pair per purchase",
+      "an outside tap closes the ring without panning or opening anything",
+      "the exclusive field arm: taking pikes locks cavalry at the forge",
+      "the chapel sells the music hall; wizards stay locked until the hall stands",
+      "musicians and their halls draw and perform on both sides without errors",
+      "double tapping a pending market order leaves it pending",
+      "enemy rings are read-only",
+      "at the viewport edges the ring and card stay fully on screen",
+      "Main Menu freezes every tick, AI included, and Resume restores the exact speed"
+    ],
+    "touchOnly": [
+      "a pinch that starts while the ring is open only closes it"
+    ]
+  },
+  "economy-fixture": {
+    "domains": [
+      "town",
+      "research"
+    ],
+    "scenarios": [
+      "real click starts seed 5 as Good, real Space pauses, the town AI is parked",
+      "the lodge is researched in two steps, paid for once, raised by a worker over time, and is the only one",
+      "the research screen shows the escalation and the exact prices recruiting debits",
+      "two workers leave with a wave of fourteen, keep to it, and eight stay at work",
+      "a tower hits an enemy for 32 and never fires at a creep; ordinary soldiers still cannot wound one",
+      "Space resumes the real clock; nothing threw"
+    ]
+  },
+  "social-fixture": {
+    "domains": [
+      "town",
+      "combat"
+    ],
+    "scenarios": [
+      "real click starts seed 5, real Space pauses, fixture state is pinned",
+      "Good: the planner pairs two idle peasants; they walk together, face each other, talk under a speech bubble and become friends",
+      "Good: while the friend lives a peasant really carries 8% more gold than the friendless one beside them",
+      "Good: an enemy arrow really kills the friend; the survivor mourns in view and works worse, then the grief expires",
+      "Evil: the planner sets two idle swordsmen from the ranks at each other; a nonlethal peer brawl in the open hurts nobody else",
+      "Evil: the blooded swordsman really hits an enemy 15% harder than a comrade does, and is hurt 6.5% less, for the rest of their life",
+      "Evil: two thralls brawl; both are blooded as workers (heavier loads, no combat bonus)",
+      "Hero: with a live camp on their own bank a hero hunts it (only a hero can wound a creep) and does not go after the enemy hero",
+      "Hero: after the camps clear, both heroes walk to the duel isle and fight to one credited death",
+      "Hero: the badly hurt hero breaks off, walks home and recovers over a paid tavern meal; the other does not follow under the guns"
+    ]
+  },
+  "browser-wildlife": {
+    "domains": [
+      "town",
+      "terrain"
+    ],
+    "scenarios": [
+      "a villager hunts, butchers, carries the meat home and cooks it on a spit",
+      "deer graze at the forest edge and run for the trees",
+      "rabbits come out of the wood",
+      "Good salmon and Evil catfish surface next to their own banks and leave attached wakes, never leap",
+      "birds perch, forage and fly",
+      "the whole battlefield, as the player sees it"
+    ]
+  },
+  "fishing-fixture": {
+    "domains": [
+      "naval"
+    ],
+    "scenarios": [
+      "Good fishing",
+      "Evil fishing"
+    ]
+  },
+  "god-powers-test": {
+    "domains": [
+      "combat"
+    ],
+    "scenarios": [
+      "unlock and faction",
+      "HUD layout",
+      "escape/menu cancel",
+      "drag or pinch cancel",
+      "real cast and cooldown"
+    ]
+  },
+  "loading-fixture": {
+    "domains": [
+      "entry"
+    ],
+    "scenarios": [
+      "desktop",
+      "android",
+      "short",
+      "tiny",
+      "entry retry"
+    ]
+  },
+  "mage-summon-browser": {
+    "domains": [
+      "combat"
+    ],
+    "scenarios": [
+      "both paid casters, 3 actual strikes each, spent expiry, 8 actual model/FX captures"
+    ]
+  },
+  "hero-hud-fixture": {
+    "domains": [
+      "combat",
+      "entry"
+    ],
+    "scenarios": [
+      "desktop",
+      "android",
+      "small"
+    ]
+  }
+}
