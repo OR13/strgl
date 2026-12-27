@@ -8,7 +8,7 @@ import { drawCoastalWildlife } from './coastal-view.js';
 import { drawWildlife, wildEvent } from './wildview.js';
 import { drawMountainGoats } from './mountain-goats.js';
 import { W, H, MID, TREE, WATER, idx, rng, distToLane, riverX, riverHalf, bankHalf, isleHalf, ISLE, DUEL_STANDS, standEdge, BRIDGES, bridgeOpen, COURT, PIT, GARDEN, courtCells, RIVER, ALPINE_SOURCE, ALPINE_LEVELS, alpineWaterLevel, POOLS, poolDist, riverDist, shoreDist, onIsland } from './map.js';
-import { GOOD, EVIL, RULES, TECH, GOD } from './data.js';
+import { GOOD, EVIL, RULES, TECH, GOD, BUILDINGS } from './data.js';
 import { dress } from './dress.js';
 import { groundY, baseGroundY, meadowSupportY, meadowGroundY, setMeadowField, meadowRayPoint, boardwalkBaseY, pierBaseY, legacyUnitSupportY, unitSupportY, landActorSupportY, buildingSupportY, buildingDoorSupportY } from './ground.js';
 import { meadowRelief } from './meadow-relief.js';
@@ -676,6 +676,79 @@ export function gorgeDressing(map){
   }
   return {rocks,trees};
 }
+// The gorge and the wider forest originally stopped at separate hard exclusion
+// distances. Stitch those habitats with uneven mixed rooted copses and rockfall
+// on the actual low mineral shoulder. Static art only: no new collision cells,
+// no placement in open grass, no trees at the icy lake or in the water.
+export function foothillDressing(map,gorge=gorgeDressing(map),upperRocks=[]){
+  const T=map.terrain,L=map.layout,r=rng(map.seed*87317+9241),trees=[],rocks=[],sites=[];
+  const protectedCells=new Uint8Array(W*H);
+  const mark=(x,z,w,h,pad)=>{for(let dz=-pad;dz<h+pad;dz++)for(let dx=-pad;dx<w+pad;dx++)if(x+dx>=0&&x+dx<W&&z+dz>=0&&z+dz<H)protectedCells[idx(x+dx,z+dz)]=1;};
+  for(const plots of L.plots)for(const [type,spots] of Object.entries(plots))for(const [x,z] of spots){
+    const d=BUILDINGS[type];if(d)mark(x,z,d.w,d.h,2);
+  }
+  for(const [x,z] of [...L.mine,...L.gemMine,...L.stoneMine])mark(x,z,2,2,3);
+  for(const i of [...L.streets,...(L.mineTracks||[]).flat(),...(L.forestryTracks||[]).flat(),...(L.millTracks||[]).flat(),...(L.harbor||[]).flatMap(h=>[...h.track,...h.boardwalk]),...(L.campTrails||[]).flatMap(t=>t.cells),...(L.farmPastures||[]).flat(2)])mark(i%W,i/W|0,1,1,1);
+  const legal=(x,z)=>x>=1&&x<W-1&&z>=1&&z<H-1&&map.cells[idx(x|0,z|0)]===3&&!protectedCells[idx(x|0,z|0)]&&!map.island[idx(x|0,z|0)]&&!map.bridge[idx(x|0,z|0)]&&!map.ruin[idx(x|0,z|0)]&&distToLane(x,z)>3.2&&shoreDist(x,z)>1.35&&!T.sea(x,z)&&T.shoreY(x)-z>.6;
+  const oldTrees=[...(L.slopeGroves||[]),...gorge.trees],oldRocks=[...(L.boulders||[]),...(L.ecotoneScree||[]),...gorge.rocks,...upperRocks],caves=L.evilCaves||[];
+  const grad=(x,z)=>Math.max(Math.abs(groundY(T,x+.45,z)-groundY(T,x-.45,z)),Math.abs(groundY(T,x,z+.45)-groundY(T,x,z-.45)));
+  const region=(x,z)=>z<17&&shoreDist(x,z)<15?'gorge':T.rockCapeStrength(x,z)>.13||z>H-25&&Math.min(x,W-x)<18?'cape':z<26?'north':'flank';
+  for(let z=1;z<H-1;z++)for(let x=1;x<W-1;x++){
+    const cx=x+.5+(r()-.5)*.38,cz=z+.5+(r()-.5)*.38,h=T.mountain(cx,cz);
+    if(h<.05||h>6.1||!legal(cx,cz))continue;
+    const g=grad(cx,cz),zone=region(cx,cz),coast=zone==='cape';
+    if(g>2.15||cz<7.8||cz<16.5&&shoreDist(cx,cz)<2.7&&groundY(T,cx,cz)<alpineWaterLevel(cz)+.32||caves.some(t=>Math.hypot(t.x-cx,t.z-cz)<1.55))continue;
+    // Follow the actual weathered colour shoulder, not the rectangular ROCK
+    // mask. On each spur, some lower rocky and some higher vegetated ledges coexist.
+    let low=Infinity,high=0,timber=0;
+    for(let j=-2;j<=2;j++)for(let i=-2;i<=2;i++){
+      if(i*i+j*j>5)continue;
+      const m=T.mountain(cx+i,cz+j);low=Math.min(low,m);high=Math.max(high,m);
+      if(map.cells[idx(x+i,z+j)]===TREE)timber++;
+    }
+    if(high-low<.75||low>2.5||high<1.15)continue;
+    let oldDist=4;
+    for(const t of oldTrees)oldDist=Math.min(oldDist,Math.hypot(t.x-cx,t.z-cz));
+    for(const b of oldRocks)oldDist=Math.min(oldDist,Math.hypot(b.x-cx,b.z-cz)-Math.max(b.w,b.l)*.35);
+    const patch=.6*Math.sin(cx*.58+Math.sin(cz*.52)*1.7+map.seed*.1)+.4*Math.sin(cz*.79-cx*.25);
+    const shoulder=zone==='gorge'?1.3*(1-smooth(1.1,5.7,Math.abs(h-1.5))):0;
+    const q=.6*Math.min(4,oldDist)+.30*Math.min(2,high-low)+.45*patch+.35*r()+shoulder-(coast?.12:0);
+    sites.push({x:cx,z:cz,h,g,zone,coast,side:cx>MID?1:0,timber,patch,q});
+  }
+  // Region budgets reserve a little art for every range and both banks.
+  // Greedy uncovered anchors with clustered satellites keep the interface
+  // from becoming a line of identical equally-spaced trees.
+  for(const side of [0,1])for(const zone of ['gorge','north','flank','cape']){
+    const choices=sites.filter(t=>t.side===side&&t.zone===zone).sort((a,b)=>b.q-a.q),anchors=[];
+    const max=zone==='gorge'?14:zone==='cape'?5:9;
+    const clearTree=t=>!oldTrees.some(a=>Math.hypot(a.x-t.x,a.z-t.z)<.92)&&!trees.some(a=>Math.hypot(a.x-t.x,a.z-t.z)<.83)&&!oldRocks.some(a=>Math.hypot(a.x-t.x,a.z-t.z)<Math.max(a.w,a.l)*.54+.37)&&!rocks.some(a=>Math.hypot(a.x-t.x,a.z-t.z)<Math.max(a.w,a.l)*.55+.31);
+    const putTree=t=>{
+      if(t.h>5.45||t.g>1.5||T.beach(t.x,t.z)||T.rockCapeStrength(t.x,t.z)>.35||!clearTree(t))return false;
+      trees.push({...t,k:.45+r()*.50,ry:r()*6.28});return true;
+    };
+    const putRock=t=>{
+      let w=.64+r()*.64,l=w*(.70+r()*.30),h=.39+r()*.66;
+      const fit=()=>{const d=Math.max(w,l)*.55;return legal(t.x-d,t.z)&&legal(t.x+d,t.z)&&legal(t.x,t.z-d)&&legal(t.x,t.z+d)&&legal(t.x-d*.72,t.z-d*.72)&&legal(t.x+d*.72,t.z+d*.72)&&legal(t.x+d*.72,t.z-d*.72)&&legal(t.x-d*.72,t.z+d*.72);};
+      while(w>.40&&!fit()){w*=.80;l*=.80;}
+      if(!fit()||oldRocks.some(a=>Math.hypot(a.x-t.x,a.z-t.z)<(Math.max(a.w,a.l)+w)*.41)||rocks.some(a=>Math.hypot(a.x-t.x,a.z-t.z)<(a.w+w)*.47)||[...oldTrees,...trees].some(a=>Math.hypot(a.x-t.x,a.z-t.z)<w*.51+.34))return false;
+      rocks.push({x:t.x,z:t.z,y:groundY(T,t.x,t.z)-h*.23,w,l,h,ry:r()*6.28,kind:r()*3|0,side:side?1:-1,moss:zone==='cape'?.10:.4+r()*.60,zone});return true;
+    };
+    for(const c of choices){
+      if(anchors.length>=max)break;
+      if(anchors.some(a=>Math.hypot(a.x-c.x,a.z-c.z)<3.0))continue;
+      if(!putTree(c)&&!putRock(c))continue;
+      anchors.push(c);
+      const near=choices.filter(t=>t!==c&&Math.hypot(t.x-c.x,t.z-c.z)<2.9&&Math.hypot(t.x-c.x,t.z-c.z)>.70).sort((a,b)=>(b.h-a.h)*.4+b.patch-a.patch);
+      let nt=0,nr=0;
+      for(const t of near){if(nt<2&&putTree(t))nt++;if(nt>=2)break;}
+      // Lower loose rubble and a few larger uphill faces overlap the rooted
+      // canopies; not a uniform layer of rocks on top of all the trees.
+      near.sort((a,b)=>a.h-b.h+b.patch*.24-a.patch*.24);
+      for(const t of near){if(nr<3&&putRock(t))nr++;if(nr>=3)break;}
+    }
+  }
+  return {trees,rocks};
+}
 // Excavate the mine mouth directly into the native range. Terrain flats
 // reserve the shaft and its apron for the sim; this visual relief restores the
 // shoulder of rock behind the aperture, without raising any traversable cell.
@@ -1053,7 +1126,7 @@ function drawEvilCave(p,c,T){
     .put('blob',-.22,h*.98,-.05,w*.59,h*.24,.43,'#665d56',-.06,.18,-.14);
   p.put('blob',w*.34,.035,.35,.22,.08,.20,'#5c524d').put('blob',-w*.27,.04,.39,.25,.09,.18,'#71625a');
 }
-export function forest(p,map,stumps,treePos,block,ruinCells) {
+export function forest(p,map,stumps,treePos,block,ruinCells,foothills) {
   const { cells, seed } = map, r = rng(seed + 77), tops = new Map(), palmByCell=new Map((map.layout.palms||[]).map(p=>[p.cell,p]));
   const T = map.terrain;
   // Existing timber cells along the sandy coastal forest progressively become
@@ -1104,7 +1177,7 @@ export function forest(p,map,stumps,treePos,block,ruinCells) {
     if(!alpine && (out ? bare(x+.5,y+.5)||a<.62||hillside>.65 : cells[cell]!==TREE)) continue;
     if(alpine){
       const rocks=map.layout.boulders||[],groves=map.layout.slopeGroves||[];
-      if((cz>=15.8||shoreDist(cx,cz)>11.5)&&!rocks.some(b=>Math.hypot(b.x-cx,b.z-cz)<Math.max(b.w,b.l)*.65+.5)&&!groves.some(t=>Math.hypot(t.x-cx,t.z-cz)<.9)&&!(map.layout.evilCaves||[]).some(t=>Math.hypot(t.x-cx,t.z-cz)<1.4))
+      if((cz>=15.8||shoreDist(cx,cz)>11.5)&&!rocks.some(b=>Math.hypot(b.x-cx,b.z-cz)<Math.max(b.w,b.l)*.65+.5)&&!groves.some(t=>Math.hypot(t.x-cx,t.z-cz)<.9)&&!(map.layout.evilCaves||[]).some(t=>Math.hypot(t.x-cx,t.z-cz)<1.4)&&!foothills?.trees.some(t=>Math.hypot(t.x-cx,t.z-cz)<.85)&&!foothills?.rocks.some(b=>Math.hypot(b.x-cx,b.z-cz)<Math.max(b.w,b.l)*.55+.35))
         drawTree(p,cx,cz,d*6.28,a*.999,blightAt(x,y)+(d-.5)*.4,groundY(T,cx,cz,hillside));
       continue;
     }
@@ -1930,7 +2003,16 @@ export class View {
       this.ruinPlanMap=this.sim.map;this.islandRuins=islandRuinClusters(this.sim.map);
       this.ruinCells=new Set(this.islandRuins.flatMap(r=>r.cells));
     }
-    this.tops=forest(p,this.sim.map,this.sim.stumps,this.treePos,this.sim.block,this.ruinCells); // real tree perches
+    const gorge=gorgeDressing(this.sim.map);
+    // All added slope props occupy immutable ROCK; retain the exact same
+    // plan across forest rebuilds. Generic decorative alpine trees yield to
+    // the intentional foothill plantings, never the harvestable TREE cells.
+    if(this.alpineArtMap!==this.sim.map){
+      const map=this.sim.map;this.alpineArtMap=map;
+      const rocks=upperAlpineBoulders(map,gorge),corners=northernCornerCrags(map,rocks,gorge),allRocks=[...rocks,...corners];
+      this.alpineArtPlan={rocks,bergs:alpineIcebergs(map),corners,allRocks,foothills:foothillDressing(map,gorge,allRocks)};
+    }
+    this.tops=forest(p,this.sim.map,this.sim.stumps,this.treePos,this.sim.block,this.ruinCells,this.alpineArtPlan.foothills); // real tree perches
     this.forestRev = this.sim.forestRev;
 
     const r = rng(this.sim.map.seed + 1741), oak = ['#805334', '#8a5d38', '#91643e', '#795037', '#865b39'], wear = ['#67452f', '#9a6b42', '#765035'];
@@ -2218,19 +2300,9 @@ export class View {
     const dressGround=(x,z)=>meadowGroundY(map.terrain,x,z);
     dress(p, map, { plotMask: () => reserved }, dressGround,this.meadowField?(x,z)=>baseGroundY(map.terrain,x,z):dressGround);
     // Large, seed-specific moraine boulders and rooted alpine groves frame the moving water.
-    const gorge=gorgeDressing(map);
     for(const b of gorge.rocks)drawGorgeBoulder(p,b);
     for(const b of streamBoulders(map))drawGorgeBoulder(p,b);
     for(const t of gorge.trees)drawTree(p,t.x,t.z,t.ry,t.k,t.blight,t.y);
-    // This scenery depends only on immutable rocky cells, lake topology
-    // and their seeded layout. Forestry changes TREE/OPEN, never ROCK or
-    // the high lake. Reuse the plan across every static forest rebuild.
-    if(this.alpineArtMap!==map){
-      this.alpineArtMap=map;
-      const rocks=upperAlpineBoulders(map,gorge);
-      const corners=northernCornerCrags(map,rocks,gorge);
-      this.alpineArtPlan={rocks,bergs:alpineIcebergs(map),corners,allRocks:[...rocks,...corners]};
-    }
     for(const b of this.alpineArtPlan.allRocks){
       drawGorgeBoulder(p,b);
       // A small irregular snow cap on sheltered erratics, not a second
@@ -2241,6 +2313,8 @@ export class View {
       }
     }
     for(const b of this.alpineArtPlan.bergs)drawIceberg(p,b);
+    for(const b of this.alpineArtPlan.foothills.rocks)drawGorgeBoulder(p,b);
+    for(const t of this.alpineArtPlan.foothills.trees)drawSlopeCanopy(p,t,groundY(T,t.x,t.z));
     // The same split-slab, erratic and layered-crag forms recur across real rock blockers throughout
     // the valley. Each piece is bedded into its own world-space ground instead of floating at y=0.
     for(const b of map.layout.boulders||[]){
