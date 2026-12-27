@@ -2592,47 +2592,68 @@ export function drawMountain(p, x, z, height = 1.2, seed = 0, side = GOOD, y = 0
 // uphill rock is dressed separately at actual terrain height by the view.
 // All three use a recognizable excavated black opening and ore-specific work.
 export function drawMine(p,m,s,t){
-  const gem=m.kind==='gem',stone=m.kind==='stone';
-  const rock=s?['#554c4a','#81746d','#3f3a3e']:['#696e63','#999486','#505750'];
-  const wood=s?'#674b40':'#886443',beam=s?'#483638':'#59432f';
+  const gem=m.kind==='gem',stone=m.kind==='stone',phase=((m.x*31+m.y*17+s*13)%7-3)*.018;
+  const rock=s?['#3f3a3e','#635854','#80716b','#332f34']:['#505750','#74736a','#999486','#44494a'];
+  const wood=s?'#51383a':'#886443',beam=s?'#332a30':'#59432f',iron=s?'#785048':'#777a75';
   p.at(m.x+1,0,m.y+1);
-  // The native mountain relief behind this portal forms the actual roof.
-  // Only broken low ledges, dark recess and old timber remain as model detail;
-  // the mouth is a fissure in the hillside, not a freestanding mine building.
-  p.put('blob',-.02,.44,.92,1.07,.99,.18,rock[2],.03,0,-.09)
-    .put('blob',.03,.40,.999,.77,.85,.055,'#171619',0,0,.09)
-    .box(.02,.21,.995,.58,.41,.04,'#151318');
-  for(const [x,z,w,h,d] of [[-.77,.80,.49,.40,.38],[.75,.76,.43,.42,.39],[-.90,.55,.31,.26,.39],[.87,.40,.34,.32,.42]]){
-    p.put('blob',x,h*.38,z,w,h,d,rock[2],.07,x*.4,.09)
-      .put('pyr',x-w*.11,h*.64,z-.06,w*.70,h*.38,d*.67,rock[0],0,.23);
-  }
+  // A broad black throat sits at the actual south face of the excavated
+  // hill, behind irregular layered shoulders rather than a freestanding
+  // hut. Its lower edge reads as a level floor; the crown is broken rock.
+  p.put('blob',-.02,.60,.924,1.27,1.35,.135,rock[3],.025,0,-.07)
+    .put('blob',.025,.61,.984,1.08,1.19,.035,'#151318',0,0,.025)
+    .box(.013,.30,.987,.92,.59,.022,'#151318');
+  // Massive natural split cheeks and smaller bedding flakes. Slight
+  // seeded asymmetry follows each real portal instead of a squared frame.
   for(const a of [-1,1]){
-    p.box(a*.305,.36,.98,.078,.72,.08,wood,0,0,a*.105)
-      .put('blob',a*.49,.64,.91,.32,.36,.24,rock[0],0,.23,a*.24);
+    const dx=a*.67,z=.70+a*phase,h=.79+a*phase;
+    p.put('blob',dx,.35,z,.59,h,.43,rock[0],.08,a*.18,a*.15)
+      .put('blob',dx+a*.045,.54+a*phase,.80,.46,.71,.29,rock[1],-.05,a*.16,a*.17)
+      .put('pyr',dx-a*.045,.79+a*phase,.72,.47,.36,.36,rock[2],0,a*.32,-a*.20)
+      .put('blob',a*.82,.145,.88,.31,.30,.20,rock[1],.09,0,a*.18);
   }
-  p.box(-.01,.748,.976,.69,.09,.10,wood,0,0,-.08)
-    .put('blob',-.15,.87,.84,.78,.23,.34,rock[0],.08,.17,-.23);
-  for(const a of [-1,1])p.box(a*.20,.022,.86,.045,.035,.22,beam);
-  p.box(0,.039,.95,.48,.034,.055,wood);
+  // The native relief behind the opening is the main mountain; these
+  // uneven stone fragments are the exposed cut lintel and its crumbling lip.
+  p.put('blob',-.29,1.13,.78,.72,.33,.36,rock[0],.05,.14,-.17)
+    .put('blob',.31,1.19+phase,.72,.76,.36,.37,rock[1],-.09,-.24,.14)
+    .put('pyr',-.10,1.34,.66,.57,.26,.43,rock[2],.04,.26,-.12);
+  // Real old timber posts, a dark inner brace, iron bindings and an
+  // unmistakable deep aperture. The Evil frame uses charred oxblood iron.
+  for(const a of [-1,1]){
+    p.box(a*.448,.51,.943,.15,1.01,.084,beam,0,0,-a*.065)
+      .box(a*.448,.51,.974,.105,1.01,.043,wood,0,0,-a*.065);
+    for(const y of [.28,.82])p.box(a*.448+(y-.51)*a*.065,y,.991,.145,.064,.017,iron,0,0,-a*.065);
+  }
+  p.box(0,1.02,.952,1.08,.14,.08,beam,0,0,-.035)
+    .box(-.015,1.068,.978,1.05,.105,.039,wood,0,0,-.035)
+    .box(0,1.054,.992,.16,.12,.015,iron,0,0,-.035);
+  // Narrow rail ends and worn transverse sleepers are inside the blocked
+  // shaft only; the actual worker path outside remains entirely untouched.
+  for(const z of [.872,.947])p.box(0,.022,z,.64,.04,.047,wood);
+  for(const a of [-1,1])p.box(a*.225,.045,.904,.047,.034,.176,iron);
   if(gem){
     for(const [x,y,z,w,h,lean,body,tip]of [
-      [-.76,.11,.68,.20,.48,.25,'#7659ae','#c89be6'],[-.64,.21,.52,.14,.31,-.19,'#399e9e','#91ded3'],
-      [.72,.13,.69,.24,.54,-.25,'#8462b9','#d0acec'],[.80,.20,.45,.16,.30,-.35,'#398b92','#8ed4d2']]){
-      p.bend(x,y,z,0,.21,lean).put('crystal',0,h*.5,0,w,h,w,body).put('pyr',0,h+w*.4,0,w,w*.8,w,tip);p.flat();
+      [-.75,.21,.865,.20,.49,.24,'#7659ae','#c89be6'],[-.61,.39,.826,.145,.31,-.19,'#399e9e','#91ded3'],
+      [.72,.25,.86,.23,.54,-.25,'#8462b9','#d0acec'],[.80,.47,.77,.16,.29,-.28,'#398b92','#8ed4d2']]){
+      p.bend(x,y,z,0,.14,lean).put('crystal',0,h*.5,0,w,h,w,body).put('pyr',0,h+w*.4,0,w,w*.8,w,tip);p.flat();
     }
   }else if(stone){
-    // Stacked cut slabs and chisel marks identify the quarry, rather than fake crystals.
-    p.box(.65,.12,.80,.53,.23,.40,rock[1]).box(.64,.31,.78,.40,.15,.35,rock[0],0,.09)
-      .box(-.66,.09,.77,.45,.17,.28,rock[1],0,-.13).box(-.65,.22,.78,.37,.09,.24,rock[0]);
-    for(const a of [-1,1])p.box(a*.64,.11,.98,.19,.07,.07,beam,0,a*.35);
+    // Cut, stacked blocks at the side of the broad entrance identify the
+    // quarry. Pale fractured slab edges contrast with the darker hillside.
+    p.box(.68,.11,.80,.48,.19,.32,rock[2],0,-.08).box(.70,.245,.81,.40,.10,.28,rock[1],0,.10)
+      .box(-.68,.11,.81,.43,.20,.30,rock[2],0,.08).box(-.68,.245,.79,.36,.09,.28,rock[1],0,-.10);
+    p.box(-.72,.292,.913,.22,.021,.018,rock[3],0,0,-.06).box(.69,.157,.959,.23,.022,.018,rock[3],0,0,.1);
   }else{
-    // Ochre and gold veins are set into the exposed split face.
-    for(const [x,y,z,w] of [[-.73,.29,.89,.15],[-.60,.47,.88,.17],[.72,.34,.91,.19],[.56,.59,.88,.14]]){
-      p.put('blob',x,y,z,w,w*.78,w*.56,'#c38b2f',0,x*.4,.22)
-        .put('pyr',x,y+w*.27,z+.04,w*.48,w*.42,w*.48,'#e3b44b',0,.44);
+    // Gold is embedded along a ragged exposed seam, not a floating pile of
+    // coins. Oxidised ochre surrounds each small brighter mineral face.
+    for(const [x,y,z,w] of [[-.73,.36,.935,.18],[-.69,.61,.925,.17],[.70,.30,.94,.20],[.68,.65,.92,.16]]){
+      p.put('blob',x,y,z,w,w*.86,w*.51,'#bc812e',0,x*.4,.22)
+        .put('pyr',x-w*.1,y+w*.22,z-.006,w*.53,w*.42,w*.40,'#e3b44b',0,.41);
     }
   }
-  if(Math.sin(t*2.8+s)>.5)p.glow(-.41,.65,.98,.08,.10,.07,s?'#db812f':'#eac478');
+  // The small hooded work lamp is mounted to one side, away from the walk.
+  p.box(-.54,.80,.972,.12,.15,.047,beam)
+    .box(-.54,.77,.986,.075,.078,.018,s?'#8e3c24':'#c28d45');
+  if(Math.sin(t*2.8+s)>.3)p.glow(-.54,.77,.994,.055,.06,.013,s?'#df642c':'#eac478');
 }
 
 // The rim and apex are shared by the cap model and its landing point.

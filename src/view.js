@@ -829,25 +829,73 @@ export function mineApronEdge(x,z,apron,shaft){
 
 // Only genuine existing mountain rock may carry the surrounding mine buttress.
  // Adjacent dry haul aprons and cave mouths remain physically and visually clear.
+// The fixed camera looks down the valley from +z. A high crag beside the
+// next shaft can hide a lower portal in projection despite a legal world
+// footprint. Test the full conservative crag silhouette against every
+// mouth before adding decorative rocks, without touching the actual ground.
+export function mineCragBlocksMouth(x,z,y,w,l,h,faces){
+  const sp=Math.sin(PITCH),cp=Math.cos(PITCH),rad=Math.max(w,l)*.65;
+  const lo=(z-rad)*sp-(y+h*1.08)*cp,hi=(z+rad)*sp-(y-h*.12)*cp;
+  for(const f of faces){
+    if(Math.abs(x-f.x)>rad+.55)continue;
+    const front=f.z+.99,mlo=front*sp-1.16*cp,mhi=front*sp-.06*cp;
+    if(lo>=mhi||hi<=mlo)continue;
+    if((z+rad-front)*cp+(y+h*1.08-.50)*sp>0)return true;
+  }
+  return false;
+}
 export function mineButtresses(map){
-  const T=map.terrain,r=rng(map.seed*83117+62),out=[];
+  const T=map.terrain,r=rng(map.seed*83117+62),out=[],shafts=mineFaces(map);
+  const existing=[...(map.layout.boulders||[]),...(map.layout.ecotoneScree||[]),...(map.layout.slopeGroves||[])];
   for(const s of [0,1])for(const key of ['mine','gemMine','stoneMine']){
-    const [mx,mz]=map.layout[key][s],cx=mx+1,cz=mz+1,protectedCells=new Set(map.layout.mineTracks[s]);
-    for(let dz=-3;dz<=0;dz++)for(let dx=-2;dx<=3;dx++){
-      const gx=mx+dx,gz=mz+dz;
-      if(gx<0||gx>=W||gz<0||gz>=H||map.cells[idx(gx,gz)]!==3||protectedCells.has(idx(gx,gz)))continue;
-      if(gz>=mz&&gx>=mx&&gx<mx+2||Math.hypot(gx+.5-cx,gz+.5-cz)>3.45)continue;
-      const x=gx+.5+(r()-.5)*.16,z=gz+.5+(r()-.5)*.16;
-      // Larger contiguous flanking slabs behind the two-cell mouth, smaller
-      // outlying angular fragments climb its actual mountain slope.
-      const inner=dz===-1&&dx>=0&&dx<=1,w=inner?.98:.57+r()*.30,l=inner?.99:.56+r()*.27;
-      const h=inner?.20+r()*.32:.32+r()*.46;
+    const [mx,mz]=map.layout[key][s],cx=mx+1,cz=mz+1;
+    const protectedCells=new Set([...(map.layout.mineTracks[s]||[]),...(map.layout.mineAprons[s]||[])]);
+    const rock=(x,z)=>{
+      if(x<0||x>=W||z<0||z>=H)return false;
+      const i=idx(x|0,z|0);
+      return map.cells[i]===3&&!protectedCells.has(i)&&!shafts.some(f=>Math.abs(x-f.x)<=1&&Math.abs(z-f.z)<=1);
+    };
+    const fits=(x,z,w,l,h)=>{
+      const rad=Math.max(w,l)*.65;
+      if(!rock(x,z))return false;
+      for(let k=0;k<8;k++){const a=k*Math.PI/4;if(!rock(x+Math.cos(a)*rad,z+Math.sin(a)*rad))return false;}
+      if(mineCragBlocksMouth(x,z,groundY(T,x,z)+mineRelief(map,x,z,shafts)-h*.40,w,l,h,shafts))return false;
+      if(existing.some(b=>Math.hypot(b.x-x,b.z-z)<(b.w||.6)*.58+rad*.70))return false;
+      return !out.some(b=>Math.hypot(b.x-x,b.z-z)<Math.max(b.w,b.l)*.46+rad*.60);
+    };
+    const choices=[];
+    // Reserve the actual two uphill shaft cheeks first; the neighboring
+    // exposed rock shoulders may carry larger broken cradle slabs. A
+    // ragged distribution of smaller scree follows the surrounding slope.
+    for(let dz=-4;dz<=1;dz++)for(let dx=-3;dx<=4;dx++){
+      const x=mx+dx+.5,z=mz+dz+.5,dist=Math.hypot(x-cx,z-cz),inner=dz===-1&&dx>=0&&dx<=1;
+      if(!rock(x,z)||dist>3.9)continue;
+      choices.push({x,z,inner,dist,score:(inner?-4:dist)+r()*.8});
+    }
+    choices.sort((a,b)=>a.score-b.score);
+    let majors=0;
+    for(const c of choices){
+      const x=c.x+(r()-.5)*.14,z=c.z+(r()-.5)*.14;
+      if(!c.inner&&c.dist>2.65&&r()<.24)continue;
+      // Larger irregular bedrock knuckles only where the whole radius is
+      // actual contiguous mountain. Narrow ledges receive deeply embedded
+      // small fragments instead; never place full squares of stone rubble.
+      let w=.45+r()*.37,l=w*(.76+r()*.28),h=.25+r()*.29;
+      if(!c.inner&&majors<3){
+        const ww=1.18+r()*.38,ll=ww*(.77+r()*.23),hh=.62+r()*.44;
+        if(fits(x,z,ww,ll,hh)){w=ww;l=ll;h=hh;majors++;}
+      }
+      if(c.inner){w=.66+r()*.20;l=w*(.81+r()*.16);h=.32+r()*.31;}
+      if(!fits(x,z,w,l,h)){w=Math.min(.54,w);l=Math.min(.49,l);h=Math.min(.37,h);}
+      if(!fits(x,z,w,l,h)){w=.42;l=.40;h=.25;}
+      if(!fits(x,z,w,l,h))continue;
       const y=groundY(T,x,z)+mineRelief(map,x,z)-h*.40;
-      out.push({x,z,y,w,l,h,side:s?1:-1,ry:r()*6.28,kind:r()*3|0,moss:.4+r()*.5,mine:key,s});
+      out.push({x,z,y,w,l,h,side:s?1:-1,ry:r()*6.28,kind:r()*3|0,moss:.32+r()*.58,mine:key,s});
     }
   }
   return out;
 }
+
 function drawGorgeBoulder(p,b) {
   const {x,y,z,w,h,l,ry,kind,moss,side}=b;
   const wet=side>0?'#4c5152':'#555d58',stone=side>0?'#77706b':'#85857b',edge='#a1a097',dark='#44494a';
