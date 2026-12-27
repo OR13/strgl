@@ -760,8 +760,8 @@ export function drawWall(p,b,base=0){
   const mask=b.wallLinks||((b.wallAxis===0)?3:12),g=b.done?1:Math.max(.07,b.progress||0),
     health=b.max?b.hp/b.max:1,damage=b.done&&health<.47;
   const seed=(Math.imul(b.x+1,1433)^Math.imul(b.y+1,2939)^Math.imul(b.id||0,1973))>>>0;
-  const palette=b.s?['#5b4032','#694c38','#765541']:['#a49e91','#b5afa2','#92948b'];
-  const color=palette[seed%3],shade=b.s?'#463335':'#787b76',edge=b.s?'#98714e':'#c2baaa';
+  const palette=b.s?['#41312c','#4d3930','#584334']:['#a49e91','#b5afa2','#92948b'];
+  const color=palette[seed%3],shade=b.s?'#332b2d':'#787b76',edge=b.s?'#7b614e':'#c2baaa';
   // Center post closes elbows and tee junctions; low feet are seated in
   // native soil. Piece heights rise with actual construction progress.
   if(!b.s){
@@ -796,7 +796,7 @@ export function drawWall(p,b,base=0){
         const q=(seed+(bit*7)+(j*11))%3,hh=(1.23+q*.13)-(damage&&j===1?.35:0),
           log=palette[q],w=dx?.24:.23,d=dx?.23:.24;
         p.box(dx*u,hh*.5*g,dz*u,w,hh*g,d,log);
-        if(g>.24)p.put('cone',dx*u,(hh+.12)*g,dz*u,.225,.24*g,.225,edge);
+        if(g>.24)p.put('cone',dx*u,(hh+.12)*g,dz*u,.225,.24*g,.225,q===1?'#322b2d':edge);
       }
       if(g>.57)p.box(x,.43*g,z,dx?.49:.26,.065*g,dx?.26:.49,shade);
     }
@@ -808,6 +808,47 @@ export function drawWall(p,b,base=0){
     p.box(0,.62,.28,.79,.055,.06,'#a77d51');
   }
   return p;
+}
+// Evil civic material families: smoked leather, coal-stained timber and
+// iron-dark cloth. Red is a heraldic accent, not the entire roof surface.
+const EVIL_TAR=['#393238','#443a36','#34343a'];
+const EVIL_HIDE=['#524235','#47392f','#59483a'];
+const EVIL_COAL=['#2e2c32','#383138','#3c352f'];
+const EVIL_IRON='#6a6465',EVIL_SHADOW='#332b30',EVIL_BONE='#c7b79a';
+// Decorative empty iron rings and hooks, fastened to existing timber/stone.
+// A chain uses two small interlocking silhouettes rather than a solid cable.
+function evilChain(p,x,y,z,n=2,k=.14){
+  const w=k*.70,h=k*.91,bar=k*.22;
+  for(let i=0;i<n;i++){
+    const yy=y-i*k*.80;
+    if(i%2){
+      p.box(x,yy,z-w*.50,bar,h,bar,EVIL_IRON).box(x,yy,z+w*.50,bar,h,bar,EVIL_SHADOW);
+      p.box(x,yy+h*.43,z,bar,bar,w+bar,EVIL_IRON).box(x,yy-h*.43,z,bar,bar,w+bar,EVIL_SHADOW);
+    }else{
+      p.box(x-w*.50,yy,z,bar,h,bar,EVIL_IRON).box(x+w*.50,yy,z,bar,h,bar,EVIL_SHADOW);
+      p.box(x,yy+h*.43,z,w+bar,bar,bar,EVIL_IRON).box(x,yy-h*.43,z,w+bar,bar,bar,EVIL_SHADOW);
+    }
+  }
+}
+function evilHook(p,x,y,z,k=.15){
+  p.box(x,y-k*.30,z,k*.24,k*.82,k*.24,EVIL_IRON)
+    .box(x+k*.27,y-k*.68,z,k*.62,k*.24,k*.24,EVIL_SHADOW)
+    .box(x+k*.55,y-k*.42,z,k*.22,k*.55,k*.22,EVIL_IRON,0,0,-.18);
+}
+function evilSkull(p,x,y,z,k=.28){
+  p.put('blob',x,y+k*.08,z,k,k*.75,k*.37,EVIL_BONE)
+    .box(x,y-k*.33,z+k*.10,k*.55,k*.29,k*.24,'#ac9778')
+    .box(x-k*.19,y+k*.08,z+k*.19,k*.23,k*.19,k*.09,'#241e26')
+    .box(x+k*.19,y+k*.08,z+k*.19,k*.23,k*.19,k*.09,'#241e26')
+    .box(x,y-k*.13,z+k*.21,k*.14,k*.13,k*.07,'#30272b');
+}
+function evilRack(p,x,y,z){
+  // An empty, macabre ironwork display mounted on the existing wall:
+  // crossed timber braces, two dangling fittings, no victims or gore.
+  for(const a of [-1,1])p.box(x+a*.18,y-.21,z,.075,.46,.07,'#392b2a',0,0,a*.16);
+  p.box(x,y,z,.47,.075,.10,'#51403a').box(x,y+.012,z+.055,.46,.042,.027,EVIL_IRON);
+  evilChain(p,x-.13,y-.10,z+.07,2,.12);
+  evilHook(p,x+.13,y-.075,z+.07,.13);
 }
 export function drawBuilding(p, b, t, night, art=null, base=0) {
   const s = b.s, x = b.x + b.w / 2, z = b.y + b.h / 2, lit = night > 0.35 || s, win = s ? '#ff7a2a' : '#ffd873';
@@ -936,18 +977,18 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         flag(0, 3.45, -.28);
       } else {
         // A stockade wrapped around the chief's tiered watch drum. Leave the southern gate open.
-        const basalt = '#514249', dark = '#30262d', iron = '#76605a', red = '#96382e';
+        const basalt = '#38323b', dark = '#211d27', iron = '#5c5151', red = '#862c2c';
         p.put('drum', 0, .88, -.06, 2.54, 1.74, 2.58, basalt)
           .put('drum', 0, 1.68, -.06, 2.65, .2, 2.67, iron);
         for (let i = 1; i < 12; i++) {
           const a = i * Math.PI / 6, px = 1.24 * Math.sin(a), pz = 1.24 * Math.cos(a);
           const h=(i%2?1.85:2.08)+.11*Math.sin(i*1.7+art.trim*6.28);
-          p.put('drum', px, h / 2, pz, .26, h, .26, i % 2 ? '#694939' : '#463337')
-            .put('cone', px, h + .2, pz, .26, .45, .26, '#c3ad89');
+          p.put('drum', px, h / 2, pz, .26, h, .26, i % 2 ? '#49392f' : '#322a2e')
+            .put('cone', px, h + .2, pz, .26, .45, .26, i%3?'#67564a':'#b3a083');
         }
-        p.put('drum', -.22, 2.35, -.23, 1.42, 1.32, 1.44, '#544047')
+        p.put('drum', -.22, 2.35, -.23, 1.42, 1.32, 1.44, '#39303a')
           .put('drum', -.22, 2.9, -.23, 1.54, .19, 1.56, iron);
-        hideCap(-.22, 3, -.23, 1.74, .78, 1.76, '#843831', '#42272c');
+        hideCap(-.22, 3, -.23, 1.74, .78, 1.76, EVIL_COAL[art.variant], '#29252c');
         window_(-.22, 2.44, .5, .21, .4);
         flag(-.22, 3.51, -.23);
         // A recessed crimson gate with an iron portcullis sits under a stepped, skull-topped lintel.
@@ -961,6 +1002,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
           .glow(-.055, 1.7, 1.485, .04, .04, .025, '#ff4a24').glow(.055, 1.7, 1.485, .04, .04, .025, '#ff4a24');
         hornPair(p, 1.76, 1.28, .3, .09, .46, '#cfc4a0');
         p.box(0, .09, 1.38, 1.16, .14, .24, dark);
+        for(const a of [-1,1])evilChain(p,a*.43,1.35,1.44,3,.15);
       }
       break;
     }
@@ -983,11 +1025,12 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
       }
       p.box(.45,.14,.72,.7,.12,.24,BEAM[s]).box(.45,.2,.72,.6,.04,.16,'#c9a85a'); // feed trough; the animals themselves roam (drawAnimal)
       if (s) {
-        p.put('drum', 0, .48, -.3, 1.45, .86, 1.06, WALL[1]);
-        hideCap(0, .91, -.3, 1.74, .78*art.pitch, 1.34, ['#947043','#85613d','#a17e51'][art.variant], '#614831');
+        p.put('drum', 0, .48, -.3, 1.45, .86, 1.06, '#49382e');
+        hideCap(0, .91, -.3, 1.74, .78*art.pitch, 1.34, EVIL_HIDE[art.variant], '#352d2b');
         if(art.variant===1)p.box(-.65,.48,.18,.10,.80,.10,'#614831').put('cone',-.65,.97,.18,.12,.25,.12,'#bba58a');
         door(-.3, .2, .32, .5); window_(.35, .5, .19);
         p.put('drum', .45, 1.3, -.46, .24, .96, .24, STONE2[1]);
+        evilSkull(p,-.30,.84,.26,.19);evilChain(p,-.64,.59,.23,2,.12);
         break;
       }
       p.box(0, 0.5, -0.3, 1.45, 0.85, 1.0, WALL[s]).box(0, 0.88, -0.3, 1.5, 0.1, 1.05, BEAM[s]); door(-0.3, 0.2, 0.32, 0.5); window_(0.35, 0.5, 0.21);
@@ -1000,8 +1043,8 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
     }
     case 'barracks': {
       if (s) {
-        p.put('drum', 0, .68, -.15, 2.44, 1.29, 1.38, '#634637');
-        hideCap(0,1.3,-.15,2.74,.9*art.pitch,1.68,['#833a31','#714035','#953b2c'][art.variant],'#493034');
+        p.put('drum', 0, .68, -.15, 2.44, 1.29, 1.38, '#44352e');
+        hideCap(0,1.3,-.15,2.74,.9*art.pitch,1.68,EVIL_TAR[art.variant],'#2c272d');
         for (const side of [-1, 1]) {
           p.put('cone', side * .96, .94, .32, .25, 1.82, .25, '#c5ae89', 0, 0, -side * .28)
             .put('drum', side * .77, .72, .42, .44, .12, .44, '#9e4135', Math.PI / 2);
@@ -1009,6 +1052,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         door(0, .55, .55, .8);
         p.box(-1.14, 1.12, -.15, .09, 2.24, .09, WOOD);
         flag(-1.14, 1.96, -.15);
+        evilSkull(p,0,1.21,.64,.31);evilRack(p,1.08,1.18,.54);
         break;
       }
       const roof=[['#46637e','#2d455f'],['#52758b','#354f68'],['#3f668a','#294b6b']][art.variant];
@@ -1052,14 +1096,14 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         // Bone-and-basalt shrine: a low recessed altar under a crooked
         // raised canopy rather than the Good chapel silhouette. Southern
         // gate stays open on the existing ritual approach.
-        const stone='#51434a',bone='#bda98b',hide=['#683e47','#76383e','#594151'][art.variant];
+        const stone='#39333c',bone='#bda98b',hide=EVIL_COAL[art.variant];
         p.put('drum',0,.21,-.11,1.41,.40,1.30,stone)
           .put('drum',0,.47,-.13,.84,.24,.85,'#2b2430');
         for(const [x,z]of [[-.69,-.59],[.69,-.59],[-.69,.30],[.69,.30]]){
           const lean=(x<0?-1:1)*(.08+art.trim*.08);
           p.put('drum',x,.82,z,.17,1.59,.17,'#60463e',0,0,lean);
           p.put('cone',x,1.77,z,.22,.46,.22,bone,0,0,lean);
-          p.glow(x,.57,z+.06,.085,.24,.065,'#b75fd9');
+          p.box(x,.57,z+.06,.20,.075,.19,EVIL_IRON); // black iron binding; altar fire remains the focus
         }
         hideCap(0,1.54,-.26,1.75,.66*art.pitch,1.31,hide,'#382b36');
         p.box(0,1.28,.38,1.34,.11,.14,'#47313a');
@@ -1068,14 +1112,15 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         p.box(0,.05,.59,.97,.07,.27,'#493137');
         const f=1+Math.sin(t*9+b.id)*.15;
         p.glow(0,.91*f,-.11,.44,.48*f,.43,'#ff6a1c').glow(0,1.19*f,-.11,.23,.30,.23,'#ffc23a');
-        p.box(0,1.44,.41,.29,.28,.07,'#d1c2a0').glow(-.052,1.46,.45,.04,.04,.024,'#ef5532').glow(.052,1.46,.45,.04,.04,.024,'#ef5532');
+        evilSkull(p,0,1.44,.44,.29);
+        for(const a of [-1,1])evilChain(p,a*.57,1.25,.47,2,.13);
       }
       break;
     }
     case 'stable': {
       if (s) {
-        p.put('drum', -.4, .63, -.3, 2, 1.16, 1.24, WALL[1]);
-        hideCap(-.4,1.2,-.3,2.2,.78*art.pitch,1.4,['#71493a','#865139','#68433c'][art.variant],'#453338');
+        p.put('drum', -.4, .63, -.3, 2, 1.16, 1.24, '#44362e');
+        hideCap(-.4,1.2,-.3,2.2,.78*art.pitch,1.4,EVIL_HIDE[art.variant],'#332d30');
         door(-.85, .26, .5, .75); door(.05, .26, .5, .75);
       } else {
         p.box(-.4,.61,-.3,2.0,1.22,1.1,WALL[s]);
@@ -1104,6 +1149,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         p.box(-0.4, 1.5, 0.5, 0.44, 0.36, 0.2, '#e3d9b8').put('cone', -0.7, 1.7, 0.5, 0.16, 0.5, 0.16, '#e3d9b8', 0, 0, 0.7).put('cone', -0.1, 1.7, 0.5, 0.16, 0.5, 0.16, '#e3d9b8', 0, 0, -0.7);
 
         p.box(1.05, 0.44, 0.16, 0.52, 0.03, 0.44, '#8a1414');
+        evilChain(p,-.4,.99,.43,2,.13);
       }
       break;
     }
@@ -1169,7 +1215,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         if (s) {
           // A steep spear-tip roof tied to diagonal rafters over the open training floor.
           for (const side of [-1, 1]) p.box(0, 1.54, 0, .1, .12, 1.99, WOOD, 0, side * Math.PI / 4);
-          hideCap(0, 1.56, 0, 1.92, .82*art.pitch, 1.92, ['#754035','#824936','#694039'][art.variant], '#442930');
+          hideCap(0, 1.56, 0, 1.92, .82*art.pitch, 1.92, EVIL_COAL[art.variant], '#302a2e');
         } else {
           gable(0,1.55,0,1.92,.6*art.pitch,1.91,['#526f89','#466781','#60798a'][art.variant],'#344958');
           // Opus: straw practice figure, off the actual south entrance.
@@ -1183,6 +1229,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
           for(const px of [-.8,.8]) horn(p,px,1.62,.8,.1,.55,px<0?.5:-.5,'#d8cfae');
 
           p.box(.8,1.32,-.8,.16,.55,.03,'#8a1414');
+          p.box(0,.78,-.83,1.33,.72,.065,'#3d3030');evilRack(p,.48,1.32,-.69);
           // Two tall practice pikes identify the pavilion above its eaves.
           for (const px of [-.76, -.54]) {
             p.box(px, 1.15, .76, .05, 2.18, .05, WOOD)
@@ -1193,7 +1240,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
       if(kind==='range'){
         // Open fletcher's court: a compact backed canopy, racks and two
         // unmistakable practice butts, with a broad accessible middle aisle.
-        const wood=GOOD?'#765033':'#332729', roof=GOOD?[['#557691','#3d4f5e'],['#496781','#374a5b'],['#60768a','#3d4d5d']][art.variant]:[['#744237','#473037'],['#634039','#392b2e'],['#6b4739','#433032']][art.variant];
+        const wood=GOOD?'#765033':'#332729', roof=GOOD?[['#557691','#3d4f5e'],['#496781','#374a5b'],['#60768a','#3d4d5d']][art.variant]:[[EVIL_TAR[0],'#2b272c'],[EVIL_TAR[1],'#30282b'],[EVIL_TAR[2],'#2c292c']][art.variant];
         for(const [px,pz] of [[-.85,-.85],[.85,-.85],[-.85,-.12],[.85,-.12]]) {
           p.box(px,.69,pz,.13,1.38,.13,wood);
           p.box(px,.12,pz,.18,.19,.17,GOOD?'#918c79':'#66534a');
@@ -1226,6 +1273,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
           for(const px of [-.85,.85]){
             horn(p,px,1.47,-.12,.075,.50,px<0?.45:-.45,'#cdbb98');
             p.box(px,1.25,-.08,.14,.37,.06,'#822b22');
+            if(px>0)evilChain(p,px,1.17,-.015,2,.12);
           }
         }
         // The former small vertical discs looked like thin ovals at the
@@ -1284,8 +1332,8 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
       if(kind==='forge'){
         // low hall + tall stone chimney, glowing furnace, brick stacks, anvil
         if (s) {
-          p.put('drum', -.3, .54, -.2, 1.22, .96, 1.3, '#66504a')
-            .put('blob',-.3,.97,-.2,1.40,1.22,1.46,['#824632','#784536','#8d4c38'][art.variant])
+          p.put('drum', -.3, .54, -.2, 1.22, .96, 1.3, '#473a3c')
+            .put('blob',-.3,.97,-.2,1.40,1.22,1.46,EVIL_COAL[art.variant])
             .put('drum', .62, 1.49, -.55, .44, 2.8, .44, STONE2[1])
             .put('drum', .62, 2.95, -.55, .52, .14, .52, IRON);
         } else {
@@ -1300,7 +1348,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         // doorway tile; a light lean-to reads as a workshop not another barn.
         const post=s?'#503531':'#6d4b32';
         p.box(-.85,.54,.61,.09,1.05,.10,post).box(.42,.54,.61,.10,1.05,.10,post);
-        p.box(-.22,1.09,.53,1.39,.10,.74,s?'#724338':'#5c7184',.11);
+        p.box(-.22,1.09,.53,1.39,.10,.74,s?'#3b3230':'#5c7184',.11);
         p.box(-.72,.45,.3,.4,.7,.5,STONE2[s]);
         p.glow(-.72,.45,.56,.24,.3,.05,'#ff8a32');
         p.box(.2,.16,.8,.5,.14,.3,GOOD?'#b3552f':'#7e2f22');
@@ -1309,12 +1357,13 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         if(s){ // Crown the chimney with tusks above the banner.
           for (const side of [-1, 1]) horn(p, .62 + side * .16, 3.04, -.55, .07, .45, -side * .45);
           p.box(.62,2.0,-.37,.2,.6,.03,'#8a1414');
+          evilChain(p,.42,.94,.665,3,.12);evilHook(p,.42,.59,.665,.13);
         }
       }
       if(kind==='armory'){
         // secure crenellated store with shield and weapon racks
         if (s) {
-          p.put('drum',0,.67,0,1.7,1.34,1.7,['#62504a','#695049','#55464a'][art.variant])
+          p.put('drum',0,.67,0,1.7,1.34,1.7,EVIL_TAR[art.variant])
             .put('drum', 0, 1.38, 0, 1.84, .18, 1.84, '#49333a');
           for (let i = 0; i < 8; i++) {
             const a = i * Math.PI / 4;
@@ -1331,22 +1380,23 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
             p.box(.8,1.56,c,.16,.28,.24,STONE2[s]);p.box(-.8,1.56,c,.16,.28,.24,STONE2[s]);
           }
         }
-        p.put('drum',0,s?.8:1.27,.84,.5,.08,.5,s?TEAM[s].main:GOOD_BLUE,Math.PI/2);
-        p.box(0,s?.8:1.27,.9,.14,.14,.05,STEEL);
+        if(s){p.put('drum',-.52,1.28,.84,.42,.08,.42,'#743a31',Math.PI/2).box(-.52,1.28,.90,.13,.13,.05,EVIL_IRON);}
+        else{p.put('drum',0,1.27,.84,.5,.08,.5,GOOD_BLUE,Math.PI/2);p.box(0,1.27,.9,.14,.14,.05,STEEL);}
         p.box(-.55,.6,.84,.06,.9,.06,WOOD);p.box(-.55,1.05,.84,.2,.12,.05,STEEL);
         door(0,.83,.48,.55);window_(.45,.95,.83);
         if(s){ // skull trophy over the door, bone tusks at the front corners, a crimson pennant
           p.box(0,1.18,.85,.2,.22,.06,'#e3d9b8').glow(-.05,1.18,.885,.03,.03,.02,'#ff5a1a').glow(.05,1.18,.885,.03,.03,.02,'#ff5a1a');
           for(const px of [-.72,.72]) horn(p,px,1.36,.84,.09,.5,px<0?.5:-.5,'#d8cfae');
           p.box(.86,.95,.3,.03,.55,.16,'#8a1414');
+          evilRack(p,.61,1.16,.84);
         }
       }
       if(kind==='guild'){
         // Observatory: a stout masonry octagon supports a true dome and
         // a brass sighting tube. The evil diviner's hall is a lower basalt
         // circle with bone ribs and a glowing scrying stone instead.
-        const wall=GOOD?['#d6ccb4','#d9d1bd','#cfcab7'][art.variant]:['#534148','#5d454b','#4c4146'][art.variant],
-          band=GOOD?'#d1cbb7':'#766258',baseRoof=GOOD?goodRoof('guild',art.variant)[0]:['#744145','#673843','#793d43'][art.variant];
+        const wall=GOOD?['#d6ccb4','#d9d1bd','#cfcab7'][art.variant]:['#39303b','#41333a','#343039'][art.variant],
+          band=GOOD?'#d1cbb7':'#766258',baseRoof=GOOD?goodRoof('guild',art.variant)[0]:EVIL_COAL[art.variant];
         p.put('drum',0,.69,-.08,1.42,1.36,1.40,wall)
           .put('drum',0,.16,-.08,1.51,.18,1.49,band)
           .put('drum',0,1.34,-.08,1.54,.13,1.52,band);
@@ -1377,6 +1427,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
             .put('blob',0,2.13,-.08,.27,.44,.26,'#af574e');
           p.glow(0,2.14,.045,.11,.18,.065,'#ff7444');
           p.box(-.67,1.14,.21,.04,.53,.18,'#8a1414');
+          evilSkull(p,0,1.15,.77,.23);evilChain(p,-.55,1.23,.48,2,.13);
         }
         window_(.46,.89,.43,.16,.25);window_(-.46,.89,.43,.16,.25);
         const a=t*.8;
@@ -1385,13 +1436,13 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
       if(kind==='academy'){
         // A broad library and an offset stair tower; the huge open-book crest reads at battlefield scale.
         const stone=GOOD?'#b9b5a7':'#463b42', trim=GOOD?'#e0d6b9':'#79615b', ink=GOOD?'#343b50':'#1d171e';
-        const roof=GOOD?goodRoof('academy',art.variant)[0]:['#762c35','#753d47','#713137'][art.variant], paper=GOOD?'#eee1b7':'#c7ad8b', magic=GOOD?'#a98cf0':'#ff6540';
+        const roof=GOOD?goodRoof('academy',art.variant)[0]:EVIL_TAR[art.variant], paper=GOOD?'#eee1b7':'#c7ad8b', magic=GOOD?'#a98cf0':'#ff6540';
         if (s) {
           p.put('drum',0,.52,-.15,1.7,1.04,1.42,stone);
           hideCap(0, 1.12, -.15, 1.9, .52, 1.62, roof, '#48303b');
           p.put('drum', -.48, 1.75, -.32, .76, 1.44, .74, stone)
             .put('drum', -.48, 2.43, -.32, .86, .16, .84, trim);
-          hideCap(-.48, 2.48, -.32, .97, .64, .95, '#783f58', '#492d41');
+          hideCap(-.48, 2.48, -.32, .97, .64, .95, EVIL_COAL[art.variant], '#2b262e');
         } else {
           p.box(0,.51,-.15,1.68,1.02,1.38,stone).box(0,.13,-.15,1.8,.16,1.5,trim)
             .box(0,1.05,-.15,1.8,.14,1.48,trim).box(0,.61,.552,1.68,.08,.05,ink);
@@ -1421,6 +1472,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
           hornPair(p,2.48,-.32,.34,.09,.55,'#d8cfae');
           for(const bx of [-.78,.78]) p.box(bx,.77,.565,.16,.58,.035,'#9a242a');
           p.box(0,1.02,.78,.54,.08,.04,'#b73532');
+          evilChain(p,.72,.70,.78,2,.12);evilHook(p,-.74,.96,.60,.12);
         }
       }
       break;
@@ -1460,10 +1512,10 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         p.box(.12, .24, .88, .58, .08, .22, WOOD).box(-.1, .13, .88, .07, .22, .18, WOOD).box(.34, .13, .88, .07, .22, .18, WOOD);
       } else { // Mead yurt with a broad mantle, smoke cap and tusked entry porch.
         const dark = '#38282a', red = '#a42b29';
-        p.put('drum', 0, .55, -.14, 1.76, 1.10, 1.54, '#795343')
+        p.put('drum', 0, .55, -.14, 1.76, 1.10, 1.54, '#49382f')
           .put('drum', 0, .88, -.14, 1.8, .14, 1.58, red);
-        hideCap(0,1.08,-.14,1.99,art.pitch,1.7,['#984538','#7d4235','#a44b3a'][art.variant],'#563036');
-        p.put('cone', -.45, 1.21, .54, 1.02, .32, .74, '#704239');
+        hideCap(0,1.08,-.14,1.99,art.pitch,1.7,EVIL_TAR[art.variant],'#33272c');
+        p.put('cone', -.45, 1.21, .54, 1.02, .32, .74, '#3d3331');
         p.box(-.45, .57, .59, .86, 1.02, .18, dark).box(-.45, .51, .697, .64, .86, .07, red)
           .box(-.45, .51, .741, .48, .78, .04, '#1a1218');
         door(-.45, .77, .46, .78);
@@ -1473,9 +1525,9 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
           .glow(-.51, 1.17, .83, .045, .045, .025, '#ff5a24').glow(-.39, 1.17, .83, .045, .045, .025, '#ff5a24');
         window_(.36, .62, .575, .26, .34);
         for (const bx of [-.83, .7]) {
-          p.box(bx, .7, .7, .09, 1.3, .09, BEAM[1]).box(bx, 1.31, .7, .3, .24, .24, '#d8cbaa')
-            .glow(bx - .065, 1.33, .835, .045, .04, .025, '#ff5a24').glow(bx + .065, 1.33, .835, .045, .04, .025, '#ff5a24');
-          horn(p, bx - .15, 1.52, .7, .09, .42, .5, '#cfc4a0'); horn(p, bx + .15, 1.52, .7, .09, .42, -.5, '#cfc4a0');
+          p.box(bx,.7,.7,.09,1.3,.09,BEAM[1]);
+          if(bx<0){evilSkull(p,bx,1.31,.77,.30);horn(p,bx-.15,1.52,.7,.09,.42,.5,'#bdaa8a');}
+          else p.box(bx,1.30,.74,.23,.11,.17,'#5b4a3c');
         }
         p.box(-.82, .75, .59, .18, .62, .04, red).box(.7, .68, .575, .2, .52, .04, red);
         // The firepit and radial logs occupy the east forecourt, leaving the south entrance clear.
@@ -1483,6 +1535,8 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         for (const i of [-1, 1]) p.put('drum', .42 + i * .18, .17, .88, .08, .38, .08, '#38251f', Math.PI / 2.2);
         p.glow(.42, .25, .88, .26, .24, .24, '#ed6a28').glow(.42, .4, .88, .13, .2, .13, '#ffc047');
         p.put('drum', -.82, .25, .86, .32, .38, .32, '#70432b').box(-.82, .25, .86, .35, .05, .35, IRON);
+        evilChain(p,.70,1.11,.79,2,.14);
+        horn(p,.70,1.00,.86,.075,.33,-.52,'#b5a080'); // drinking horn on the tavern's side bracket
       }
       break;
     }
@@ -1510,7 +1564,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         p.box(.525,1.36,.875,.020,.28,.020,'#ebd19b',0,0,-.20);
         if(beat)p.glow(.50,1.24,.887,.055+beat*.04,.07,.035,'#ffe67a');
       }else{
-        const wood='#4b3430',red=['#873a35','#783743','#922f31'][art.variant],hide=['#795046','#70433c','#865344'][art.variant];
+        const wood='#4b3430',red=['#873a35','#783743','#922f31'][art.variant],hide=EVIL_TAR[art.variant];
         p.put('drum',-.20,.52,-.25,1.43,1.04,1.25,wood)
           .put('drum',-.20,.76,-.25,1.46,.085,1.27,red);
         hideCap(-.20,1.02,-.25,1.55,.65*art.pitch,1.39,hide,'#4c3135');
@@ -1532,6 +1586,8 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
           .put('drum',dc,dy,dz+.198,.115*k,.024,.115*k,'#634538',Math.PI/2);
         for(const xx of [.37,.81])horn(p,xx,1.25,dz,.06,.30,xx<dc?.25:-.25,'#d8c5a3');
         p.box(.35,1.03,.55,.14,.35,.045,red);
+        evilChain(p,dc,1.19,dz+.065,2,.12);
+        for(const a of [-1,1])p.box(dc+a*.11,1.08,dz+.075,.045,.26,.045,'#352b2a',0,0,a*.22).put('blob',dc+a*.15,.94,dz+.075,.075,.08,.075,EVIL_BONE);
       }
       break;
     }
@@ -1564,9 +1620,9 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
       } else {
         // A round half-buried laboratory under a split, oversized fungal hood.
         p.put('drum',-.25,.11,-.21,1.52,.2,1.5,'#3c2d31')
-          .put('drum',-.25,.55,-.21,1.38,.87,1.16,'#5b4240');
+          .put('drum',-.25,.55,-.21,1.38,.87,1.16,'#40323a');
         p.put('cone',-.25,1.02,-.21,1.73,.27,1.63,'#c4a47a',Math.PI)
-          .put('blob',-.28,1.38,-.24,1.77,.83,1.63,'#775665');
+          .put('blob',-.28,1.38,-.24,1.77,.83,1.63,'#51434d');
         // Ribbed spore vent lashed around the asymmetric bone tripod.
         for(const [xx,zz,r] of [[-.64,-.35,.56],[-.11,-.57,-.36],[.10,.13,-.44]])
           p.box(xx,1.63,zz,.085,.48,.085,'#bca88d',.22,0,r);
@@ -1575,7 +1631,8 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         for(const [xx,zz] of [[-.50,-.30],[.12,-.60],[-.18,.30],[.04,-.06]])p.put('blob',xx,1.70-Math.hypot(xx+.28,zz+.24)*.24,zz,.16,.075,.15,'#c19c72');
         door(-.35,.40,.32,.54);
         p.box(-.35,.69,.43,.34,.075,.09,'#c9b699');
-        p.put('drum',.69,.37,-.49,.52,.62,.52,'#403038').put('drum',.69,.69,-.49,.58,.075,.58,'#896958');
+        p.put('drum',.69,.37,-.49,.52,.62,.52,'#403038').put('drum',.69,.69,-.49,.58,.075,.58,'#805142');
+        p.put('drum',-.25,.77,-.21,1.42,.075,1.20,'#7d4a3d');
         p.put('drum',.69,.729,-.49,.42,.024,.42,'#6b9355');
         p.box(.69,.89,-.49,.065,.33,.065,'#776052').box(.69,1.06,-.35,.07,.06,.33,'#776052');
         // Irregular fungal culture pots, each with visible growth, and hanging spore sacks.
@@ -1588,6 +1645,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         }
         p.put('blob',-.78,.75,.38,.17,.23,.14,'#a58a61').put('blob',.16,.74,.39,.14,.22,.14,'#ac9273');
         p.glow(.69,.76,-.49,.11,.045,.10,'#7fc35a');
+        evilChain(p,.69,1.02,-.35,2,.12);evilHook(p,.88,.85,-.34,.11);
       }
       break;
     }
@@ -1622,7 +1680,9 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         p.box(.70,.7,.75,.09,1.4,.09, '#3a2c28').box(.70,1.5,.75,.34,.3,.3, '#e3d9b8').box(.70,1.32,.79,.22,.1,.22, '#cfc4a0').glow(.62,1.54,.91, .08, .08, .04, '#ff5a1a').glow(.78,1.54,.91, .08, .08, .04, '#ff5a1a');
         for (const i of [-1, 1]) p.put('cone', .70+i*.13,1.74,.75,.08,.3,.08,'#2b2430',0,0,-i*.24);
         p.glow(-.1, 1.42, -.15, .2, .1, .2, '#ff7a2a'); // the smoke hole glows
-        for (const lx of [.25, .45]) p.put('cone', lx, .32, .9, .1, .5, .1, '#3a2c28');
+        for(const lx of [.25,.53])p.box(lx,.33,.87,.065,.62,.065,'#3a2c28');
+        p.box(.39,.64,.87,.34,.065,.065,'#4c3630').box(.39,.42,.87,.20,.29,.035,'#30252a');
+        evilChain(p,.70,1.24,.83,2,.14);evilHook(p,.70,.92,.83,.15);
       }
       break;
     }
@@ -1639,13 +1699,15 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         for(const xx of [.38,.78])p.box(xx,.31,.54,.09,.32,.07,'#a97b52');
         p.box(.58,.48,.54,.43,.08,.07,'#be8f62');
       } else {
-        p.put('drum',-.25,.50,-.3,1.3,1.0,1.1,['#624b43','#5e4741','#694c46'][art.variant]);
-        hideCap(-.25,1.05,-.3,1.5,.62*art.pitch,1.3,['#7e4c37','#85503d','#75433b'][art.variant],'#513631');
+        p.put('drum',-.25,.50,-.3,1.3,1.0,1.1,EVIL_TAR[art.variant]);
+        hideCap(-.25,1.05,-.3,1.5,.62*art.pitch,1.3,EVIL_COAL[art.variant],'#30282b');
         door(-.55, .26, .4, .6);
-        p.put('blob', .6, .45, .1, .8, .8, .9, '#4a3f48').box(.6, .3, .56, .34, .3, .06, '#120d12').box(.6, 1.25, -.2, .24, 1.1, .24, '#2b2430');
+        p.put('blob', .6, .45, .1, .8, .8, .9, '#3c353d').box(.6, .3, .56, .34, .3, .06, '#120d12').box(.6, 1.25, -.2, .24, 1.1, .24, '#2b2430');
+        for(const xx of [.38,.82])p.box(xx,.31,.565,.075,.35,.075,'#57505a');p.box(.60,.49,.565,.51,.075,.075,'#57505a');
         // Tusks on the flue above the crimson banner.
         for (const side of [-1, 1]) horn(p, .6 + side * .09, 1.83, -.2, .06, .34, -side * .5);
         p.box(.6, 1.05, -.07, .18, .5, .03, '#8a1414');
+        evilChain(p,.69,1.35,-.03,2,.12);
       }
       if (fire) p.glow(.6, .3, .6, .26 * fire, .22 * fire, .04, s ? '#ff5a1a' : '#ff9a3a');
       // Front service counter is to the right of the doorway, not across
@@ -1680,10 +1742,10 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         p.box(-.74,1.12,.40,.27,.04,.04,IRON);
         for(const xx of [-.85,-.63])p.box(xx,1.025,.40,.025,.17,.025,'#95754e').put('drum',xx,.93,.40,.13,.04,.13,'#b9a074');
       }else{
-        hideCap(0,1.52,-.15,1.87,.45*art.pitch,1.35,['#854539','#79443a','#8d513b'][art.variant],'#523239');
+        hideCap(0,1.52,-.15,1.87,.45*art.pitch,1.35,EVIL_HIDE[art.variant],'#33282a');
         for(const xx of [-.76,.76])horn(p,xx,1.53,.33,.06,.34,xx<0?.24:-.24,'#d5c4a0');
         p.box(-.76,1.17,.39,.15,.43,.035,'#8a2428');
-        p.put('blob',.76,1.23,.37,.18,.19,.13,'#c8ae8b');
+        p.box(.76,1.23,.40,.17,.21,.14,'#312b2f').put('cone',.76,1.37,.40,.22,.14,.19,'#413238').glow(.76,1.21,.48,.095,.12,.035,'#d85d25');evilChain(p,-.76,1.30,.42,2,.12);
       }
       // Empty crates and baskets are actual furniture, not displayed stock.
       p.box(-.64,.18,.48,.40,.36,.39,wood).box(-.64,.37,.48,.42,.06,.41,trim);
@@ -1709,10 +1771,11 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         p.box(-.64, .46, -.88, 1.18, .7, .08, '#b9ac86');
         p.box(-.64,.16,-.88,1.18,.19,.10,'#d6cbb4'); window_(-.64,.60,-.932,.23,.24);
       } else {
-        hideCap(-.65, 1.22, -.47, 1.65, .55, 1.10, '#6b4338', '#35262f');
+        hideCap(-.65, 1.22, -.47, 1.65, .55, 1.10, EVIL_TAR[art.variant], '#2c272d');
         horn(p, -1.3, .86, -.05, .075, .48, -.32, '#d9c9aa');
         horn(p, .06, .86, -.05, .075, .48, .32, '#d9c9aa');
         p.box(-.65, .69, -.92, 1.05, .52, .08, '#4d3734');
+        evilChain(p,-1.19,1.15,.01,3,.13);
       }
       p.box(.87, .52, -.65, .07, 1.0, .07, beam).box(.14, .52, -.65, .07, 1.0, .07, beam)
         .box(.50, .92, -.65, .84, .065, .07, beam);
@@ -1748,9 +1811,10 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
       p.put('drum',X,.43,.22,.38,.2,.38,dark).box(X,.55,.22,.62,.07,.08,rail,0,.28);
       if (s) {
         p.box(-1.16,.57,-.59,.12,1.08,.12,dark).box(-1.16,.57,.04,.12,1.08,.12,dark);
-        hideCap(-1.09,1.07,-.29,.69,.40,.94,'#68413b','#342929');
+        hideCap(-1.09,1.07,-.29,.69,.40,.94,EVIL_HIDE[art.variant],'#2c2529');
         p.box(X,.89,-.38,.28,.44,.04,'#96332c');
         horn(p,X,1.99,-.52,.07,.31,.23,'#d9c9aa');
+        evilChain(p,X-1.01,1.21,-.52,3,.14);evilHook(p,X-1.01,.91,-.52,.17);
       } else {
         p.box(-1.10,.42,-.38,.51,.83,.85,WALL[0]); gable(-1.10,.83,-.38,.70,.44,1.01,ROOF[0],ROOF2[0]);
         window_(-1.10,.57,.05,.19,.18); p.box(X,.89,-.38,.28,.44,.04,GOOD_BLUE);
@@ -1775,7 +1839,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         p.box(.58,1.62,-.45,.75,.095,.79,GOOD_BLUE);
       } else {
         p.put('drum',-.28,.46,-.08,1.5,.91,1.58,'#4b3332');
-        hideCap(-.28,.89,-.08,1.74,.61,1.77,'#8a3a34','#3e292e');
+        hideCap(-.28,.89,-.08,1.74,.61,1.77,EVIL_TAR[art.variant],'#30272d');
         door(-.40,.69,.35,.61);
         p.put('drum',.58,.62,-.46,.64,1.24,.72,'#3d3035').put('drum',.58,1.35,-.46,.86,.21,.83,'#6b5550');
         for(const xx of [.27,.87]) for(const zz of [-.74,-.18]) horn(p,xx,1.53,zz,.065,.44,(.57-xx)*.7,'#d8c8a7');
@@ -1783,6 +1847,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         // Bone signal rack and a shield-like red insignia on the circular wall.
         p.put('blob',-.85,.60,.29,.26,.30,.09,'#87342c').box(-.85,.60,.35,.055,.26,.035,'#d4c7a7');
         for(const off of [-.12,.12]) p.put('cone',-.54+off,1.04,.67,.085,.27,.085,'#c7b494',.1,0,-off*3);
+        evilChain(p,.58,1.23,-.055,2,.13);
       }
       // A real north-facing boardwalk entrance with raised timber porch.
       // It meets the reserved dry boardwalk at the north door, instead of
@@ -1791,7 +1856,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
       p.box(0,.075,-.85,1.08,.14,.29,step).box(0,.20,-.71,.86,.14,.21,post);
       p.box(-.42,.20,-.85,.11,.40,.11,post).box(.42,.20,-.85,.11,.40,.11,post);
       p.box(0,.48,-.77,.64,.77,.07,post).box(0,.47,-.81,.47,.65,.04,'#1f1a1e');
-      p.box(0,.87,-.80,1.02,.10,.37,s?'#79423b':'#617d99');
+      p.box(0,.87,-.80,1.02,.10,.37,s?'#393337':'#617d99');
       // Hanging ensign and the chart chest on a weather-beaten bench.
       p.box(-.89,.8,.62,.06,1.6,.06,BEAM[s]);
       p.box(-.70,1.44,.62,.35,.29,.04,s?TEAM[s].main:GOOD_BLUE);
@@ -1820,7 +1885,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         for (const [sx, sz] of [[-.85, -.8], [.25, -.8], [-.85, .1], [.25, .1]]) p.box(sx, .14, sz, .1, .28, .1, '#3a2c28'); // stilts
         p.box(-.23,.77,-.35,1.2,.94,.98,['#2b2228','#382a2b','#30252b'][art.variant])
           .box(-.23,.30,-.35,1.27,.09,1.04,'#1e171b');
-        hideCap(-.23,1.27,-.35,1.43,.50*art.pitch,1.22,['#6d5040','#79513e','#654638'][art.variant],'#433438');
+        hideCap(-.23,1.27,-.35,1.43,.50*art.pitch,1.22,EVIL_TAR[art.variant],'#2e292e');
         // Raised floor has a fitted doorway and a real-looking short step
         // on the dry plot, no imaginary offshore boardwalk.
         p.box(-.20,.78,.16,.61,1.02,.09,'#6a5144').box(-.20,.78,.205,.46,.91,.07,'#1a141a');
@@ -1830,6 +1895,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         for (let i = 0; i < 3; i++) horn(p, .55 + i * .16, .55, -.6, .04, .22, 3.1, '#cfc4a0'); // bone hooks hanging point down
         p.box(.62, .82, -.6, .6, .04, .04, '#3a2c28').box(.95, .45, -.6, .05, .9, .05, '#3a2c28');
         p.box(.89,.7,.50,.03,.55,.18,'#8a1414'); // a crimson rag
+        evilChain(p,.90,.78,.59,2,.12);
       }
       // the drying rack by the door: two posts and a pole, a fish (Evil: an eel) for each one landed, up to four
       p.box(.36,.42,.55,.05,.84,.05,s?'#3a2c28':WOOD).box(.90,.42,.55,.05,.84,.05,s?'#3a2c28':WOOD).box(.63,.82,.55,.61,.04,.04,s?'#3a2c28':WOOD);
@@ -1876,6 +1942,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         }
         for(const [hx,hz] of [[-.83,-.75],[.83,-.75],[-.83,.78],[.83,.78]])horn(p,hx,.22,hz,.065,.46,hx<0?.28:-.28,'#cfc4a0');
         p.box(.85,.40,.10,.035,.53,.16,'#8a1414');
+        evilSkull(p,.84,.58,.10,.16);
       }
       break;
     }
@@ -1902,6 +1969,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
           .box(0,2.31,.42,.34,.08,.035,'#332a26');
         for(let j=0;j<4;j++)p.box(-.12+j*.08,2.29,.445,.052,.065,.045,'#e0d0aa');
         for(const j of [-1,1])p.box(j*.35,.25,.19,.075,.24,.06,'#93806b');
+        evilChain(p,.31,1.79,.40,3,.10);
       }
     }
   }
@@ -2077,7 +2145,7 @@ function home(p,b,t,lit,win) {
     vine();
     return;
   }
-  const hide=['#7a5e44','#6b5240','#8a6a4c','#5f4a3a'][k2],dark=['#4e3b2c','#45352a','#5a4430','#3d3027'][k2],bone='#e3d9b8',cord='#2f2420';
+  const hide=['#504135','#45382f','#5c4838','#403739'][k2],dark=['#342c29','#38302e','#40352e','#302a2e'][k2],bone='#e3d9b8',cord='#2f2420';
   p.put('drum',0,.035,0,wallW+.075,.10,wallD+.075,'#3f3329');
   // Adult-sized shelter wall and roof. Elliptical hides follow the actual parcel orientation.
   p.put('drum',0,.55,0,wallW,.97,wallD,hide)
@@ -2125,7 +2193,7 @@ function home(p,b,t,lit,win) {
     p.put('blob',post+j*.014,.095,pz,.16,.18,.13,'#908072');
   }
   p.box(0,1.10,front+.07,dw+.14,.085,.085,'#9b7852');
-  p.put('blob',0,1.14,front+.095,.12,.10,.07,bone);
+  evilSkull(p,0,1.14,Math.min(depth*.5-.045,front+.095),.12);
   for(const r of [-.5,.5])p.box(rx,ridge+.055,rz,.035,.26+(r>0?.035:0),.035,cord,r*.7,0,r);
   p.glow(rx,ridge-.015,rz,.10,.04,.09,'#ff6a1c');
   // Irregular binding, hides and bone stakes hug the sides of the shelter, not the road.
@@ -2143,7 +2211,7 @@ function home(p,b,t,lit,win) {
 // wearing a red roof. An exposed spindle turns three curved hide sweeps between fixed timber
 // trestles; the lower stone millhouse still faces the real southern loading doorway.
 function drawEvilVerticalMill(p,b,t,door,window_){
-  const stone='#60504a',base='#393237',beam='#4b332a',oak='#8b6747',iron='#71665c',cloth=['#b38863','#815744','#a06f50'];
+  const stone='#40363b',base='#302931',beam='#392c28',oak='#705341',iron='#5d5555',cloth=['#705342','#584236','#795844'];
   const cx=-.48,cz=-.06;
   // Heavy drum-shaped foundation and squat working chamber, squared off at the loading entrance.
   p.put('drum',0,.08,0,2.86,.14,1.87,base)
@@ -2155,8 +2223,8 @@ function drawEvilVerticalMill(p,b,t,door,window_){
   p.box(.65,.78,.03,1.48,1.42,1.55,beam).box(.56,.93,.79,1.49,.98,.12,'#685045');
   for(let j=0;j<7;j++)p.box(.03+j*.19,.78,.87,.045,1.12,.045,oak);
   for(const x of [.12,1.18])p.box(x,.78,.83,.085,1.46,.085,iron);
-  for(let j=0;j<5;j++)p.box(.66,1.51+(j+.5)*.10,.03,1.57,.105,1.65-j*.24,j%2?'#634137':'#523035');
-  p.box(.66,2.06,.03,1.53,.075,.12,'#8b5945');
+  for(let j=0;j<5;j++)p.box(.66,1.51+(j+.5)*.10,.03,1.57,.105,1.65-j*.24,j%2?'#4a3931':'#3b3032');
+  p.box(.66,2.06,.03,1.53,.075,.12,'#514037');
   p.box(0,.13,.83,.73,.16,.29,iron);door(0,.88,.63,1.09);window_(.83,.94,.86,.24,.29);
   // The shaft and dark iron bearing are clear above the grinding chamber. Fixed uprights and
   // diagonal braces stand outside its full swept radius, supporting a plain cross-beam, no roof.
@@ -2189,6 +2257,7 @@ function drawEvilVerticalMill(p,b,t,door,window_){
   // Stones, buckets and real-looking sacks beside the loading door, all inside the real plot.
   p.put('drum',1.15,.26,-.57,.30,.49,.29,beam).put('drum',1.15,.46,-.57,.32,.065,.31,iron);
   for(const [x,z,k]of [[1.13,.54,.31],[.84,.66,.34],[-1.17,.58,.27]])p.put('blob',x,k*.48,z,k,k,k*.83,'#8e7150');
+  evilChain(p,1.17,1.23,.88,3,.13);evilHook(p,1.17,.88,.88,.13);
 }
 
 // Low street dressing beside a finished building's side walls, never before its door and never taller than a
@@ -2241,9 +2310,9 @@ export function drawGateStall(p,d,side,y,grown,t){
     if(grown){
       for(const x of [-.34,.34]){p.box(x,.94,-.32,.075,.73,.08,'#9f896f',.08,0,x*.2);p.box(x,.93,.31,.075,.72,.08,wood,0,0,x*.2);}
       p.box(0,1.28,-.31,.83,.08,.095,edge).box(0,1.17,.31,.83,.08,.095,wood);
-      p.put('blob',-.11,1.28,-.01,.64,.15,.83,'#714535',-.13,0,-.06)
-        .put('blob',.20,1.28,.03,.44,.11,.70,'#543234',-.13,0,.17)
-        .box(-.14,1.35,.04,.18,.06,.70,'#97584a',-.13,0,-.14);
+      p.put('blob',-.11,1.28,-.01,.64,.15,.83,'#4c3a31',-.13,0,-.06)
+        .put('blob',.20,1.28,.03,.44,.11,.70,'#373032',-.13,0,.17)
+        .box(-.14,1.35,.04,.18,.06,.70,'#5d4438',-.13,0,-.14);
       for(const x of [-.25,.19])p.box(x,1.17,.36,.21,.045,.045,'#c3a27b',0,0,x*.23);
       for(const sign of [-1,1])p.put('cone',sign*.29,1.41,.27,.10,.36,.10,'#cbb697',0,0,-sign*.25);
       p.put('blob',-.31,1.14,.34,.155,.19,.13,'#cdb999').put('blob',-.31,1.04,.36,.09,.08,.08,'#d4c3a5');
