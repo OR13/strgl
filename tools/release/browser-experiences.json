@@ -39,7 +39,8 @@
       "real click starts seed 5, real Space pauses, town AI off",
       "every unit class of both factions, heroes included, is drawn by the real renderer",
       "formation drills are visible in both towns: class ranks, arms practice, volleys, block march; nobody is hurt",
-      "a real wave musters, leaves from its ranks, fights and deals damage without stacking"
+      "a real wave musters, leaves from its ranks, fights and deals damage without stacking",
+      "developed natural towns and actors fit every dynamic render batch"
     ]
   },
   "fixture-test": {

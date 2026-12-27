@@ -126,6 +126,41 @@ async function suite(name, opts) {
       notes.push(`wave of 24+24 left its ranks and fought: Good lost ${R.loss[0]} hp, Evil lost ${R.loss[1]} hp in 8 s, 0 persistent overlaps`);
     });
 
+    await step('developed natural towns and actors fit every dynamic render batch', async () => {
+      // Seed 19 at 850 seconds saturated the previous 7,000-box pool.
+      // Use the actual Watch entrypoint and whole sim ticks, with no synthetic population.
+      await page.goto(base + '?seed=19');
+      await page.waitForFunction(() => globalThis.__strgl?.sim && !__strgl.loading, {timeout:60000});
+      await pressControl(page, '#watch', touch);
+      await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',code:'Escape'})));
+      await page.waitForFunction(() => __strgl.paused);
+      const R = await page.evaluate(() => {
+        const {sim:g,view:v}=__strgl; v.auto=false;
+        for(let n=0;g.time<850&&g.winner<0&&n<70000;n++){g.step();g.events.length=0;}
+        const counts={}, rejected={};
+        for(const [k,b] of Object.entries(v.dyn)){
+          counts[k]=0;rejected[k]=0;
+          const add=b.add;
+          b.add=function(...args){
+            counts[k]++;
+            if(b.n>=b.max)rejected[k]++;
+            return add.apply(this,args);
+          };
+        }
+        v.render(1,0);
+        return {time:g.time,winner:g.winner,units:g.units.filter(u=>u.hp>0&&u.s<2).length,
+          buildings:g.buildings.filter(b=>b.done&&b.hp>0).length,counts,rejected,
+          submitted:Object.fromEntries(Object.entries(v.dyn).map(([k,b])=>[k,b.m.count]))};
+      });
+      assert.ok(R.time>=850&&R.winner<0&&R.units>=30&&R.buildings>=40,'natural populated witness: '+JSON.stringify(R));
+      assert.ok(R.counts.box>7000,'must exercise the old capacity: '+JSON.stringify(R));
+      for(const k of Object.keys(R.counts)){
+        assert.equal(R.rejected[k],0,k+' rejected instances: '+JSON.stringify(R));
+        assert.equal(R.submitted[k],R.counts[k],k+' submitted instances');
+      }
+      notes.push('populated Watch seed 19 at 850s: '+JSON.stringify(R));
+    });
+
     const urls = await page.evaluate(() => performance.getEntriesByType('resource').map(r => r.name).filter(n => /\.(js|css)(\?|$)/.test(n)));
     const v = new Set(urls.map(u => u.split('?v=')[1])); assert.deepEqual([...v], [VERSION], 'asset versions ' + [...v]);
     assert.deepEqual(errors, []);
