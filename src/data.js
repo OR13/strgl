@@ -227,7 +227,7 @@ export const BUILDING_DESCRIPTIONS = Object.freeze({
   shipyard: Object.freeze(["A ribbed hull rests on timber launching ways beneath a tall crane, dark slate shed and blue banner.", "Hulks take shape on rough launching ways beside an oxblood hide shed, horn-tipped crane and suspended iron hook."]),
   navy: Object.freeze(["Captains study charts in a limestone and timber hall whose blue-roofed lookout and blue ensign watch over the harbor.", "Corsairs learn their trade in a crimson hide-capped basalt rotunda, a horned lookout glowing over the boardwalk."]),
   tower: Object.freeze(["A round stone watchtower beneath a timber-posted blue conical roof, guarding the approaches with ranged fire.", "A basalt tower crowned by a horned stone skull whose glowing eyes mark every approaching foe."]),
-  home: Object.freeze(["An ivy-clad stone-and-timber cottage with warm windows, brown, dark slate or blue shingles, and chimney smoke.", "A lashed, red-dyed hide hut with varied domed or tapered roofs, framed by weathered timber and rough stones, with an ivory charm and ember pot."]),
+  home: Object.freeze(["An ivy-clad stone-and-timber cottage with warm windows, brown, dark slate or blue shingles, and chimney smoke.", "A rounded timber dwelling under an asymmetric red hide roof, with a lit window, lashed door, rough stone footing and ivory charm."]),
   wall: Object.freeze(["Low limestone walls meet under a plain cap, with higher jambs marking an open gateway.", "Low dark timber walls sit on simple footings, with a pair of taller gateposts marking a clear passage."]),
 });
 // Coordinates in a wide, original graph. Edges are derived from req, not decorative. A req entry that is a list is met

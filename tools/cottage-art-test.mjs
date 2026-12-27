@@ -19,7 +19,18 @@ function inspect(b){
    assert(leaves.some(o=>o.m.elements[13]>D.eave),'roof ivy visible from elevated camera');
    assert(leaves.some(o=>o.m.elements[13]<.3),'ivy grows from low wall');
    assert(parts.some(o=>o.c==='7d818f'&&o.m.elements[13]<.08),'low fitted stone collar');
- }else assert(leaves.length<=10,'occasional blighted ivy, not a green blanket');
+ }else{
+   assert(leaves.length<=10,'occasional blighted ivy, not a green blanket');
+   const pitched=parts.filter(o=>{
+     if(o.k!=='box'||o.m.elements[13]<=D.eave+.12)return false;
+     const q=new THREE.Quaternion(),sc=new THREE.Vector3(),p=new THREE.Vector3(),e=new THREE.Euler();
+     o.m.decompose(p,q,sc);e.setFromQuaternion(q);return sc.y>.055&&sc.y<.075&&(D.longX?Math.abs(e.x):Math.abs(e.z))>.35;
+   });
+   assert.equal(pitched.length,2,'two substantial differently inclined hide roof faces, not an upright cone');
+   const windows=parts.filter(o=>o.k==='glow'&&o.c==='ed9244');
+   assert.equal(windows.length,D.longX?1:2,'inhabited wall windows remain visible without obscuring the entry');
+   assert(windows.every(o=>o.m.elements[13]<D.eave&&o.m.elements[13]>.45));
+ }
  for(const o of leaves){const p=new THREE.Vector3(),q=new THREE.Quaternion(),s=new THREE.Vector3();o.m.decompose(p,q,s);
    assert(p.y>D.eave||Math.abs(p.x-cx)-s.x*.5>=D.doorWidth*.5-.025||p.z<cz+b.h*.25,'ivy stays off adult entry');
  }

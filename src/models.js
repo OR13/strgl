@@ -1970,7 +1970,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
 function home(p,b,t,lit,win) {
   const v=b.look>>>0,k1=v&3,k2=v>>>2&3,k3=v>>>4&1,k4=v>>>5&3,side=k3?1:-1;
   const {width,depth,eave,rise,ridge,longX,shift,doorWidth,doorHeight}=homeDimensions(b);
-  const dw=doorWidth,dh=doorHeight,wallW=width*[.85,.81,.75,.88][k1],wallD=depth*[.83,.84,.78,.84][k1],front=wallD*.5-.025;
+  const dw=doorWidth,dh=doorHeight,wallW=width*(b.s?[.90,.91,.89,.92]:[.85,.81,.75,.88])[k1],wallD=depth*(b.s?[.86,.88,.85,.87]:[.83,.84,.78,.84])[k1],front=wallD*.5-.025;
   const pane=(x,y,z,w,h)=>(!b.s||lit)?p.glow(x,y,z,w,h,.035,lit?win:'#ae8d60'):p.box(x,y,z,w,h,.035,'#26283a');
   // Ivy creeps up one return wall, around a corner and onto a few eaves.
   // Narrow plots keep the frontal adult doorway free. Stable seed determines
@@ -2152,31 +2152,53 @@ function home(p,b,t,lit,win) {
     p.put('drum',longX?bump:0,.39,longX?0:bump,bw,.73,bd,k1===2?dark:hide);
     p.put('blob',longX?bump:0,.76,longX?0:bump,bw*.96,.25,bd*.96,dark);
   }
-  const lean=k1===3?side*.08:0,rx=longX?0:shift,rz=longX?shift:0;
-  // Crooked lashed roofs differ in shape as well as colour: low rounded hide, tall layered
-  // conical camp tent, asymmetric overlap of skins, and a bent old frame.
-  if(k1===1){
-    // Soft low dome, with a darker cap over its smoke hole.
-    p.put('blob',rx*.42,eave+rise*.29,rz*.42,width*.89,rise*1.32,depth*.89,roofRed)
-     .put('blob',rx,eave+rise*.59,rz,width*.42,rise*.66,depth*.42,roofShade);
-  }else if(k1===2){
-    // Longhouse: a low broad rounded hide shoulder and dark central ridge.
-    // The roof follows the two-cell axis, without a tall pointed cone that
-    // looks like a narrow hole when seen from the elevated camera.
-    p.put('drum',0,eave+.08,0,width*.94,.16,depth*.94,roofShade)
-     .put('blob',0,eave+rise*.34,0,width*.98,rise*.83,depth*.98,roofRed)
-     .put('blob',rx*.3,eave+rise*.71,rz*.3,longX?width*.72:width*.61,rise*.48,longX?depth*.61:depth*.72,roofShade);
-  }else if(k1===3){
-    // A layered tribal beehive, sewn wide at the bottom and tapered into
-    // its smoke cap. Contrasting patch is a small curved skin, not a hole.
-    for(let i=0;i<3;i++){
-      const scale=[.96,.78,.55][i],hh=rise*[.30,.29,.30][i];
-      p.put('drum',rx*i*.17,eave+rise*[.13,.38,.64][i],rz*i*.17,width*scale,hh,depth*scale,i===1?roofShade:roofRed);
-    }
-    p.put('cone',rx*.6,ridge-.16,rz*.6,width*.44,.31,depth*.44,roofShade,0,0,lean*.4);
+  const rx=longX?0:shift,rz=longX?shift:0;
+  // Rounded timber hall below an asymmetric pitched hide roof. Flat
+  // pitched faces and an extended visible ridge identify a dwelling even
+  // on narrow deep lots; the old cone looked like an upright red capsule.
+  // Fitted octagonal courses at the hips close the roof ends. All outer
+  // eaves and the ridge offset are clipped to the original two-cell lot.
+  const short=longX?depth:width,long=longX?width:depth,
+    reach=short*.46,roofRise=rise*[.91,.92,.90,.93][k1],
+    ridgeLong=long*[.67,.76,.80,.70][k1],roofLong=long*[.92,.91,.95,.90][k1],
+    ridgeY=eave+roofRise;
+  p.put('drum',0,eave+.02,0,width*.98,.10,depth*.98,dark);
+  for(let i=0;i<3;i++){
+    const f=(i+.5)/3,span=short*(.90-f*.72),length=roofLong*(1-f*.28),offset=shift*f;
+    p.put('drum',longX?0:offset,eave+roofRise*f*.90,longX?offset:0,longX?length:span,roofRise*.32,longX?span:length, i===0?roofShade:roofRed);
+  }
+  for(const j of [-1,1]){
+    // Each face has unequal span/ridge positions, with a weathered
+    // lashed seam crossing a single slope rather than a broad flat stripe.
+    const edge=j*reach,dx=edge-shift*.72,angle=Math.atan2(roofRise,Math.abs(dx)),
+      span=Math.hypot(dx,roofRise),mid=(edge+shift*.72)*.5,
+      yaw=longX?0:j*-angle;
+    p.box(longX?0:mid,eave+roofRise*.50,longX?mid:0,
+      longX?roofLong:span,.065,longX?span:roofLong,j===side?roofRed:roofShade,
+      longX?j*angle:0,0,yaw);
+    for(const f of [j*.29])p.box(longX?f*roofLong:mid,eave+roofRise*.50+.037,longX?mid:f*roofLong,
+      longX?.035:span*.94,.035,longX?span*.94:.035,dark,longX?j*angle:0,0,yaw);
+    p.box(longX?0:edge,eave+.025,longX?edge:0,longX?roofLong:.07,.07,longX?.07:roofLong,dark);
+  }
+  p.box(longX?0:shift*.72,ridgeY+.012,longX?shift*.72:0,longX?ridgeLong:.075,.09,longX?.075:ridgeLong,dark);
+  // Timber end panel under the roof rather than a hollow pointed end.
+  p.box(0,.58,front-.035,wallW*.89,.98,.12,hide);
+  // A small lit window makes the shelter feel inhabited. On the narrow
+  // dwelling it faces both return walls, leaving its full adult door
+  // on the actual south frontage. The wide home has a front window.
+  if(longX){
+    const wx=-side*(dw*.5+.16);
+    p.box(wx,.70,front+.035,.24,.33,.065,cord)
+      .glow(wx,.70,front+.075,.15,.22,.03,'#ed9244')
+      .box(wx,.50,front+.055,.27,.055,.075,'#82705c');
   }else{
-    p.put('cone',0,eave+rise*.5,0,width*.91,rise,depth*.91,roofRed,0,0,lean)
-     .put('cone',rx*.6,ridge-.17,rz*.6,width*.44,.31,depth*.44,roofShade,0,0,lean*.4);
+    const wz=depth*.12;
+    for(const j of [-1,1]){
+      const wx=j*(wallW*.5+.009);
+      p.box(wx,.70,wz,.06,.33,.29,cord)
+        .glow(wx+j*.035,.70,wz,.026,.22,.18,'#ed9244')
+        .box(wx,.50,wz,.065,.055,.32,'#82705c');
+    }
   }
   // Uneven hems and leather repairs on one side, not an ornamental repeated ring.
   for(let i=0;i<3;i++){
@@ -2198,8 +2220,9 @@ function home(p,b,t,lit,win) {
   }
   p.box(0,1.10,front+.07,dw+.14,.085,.085,roofShade);
   evilSkull(p,0,1.14,Math.min(depth*.5-.045,front+.095),.12);
-  for(const r of [-.5,.5])p.box(rx,ridge+.055,rz,.035,.26+(r>0?.035:0),.035,cord,r*.7,0,r);
-  p.glow(rx,ridge-.015,rz,.10,.04,.09,'#ff6a1c');
+  p.put('drum',rx,ridge-.055,rz,.15,.115,.16,dark)
+    .put('drum',rx,ridge+.012,rz,.19,.04,.19,'#6a5244');
+  p.glow(rx,ridge+.035,rz,.09,.032,.09,'#ff6a1c');
   // Irregular binding, hides and bone stakes hug the sides of the shelter, not the road.
   for(const j of [-1,1]){const sx=j*(width*.5-.105),sz=-depth*(j===side?.22:.11),h=j===side?.47:.34;horn(p,sx,h*.5+.04,sz,.06,h,-j*.22,bone);}
   const charm=v>>>10&3;
