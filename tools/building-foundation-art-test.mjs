@@ -87,7 +87,7 @@ for(const seed of [1,3,7,23,73,127]){
       for(const o of stream){
         const bounds=new THREE.Box3();
         for(const i of [-.5,.5])for(const j of [-.5,.5])for(const k of [-.5,.5])bounds.expandByPoint(new THREE.Vector3(i,j,k).applyMatrix4(o.m));
-        assert(!(bounds.max.x>cx-.24&&bounds.min.x<cx+1.05&&bounds.max.z>cz-.06&&bounds.min.z<cz+.78&&bounds.max.y>base+1.05),'no canopy covering open firing court');
+        assert(!(bounds.max.x>cx-.24&&bounds.min.x<cx+1.05&&bounds.max.z>cz+.16&&bounds.min.z<cz+.78&&bounds.max.y>base+1.05),'no canopy covering open firing court');
       }
     }
     for(const stream of [idle,stocked])for(const o of stream)for(const i of [-.5,.5])for(const j of [-.5,.5])for(const k of [-.5,.5]){

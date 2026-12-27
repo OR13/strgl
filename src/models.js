@@ -1354,7 +1354,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         }
         // Both targets face south into an open lane. Large tilted faces
         // remain legible from the actual high camera, with solid braced feet.
-        const lean=.94,ny=Math.cos(lean),nz=Math.sin(lean),r=.60;
+        const lean=.94,ny=Math.cos(lean),nz=Math.sin(lean),r=.76,rx=r*2/b.w;
         for(const tx of [.045,.69]){
           const y=.73,z=-.28;
           p.box(tx,.33,z-.12,.09,.66,.10,wood)
@@ -1362,11 +1362,11 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
             .box(tx+.13,.22,z-.12,.065,.43,.075,wood,0,0,.29)
             .box(tx,.07,z-.10,.31,.10,.24,stone);
           if(GOOD){
-            p.put('drum',tx,y,z,r,.115,r,'#957345',lean)
-              .put('drum',tx,y+ny*.071,z+nz*.071,r*.93,.032,r*.93,'#d6bd83',lean)
-              .put('drum',tx,y+ny*.094,z+nz*.094,r*.66,.035,r*.66,'#537da8',lean)
-              .put('drum',tx,y+ny*.116,z+nz*.116,r*.40,.034,r*.40,'#e5d3ad',lean)
-              .put('drum',tx,y+ny*.137,z+nz*.137,r*.18,.026,r*.18,'#b04f3c',lean);
+            p.put('drum',tx,y,z,rx,.115,r,'#957345',lean)
+              .put('drum',tx,y+ny*.071,z+nz*.071,rx*.93,.032,r*.93,'#d6bd83',lean)
+              .put('drum',tx,y+ny*.094,z+nz*.094,rx*.66,.035,r*.66,'#537da8',lean)
+              .put('drum',tx,y+ny*.116,z+nz*.116,rx*.40,.034,r*.40,'#e5d3ad',lean)
+              .put('drum',tx,y+ny*.137,z+nz*.137,rx*.18,.026,r*.18,'#b04f3c',lean);
           }else{
             p.box(tx,y,z,.58,.13,.59,'#614537',lean)
               .box(tx,y+ny*.08,z+nz*.08,.52,.035,.52,'#4c3430',lean)
@@ -1374,6 +1374,11 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
               .put('drum',tx,y+ny*.13,z+nz*.13,.27,.028,.27,'#d0b38b',lean)
               .put('drum',tx,y+ny*.15,z+nz*.15,.13,.025,.13,'#713329',lean);
             for(const a of [-1,1])p.box(tx+a*.24,y+ny*.1,z+nz*.1,.048,.044,.49,'#29292c',lean);
+            // An ochre scored cross and chips mark a bolt screen, not a
+            // second straw target. The face's red rings remain legible.
+            p.box(tx,y+ny*.17,z+nz*.17,.23,.025,.038,'#b5a08b',lean)
+              .box(tx,y+ny*.17,z+nz*.17,.028,.025,.22,'#b5a08b',lean);
+            p.box(tx+(art.variant===1?-.18:.18),y+ny*.10+.075,z+nz*.10-.05,.075,.034,.04,'#8e7058',lean);
           }
           // Broken chalk/ash firing marks and scattered straw stay flush
           // with the open yard, never physical obstacles or false paths.
