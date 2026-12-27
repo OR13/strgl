@@ -497,9 +497,11 @@ export const GOOD_BLUE='#3976a6';
 const GOOD_ROOFS=Object.freeze({
   brown:[['#846047','#503d33'],['#75533e','#49372e'],['#8d6a50','#594336']],
   slate:[['#5c636a','#343e43'],['#50595f','#30383e'],['#687077','#3d4449']],
-  verdigris:[['#476e70','#29494e'],['#3d6167','#293e46'],['#527c7c','#35555a']]
+  // The roof material is a muted heraldic blue (TEAM[0]) rather than
+  // the low-chroma trim: shaded teal otherwise wins the fixed VGA palette.
+  blue:[['#326bbd','#244c91'],['#2f61b0','#203f84'],['#4080cb','#2c528f']]
 });
-const GOOD_ROOF_STYLE=Object.freeze({farm:'brown',stable:'brown',forestry:'verdigris',lodge:'brown',bakery:'brown',fishery:'slate',barracks:'slate',forge:'slate',range:'slate',pikehall:'slate',musichall:'verdigris',tavern:'verdigris',keep:'verdigris',temple:'verdigris',academy:'verdigris',guild:'verdigris',mill:'verdigris',dock:'slate',shipyard:'slate',navy:'verdigris',tower:'verdigris'});
+const GOOD_ROOF_STYLE=Object.freeze({farm:'brown',stable:'brown',forestry:'blue',lodge:'brown',bakery:'brown',fishery:'slate',barracks:'slate',forge:'slate',range:'slate',pikehall:'slate',musichall:'blue',tavern:'blue',keep:'blue',temple:'blue',academy:'blue',guild:'blue',mill:'blue',dock:'slate',shipyard:'slate',navy:'blue',tower:'blue'});
 const goodRoof=(type,variant)=>GOOD_ROOFS[GOOD_ROOF_STYLE[type]||'slate'][variant%3];
 // Fitted ivy and flower boxes use deliberate points on actual wall faces, not
 // a generic ring of props around every building. The seeded art variation
@@ -532,7 +534,7 @@ export function goodBuildingVent(b,art){
     default:return null;
   }
 }
-const STONE = ['#b4b6b1', '#5a4f55'], STONE2 = ['#90908a', '#443a41'], ROOF = ['#476e70', '#8a231c'], ROOF2 = [GOOD_BLUE, '#5a1717'], WALL = ['#ded4b8', '#6b4a35'], BEAM = ['#523828', '#2e2226'];
+const STONE = ['#b4b6b1', '#5a4f55'], STONE2 = ['#90908a', '#443a41'], ROOF = [GOOD_ROOFS.blue[0][0], '#8a231c'], ROOF2 = [GOOD_BLUE, '#5a1717'], WALL = ['#ded4b8', '#6b4a35'], BEAM = ['#523828', '#2e2226'];
 const spikes = (p, y, r, n = 4) => { for (let i = 0; i < n; i++) { const a = i / n * 6.283 + 0.78; p.put('cone', Math.cos(a) * r, y, Math.sin(a) * r, 0.2, 0.7, 0.2, '#e3d9b8', Math.sin(a) * -0.3, 0, Math.cos(a) * -0.3); } };
 // Evil silhouette vocabulary: curved bone horns, twin tusks and a bone lintel. Small static hunks that read as
 // tusks/gothic crests at normal zoom and never change a footprint or a roofline used for picking.
@@ -2026,7 +2028,7 @@ function home(p,b,t,lit,win) {
   };
   if(!b.s){
     const stone=['#b1b0a0','#a9a69b','#c4bdaa','#b2aa9c'][k2],daub=['#e0d2ac','#d6c49a','#e6dcc0','#d9caa6'][k4],beam='#513826';
-    const roof=[GOOD_ROOFS.brown[k2%3],GOOD_ROOFS.slate[k2%3],GOOD_ROOFS.brown[(k2+1)%3],GOOD_ROOFS.verdigris[k2%3]][k1];
+    const roof=[GOOD_ROOFS.brown[k2%3],GOOD_ROOFS.slate[k2%3],GOOD_ROOFS.brown[(k2+1)%3],GOOD_ROOFS.blue[k2%3]][k1];
     // Fitted stone footing, masonry lower storey and timbered upper walls.
     // Nothing projects beyond the real two-cell parcel: soil surrounds a
     // low weathered collar instead of a broad artificial pavement tile.
