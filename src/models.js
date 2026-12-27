@@ -1358,7 +1358,15 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
           }
         } else {
           p.box(0,.67,0,1.62,1.26,1.62,['#c3b79e','#b5b5ae','#cbbda2'][art.variant]);
-          p.box(0,1.36,0,1.74,.12,1.74,GOOD_BLUE);
+          // The blue side band remains, but the paved rooftop is limestone.
+          // Two crossed heraldic bars are a distinct X inside the battlements,
+          // not an all-blue lid. Split the second bar at the intersection
+          // so there are no competing coplanar surfaces at its centre.
+          p.box(0,1.325,0,1.74,.05,1.74,GOOD_BLUE)
+            .box(0,1.385,0,1.74,.075,1.74,['#a7a6a0','#a3a5a6','#b1ad9e'][art.variant]);
+          const cross=TEAM[0].main;
+          p.box(0,1.4525,0,1.68,.06,.25,cross,0,Math.PI/4);
+          for(const sign of [-1,1])p.box(sign*.3394,1.4525,sign*.3394,.72,.06,.25,cross,0,-Math.PI/4);
           for(const x of [-.68,.68])p.box(x,.49,.78,.22,.74,.21,STONE2[s]);
           for(const y of [.36,.81,1.15])p.box(0,y,.817,1.38,.035,.03,'#9c9182');
           for(let i=0;i<4;i++){
