@@ -5,7 +5,7 @@ import {Sim} from '../src/sim.js';
 import {View,gorgeDressing} from '../src/view.js';
 import {riverX,W,H,TREE,shoreDist} from '../src/map.js';
 const bright=new Set(['#24552c','#478c3e','#315f28','#5a963f','#1d4c32','#327a45','#254c2d','#3f7438','#315e30','#568941','#1f4932','#427a44']);
-const willow=new Set(['#303c28','#414e30','#64704a']);
+const willow=new Set(['#383c32','#484c3e','#62634f']);
 const mushroom=new Set(['#a52c2f','#8e6b48','#806744','#707044','#96633d','#95713e','#af8650','#bc925e','#856745']);
 for(const seed of [1,7,12,19,23,47]){
  const g=new Sim({seed,wildlife:false}),before=Buffer.from(g.map.cells),counts={good:0,evil:0,evilMountain:0,willow:0,mushroom:0,evilGorge:0},bad=[];let x=0,z=0;

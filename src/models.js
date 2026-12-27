@@ -2800,10 +2800,16 @@ function fungalCrown(k, twist, side, blight) {
 }
 
 // Sparse dead snags in summer woods, more common in the fungal wasteland. The flat broken trunk is a real perch.
-const deadTree = (k, blight) => ((k * 79.137) % 1) < (blight < .5 ? .085 : .24);
+const deadTree = (k, blight, dense=false) => {
+  const q=(k*79.137)%1;
+  if(q<(blight<.5?.085:.24))return true;
+  // Existing living scarlet caps must survive the increased mortality look.
+  const rare=(k*97|0)%3===0&&(k*137.73%1)<.27&&blight>=.65;
+  return dense&&blight>=.5&&!rare&&q<.375;
+};
 const snagTop = k => 1.55 + .40 * k;
-function drawSnag(p, k, side, twist, blight) {
-  const h = snagTop(k), bark = blight >= .5 ? '#3a3035' : '#655344', pale = blight >= .5 ? '#77665f' : '#998475';
+function drawSnag(p, k, side, twist, blight, dense=false) {
+  const h = snagTop(k), bark = dense ? '#514b48' : blight >= .5 ? '#3a3035' : '#655344', pale = dense ? '#81796f' : blight >= .5 ? '#77665f' : '#998475';
   p.box(0,h*.5,0,.19,h,.19,bark)
     .box(-side*.075,h*.47,.025,.055,h*.89,.14,pale)
     .box(side*.15,.15,0,.24,.24,.12,bark,0,0,-side*.4);
@@ -2816,7 +2822,7 @@ function drawSnag(p, k, side, twist, blight) {
   limb(0,h*.68,-side*.34,h*.85,.08,bark,-.04);
   limb(-side*.34,h*.85,-side*.49,h*.79,.045,pale,-.04);
   // A web stretches from the branch fork to the trunk, rather than hovering in the woods.
-  if (blight >= .5 && ((k*43.7)%1)<.74) {
+  if (blight >= .5 && ((k*43.7)%1)<(dense&&(k*79.137)%1>=.24?.16:.74)) {
     const node=[side*.25,h*.73], anchors=[[side*.03,h*.89],[side*.60,h*.88],[side*.06,h*.55]], silk='#93888e';
     for(const [ax,ay] of anchors) limb(node[0],node[1],ax,ay,.018,silk,.055);
     for(const f of [.48,.82]) for(let i=0;i<3;i++){
@@ -2826,28 +2832,39 @@ function drawSnag(p, k, side, twist, blight) {
 }
 // Forest willows are small, low-cost relatives of the ornate tidal willows.
 // Only living non-scarlet fungi are eligible for replacement, preserving every
-// dead snag and rare fly-agaric. Four foliage pieces fit in the replaced
-// bracket/morel canopy budget; long tassels make the olive crown read as willow.
+// original dead snag and rare fly-agaric. The open branch geometry and
+// tapered leaf curtains take no blob instances from the shared forest batch.
 export function canBeForestWillow(k,blight){
   return blight>=.65&&!deadTree(k,blight)&&(k*97|0)%3!==0;
 }
-const willowCrown=(k,ry)=>{const side=k%.22<.11?-1:1;return [side*.11+Math.sin(ry*2.17)*.04,2.02+k*.17,0];};
+const willowCrown=(k,ry)=>{const side=k%.22<.11?-1:1;return [side*.11+Math.sin(ry*2.17)*.04,2.12+k*.17,0];};
+export const WILLOW_LEAVES=['#383c32','#484c3e','#62634f'];
 export function drawForestWillow(p,x,z,ry,k,y,progress=1){
   const size=(.85+k*.4)*(.16+.84*Math.max(0,Math.min(1,progress)));
-  const [cx,top]=willowCrown(k,ry),side=cx<0?-1:1,deep='#493c33',bark='#665144',leaf=['#303c28','#414e30','#64704a'];
+  const [cx,top]=willowCrown(k,ry),side=cx<0?-1:1,deep='#443d36',bark='#706152',leaf=WILLOW_LEAVES;
   p.at(x,y,z,ry,size);
-  const limb=(ax,ay,bx,by,w,c,zz=0)=>p.box((ax+bx)*.5,(ay+by)*.5,zz,w,Math.hypot(bx-ax,by-ay),w*.83,c,0,0,-Math.atan2(bx-ax,by-ay));
-  limb(0,0,side*.17,.84,.25,deep);limb(side*.17,.84,cx,top-.38,.18,bark);
-  // Lopsided fork with tall central crown and two lowered drapes.
-  limb(cx,top-.62,-side*.64,top-.10,.105,bark,-.09);
-  limb(cx,top-.52,side*.64,top-.26,.11,deep,.10);
-  p.put('blob',cx,top-.28,0,1.20,.56,.88,leaf[1],.03,.20,side*.08)
-   .put('blob',-side*.59,top-.63,-.11,.61,.93,.60,leaf[0],.09,.13,side*.09)
-   .put('blob',side*.58,top-.75,.09,.55,1.02,.56,leaf[1],-.08,.28,-side*.10)
-   .put('blob',cx*.6,top-.67,.35,.66,.84,.45,leaf[2],.08,-.18,side*.07);
-  // Ragged fine leaves hang from the rounded masses, not from floating tips.
-  for(const [bx,bz,h,lean,c] of [[-side*.78,-.10,.91,.09,0],[-side*.48,.16,.68,-.08,1],[-side*.25,.36,.79,.06,2],[side*.75,.12,1.0,-.07,0],[side*.39,.29,.78,.08,1],[side*.12,.45,.65,-.11,2]])
-    p.box(bx,top-.79-h*.40,bz,.15,h,.13,leaf[c],.07,0,lean);
+  const limb=(a,b,w,c)=>{
+    const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2];
+    p.put('drum',(a[0]+b[0])*.5,(a[1]+b[1])*.5,(a[2]+b[2])*.5,w,Math.hypot(dx,dy,dz),w*.83,c,Math.atan2(dz,dy),0,-Math.atan2(dx,Math.hypot(dy,dz)));
+  };
+  const bend=[side*.22,.72,-.06],fork=[cx-.13*side,1.39,.07];
+  limb([0,0,0],bend,.24,deep);limb(bend,fork,.17,bark);limb(fork,[cx,top-.10,0],.13,deep);
+  // The exposed cut tip is a real root-relative bird perch; no floating crown.
+  p.box(cx,top-.075,0,.12,.15,.10,bark);
+  // Broad, crooked open arms. Willow foliage hangs in ragged curtains beneath
+  // the fork, rather than sitting in round balls on top of the branches.
+  for(let i=0;i<3;i++){
+    const a=i*2.094+k*.90,rx=Math.cos(a),rz=Math.sin(a),reach=.73+.12*Math.sin(a*3.3+ry);
+    const mid=[rx*reach*.52,top-.08-.13*(i%2),rz*reach*.52],tip=[rx*reach,top-.34-.10*(i%2),rz*reach];
+    limb(fork,mid,.095,bark);limb(mid,tip,.07,deep);
+    const h=.95+.24*Math.sin(a*2.31+k),h2=h*.76+.21;
+    // Upside-down asymmetric tapered foliage wedges, each attached at its broad
+    // end; narrow long strips overlap slightly like drooping willow leaves.
+    p.put('cone',tip[0],tip[1]-h*.50,tip[2],.43,h,.39,leaf[0],Math.PI,.20+a,.06*rx);
+    p.put('pyr',tip[0]-rz*.18,tip[1]-.07-h2*.50,tip[2]+rx*.18,.28,h2,.24,leaf[(i+1)%3],Math.PI,a,-.08*rx);
+    p.box(tip[0]+rz*.16,tip[1]-.12-h*.51,tip[2]-rx*.16,.12,h*.92,.10,leaf[1],.04,0,.09*rz);
+    p.put('cone',mid[0]+rx*.11,mid[1]-.30,mid[2]+rz*.11,.31,.62,.28,leaf[2],Math.PI,a,.10*rz);
+  }
 }
 // Stumps are small persistent cut cross-sections, not a claim that a tree still exists.
 // Evil's fungus has a ragged fibrous core, while timber has visible annual growth rings.
@@ -2885,11 +2902,11 @@ export function drawSapling(p,x,z,ry,k,s,progress,y=0,willow=false){
     } else p.put('cone',0,.63,0,.52,.62,.52,'#3c6d36').put('cone',.025,1.01,.025,.40,.57,.40,'#659453');
   }
 }
-export function treePerch(k, blight, ry, willow=false) {
+export function treePerch(k, blight, ry, willow=false, denseDead=false) {
   const s = .85 + k * .4, side = k % .22 < .11 ? -1 : 1, twist = Math.sin(ry * 2.17);
   let x, y, z;
   if(willow) [x,y,z]=willowCrown(k,ry);
-  else if (deadTree(k, blight)) [x,y,z] = [0,snagTop(k),0];
+  else if (deadTree(k, blight,denseDead)) [x,y,z] = [0,snagTop(k),0];
   else if (blight < .5) {
     if (k > .45) [x,y,z] = [side*.13+twist*.04, 2.1, -side*.04];
     else [x,y,z] = [side*.22, 1.72, side*.12];
@@ -2900,11 +2917,11 @@ export function treePerch(k, blight, ry, willow=false) {
   return [s*(x*Math.cos(ry)+z*Math.sin(ry)), s*y, s*(-x*Math.sin(ry)+z*Math.cos(ry))];
 }
 // Trees blend from summer green to fungal woodland as x crosses the river.
-export function drawTree(p, x, z, ry, k, blight, y, willow=false) {
+export function drawTree(p, x, z, ry, k, blight, y, willow=false, denseDead=false) {
   if(willow){drawForestWillow(p,x,z,ry,k,y);return;}
   p.at(x, y, z, ry, 0.85 + k * 0.4);
   const side = k % 0.22 < 0.11 ? -1 : 1, twist = Math.sin(ry * 2.17);
-  if (deadTree(k,blight)) { drawSnag(p,k,side,twist,blight); return; }
+  if (deadTree(k,blight,denseDead)) { drawSnag(p,k,side,twist,blight,denseDead); return; }
   if (blight < 0.5) {
     const c = [['#24552c', '#478c3e'], ['#315f28', '#5a963f'], ['#1d4c32', '#327a45']][(k * 97 | 0) % 3];
     if (k > 0.45) {

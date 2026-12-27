@@ -1164,6 +1164,7 @@ export function islandRuinClusters(map) {
 export function drawSlopeCanopy(p,t,y){
   const k=t.k,side=k%0.24<.12?-1:1,h=1.32+k*.80,lean=.09*side;
   p.at(t.x,y,t.z,t.ry,1.06+k*.25);
+  if(t.x>riverX(t.z)&&(k*79.137)%1<.13){drawTree(p,t.x,t.z,t.ry,k,1,y,false,true);return;}
   if(!t.side&&t.x<=riverX(t.z)){
     const c=[['#254c2d','#3f7438'],['#315e30','#568941'],['#1f4932','#427a44']][Math.floor(k*97)%3];
     p.put('drum',0,.28,0,.16,.56,.17,'#5b4331',0,0,lean);
@@ -1263,7 +1264,7 @@ export function forest(p,map,stumps,treePos,block,ruinCells,foothills) {
     if(alpine){
       const rocks=map.layout.boulders||[],groves=map.layout.slopeGroves||[];
       if((cz>=15.8||shoreDist(cx,cz)>11.5)&&!rocks.some(b=>Math.hypot(b.x-cx,b.z-cz)<Math.max(b.w,b.l)*.65+.5)&&!groves.some(t=>Math.hypot(t.x-cx,t.z-cz)<.9)&&!(map.layout.evilCaves||[]).some(t=>Math.hypot(t.x-cx,t.z-cz)<1.4)&&!foothills?.trees.some(t=>Math.hypot(t.x-cx,t.z-cz)<.85)&&!foothills?.rocks.some(b=>Math.hypot(b.x-cx,b.z-cz)<Math.max(b.w,b.l)*.55+.35))
-        drawTree(p,cx,cz,d*6.28,a*.999,treeBlight(cx,cz,blightAt(x,y)+(d-.5)*.4),groundY(T,cx,cz,hillside));
+        drawTree(p,cx,cz,d*6.28,a*.999,treeBlight(cx,cz,blightAt(x,y)+(d-.5)*.4),groundY(T,cx,cz,hillside),false,cx>riverX(cz));
       continue;
     }
     const island=!out&&!!map.island?.[idx(x,y)],mixed=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
@@ -1290,16 +1291,16 @@ export function forest(p,map,stumps,treePos,block,ruinCells,foothills) {
     }
     const treeY=willow?Math.max(0,meadowGroundY(T,cx,cz)):cz<17&&shoreDist(cx,cz)<9?Math.max(0,groundY(T,cx,cz,hillside)):meadowSupportY(T,cx,cz);
     const treeMix=treeBlight(cx,cz,mixed+(d-.5)*.4);
-    drawTree(p, cx, cz, d * 6.28, a * 0.999, treeMix, treeY, willow);
+    drawTree(p, cx, cz, d * 6.28, a * 0.999, treeMix, treeY, willow,cx>riverX(cz));
     if (!out) {
-      const [dx, by, dz] = treePerch(a * .999, treeMix, d * 6.28,willow);
+      const [dx, by, dz] = treePerch(a * .999, treeMix, d * 6.28,willow,cx>riverX(cz));
       tops.set(idx(x, y), [x + .5 + (b - .5) * .45 + dx, by+treeY, y + .5 + (c - .5) * .45 + dz]);
     }
   }
   // Mountain-edge copses root at physical terrain height and are separate from walkable timber cells.
   for(const t of map.layout.slopeGroves||[]){
     const blend=t.side? .60+.29*Math.max(0,Math.sin(t.x*.23+t.z*.19)): .12;
-    if(t.light)drawSlopeCanopy(p,t,groundY(T,t.x,t.z));else drawTree(p,t.x,t.z,t.ry,t.k,treeBlight(t.x,t.z,blend),groundY(T,t.x,t.z));
+    if(t.light)drawSlopeCanopy(p,t,groundY(T,t.x,t.z));else drawTree(p,t.x,t.z,t.ry,t.k,treeBlight(t.x,t.z,blend),groundY(T,t.x,t.z),false,t.x>riverX(t.z));
   }
   return tops;
 }
@@ -2454,7 +2455,7 @@ export class View {
     // Large, seed-specific moraine boulders and rooted alpine groves frame the moving water.
     for(const b of gorge.rocks)drawGorgeBoulder(p,b);
     for(const b of streamBoulders(map))drawGorgeBoulder(p,b);
-    for(const t of gorge.trees)drawTree(p,t.x,t.z,t.ry,t.k,t.blight,t.y);
+    for(const t of gorge.trees)drawTree(p,t.x,t.z,t.ry,t.k,t.blight,t.y,false,t.x>riverX(t.z));
     for(const b of this.alpineArtPlan.allRocks){
       drawGorgeBoulder(p,b);
       // A small irregular snow cap on sheltered erratics, not a second
@@ -2555,13 +2556,13 @@ export class View {
     const woody=evilRiverWoodPlan(map,reserved,shoreRoots,marshRoots,coastalRoots);
     for(const a of woody.trees){
       const y=groundY(T,a.x,a.z);
-      // Existing dark forest-willow geometry is bounded to four canopy blobs.
-      if(!a.snag)drawTree(scorchPen,a.x,a.z,a.ry,a.k,1,y,true);
+      // The same inexpensive weeping-willow model roots actual ornamental banks.
+      if(!a.snag&&((a.k*79.137)%1)>=.16)drawTree(scorchPen,a.x,a.z,a.ry,a.k,1,y,true);
       else{
         scorchPen.at(a.x,y,a.z,a.ry);
-        scorchPen.box(0,.50,0,.20,1.03,.22,'#493b30',.06,0,.28)
-          .box(-.17,1.04,.04,.15,.48,.13,'#65503d',.12,0,.42)
-          .box(.14,.72,-.06,.10,.48,.10,'#4c3c30',.08,0,-.87);
+        scorchPen.box(0,.50,0,.20,1.03,.22,'#514b48',.06,0,.28)
+          .box(-.17,1.04,.04,.15,.48,.13,'#81796f',.12,0,.42)
+          .box(.14,.72,-.06,.10,.48,.10,'#625b57',.08,0,-.87);
       }
       p.at(a.x,y,a.z,a.ry);
       for(let k=0;k<3;k++){

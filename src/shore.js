@@ -411,16 +411,16 @@ export function swampCoast(p,map,reserved,elevation) {
       .box(.16,.79,-.08,.36,.11,.095,'#5b463d',.14,.30,.5)
       .box(-.42,1.32,.09,.065,.29,.07,'#463733',.27,0,.31);
     // Drooping swamp vine/tattered moss from a wet branch, not a bright green crown.
-    for(let k=0;k<3;k++)p.box(-.41+k*.15,1.01-(k%2)*.07,.08,.055,.40+(k%2)*.20,.07,k%2?'#59603b':'#3a4930',.05,0,-.18);
-    p.put('blob',-.30,1.36,.03,.39,.24,.32,'#4f5838').put('blob',-.44,1.25,.07,.28,.18,.27,'#5f6540');
-    p.put('blob',.23,.76,-.06,.25,.22,.21,'#56603a');
+    for(let k=0;k<3;k++)p.box(-.41+k*.15,1.01-(k%2)*.07,.08,.055,.40+(k%2)*.20,.07,k%2?'#62634f':'#383c32',.05,0,-.18);
+    p.put('cone',-.30,1.05,.03,.29,.63,.23,'#484c3e',Math.PI,.12,-.08).put('pyr',-.44,.91,.07,.23,.65,.20,'#62634f',Math.PI,.21,.11);
+    p.put('cone',.23,.57,-.06,.22,.52,.19,'#383c32',Math.PI,.2,.07);
     for(let k=0;k<2;k++)p.put('blob',-.22+k*.18,.45+k*.12,.11,.15,.21,.13,'#685343');
   };
   // A contorted swamp willow, with a crown of draped leaf strands rather than a
   // round tree blob. Every branch is attached to a visible fork and every root ends
   // against the muddy ground. Keep the crown entirely on land, away from berths.
   const willow=(x,z,size,q)=>{
-    const base=elevation(x,z),yaw=q()*6.28,side=q()<.5?-1:1,bark='#493b35',deep='#372f32',pale='#685447',leaf=['#3e4b31','#4e5d38','#5d6540','#3e5437'];
+    const base=elevation(x,z),yaw=q()*6.28,side=q()<.5?-1:1,bark='#493b35',deep='#372f32',pale='#685447',leaf=['#383c32','#484c3e','#62634f','#414437'];
     p.at(x,base,z,yaw,size);
     p.put('blob',0,.012,0,.92,.12,.84,'#363a2d');
     const limb=(a,b,w,c,depth=w)=>{
@@ -445,15 +445,15 @@ export function swampCoast(p,map,reserved,elevation) {
       limb(start,mid,.13,bark,.10);limb(mid,tip,.085,pale,.073);
       const down=[dx*1.04,tip[1]-.36-q()*.28,dz*1.04];limb(tip,down,.05,deep,.045);
       // Heavy hanging curtains, varying drop lengths and dark olive/lichen tones.
-      p.put('blob',mid[0],mid[1]-.09,mid[2],.67+q()*.21,.37+q()*.15,.60,pick(q,leaf));
-      p.put('blob',tip[0]*.90,tip[1]-.13,tip[2]*.93,.54+q()*.20,.35+q()*.13,.52,pick(q,leaf));
+      p.put('cone',mid[0],mid[1]-.35,mid[2],.31+q()*.15,.72+q()*.19,.34,pick(q,leaf),Math.PI,angle,.10*dx);
+      p.put('cone',tip[0]*.90,tip[1]-.40,tip[2]*.93,.32+q()*.16,.84+q()*.16,.31,pick(q,leaf),Math.PI,angle,-.09*dz);
       const vines=3+((q()*2)|0);
       for(let j=0;j<vines;j++){
         const bx=tip[0]+(q()-.5)*.51,bz=tip[2]+(q()-.5)*.49,h=.55+q()*.82,drop=tip[1]-.06-h;
         limb([bx,tip[1]-.08,bz],[bx+(q()-.5)*.12,drop,bz+.035],.052,pick(q,leaf),.055);
         // Long leafy tassels give the curtain the characteristic cascading willow outline.
-        p.put('blob',bx,drop+h*.40,bz,.19,.57+h*.20,.18,pick(q,leaf))
-          .put('blob',bx+(q()-.5)*.055,drop+.14,bz,.145,.32,.14,pick(q,leaf));
+        p.put('cone',bx,drop+h*.47,bz,.20,h*.90,.17,pick(q,leaf),Math.PI,angle,.10*dx)
+          .put('pyr',bx+(q()-.5)*.055,drop+.15,bz,.15,.37,.13,pick(q,leaf),Math.PI,angle,-.08*dz);
       }
     }
     // A broken central crown sprouts one short leafless fork above the drooping mass.
