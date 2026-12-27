@@ -9,6 +9,7 @@ mkdirSync(out,{recursive:true});
 const url='http://127.0.0.1:'+server.address().port+'/?seed=7&v=0.1.0'; // stale page query must not override the real release tag
 const version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 try{
+ console.log('browser-build '+browser.version());
  for(const [name,opts] of [['desktop',devices.desktop],['android',devices.android],['short',{viewport:{width:844,height:390},isMobile:true,hasTouch:true}]]){
   const reduce=name==='short';
   const ctx=await browser.newContext({...opts,reducedMotion:reduce?'reduce':'no-preference'});
@@ -145,4 +146,5 @@ try{
  assert.equal(await failed.locator('#load-status').innerText(),'Could not load the game');
  assert.equal(await failed.evaluate(()=>document.activeElement.id),'load-retry');
  await failed.close();
+ console.log('ok   loading: 5 scenarios (desktop, Android, short reduced-motion, throttled media failure, entry retry)');
 }finally{await browser.close();server.close();}

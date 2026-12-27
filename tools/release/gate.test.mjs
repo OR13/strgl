@@ -57,4 +57,6 @@ test('receipt must match independent candidate/base and complete jobs/manifest',
   assert.equal(checkCompletion('','unit').count,0);
   assert.equal(checkCompletion('ok   desktop: 2 scenarios\nbrowser-build 123','android').count,0);
   assert.equal(checkCompletion('ok   town life (android 412x915): 7 scenarios\nbrowser-build 123','android').count,7);
+  assert.equal(checkCompletion('browser-build 123\nok   loading: 5 scenarios','loading').count,5);
+  assert.equal(checkCompletion('browser-build 123\nok   loading: 5 scenarios\nFAIL','loading').count,0);
 });

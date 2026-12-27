@@ -43,7 +43,7 @@ for (const [name,opts] of [['desktop',devices.desktop],['android',devices.androi
 }
 const ctx=await browser.newContext(),page=await ctx.newPage();await page.goto(url);
 const results=await page.evaluate(async()=>{
- const {TRACKS,render}=await import('/src/music-library.js?v=0.2.25');
+ const {TRACKS,render}=await import('/src/music-library.js?v=0.2.26');
  const result=[];
  for(let i=0;i<TRACKS.length;i++){
   const b=await render(i,28,8,24000),L=b.getChannelData(0),R=b.getChannelData(1);let q=0,peak=0,diff=0;

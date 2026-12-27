@@ -15,10 +15,10 @@ const head=()=>git('rev-parse','HEAD');
 const full=/^[a-f0-9]{40}$/;
 const exact=x=>{if(!full.test(x))throw new Error('full 40-character commit required');return x;};
 const clean=()=>{if(git('status','--porcelain'))throw new Error('candidate must be clean and committed');};
-const suites=['browser-test','browser-townlife','drill-fixture','fixture-test','orb-hud-test','music-test','radial-test','economy-fixture','social-fixture','browser-wildlife','fishing-fixture','god-powers-test'];
+const suites=['browser-test','browser-townlife','drill-fixture','fixture-test','orb-hud-test','music-test','radial-test','economy-fixture','social-fixture','browser-wildlife','fishing-fixture','god-powers-test','loading-fixture'];
 const changed=(base,candidate)=>git('diff','--name-only',base,candidate).split('\n').filter(Boolean);
 function matrix() {
-  return suites.flatMap(suite => (suite === 'music-test' ? ['desktop','android','previews'] : ['desktop','android'])
+  return suites.flatMap(suite => (suite === 'music-test' ? ['desktop','android','previews'] : suite === 'loading-fixture' ? ['loading'] : ['desktop','android'])
     .map(device => ({suite,device})));
 }
 function browserBuild(){
@@ -74,7 +74,7 @@ async function preflight(base,out){
     execFileSync('tar',['-xf','-','-C',snapshot],{input:archive});
     let playwrightVersion='unknown';try{playwrightVersion=createRequire(import.meta.url)('playwright/package.json').version}catch{}
     const unitHash=sha256(JSON.stringify(listRules(path.join(snapshot,'tools/test.mjs')))),unitWorkers=workerCount();
-    const build=browserBuild(),config={candidate,base,node:process.version,platform:process.platform,arch:process.arch,playwrightVersion,build,paths:sha256(JSON.stringify([process.env.NODE_PATH,process.env.PLAYWRIGHT_BROWSERS_PATH,process.env.STRGL_CHROME_CHANNEL,process.env.STRGL_ANGLE,process.env.STRGL_GPU])),gateVersion:4,unitHash,unitWorkers};
+    const build=browserBuild(),config={candidate,base,node:process.version,platform:process.platform,arch:process.arch,playwrightVersion,build,paths:sha256(JSON.stringify([process.env.NODE_PATH,process.env.PLAYWRIGHT_BROWSERS_PATH,process.env.STRGL_CHROME_CHANNEL,process.env.STRGL_ANGLE,process.env.STRGL_GPU])),gateVersion:5,unitHash,unitWorkers};
     const jobs=matrix(),browser=[];let cursor=0,problem=null,unit;
     // CPU-only deterministic unit suite overlaps the two isolated browser workers.
     // A failed suite still blocks publication; retaining the independent evidence avoids idle rechecks.
@@ -94,7 +94,7 @@ async function live(receiptPath,url,candidate,base){
   const r=JSON.parse(await readFile(receiptPath,'utf8')),m=manifest(candidate);
   const required=matrix();
   validateReceipt(r,{candidate,base,required,manifest:m.files,version:m.version});
-  if (r.config?.candidate !== candidate || r.config?.base !== base || r.config?.gateVersion !== 4) throw new Error('stale job configuration');
+  if (r.config?.candidate !== candidate || r.config?.base !== base || r.config?.gateVersion !== 5) throw new Error('stale job configuration');
   execFileSync('git',['merge-base','--is-ancestor',base,candidate],{cwd:repo});
   // Derive the expected complete rule list independently from the exact candidate, not the stored receipt.
   const snapshot=await mkdtemp(path.join(os.tmpdir(),'strgl-live-rules-'));
