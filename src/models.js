@@ -911,6 +911,42 @@ function evilRack(p,x,y,z){
   evilChain(p,x-.13,y-.10,z+.07,2,.12);
   evilHook(p,x+.13,y-.075,z+.07,.13);
 }
+// A recessed civic doorway assembled from actual jambs, a lintel, one
+// inset leaf and a worn threshold. All pieces stay within the existing plot;
+// this is art, not a closed obstacle in the simulation's southern approach.
+export function drawCivicDoor(p,s,dx,dz,w,h,halfDepth=1,bottom=0,stone=false){
+  const jamb=s?'#49332e':stone?'#b4aa94':'#6e5037',edge=s?'#776662':stone?'#d4c9ae':'#987449';
+  const dark='#1a141a',leaf=s?'#56352f':'#5e422e',band=s?'#74666a':'#93846e';
+  // The opening is dark, not an oversized dark beam-backed rectangle.
+  p.box(dx,bottom+h*.50,dz+.027,w,h,.055,dark);
+  const postW=.095,face=Math.min(halfDepth-.045,dz+.059);
+  for(const sign of [-1,1]){
+    p.box(dx+sign*(w*.5+.035),bottom+h*.51,face,postW,h+.025,.108,jamb);
+    p.box(dx+sign*(w*.5+.035),bottom+.075,face+.014,.117,.14,.095,edge);
+  }
+  if(s){
+    // Short stepped iron/oxblood arch impression: two angled shoulder
+    // blocks and a small dark cap leave a clear central mouth.
+    p.box(dx-w*.30,bottom+h+.019,face,w*.43,.10,.11,'#6a4b43',0,0,.20)
+      .box(dx+w*.30,bottom+h+.019,face,w*.43,.10,.11,'#6a4b43',0,0,-.20)
+      .box(dx,bottom+h+.064,face,w*.37,.10,.11,'#8c4238');
+  }else{
+    p.box(dx,bottom+h+.034,face,w+.16,.105,.13,edge);
+    if(stone)p.box(dx,bottom+h+.10,face-.012,w*.53,.042,.10,jamb);
+    else p.box(dx,bottom+h+.066,face+.055,w*.40,.038,.024,GOOD_BLUE);
+  }
+  // One narrow hinged leaf reads as timber/iron in the dark entrance
+  // without filling the opening. A central open gap remains visible.
+  const side=s?1:-1,leafX=dx+side*w*.29,leafZ=Math.min(halfDepth-.018,dz+.079);
+  p.box(leafX,bottom+h*.47,leafZ,w*.32,h*.80,.032,leaf)
+    .box(leafX,bottom+h*.65,leafZ+.017,w*.33,.045,.022,band)
+    .box(leafX-side*w*.075,bottom+h*.42,leafZ+.021,.038,.052,.025,band);
+  const stepDepth=Math.min(.185,Math.max(.07,halfDepth-dz+.035)),stepZ=Math.min(halfDepth-stepDepth*.5,dz+.125);
+  // Threshold begins at the existing wall foot; never overhangs an adjacent street.
+  p.box(dx,bottom+.035,stepZ,w+.13,.075,stepDepth,s?'#594439':stone?'#9b9787':'#99836a');
+  return p;
+}
+const CIVIC_DOORS=new Set(['barracks','temple','stable','mill','armory','guild','academy','tavern','musichall','forestry','lodge','bakery','fishery']);
 export function drawBuilding(p, b, t, night, art=null, base=0) {
   const s = b.s, x = b.x + b.w / 2, z = b.y + b.h / 2, lit = night > 0.35 || s, win = s ? '#ff7a2a' : '#ffd873';
   p.flash = b.flash > 0 ? 0.14 : 0;
@@ -942,6 +978,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
     // above their old undersized apertures for a clearer full-height entrance.
     const hall=['barracks','range','pikehall','temple','academy','tavern','guild','armory','forge','musichall','stable','lodge','bakery','fishery'].includes(b.type);
     if(hall){w=Math.max(w,.46);h=Math.max(h,.96);}
+    if(CIVIC_DOORS.has(b.type))return drawCivicDoor(p,s,dx,dz,w,h,nom[1]*.5,0,['temple','mill','armory','guild','academy'].includes(b.type));
     return p.box(dx,h/2,dz,w+.14,h+.12,.08,BEAM[s]).box(dx,h/2,dz+.03,w,h,.08,'#1a141a');
   };
   const flag = (fx, fy, fz) => { p.box(fx, fy + 0.45, fz, 0.07, 0.9, 0.07, '#3a2c28'); for (let i = 0; i < 3; i++) p.box(fx + 0.17 + i * 0.2, fy + 0.72 + Math.sin(t * 5 + fx - i * 1.1) * 0.05, fz, 0.21, 0.32 - i * 0.05, 0.06, TEAM[s].main); };
@@ -1028,6 +1065,8 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         // A deep dark arch, pale stepped lintel and large gonfalon make the entrance legible at battlefield zoom.
         p.box(0, .91, .98, .88, 1.38, .44, wall).box(0, .7, 1.218, .7, 1.08, .08, shade)
           .box(0, .66, 1.268, .52, .9, .06, '#202635');
+        p.box(-.155,.67,1.307,.20,.80,.034,'#62462f').box(-.155,.91,1.329,.206,.053,.026,'#8d8070')
+          .box(-.10,.64,1.332,.036,.064,.025,'#a29b83');
         for (const gx of [-.4, .4]) p.box(gx, .85, 1.25, .16, 1.28, .18, light).box(gx, .28, 1.31, .24, .16, .28, shade);
         p.box(0, 1.44, 1.25, .98, .18, .2, light).box(0, 1.59, 1.22, .74, .14, .24, wall)
           .box(0, 1.69, 1.18, .9, .1, .42, ROOF2[0]).box(0, 1.23, 1.31, .38, .36, .05, TEAM[0].main)
@@ -1062,7 +1101,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
           .box(0, 1.68, 1.45, .24, .24, .06, '#d8cbaa')
           .glow(-.055, 1.7, 1.485, .04, .04, .025, '#ff4a24').glow(.055, 1.7, 1.485, .04, .04, .025, '#ff4a24');
         hornPair(p, 1.76, 1.28, .3, .09, .46, '#cfc4a0');
-        p.box(0, .09, 1.38, 1.16, .14, .24, dark);
+        p.box(0, .09, 1.38, 1.16, .14, .24, dark).box(0,.164,1.405,.63,.025,.13,'#685449');
         for(const a of [-1,1])evilChain(p,a*.43,1.35,1.44,3,.15);
       }
       break;
@@ -1582,8 +1621,10 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         goodFlowers(p,.27,.85,.58,.27,art.variant);
         goodIvy(p,-.79,.16,.58,.75,art.variant);
         p.box(-.45, .09, .72, .72, .1, .5, STONE2[0]);
-        for (const px of [-.91, .7]) p.box(px, .45, .78, .09, .8, .09, timber).box(px, .13, .78, .16, .14, .16, STONE2[0]);
-        p.box(-.1, .88, .66, 1.84, .09, .58, roof, .22).box(-.1, .82, .94, 1.88, .1, .08, timber);
+        // Keep the raised narrow awning above the actual adult doorway,
+        // rather than covering the entry when viewed from the game camera.
+        for (const px of [-.91, .7]) p.box(px, .58, .73, .09, 1.0, .09, timber).box(px, .13, .73, .16, .14, .16, STONE2[0]);
+        p.box(-.1, 1.07, .60, 1.84, .09, .34, roof, .16).box(-.1, 1.04, .765, 1.88, .1, .08, timber);
         // An oversized foaming tankard hangs from a chained bracket, not a tiny team-colored plaque.
         p.box(.86, .96, .67, .07, 1.72, .07, timber).box(.65, 1.78, .67, .5, .07, .07, timber)
           .box(.48, 1.64, .67, .035, .26, .035, IRON);
@@ -1682,7 +1723,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         for(const yy of [.20,.40,.60,.80])p.box(-.31,yy,.20,1.30,.034,.026,'#795a39');
         for(const xx of [-.93,.31])p.box(xx,.60,.21,.085,.86,.08,'#6b432a');
         gable(-.31,.96,-.34,1.56,.43,1.35,'#627a48','#415a35');
-        door(-.55,.22,.31,.57);window_(.02,.61,.22,.22,.23);
+        door(-.55,.22,.39,.78);window_(.02,.61,.22,.22,.23);
         p.box(.28,1.31,-.67,.13,.41,.14,'#837f78').box(.28,1.51,-.67,.19,.055,.19,'#5f5d5c');
         // Sawing rack under a small cantilevered shelter, with the end grain visible.
         p.box(.67,.56,-.52,.09,1.04,.09,'#775236').box(.67,.56,.11,.09,1.04,.09,'#775236');
@@ -1712,8 +1753,8 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         p.put('drum',-.28,1.74,-.23,.19,.15,.19,'#443440').put('drum',-.28,1.82,-.23,.22,.04,.22,'#987760');
         for(const [xx,zz] of [[-.79,-.64],[.29,-.65],[.34,.25],[-.78,.22]])p.box(xx,.57,zz,.075,.78,.075,'#b4a083',0,0,xx<0?.11:-.11);
         for(const [xx,zz] of [[-.50,-.30],[.12,-.60],[-.18,.30],[.04,-.06]])p.put('blob',xx,1.70-Math.hypot(xx+.28,zz+.24)*.24,zz,.16,.075,.15,'#c19c72');
-        door(-.35,.40,.32,.54);
-        p.box(-.35,.69,.43,.34,.075,.09,'#c9b699');
+        door(-.35,.40,.40,.77);
+        p.box(-.35,.91,.43,.34,.075,.09,'#c9b699');
         p.put('drum',.69,.37,-.49,.52,.62,.52,'#403038').put('drum',.69,.69,-.49,.58,.075,.58,'#805142');
         p.put('drum',-.25,.77,-.21,1.42,.075,1.20,'#7d4a3d');
         p.put('drum',.69,.729,-.49,.42,.024,.42,'#6b9355');
@@ -1971,7 +2012,7 @@ export function drawBuilding(p, b, t, night, art=null, base=0) {
         hideCap(-.23,1.27,-.35,1.43,.50*art.pitch,1.22,EVIL_RED_DARK[art.variant],EVIL_TAR[art.variant]);
         // Raised floor has a fitted doorway and a real-looking short step
         // on the dry plot, no imaginary offshore boardwalk.
-        p.box(-.20,.78,.16,.61,1.02,.09,'#6a5144').box(-.20,.78,.205,.46,.91,.07,'#1a141a');
+        drawCivicDoor(p,s,-.20,.167,.46,.91,1,.31,false);
         p.box(-.20,.14,.34,.58,.25,.22,'#4d3c36').box(-.20,.07,.54,.58,.12,.20,'#675043');
 
         p.box(.18, .9, .16, .16, .18, .12, '#e3d9b8').glow(.13, .92, .23, .04, .04, .02, '#ff5a1a').glow(.23, .92, .23, .04, .04, .02, '#ff5a1a'); // skull lantern
