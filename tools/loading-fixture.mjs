@@ -10,8 +10,8 @@ const url='http://127.0.0.1:'+server.address().port+'/?seed=7&v=0.1.0'; // stale
 const version=JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).version;
 try{
  console.log('browser-build '+browser.version());
- for(const [name,opts] of [['desktop',devices.desktop],['android',devices.android],['short',{viewport:{width:844,height:390},isMobile:true,hasTouch:true}]]){
-  const reduce=name==='short';
+ for(const [name,opts] of [['desktop',devices.desktop],['android',devices.android],['short',{viewport:{width:844,height:390},isMobile:true,hasTouch:true}],['tiny',{...devices.android,viewport:{width:320,height:640}}]]){
+  const reduce=name==='short'||name==='tiny';
   const ctx=await browser.newContext({...opts,reducedMotion:reduce?'reduce':'no-preference'});
   await ctx.addInitScript(()=>{
     localStorage.setItem('strgl.speed','4');
@@ -30,7 +30,7 @@ try{
     }).observe(document,{subtree:true,attributes:true,attributeFilter:['data-stage']});
   });
   const page=await ctx.newPage(),errors=[],mediaRequests=[];
-  page.on('request',r=>{if(/\/media\/load-watch\.(?:webm|mp4)/.test(r.url()))mediaRequests.push(r.url());});
+  page.on('request',r=>{if(/\/(?:media\/|load-watch)/.test(new URL(r.url()).pathname))mediaRequests.push(r.url());});
   page.on('pageerror',e=>errors.push(e.message));
   // Deliberately withhold the module: initial loader must be painted by the
   // HTML and CSS, before a single instruction of game JS has executed.
@@ -40,35 +40,26 @@ try{
   await page.goto(url,{waitUntil:'commit'});
   await page.waitForSelector('#loading');
   await page.locator('link[rel="stylesheet"]').evaluate(e=>new Promise(resolve=>e.sheet?resolve():e.addEventListener('load',resolve,{once:true})));
-  await page.waitForFunction(()=>document.querySelector('#load-poster').complete&&document.querySelector('#load-poster').naturalWidth>0);
   assert.equal(await page.locator('.load-logo').getAttribute('src'),'favicon.svg');
-  if(reduce){
-    assert.equal(mediaRequests.length,0,'reduced motion downloads only the poster');
-    assert(await page.locator('#load-footage').evaluate(el=>el.paused&&!el.getAttribute('src')));
-  }else{
-    await page.waitForFunction(()=>{const v=document.querySelector('#load-footage');return v.hasAttribute('data-playing')&&v.currentTime>.15&&v.muted&&v.readyState>=2;},{timeout:15000});
-    assert(mediaRequests.length>0,'genuine silent game recording played');
-    assert(mediaRequests.every(r=>new URL(r).searchParams.get('v')===version));
-  }
+  await page.waitForFunction(()=>document.querySelector('.load-logo').complete&&document.querySelector('.load-logo').naturalWidth>0);
+  assert.equal(await page.locator('#loading video, #load-poster, .load-tip').count(),0,'no moving footage or tips');
+  const bg=await page.locator('#loading').evaluate(el=>{const c=getComputedStyle(el);return {color:c.backgroundColor,image:c.backgroundImage,animation:c.animationName};});
+  assert.deepEqual(bg,{color:'rgb(70, 66, 75)',image:'none',animation:'none'},'solid game stone-gray and no animation');
   await page.screenshot({path:out+'/'+name+'-initial.png'});
   assert.equal(await page.locator('#load-status').innerText(),'Loading renderer');
   assert.equal(await page.locator('#load-version').textContent(),version);
   assert.equal(await page.locator('#load-progress-bar').evaluate(el=>el.value),0);
   assert.equal(await page.locator('#load-progress-bar').count(),1);
-  assert.equal(await page.locator('.load-tip:visible').count(),1);
-  const firstTip=await page.locator('.load-tip:visible').textContent();
-  assert(firstTip.length>35,'readable gameplay tip available before module download');
-  const fitted=await page.evaluate(()=>['.load-content','.load-logo','#load-progress-bar','.load-tip:not([hidden])','#load-version'].every(sel=>{
+  const fitted=await page.evaluate(()=>['.load-content','.load-logo','#load-progress-bar','#load-status','#load-version'].every(sel=>{
     const {left,right,top,bottom}=document.querySelector(sel).getBoundingClientRect();return left>=0&&right<=innerWidth&&top>=0&&bottom<=innerHeight;
   }));
-  assert(fitted,name+' version, favicon, progress and hint fit the viewport');
+  assert(fitted,name+' version, favicon, progress and status fit the viewport');
   assert.equal(await page.evaluate(()=>typeof __strgl),'undefined');
   assert(await page.locator('#title').evaluate(x=>x.inert));
   assert.equal(await page.locator('#loading').evaluate(el=>getComputedStyle(el).display),'grid');
   release();
   await page.waitForFunction(()=>globalThis.__strgl?.sim&&!__strgl.loading,{timeout:60000});
   assert(await page.locator('#title').isVisible());
-  assert(await page.locator('#load-footage').evaluate(v=>v.paused&&!v.hasAttribute('data-playing')));
   assert.equal(await page.evaluate(()=>__strgl.speed),4);
   await pressControl(page,'#watch',!!opts.hasTouch);
   await page.waitForFunction(()=>!__strgl.loading&&!__strgl.paused);
@@ -97,54 +88,31 @@ try{
   const after=await page.evaluate(()=>({
     seed:__strgl.sim.map.seed,speed:__strgl.speed,side:__strgl.me,time:__strgl.sim.time,stages:window.loadStages,
     inert:document.querySelector('#field').inert,
-    storage:localStorage.getItem('strgl.speed'),tip:document.querySelector('.load-tip:not([hidden])').textContent
+    storage:localStorage.getItem('strgl.speed')
   }));
   assert.notEqual(after.seed,before.seed);assert.equal(after.side,-1);assert.equal(after.speed,4);
-  assert.equal(after.storage,'4');assert.notEqual(after.tip,firstTip,'next real load selects a new hint');assert.equal(after.inert,false);
+  assert.equal(after.storage,'4');assert.equal(after.inert,false);
   assert.equal(await page.evaluate(()=>__strgl.audio.state),'running');
   assert.equal(await page.locator('#battle-version').textContent(),version);
-  assert(await page.locator('#load-footage').evaluate(v=>v.paused&&!v.hasAttribute('data-playing')));
   assert.deepEqual(after.stages.filter(s=>s.kind==='change').map(s=>s.stage),['1','2','3']);
   assert.deepEqual(after.stages.filter(s=>s.kind==='change').map(s=>s.progress),[1,2,4]);
   for(const stage of ['1','2','3'])assert(after.stages.some(s=>s.kind==='paint'&&s.stage===stage),'stage presented to animation frame: '+stage);
   assert(frames.length>1,'screencast rendered multiple frames');
   assert.deepEqual(errors,[]);
+  assert.deepEqual(mediaRequests,[],'no obsolete media requests during initial load, play or restart');
+  await page.screenshot({path:out+'/'+name+'-live.png'});
   console.log(name,{before,after,frames:frames.length});
   await ctx.close();
  }
- // Throttled small mobile: the optional real video fails, but the
- // versioned poster, favicon, renderer, true stages, and restart still work.
- const throttled=await browser.newContext({...devices.android,viewport:{width:320,height:640},reducedMotion:'no-preference'});
- const mobile=await throttled.newPage(),network=await throttled.newCDPSession(mobile),mediaErrors=[];
- await network.send('Network.enable');
- await network.send('Network.emulateNetworkConditions',{offline:false,latency:100,downloadThroughput:500000,uploadThroughput:125000});
- let releaseModule,aborted;
- const heldModule=new Promise(r=>releaseModule=r),videoFailure=new Promise(r=>aborted=r);
- await mobile.route('**/src/main.js?*',async r=>{await heldModule;await r.continue();});
- await mobile.route(/\/media\/load-watch\.(?:webm|mp4)\?/,async r=>{mediaErrors.push(r.request().url());await r.abort();aborted();});
- await mobile.goto(url,{waitUntil:'commit'});
- await mobile.waitForFunction(()=>document.querySelector('#load-poster').complete&&document.querySelector('#load-poster').naturalWidth>0);
- await videoFailure;
- assert.equal(mediaErrors.length,1);assert.equal(await mobile.locator('#load-version').textContent(),version);
- assert.equal(await mobile.locator('.load-logo').getAttribute('src'),'favicon.svg');
- await mobile.waitForFunction(()=>document.querySelector('#load-footage').paused&&!document.querySelector('#load-footage').hasAttribute('data-playing'));
- await mobile.screenshot({path:out+'/mobile-video-failure.png'});
- releaseModule();
- await mobile.waitForFunction(()=>globalThis.__strgl?.sim&&!__strgl.loading,{timeout:90000});
- await pressControl(mobile,'#watch',true);await mobile.waitForFunction(()=>!__strgl.paused);
- assert.equal(await mobile.locator('#battle-version').textContent(),version);assert(await mobile.locator('#battle-version').isVisible());
- assert(await mobile.locator('#view').isVisible());
- await mobile.screenshot({path:out+'/mobile-live-version.png'});
- await pressControl(mobile,'#menu',true);await mobile.evaluate(()=>document.querySelector('#restart').click());
- await mobile.waitForFunction(()=>!__strgl.loading&&!__strgl.paused,{timeout:90000});
- assert.equal(await mobile.locator('#battle-version').textContent(),version);assert(await mobile.locator('#load-footage').evaluate(v=>v.paused));
- await throttled.close();
- const failed=await browser.newPage();
+ const failed=await browser.newPage(),failedMedia=[];
+ failed.on('request',r=>{if(/\/(?:media\/|load-watch)/.test(new URL(r.url()).pathname))failedMedia.push(r.url());});
  await failed.route('**/src/main.js?*',route=>route.abort());
  await failed.goto(url);
  await failed.waitForSelector('#load-retry:not([hidden])');
  assert.equal(await failed.locator('#load-status').innerText(),'Could not load the game');
  assert.equal(await failed.evaluate(()=>document.activeElement.id),'load-retry');
+ assert(await failed.locator('#load-detail').isVisible());assert(!(await failed.locator('#load-progress-bar').isVisible()));
+ assert.deepEqual(failedMedia,[]);
  await failed.close();
- console.log('ok   loading: 5 scenarios (desktop, Android, short reduced-motion, throttled media failure, entry retry)');
+ console.log('ok   loading: 5 scenarios (desktop, Android, short and tiny reduced-motion, entry retry)');
 }finally{await browser.close();server.close();}

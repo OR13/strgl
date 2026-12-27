@@ -45,7 +45,7 @@ export function requiredAssets(version, license) {
   const ground = major > 0 || minor > 2 || (minor === 2 && patch >= 15); // 0.2.15: extracted terrain mesh
   const stable = major > 0 || minor > 2 || (minor === 2 && patch >= 19);
   const meadow = major > 0 || minor > 2 || (minor === 2 && patch >= 22);
-  const footage = major > 0 || minor > 2 || (minor === 2 && patch >= 26);
+  const footage = major === 0 && minor === 2 && patch === 26; // 0.2.26 only; later releases return to a plain loading slate
   const next = [
     'src/coastal-view.js', 'src/coastal-wildlife.js', 'src/habitat.js', 'src/menu.js', 'src/mountain-goats.js',
     'src/music-archive/ashen-drum.js', 'src/music-archive/breakbeat.js', 'src/music-archive/dubstep.js',

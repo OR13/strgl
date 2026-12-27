@@ -79,8 +79,6 @@
 </div>
 <!-- Present in the initial HTML, so the loading screen works during module downloads too. -->
 <div id="loading" role="dialog" aria-modal="true" aria-labelledby="load-name" tabindex="-1" data-stage="0">
-  <img id="load-poster" class="load-footage" alt="" aria-hidden="true" decoding="async" fetchpriority="low">
-  <video id="load-footage" class="load-footage" aria-hidden="true" tabindex="-1" muted playsinline loop preload="none" fetchpriority="low"></video>
   <div class="load-content">
     <img class="load-logo" src="favicon.svg" alt="" aria-hidden="true" width="48" height="48">
     <div class="load-heading"><h2 id="load-name">strgl</h2><span id="load-version"></span></div>
@@ -89,15 +87,6 @@
       <progress id="load-progress-bar" aria-label="Loading progress" value="0" max="4"></progress>
       <p id="load-detail" hidden>Preparing the battlefield.</p>
     </div>
-    <aside class="load-hint" aria-label="Gameplay hint">
-      <span>Tip</span>
-      <p class="load-tip">Tap a building to see its upgrades. Tap a ready upgrade again to buy it.</p>
-      <p class="load-tip" hidden>Win a hero duel to unlock your faction’s powers beneath the health statue.</p>
-      <p class="load-tip" hidden>Just Watch lets both towns run themselves. Open Menu to take either side.</p>
-      <p class="load-tip" hidden>The main menu pauses battle. Building upgrade menus keep the world moving.</p>
-      <p class="load-tip" hidden>Workers gather and carry resources on their own. Research improves their work.</p>
-      <p class="load-tip" hidden>Read the Guide to discover which buildings unlock soldiers and heroes.</p>
-    </aside>
     <button type="button" id="load-retry" hidden>Reload game</button>
   </div>
 </div>
@@ -114,11 +103,6 @@
     document.getElementById('load-version').textContent = gameVersion;
     document.title = 'strgl · ' + gameVersion;
   }
-  // Select one hint for this visit; it stays readable for the whole load,
-  // and does not use the simulation's seeded random stream or a timer.
-  const tips = document.querySelectorAll('.load-tip');
-  const firstTip = Math.floor(Date.now() / 1000) % tips.length;
-  tips.forEach((tip, i) => { tip.hidden = i !== firstTip; });
   // A network/module failure can happen before main.js has installed its own error handling.
   document.getElementById('load-retry').onclick = () => location.reload();
   gameModule.addEventListener('error', () => {
@@ -130,48 +114,6 @@
     detail.textContent = 'Check your connection and reload to try again.'; detail.hidden = false;
     const retry = document.getElementById('load-retry'); retry.hidden = false; retry.focus();
   });
-</script>
-<script>
-  // Optional real gameplay plate. The low-priority poster and idle video
-  // never gate module loading, renderer startup, simulation or real progress.
-  // The media version shares the entry module's release tag.
-  {
-    const screen = document.getElementById('loading');
-    const poster = document.getElementById('load-poster');
-    const video = document.getElementById('load-footage');
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-    const connection = navigator.connection;
-    const asset = path => path + (gameVersion ? '?v=' + encodeURIComponent(gameVersion) : '');
-    poster.src = asset('media/load-watch-poster.jpg');
-    let queued = false, failed = false;
-    const allowed = () => !screen.hidden && screen.dataset.stage !== 'error' && !document.hidden &&
-      !reduced.matches && !connection?.saveData && !['2g','slow-2g'].includes(connection?.effectiveType);
-    const stop = () => { video.pause(); video.removeAttribute('data-playing'); };
-    const sync = () => {
-      if (!allowed() || failed) { stop(); return; }
-      if (queued || !video.paused) return;
-      queued = true;
-      const play = () => {
-        queued = false;
-        if (!allowed() || failed) return;
-        if (!video.getAttribute('src')) {
-          // Prefer the smaller WebM encode; Safari can use the baseline MP4.
-          const webm = video.canPlayType('video/webm; codecs="vp8"');
-          video.src = asset(webm ? 'media/load-watch.webm' : 'media/load-watch.mp4');
-        }
-        video.play().catch(() => stop());
-      };
-      if ('requestIdleCallback' in window) requestIdleCallback(play);
-      else requestAnimationFrame(play);
-    };
-    video.addEventListener('playing', () => { if (allowed()) video.setAttribute('data-playing',''); else stop(); });
-    video.addEventListener('error', () => { failed = true; stop(); });
-    new MutationObserver(sync).observe(screen, {attributes:true, attributeFilter:['hidden','data-stage']});
-    document.addEventListener('visibilitychange', sync);
-    reduced.addEventListener?.('change', sync);
-    connection?.addEventListener?.('change', sync);
-    sync();
-  }
 </script>
 </body>
 </html>

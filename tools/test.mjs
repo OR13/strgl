@@ -3122,12 +3122,11 @@ const tests = {
     assert.match(html,/<h1>strgl <span id="game-version"><\/span><\/h1>/);
     for(const version of [v,'9.8.7']){
       const label={textContent:''},battle={textContent:''},loader={textContent:''},module={src:'https://example.invalid/src/main.js?v='+version,addEventListener(){}},retry={};
-      const tips=Array.from({length:6},()=>({hidden:true}));
-      const document={title:'strgl',getElementById:id=>({'game-version':label,'battle-version':battle,'load-version':loader,'game-module':module,'load-retry':retry}[id]),querySelectorAll:()=>tips};
+      const document={title:'strgl',getElementById:id=>({'game-version':label,'battle-version':battle,'load-version':loader,'game-module':module,'load-retry':retry}[id])};
       runInNewContext(inline,{document,URL});
       assert.equal(label.textContent,version);assert.equal(battle.textContent,version);assert.equal(loader.textContent,version);assert.equal(document.title,'strgl · '+version);
-      assert.equal(tips.filter(t=>!t.hidden).length,1,'exactly one pre-module gameplay hint is visible');
-      assert.equal((html.match(/class="load-tip"/g)||[]).length,tips.length);
+      assert.equal((html.match(/<progress id="load-progress-bar"/g)||[]).length,1);
+      assert.ok(!/load-tip|load-footage|load-poster|media\/load-watch/.test(html),'minimal loader has no tips or media');
     }
     for (const f of [...readdirSync(at('src')).map(n => 'src/' + n), ...readdirSync(at('vendor')).map(n => 'vendor/' + n)].filter(n => n.endsWith('.js') && n !== 'src/main.js')) assert.equal(map['./' + f], `./${f}?v=${v}`, f);
   },
