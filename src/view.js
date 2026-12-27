@@ -609,6 +609,11 @@ export function backdropGeometry(T) {
   return geo;
 }
 const blightAt = (x, y) => smooth(-2.5, 3.5, x - riverX(y));
+// A colder altitude and random palette variation must not turn an eastern
+// root into a bright Good conifer. The river curves well west/east of MID;
+// test the actual rendered root. Keep every existing Good-bank tree and
+// already-fungal eastern tree exactly as it was.
+export const treeBlight=(x,z,b)=>x>riverX(z)&&b<.5?.68:b;
 // Terrain ecotones are weathered belts, not a second geometry grid. Low-frequency
 // drift modulates their width and the amount of dust/moss, while keeping strong
 // regional colours on each side well outside the belt.
@@ -678,8 +683,8 @@ export function gorgeDressing(map){
       if(map.cells[cell]!==3||shoreDist(x,zz)<1.2||y<alpineWaterLevel(zz)+.12||slope(x,zz)>1.55||distToLane(x,zz)<2.8)continue;
       const mature=smooth(8.8,11.5,zz),copse=.63+.37*Math.sin(zz*1.17+d*.66+side*2+map.seed)**2;
       if(r()>(.35+.52*mature)*copse||rocks.some(b=>Math.hypot(x-b.x,zz-b.z)<b.w*.57+.45)||trees.some(t=>Math.hypot(x-t.x,zz-t.z)<.88))continue;
-      // Higher conifers withstand the cold on both banks; lowest eastern groves retain their fungal character.
-      const blight=side===1?.14+.56*smooth(11.9,15.7,zz):.08;
+      // The frozen shoulders retain hardy fungal trees on the poisoned eastern bank.
+      const blight=treeBlight(x,zz,side===1?.14+.56*smooth(11.9,15.7,zz):.08);
       trees.push({x,z:zz,y,ry:r()*6.28,k:.53+r()*.46,blight});
     }
   }
@@ -1159,7 +1164,7 @@ export function islandRuinClusters(map) {
 export function drawSlopeCanopy(p,t,y){
   const k=t.k,side=k%0.24<.12?-1:1,h=1.32+k*.80,lean=.09*side;
   p.at(t.x,y,t.z,t.ry,1.06+k*.25);
-  if(!t.side){
+  if(!t.side&&t.x<=riverX(t.z)){
     const c=[['#254c2d','#3f7438'],['#315e30','#568941'],['#1f4932','#427a44']][Math.floor(k*97)%3];
     p.put('drum',0,.28,0,.16,.56,.17,'#5b4331',0,0,lean);
     if(k>.55)p.put('cone',-.04,.73,0,1.0,.91,1.0,c[0],0,0,lean)
@@ -1243,7 +1248,7 @@ export function forest(p,map,stumps,treePos,block,ruinCells,foothills) {
       // Drawing depends only on a genuine chopped cell. A regrown tree supersedes the stump.
       if(stumps?.has(i)&&cells[i]===0&&!block?.[i]) {
         const island=!!map.island?.[i],mix=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
-        drawStump(p,cx,cz,d*6.28,a*.999,mix+(d-.5)*.4,Math.max(0,meadowGroundY(T,cx,cz)),willow);
+        drawStump(p,cx,cz,d*6.28,a*.999,treeBlight(cx,cz,mix+(d-.5)*.4),Math.max(0,meadowGroundY(T,cx,cz)),willow);
       }
     }
     const slopeCell=out||cells[cell]===3;
@@ -1258,7 +1263,7 @@ export function forest(p,map,stumps,treePos,block,ruinCells,foothills) {
     if(alpine){
       const rocks=map.layout.boulders||[],groves=map.layout.slopeGroves||[];
       if((cz>=15.8||shoreDist(cx,cz)>11.5)&&!rocks.some(b=>Math.hypot(b.x-cx,b.z-cz)<Math.max(b.w,b.l)*.65+.5)&&!groves.some(t=>Math.hypot(t.x-cx,t.z-cz)<.9)&&!(map.layout.evilCaves||[]).some(t=>Math.hypot(t.x-cx,t.z-cz)<1.4)&&!foothills?.trees.some(t=>Math.hypot(t.x-cx,t.z-cz)<.85)&&!foothills?.rocks.some(b=>Math.hypot(b.x-cx,b.z-cz)<Math.max(b.w,b.l)*.55+.35))
-        drawTree(p,cx,cz,d*6.28,a*.999,blightAt(x,y)+(d-.5)*.4,groundY(T,cx,cz,hillside));
+        drawTree(p,cx,cz,d*6.28,a*.999,treeBlight(cx,cz,blightAt(x,y)+(d-.5)*.4),groundY(T,cx,cz,hillside));
       continue;
     }
     const island=!out&&!!map.island?.[idx(x,y)],mixed=island?smooth(-3.5,3.5,x+.5-riverX(y+.5)+1.5*Math.sin(y*.42+seed*.03)):blightAt(x,y);
@@ -1284,16 +1289,17 @@ export function forest(p,map,stumps,treePos,block,ruinCells,foothills) {
       continue;
     }
     const treeY=willow?Math.max(0,meadowGroundY(T,cx,cz)):cz<17&&shoreDist(cx,cz)<9?Math.max(0,groundY(T,cx,cz,hillside)):meadowSupportY(T,cx,cz);
-    drawTree(p, cx, cz, d * 6.28, a * 0.999, mixed + (d - 0.5) * 0.4, treeY, willow);
+    const treeMix=treeBlight(cx,cz,mixed+(d-.5)*.4);
+    drawTree(p, cx, cz, d * 6.28, a * 0.999, treeMix, treeY, willow);
     if (!out) {
-      const [dx, by, dz] = treePerch(a * .999, mixed + (d - .5) * .4, d * 6.28,willow);
+      const [dx, by, dz] = treePerch(a * .999, treeMix, d * 6.28,willow);
       tops.set(idx(x, y), [x + .5 + (b - .5) * .45 + dx, by+treeY, y + .5 + (c - .5) * .45 + dz]);
     }
   }
   // Mountain-edge copses root at physical terrain height and are separate from walkable timber cells.
   for(const t of map.layout.slopeGroves||[]){
     const blend=t.side? .60+.29*Math.max(0,Math.sin(t.x*.23+t.z*.19)): .12;
-    if(t.light)drawSlopeCanopy(p,t,groundY(T,t.x,t.z));else drawTree(p,t.x,t.z,t.ry,t.k,blend,groundY(T,t.x,t.z));
+    if(t.light)drawSlopeCanopy(p,t,groundY(T,t.x,t.z));else drawTree(p,t.x,t.z,t.ry,t.k,treeBlight(t.x,t.z,blend),groundY(T,t.x,t.z));
   }
   return tops;
 }
@@ -3059,7 +3065,7 @@ export class View {
     for(const [cell,g] of sim.saplings || []) {
       if(!this.treePos || sim.map.cells[cell]!==0 || sim.block[cell])continue;
       const j=cell*4,x=this.treePos[j],z=this.treePos[j+1],k=this.treePos[j+2],ry=this.treePos[j+3];
-      drawSapling(p,x,z,ry,k,g.s,g.duration>0?g.age/g.duration:0,Math.max(0,meadowGroundY(sim.map.terrain,x,z)),forestWillowAt(sim.map,cell%W,cell/W|0,k,ry,x,z));
+      drawSapling(p,x,z,ry,k,x>riverX(z)?EVIL:g.s,g.duration>0?g.age/g.duration:0,Math.max(0,meadowGroundY(sim.map.terrain,x,z)),forestWillowAt(sim.map,cell%W,cell/W|0,k,ry,x,z));
     }
     // Actual paid timber access. Pier cells remain sea in the map; only completed planks carry workers.
     // The dry boardwalk is bought piecemeal by the academy's actual builders;
