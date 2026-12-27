@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { sha256, verifyFiles, reusableCheck, validateReceipt, checkCompletion, verifyJob } from './gate.mjs';
 import { manifest, verifyStage } from './artifact.mjs';
-import { browserPlan, matrixHash, expectedEvidence } from './browser-matrix.mjs';
+import { browserPlan, matrixHash, expectedEvidence, exactDelta, baseProof } from './browser-matrix.mjs';
 import { listRules, workerCount } from '../rule-runner.mjs';
 const repo=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../..');
 const git=(...args)=>execFileSync('git',args,{cwd:repo,encoding:'utf8'}).trim();
@@ -16,7 +16,13 @@ const head=()=>git('rev-parse','HEAD');
 const full=/^[a-f0-9]{40}$/;
 const exact=x=>{if(!full.test(x))throw new Error('full 40-character commit required');return x;};
 const clean=()=>{if(git('status','--porcelain'))throw new Error('candidate must be clean and committed');};
-const changed=(base,candidate)=>execFileSync('git',['diff','--no-renames','--name-only','-z',base,candidate],{cwd:repo,encoding:'utf8'}).split('\0').filter(Boolean);
+async function verifyPublicBase(candidate,base,profile){
+  if(profile!=='selective')return null;
+  const files=manifest(base).files,proof=baseProof(candidate,base,profile,files);
+  const verified=await verifyFiles(proof.url,files);
+  if(!verified.passed)throw Error('selective gate requires exact currently published base bytes');
+  return proof;
+}
 function browserBuild(){
   if(process.platform!=='darwin'||(process.env.STRGL_CHROME_CHANNEL||'chrome')!=='chrome')return null;
   try{return execFileSync('/usr/bin/plutil',['-extract','CFBundleShortVersionString','raw','/Applications/Google Chrome.app/Contents/Info.plist'],{encoding:'utf8'}).trim()||null;}catch{return null;}
@@ -55,22 +61,23 @@ async function cachedRun(cwd,key,args,dir,job,build,env={},unitHash=null,evidenc
   const result=await run(cwd,process.execPath,args,dir,job,key,env,600000,unitHash,evidence);
   await atomic(dest,{key,result});return {...result,reused:false};
 }
-async function preflight(base,out){
+async function preflight(base,out,profile='full'){
   clean();base=exact(base);const candidate=exact(head());
   execFileSync('git',['merge-base','--is-ancestor',base,candidate],{cwd:repo});
   execFileSync(process.execPath,['tools/check-release-hygiene.mjs','--range',base,candidate],{cwd:repo,stdio:'inherit'});
-  const delta=changed(base,candidate),plan=browserPlan(delta),selected=[...new Set(plan.required.map(j=>j.suite))],dir=path.resolve(out,candidate);if(dir===repo||dir.startsWith(repo+path.sep))throw new Error('receipt must be outside checkout');
+  const {paths:delta,mechanical}=exactDelta(repo,base,candidate),plan=browserPlan(delta,profile,mechanical),selected=plan.required.map(j=>j.suite+':'+j.device),dir=path.resolve(out,candidate);if(dir===repo||dir.startsWith(repo+path.sep))throw new Error('receipt must be outside checkout');
   await mkdir(dir,{recursive:true,mode:0o700});const lock=path.join(dir,'preflight.lock');await mkdir(lock);
   const dest=path.join(dir,'receipt.json');let snapshot;
   try{
     await atomic(dest,{schema:2,base,candidate,passed:false,pending:true});
+    const publicBaseProof=await verifyPublicBase(candidate,base,profile);
     const m=manifest(candidate);
     snapshot=await mkdtemp(path.join(os.tmpdir(),'strgl-frozen-'));
     const archive=execFileSync('git',['archive',candidate],{cwd:repo,maxBuffer:60*1024*1024});
     execFileSync('tar',['-xf','-','-C',snapshot],{input:archive});
     let playwrightVersion='unknown';try{playwrightVersion=createRequire(import.meta.url)('playwright/package.json').version}catch{}
     const unitHash=sha256(JSON.stringify(listRules(path.join(snapshot,'tools/test.mjs')))),unitWorkers=workerCount();
-    const build=browserBuild(),config={candidate,base,node:process.version,platform:process.platform,arch:process.arch,playwrightVersion,build,paths:sha256(JSON.stringify([process.env.NODE_PATH,process.env.PLAYWRIGHT_BROWSERS_PATH,process.env.STRGL_CHROME_CHANNEL,process.env.STRGL_ANGLE,process.env.STRGL_GPU])),gateVersion:7,browserMatrixHash:matrixHash(plan),unitHash,unitWorkers};
+    const build=browserBuild(),config={candidate,base,node:process.version,platform:process.platform,arch:process.arch,playwrightVersion,build,paths:sha256(JSON.stringify([process.env.NODE_PATH,process.env.PLAYWRIGHT_BROWSERS_PATH,process.env.STRGL_CHROME_CHANNEL,process.env.STRGL_ANGLE,process.env.STRGL_GPU])),gateVersion:8,browserProfile:profile,browserMatrixHash:matrixHash(plan),unitHash,unitWorkers};
     const jobs=plan.required,browser=[];let cursor=0,problem=null,unit;
     // CPU-only deterministic unit suite overlaps the two isolated browser workers.
     // A failed suite still blocks publication; retaining the independent evidence avoids idle rechecks.
@@ -80,12 +87,14 @@ async function preflight(base,out){
     // Keep GPU load bounded to at most two browsers; wait for every exact candidate receipt.
     await Promise.all([unitRun,worker(),worker()]); if(problem)throw problem;
     clean();if(head()!==candidate)throw new Error('candidate changed while running (frozen snapshot results retained)');
+    await verifyPublicBase(candidate,base,profile);
+    clean();if(head()!==candidate)throw Error('candidate changed during final base verification');
     const passed=!stopped&&unit.passed&&browser.length===jobs.length&&browser.every(j=>j.passed);
-    const receipt={schema:2,base,candidate,changed:delta,selected,browserPlan:plan,config,unit,browser,manifest:m.files,version:m.version,node:process.version,passed};
+    const receipt={schema:2,base,candidate,changed:delta,selected,publicBaseProof,browserPlan:plan,config,unit,browser,manifest:m.files,version:m.version,node:process.version,passed};
     await atomic(dest,receipt);console.log(JSON.stringify({candidate,passed,receipt:dest}));if(!passed)process.exitCode=1;
   }finally{if(snapshot)await rm(snapshot,{recursive:true,force:true});await rm(lock,{recursive:true,force:true});}
 }
-async function live(receiptPath,url,candidate,base){
+async function live(receiptPath,url,candidate,base,profile='full'){
   candidate=exact(candidate);base=exact(base);
   const r=JSON.parse(await readFile(receiptPath,'utf8')),m=manifest(candidate);
   execFileSync('git',['merge-base','--is-ancestor',base,candidate],{cwd:repo});
@@ -97,11 +106,14 @@ async function live(receiptPath,url,candidate,base){
     execFileSync('tar',['-xf','-','-C',snapshot],{input:archive});
     unitHash=sha256(JSON.stringify(listRules(path.join(snapshot,'tools/test.mjs'))));
     frozen=await import(pathToFileURL(path.join(snapshot,'tools/release/browser-matrix.mjs')).href);
-    plan=frozen.browserPlan(changed(base,candidate));
+    const {paths:delta,mechanical}=frozen.exactDelta(repo,base,candidate);
+    plan=frozen.browserPlan(delta,profile,mechanical);
   }finally{await rm(snapshot,{recursive:true,force:true});}
   const required=plan.required;
   validateReceipt(r,{candidate,base,required,manifest:m.files,version:m.version});
-  if(r.config?.candidate!==candidate||r.config?.base!==base||r.config?.gateVersion!==7||r.config?.browserMatrixHash!==frozen.matrixHash(plan)||JSON.stringify(r.browserPlan)!==JSON.stringify(plan))throw new Error('stale job configuration');
+  const proof=profile==='selective'?frozen.baseProof(candidate,base,profile,manifest(base).files):null;
+  frozen.validatePlanReceipt(r,{candidate,base,profile,plan,proof});
+  if(profile==='selective'&&new URL(url).href!==proof.url)throw Error('selective live check must target the canonical public site');
   if(r.config.unitHash!==unitHash)throw new Error('stale rule manifest');
   const root = path.dirname(receiptPath);
   for (const job of [{job:'unit'}, ...required]) {
@@ -112,5 +124,5 @@ async function live(receiptPath,url,candidate,base){
   const result=await verifyFiles(url,m.files);
   console.log(JSON.stringify({candidate,version:m.version,...result},null,2));if(!result.passed)process.exitCode=1;
 }
-const [action,a,b,c,d]=process.argv.slice(2);
-try{if(action==='stage'&&a&&b)await verifyStage(b,manifest(exact(a)).files);else if(action==='plan'&&a){const candidate=exact(head()),base=exact(a);clean();execFileSync('git',['merge-base','--is-ancestor',base,candidate],{cwd:repo});const plan=browserPlan(changed(base,candidate),b||'shadow');console.log(JSON.stringify({candidate,base,plan,matrixHash:matrixHash(plan)},null,2));}else if(action==='preflight'&&a&&b)await preflight(a,b);else if(action==='live'&&a&&b&&c&&d)await live(a,b,c,d);else throw new Error('usage: plan BASE_SHA [shadow|full|nightly] | preflight BASE_SHA OUT_DIR | live RECEIPT URL EXPECTED_SHA EXPECTED_BASE_SHA');}catch(e){console.error(e.message);process.exitCode=1;}
+const [action,a,b,c,d,e]=process.argv.slice(2);
+try{if(action==='stage'&&a&&b)await verifyStage(b,manifest(exact(a)).files);else if(action==='plan'&&a){const candidate=exact(head()),base=exact(a);clean();execFileSync('git',['merge-base','--is-ancestor',base,candidate],{cwd:repo});const {paths:delta,mechanical}=exactDelta(repo,base,candidate);const plan=browserPlan(delta,b||'shadow',mechanical);console.log(JSON.stringify({candidate,base,plan,matrixHash:matrixHash(plan)},null,2));}else if(action==='preflight'&&a&&b)await preflight(a,b,c||'full');else if(action==='live'&&a&&b&&c&&d)await live(a,b,c,d,e||'full');else throw new Error('usage: plan BASE_SHA [shadow|full|nightly|selective] | preflight BASE_SHA OUT_DIR [full|nightly|selective] | live RECEIPT URL EXPECTED_SHA EXPECTED_BASE_SHA [full|nightly|selective]');}catch(e){console.error(e.message);process.exitCode=1;}

@@ -34,34 +34,51 @@ after integration, not for every small visual adjustment. Final validation
 still checks every device, full rule suite, every job receipt and every
 deployed byte; never replace that validation with the developer smoke.
 
-## Browser experience matrix (shadow pilot)
+## Browser experience matrix (opt-in affected pilot)
 
 `browser-experiences.json` is the canonical full gate job and named evidence
 registry, including the Android-only radial pinch, four rendered score previews,
 both instrument checks and the two-score comparison. Each frozen fixture emits
 its completed scenario names; counts alone no longer qualify. The matrix and
-its evidence contracts are hashed into the v7 job configuration. Live checks
+its evidence contracts are hashed into the v8 job configuration. Live checks
 load the registry from the exact candidate archive, derive changed paths from
-Git (NUL-separated, including both rename endpoints), then reparse the job
-logs and verify the complete full matrix. Receipts from older gates cannot be
-reused for this new gate.
+Git (NUL-separated, including both rename endpoints), then reparse job logs
+against exactly the required jobs. Older gate receipts cannot be reused.
 
 ```
 node tools/release/check.mjs plan FULL_VERIFIED_BASE_SHA shadow
 node tools/release/check.mjs plan FULL_VERIFIED_BASE_SHA nightly
+node tools/release/check.mjs plan FULL_VERIFIED_BASE_SHA selective
 ```
 
-The proposed scope is diagnostic only; the required scope is **all 29 jobs**.
-The proposal keeps actual desktop and Android entry, research and input
-fixtures, then adds affected domains. Unknown or broadly shared paths include
-all domains. Nightly currently proposes all jobs. No permission to skip any
-test or publish follows from this planner. Stage checks, hosted exact rules and
-live byte verification remain unchanged. Standalone naval play, menu-shuffle,
-Watch development/speed and natural summon tools still need explicit mapped
-integration before a future selective gate; do not count a nearby unrelated
-fixture as proof of these experiences.
+Full and nightly retain **all 29 jobs**. Shadow records the proposed affected
+set while running the full gate. Selective is explicit opt-in, always retains
+real desktop and Android startup, Watch, input and research fixtures and
+dedicated loading/hero layouts, and adds every mapped affected domain. Shared
+renderer, map, simulation, data, unknown paths, test/gate/hygiene and manifest
+changes widen to full. A strictly byte-for-byte version-only package update
+and matching HTML cache query replacements are mechanical exceptions; exact
+regular-file modes and both committed blobs must match. Real manifest or
+HTML changes widen to full. A narrow shore change adds coastal/fishing/wildlife
+fixtures; audio/HUD changes add complete affected audio/combat/input suites.
 
-Before considering a selective exact gate, compare named outcomes in paired
-runs against the full gate on identical frozen candidates and hardware. Retain
-dedicated adverse cases, the real audio durations and device-specific gestures.
-No shortened gate or speedup is claimed in this pilot.
+Selective preflight requires a distinct ancestor whose complete committed
+runtime manifest (including release marker) matches the canonical public site
+both before and after testing. A caller must independently name the same base,
+candidate, and profile at live verification; required, skipped, changed and
+mechanical IDs are rederived from frozen candidate code and actual Git diff.
+A stale public base, mismatched profile or incomplete job evidence fails closed.
+
+```
+node tools/release/check.mjs preflight FULL_VERIFIED_BASE_SHA OUTSIDE_DIR selective
+node tools/release/check.mjs live OUTSIDE_DIR/FULL_CANDIDATE_SHA/receipt.json https://or13.github.io/strgl/ FULL_CANDIDATE_SHA FULL_VERIFIED_BASE_SHA selective
+```
+
+This is an opt-in candidate pilot; **do not use selective publication until
+paired full/shadow evidence establishes parity.** No profile confers permission
+to publish. Stage checks, hosted exact rules and live byte verification remain
+unchanged by browser selection. Standalone naval play, menu-shuffle, Watch
+development/speed and natural summon tools still need explicit mapped
+integration before claiming those separate experiences as browser coverage.
+Retain dedicated adverse cases, real audio durations and device-specific
+gestures; no speedup claim follows from the planner alone.
