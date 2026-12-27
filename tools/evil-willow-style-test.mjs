@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import {Sim} from '../src/sim.js';
 import {forest,forestWillowAt,groundY} from '../src/view.js';
-import {drawForestWillow,treePerch} from '../src/models.js';
+import {drawForestWillow,drawTree,treePerch} from '../src/models.js';
 import {W,H,TREE,idx,riverX} from '../src/map.js';
 const leaf=new Set(['#303c28','#414e30','#64704a','#3e4937','#505a43','#696d51']);
 const snag=new Set(['#3a3035','#77706b','#77716c','#81796f','#625b57','#514b48']);
-const fungi=new Set(['#a52c2f','#8e6b48','#806744','#707044','#96633d','#95713e']);
+const fungi=new Set(['#a52c2f','#8e6b48','#806744','#707044','#96633d','#95713e','#c8b285','#99733e','#8c754a','#b7a079','#876335','#7b673e']);
 const seeds=[1,7,12,19,23,47,73,99],stats={trees:0,dead:0,willow:0,mushroom:0,red:0,unknown:0};
 for(const seed of seeds){
  const g=new Sim({seed,wildlife:false}),cells=Buffer.from(g.map.cells),pos=new Float32Array(W*H*4),groups=new Map();let group=null;
@@ -43,3 +43,26 @@ for(const k of [.16,.39,.71,.94]){
  assert.ok(Math.abs(x-s*tip[1]*Math.cos(ry))<1e-7&&Math.abs(y-s*(tip[2]+tip[5]*.5))<1e-7&&Math.abs(z+s*tip[1]*Math.sin(ry))<1e-7);
 }
 console.log('Willow drapes: long downward tapered foliage, visible bare fork perch, no canopy blobs.');
+
+// Read the actual emitted ordinary mushroom cap and its decorations. The
+// three silhouettes use existing parts; nominal crown landing points still
+// match the shared cap model, and rare scarlet population remains exact above.
+const caps=['#b7a079','#876335','#7b673e'],seen=[0,0,0];
+for(let n=1;n<400;n++){
+ const k=n/401,ry=k*6.28,draw=[];
+ const p={at(){return p;},box(...a){draw.push(['box',...a]);return p;},put(...a){draw.push(a);return p;}};
+ drawTree(p,0,0,ry,k,1,0,false,true);
+ const cap=draw.find(a=>caps.includes(a[7]));if(!cap)continue;
+ const form=caps.indexOf(cap[7]);seen[form]++;
+ const [kind,x,y,z,w,h,d]=cap,scale=.85+k*.4,[px,py,pz]=treePerch(k,1,ry,false,true);
+ assert.ok(Math.abs(px-scale*x*Math.cos(ry))<1e-7&&Math.abs(py-scale*(y+h*.5))<1e-7&&Math.abs(pz+scale*x*Math.sin(ry))<1e-7,'shared nominal crown landing point');
+ if(form===0){
+   const knob=draw.find(a=>a[7]==='#62472a');
+   assert.ok(kind==='cone'&&h<.4&&w>1.1&&knob&&Math.abs(knob[2]+knob[5]*.5-y-h*.5)<1e-7,'pale thin parasol with flush dark apex knob');
+ }else if(form===1){
+   const pits=draw.filter(a=>a[7]==='#3d2a18');
+   assert.ok(kind==='blob'&&h>1&&w<.91&&pits.length===6&&pits.every(a=>a[2]>y),'tall narrow morel and six upper dark facets');
+ }else assert.ok(kind==='cone'&&w>1.4&&h<.29&&d<w*.75,'flat broad elliptical bracket cap');
+}
+assert.ok(seen.every(n=>n>35),'natural distribution retains all three species');
+console.log('Ordinary fungal cap silhouettes and real emitted perch contract',seen);

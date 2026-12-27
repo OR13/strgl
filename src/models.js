@@ -2855,9 +2855,9 @@ function fungalCrown(k, twist, side, blight) {
   return {
     form, rareRed, x: side * (.14 + twist * .06),
     rim: 1.13 + k * .36 + twist * .09,
-    rise: [.32, .82, .18][form] + k * .08,
-    width: [1.36, .80, 1.48][form] + twist * .09,
-    skin: rareRed ? '#a52c2f' : blight < .68 ? ['#8e6b48','#806744','#707044'][form] : ['#96633d', '#95713e', '#707044'][form],
+    rise: rareRed ? .32+k*.08 : [.30,1.06,.20][form]+k*.08,
+    width: rareRed ? 1.36+twist*.09 : [1.23,.74,1.48][form]+k*.10+twist*.06,
+    skin: rareRed ? '#a52c2f' : blight < .68 ? ['#c8b285','#99733e','#8c754a'][form] : ['#b7a079','#876335','#7b673e'][form],
   };
 }
 
@@ -3003,7 +3003,7 @@ export function drawTree(p, x, z, ry, k, blight, y, willow=false, denseDead=fals
     }
   } else {
     const cap = fungalCrown(k, twist, side, blight);
-    const depth = cap.width * (.82 + .08 * twist), flesh = '#ad8968';
+    const depth = cap.width * (cap.form===2?.66+.08*twist:.82+.08*twist), flesh = cap.rareRed?'#ad8968':cap.form===2?'#a18b65':cap.form===1?'#987b54':'#bfa789';
     // Two overlapping lengths of fibre turn at the knee below the fluted skirt.
     const knee = -side * .09, joint = cap.rim * .48;
     p.put('drum', knee / 2, joint / 2, 0, .24, joint + .05, .21, '#63504a', 0, 0, -Math.atan2(knee, joint))
@@ -3030,15 +3030,17 @@ export function drawTree(p, x, z, ry, k, blight, y, willow=false, denseDead=fals
       }
       p.put('drum',cap.x,cap.rim+cap.rise+.02,0,.10,.05,.09,'#f0e3ca');
     } else if (cap.form === 0) {
-      // Most parasols are old ochre/rust; only an occasional specimen has vivid red and white warts.
-      p.put('drum',cap.x,cap.rim+cap.rise*.26,0,cap.width*.7,cap.rise*.08,depth*.7,'#ad8152');
+      // The dark parasol knob sits flush with its real cap apex; the same
+      // shared landing point therefore remains supported.
+      p.put('drum',cap.x,cap.rim+cap.rise-.035,0,cap.width*.22,.07,depth*.21,'#62472a');
     } else if (cap.form === 1) {
-      // Morel pockets: staggered dark recessed facets with raised lighter rims on the slope.
+      // Readable honeycomb on the upper, visible shoulder of the tall morel.
+      // Six dark pockets stay partly embedded, not detached round ornaments.
       for(let i=0;i<6;i++){
         const row=i%2, angle=(i*2.1+k);
-        const frac=row?.32:.41, yy=cap.rim+cap.rise*(row?.68:.39);
+        const frac=row?.32:.42, yy=cap.rim+cap.rise*(row?.80:.60);
         const xx=cap.x+Math.sin(angle)*cap.width*frac, zz=Math.cos(angle)*depth*frac;
-        p.put('blob',xx,yy,zz,.14,.20,.13,'#46301d',0,angle);
+        p.put('blob',xx,yy,zz,.17,.19,.14,'#3d2a18',0,angle);
       }
     } else {
       // Brackets grow directly from the concave side of the stalk.
