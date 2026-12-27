@@ -52,7 +52,7 @@ jobs:
           path: ${{ runner.temp }}/strgl-rules
           merge-multiple: true
       - run: node tools/release/hosted-rules.mjs "$RUNNER_TEMP/strgl-rules"
-      - run: mkdir _site && git archive --format=tar HEAD LICENSE index.html style.css favicon.svg src vendor fonts | tar -xf - -C _site
+      - run: mkdir _site && git archive --format=tar HEAD LICENSE index.html style.css favicon.svg src vendor fonts media | tar -xf - -C _site
       - run: node -e 'require("fs").writeFileSync("_site/release.json",JSON.stringify({sha:process.env.GITHUB_SHA,version:require("./package.json").version})+"\n")'
       - run: node tools/release/check.mjs stage "$GITHUB_SHA" _site
       - uses: actions/upload-pages-artifact@v3

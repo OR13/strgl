@@ -24,7 +24,7 @@
     <header id="top"><div class="keep good"><button class="orb" aria-haspopup="dialog" id="orb0" aria-label="Good castle health"></button><ul class="ups" id="ups0" aria-label="Good upgrades"></ul></div><div id="clock" title="Next wave"><b id="wave">0:50</b><span class="sr">until the next wave</span><button id="duel-countdown" type="button" hidden title="Center camera on the duel" aria-label="Center camera on the duel"><span>Duel</span><b id="duel-count">4</b></button></div><div class="keep evil"><button class="orb" aria-haspopup="dialog" id="orb1" aria-label="Evil fortress health"></button><ul class="ups" id="ups1" aria-label="Evil upgrades"></ul></div></header>
     <output id="power-cue" hidden></output>
     <ol id="log" aria-live="polite"></ol>
-    <nav id="tools"><button id="menu" aria-label="Menu: pauses the battle">Menu</button></nav>
+    <nav id="tools"><span id="battle-version" aria-label="Game version"></span><button id="menu" aria-label="Menu: pauses the battle">Menu</button></nav>
     <div id="radial" hidden></div>
   </section>
 </main>
@@ -79,15 +79,10 @@
 </div>
 <!-- Present in the initial HTML, so the loading screen works during module downloads too. -->
 <div id="loading" role="dialog" aria-modal="true" aria-labelledby="load-name" tabindex="-1" data-stage="0">
+  <img id="load-poster" class="load-footage" alt="" aria-hidden="true" decoding="async" fetchpriority="low">
+  <video id="load-footage" class="load-footage" aria-hidden="true" tabindex="-1" muted playsinline loop preload="none" fetchpriority="low"></video>
   <div class="load-content">
-    <svg class="load-crest" aria-hidden="true" viewBox="0 0 104 32" fill="none">
-      <path d="M0 16h24m56 0h24" stroke="#50473a"/>
-      <path d="M27 7l10-4 10 4v9c0 5-4 9-10 12-6-3-10-7-10-12z" stroke="#7196b2" stroke-width="1.3"/>
-      <path d="M37 7v15m-5-11h10" stroke="#7196b2" stroke-width="1.3"/>
-      <path d="M57 7l10-4 10 4v9c0 5-4 9-10 12-6-3-10-7-10-12z" stroke="#a96759" stroke-width="1.3"/>
-      <path d="M63 8l4 7 4-7m-4 7v7" stroke="#a96759" stroke-width="1.3"/>
-      <path d="M52 13l3 3-3 3-3-3z" fill="#b79b62"/>
-    </svg>
+    <img class="load-logo" src="favicon.svg" alt="" aria-hidden="true" width="48" height="48">
     <div class="load-heading"><h2 id="load-name">strgl</h2><span id="load-version"></span></div>
     <div class="load-progress">
       <p id="load-status" role="status" aria-live="polite" aria-atomic="true">Loading renderer</p>
@@ -115,6 +110,7 @@
   const gameVersion = new URL(gameModule.src).searchParams.get('v');
   if (gameVersion && /^\d+\.\d+\.\d+$/.test(gameVersion)) {
     document.getElementById('game-version').textContent = gameVersion;
+    document.getElementById('battle-version').textContent = gameVersion;
     document.getElementById('load-version').textContent = gameVersion;
     document.title = 'strgl · ' + gameVersion;
   }
@@ -134,6 +130,48 @@
     detail.textContent = 'Check your connection and reload to try again.'; detail.hidden = false;
     const retry = document.getElementById('load-retry'); retry.hidden = false; retry.focus();
   });
+</script>
+<script>
+  // Optional real gameplay plate. The low-priority poster and idle video
+  // never gate module loading, renderer startup, simulation or real progress.
+  // The media version shares the entry module's release tag.
+  {
+    const screen = document.getElementById('loading');
+    const poster = document.getElementById('load-poster');
+    const video = document.getElementById('load-footage');
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+    const connection = navigator.connection;
+    const asset = path => path + (gameVersion ? '?v=' + encodeURIComponent(gameVersion) : '');
+    poster.src = asset('media/load-watch-poster.jpg');
+    let queued = false, failed = false;
+    const allowed = () => !screen.hidden && screen.dataset.stage !== 'error' && !document.hidden &&
+      !reduced.matches && !connection?.saveData && !['2g','slow-2g'].includes(connection?.effectiveType);
+    const stop = () => { video.pause(); video.removeAttribute('data-playing'); };
+    const sync = () => {
+      if (!allowed() || failed) { stop(); return; }
+      if (queued || !video.paused) return;
+      queued = true;
+      const play = () => {
+        queued = false;
+        if (!allowed() || failed) return;
+        if (!video.getAttribute('src')) {
+          // Prefer the smaller WebM encode; Safari can use the baseline MP4.
+          const webm = video.canPlayType('video/webm; codecs="vp8"');
+          video.src = asset(webm ? 'media/load-watch.webm' : 'media/load-watch.mp4');
+        }
+        video.play().catch(() => stop());
+      };
+      if ('requestIdleCallback' in window) requestIdleCallback(play);
+      else requestAnimationFrame(play);
+    };
+    video.addEventListener('playing', () => { if (allowed()) video.setAttribute('data-playing',''); else stop(); });
+    video.addEventListener('error', () => { failed = true; stop(); });
+    new MutationObserver(sync).observe(screen, {attributes:true, attributeFilter:['hidden','data-stage']});
+    document.addEventListener('visibilitychange', sync);
+    reduced.addEventListener?.('change', sync);
+    connection?.addEventListener?.('change', sync);
+    sync();
+  }
 </script>
 </body>
 </html>

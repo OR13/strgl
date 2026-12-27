@@ -3116,11 +3116,11 @@ const tests = {
     const inline=html.match(/<script>([^]*?)<\/script>/)[1];
     assert.match(html,/<h1>strgl <span id="game-version"><\/span><\/h1>/);
     for(const version of [v,'9.8.7']){
-      const label={textContent:''},loader={textContent:''},module={src:'https://example.invalid/src/main.js?v='+version,addEventListener(){}},retry={};
+      const label={textContent:''},battle={textContent:''},loader={textContent:''},module={src:'https://example.invalid/src/main.js?v='+version,addEventListener(){}},retry={};
       const tips=Array.from({length:6},()=>({hidden:true}));
-      const document={title:'strgl',getElementById:id=>({'game-version':label,'load-version':loader,'game-module':module,'load-retry':retry}[id]),querySelectorAll:()=>tips};
+      const document={title:'strgl',getElementById:id=>({'game-version':label,'battle-version':battle,'load-version':loader,'game-module':module,'load-retry':retry}[id]),querySelectorAll:()=>tips};
       runInNewContext(inline,{document,URL});
-      assert.equal(label.textContent,version);assert.equal(loader.textContent,version);assert.equal(document.title,'strgl · '+version);
+      assert.equal(label.textContent,version);assert.equal(battle.textContent,version);assert.equal(loader.textContent,version);assert.equal(document.title,'strgl · '+version);
       assert.equal(tips.filter(t=>!t.hidden).length,1,'exactly one pre-module gameplay hint is visible');
       assert.equal((html.match(/class="load-tip"/g)||[]).length,tips.length);
     }

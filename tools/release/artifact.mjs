@@ -45,12 +45,13 @@ export function requiredAssets(version, license) {
   const ground = major > 0 || minor > 2 || (minor === 2 && patch >= 15); // 0.2.15: extracted terrain mesh
   const stable = major > 0 || minor > 2 || (minor === 2 && patch >= 19);
   const meadow = major > 0 || minor > 2 || (minor === 2 && patch >= 22);
+  const footage = major > 0 || minor > 2 || (minor === 2 && patch >= 26);
   const next = [
     'src/coastal-view.js', 'src/coastal-wildlife.js', 'src/habitat.js', 'src/menu.js', 'src/mountain-goats.js',
     'src/music-archive/ashen-drum.js', 'src/music-archive/breakbeat.js', 'src/music-archive/dubstep.js',
     'src/music-archive/hollow-crown.js', 'src/music-groove.js', 'src/music-library.js', 'src/music-techno.js', 'src/naval.js'
   ];
-  const runtime = modern ? [...assets, 'src/radial.js', 'src/social.js', 'src/pets.js', 'src/civilians.js', 'src/weather.js', ...(guide ? ['src/guide.js'] : []), ...(expanded ? next : []), ...(ground ? ['src/ground.js'] : []), ...(stable ? ['src/stable-stock.js'] : []), ...(meadow ? ['src/meadow-relief.js','src/relief-cue.js'] : [])] : [...assets];
+  const runtime = modern ? [...assets, 'src/radial.js', 'src/social.js', 'src/pets.js', 'src/civilians.js', 'src/weather.js', ...(guide ? ['src/guide.js'] : []), ...(expanded ? next : []), ...(ground ? ['src/ground.js'] : []), ...(stable ? ['src/stable-stock.js'] : []), ...(meadow ? ['src/meadow-relief.js','src/relief-cue.js'] : []), ...(footage ? ['media/load-watch.webm','media/load-watch.mp4','media/load-watch-poster.jpg'] : [])] : [...assets];
   // License is an individually reviewed distribution asset, required for
   // candidates declaring MIT. Earlier committed releases have no game
   // license field or file; their exact historical manifests remain valid.
@@ -63,7 +64,7 @@ export function manifest(candidate) {
   const git = args => execFileSync('git', args, {cwd: fileURLToPath(new URL('../../',import.meta.url)), maxBuffer: 16 * 1024 * 1024});
   const { version, license } = JSON.parse(git(['show',candidate+':package.json']));
   const required = requiredAssets(version, license);
-  const entries = git(['ls-tree','-rz',candidate,'--','LICENSE','index.html','style.css','favicon.svg','src','fonts','vendor'])
+  const entries = git(['ls-tree','-rz',candidate,'--','LICENSE','index.html','style.css','favicon.svg','src','fonts','vendor','media'])
     .toString().split('\0').filter(Boolean);
   const files = {};
   for (const entry of entries) {

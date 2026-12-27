@@ -94,8 +94,10 @@ canvas { image-rendering: pixelated; display: block; }
 #duel-countdown[hidden] { display:none; }
 #clock #duel-count { font:400 23px/1 Jersey; padding:0; background:transparent; box-shadow:none; color:#fff2c7; }
 #duel-countdown:hover,#duel-countdown:focus-visible { outline:2px solid #efc26d; outline-offset:-2px; }
-#log { position: absolute; left: max(10px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); right: 96px; list-style: none; padding: 0; pointer-events: none; text-shadow: 2px 2px 0 var(--ink); font-size: 22px; } #log li { margin-top: 4px; } #log .g { color: #8fc2ff; } #log .e { color: #ff9a7a; } #log .u { color: var(--gold); }
-#tools { position: absolute; right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); }
+#log { position: absolute; left: max(10px, env(safe-area-inset-left)); bottom: max(10px, env(safe-area-inset-bottom)); right: 136px; list-style: none; padding: 0; pointer-events: none; text-shadow: 2px 2px 0 var(--ink); font-size: 22px; } #log li { margin-top: 4px; } #log .g { color: #8fc2ff; } #log .e { color: #ff9a7a; } #log .u { color: var(--gold); }
+#battle-version { color:#eee2c8; font:16px/1 Jersey,monospace; text-shadow:1px 1px #121115,-1px 1px #121115,1px -1px #121115,-1px -1px #121115; background:#17141fc9; padding:4px 6px; pointer-events:none; white-space:nowrap; }
+#battle-version:empty {display:none;}
+#tools { position: absolute; display:flex; align-items:center; gap:9px; right: max(10px, env(safe-area-inset-right)); bottom: max(10px, env(safe-area-inset-bottom)); }
 
 /* Menu */
 #title { position: fixed; inset: 0; z-index: 3; display: none; place-items: center; background: rgba(11, 10, 18, .45); } #title.open { display: grid; }
@@ -425,40 +427,54 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 
 .power-row button[data-challenge][hidden] { display:none }
 
-/* A quiet opening slate. One real progress bar, two heraldic accents,
-   and the existing game fonts are all that is needed before the world appears. */
-#loading { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center;
+/* Grok's cinematic opening: authentic captured Watch-mode gameplay,
+   one quiet text group on a dark bottom ramp and the actual progress bar. */
+#loading { position: fixed; inset: 0; z-index: 10; display: grid; justify-items: center; align-items: end;
   padding: max(18px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(18px, env(safe-area-inset-bottom)) max(18px, env(safe-area-inset-left));
-  background: #121115 radial-gradient(ellipse at 50% 44%, #201e23 0%, #121115 68%); overflow: auto; outline: none; }
+  background: #121115; overflow: auto; outline: none; isolation:isolate; }
 #loading[hidden], #load-retry[hidden], #load-detail[hidden], .load-tip[hidden] { display: none; }
-.load-content { width: min(100%, 420px); display: grid; justify-items: center; text-align: center; gap: 26px; }
-.load-crest { display: block; width: 104px; height: 32px; }
-.load-heading { display: grid; justify-items: center; gap: 8px; }
-.load-heading h2 { color: #e8d6aa; font: 400 clamp(82px, 20vw, 112px)/.76 Jacquard, serif; letter-spacing: -.025em; }
-#load-version { color: #aaa196; font-size: 17px; line-height: 1; letter-spacing: .035em; }
-.load-progress { width: 100%; display: grid; gap: 9px; }
-#load-status { color: #dbd4c6; font-size: 21px; line-height: 1.15; }
-#load-progress-bar { appearance: none; border: 0; border-radius: 0; display: block; width: 100%; height: 3px;
-  background: #38333a; color: #c8a45e; }
-#load-progress-bar::-webkit-progress-bar { background: #38333a; }
-#load-progress-bar::-webkit-progress-value { background: #c8a45e; }
-#load-progress-bar::-moz-progress-bar { background: #c8a45e; }
-#load-detail { color: #c8bfb1; font-size: 18px; line-height: 1.3; text-wrap: balance; }
-.load-hint { min-height: 66px; display: grid; align-content: start; gap: 7px; width: 100%; }
-.load-hint span { color: #bb9f6d; font-size: 16px; line-height: 1.1; text-transform: uppercase; letter-spacing: .1em; }
-.load-tip { color: #c8bfb1; font-size: 19px; line-height: 1.3; text-wrap: balance; }
-#loading[data-stage="error"] #load-progress-bar, #loading[data-stage="error"] .load-hint { display: none; }
-#load-retry { min-height: 44px; padding-inline: 18px; }
-@media (max-height: 470px) {
-  .load-content { gap: 15px; }
-  .load-crest { width: 88px; height: 27px; }
-  .load-heading h2 { font-size: 78px; }
-  .load-hint { min-height: 0; }
+.load-footage { position:absolute; inset:0; z-index:-2; width:100%; height:100%; object-fit:cover; object-position:50% 37%; pointer-events:none; image-rendering:pixelated; }
+#load-footage { opacity:0; }
+#load-footage[data-playing] { opacity:1; }
+#loading::after { content:''; position:absolute; inset:0; z-index:-1; pointer-events:none;
+  background:linear-gradient(to bottom,#12111514 0%,#12111518 30%,#12111580 53%,#121115f2 73%,#121115 100%); }
+.load-content { position:relative; width:min(100%, 460px); display:grid; justify-items:center; text-align:center; gap:12px; padding-bottom:8px; }
+.load-logo { width:48px; height:48px; display:block; image-rendering:pixelated; }
+.load-heading { display:grid; justify-items:center; gap:6px; }
+.load-heading h2 { color:#e8d6aa; font:400 clamp(82px, 20vw, 108px)/.76 Jacquard,serif; letter-spacing:-.025em; text-shadow:2px 2px #121115; }
+#load-version { color:#e0d3bc; font-size:17px; line-height:1; letter-spacing:.035em; }
+.load-progress { width:100%; display:grid; gap:9px; }
+#load-status { color:#eee5d6; font-size:21px; line-height:1.15; text-shadow:1px 1px #121115; }
+#load-progress-bar { appearance:none; border:1px solid #8c7b60; border-radius:0; display:block; width:100%; height:8px;
+  background:#211d23; color:#e5b967; }
+#load-progress-bar::-webkit-progress-bar { background:#211d23; }
+#load-progress-bar::-webkit-progress-value { background:#e5b967; }
+#load-progress-bar::-moz-progress-bar { background:#e5b967; }
+#load-detail { color:#e3d7c5; font-size:18px; line-height:1.3; text-wrap:balance; }
+.load-hint { min-height:62px; display:grid; align-content:start; gap:5px; width:100%; }
+.load-hint span { color:#dfb66f; font-size:15px; line-height:1.1; text-transform:uppercase; letter-spacing:.1em; }
+.load-tip { color:#dfd5c5; font-size:18px; line-height:1.26; text-wrap:balance; }
+#loading[data-stage="error"] #load-progress-bar, #loading[data-stage="error"] .load-hint { display:none; }
+#load-retry { min-height:44px; padding-inline:18px; }
+@media(max-width:700px) and (orientation:portrait) {
+  .load-footage { height:72%; object-position:42% 34%; }
+  #loading::after { background:linear-gradient(to bottom,#12111512 0%,#12111515 35%,#1211159a 57%,#121115 71%,#121115 100%); }
 }
-@media (max-height: 320px) {
-  .load-content { gap: 10px; }
-  .load-heading h2 { font-size: 64px; }
+@media(max-height:470px) {
+  .load-content { gap:8px; padding-bottom:0; }
+  .load-logo { width:32px; height:32px; }
+  .load-heading h2 { font-size:62px; }
+  .load-hint { min-height:0; }
+  .load-footage { object-position:50% 26%; }
+  #loading::after { background:linear-gradient(to bottom,#12111518 0%,#12111540 22%,#121115cc 48%,#121115 74%); }
 }
+@media(max-height:320px) {
+  .load-content { gap:5px; }
+  .load-logo { width:24px; height:24px; }
+  .load-heading h2 { font-size:48px; }
+  .load-tip { font-size:16px; }
+}
+@media(prefers-reduced-motion:reduce) { #load-footage {display:none;} }
 
 /* Named battlefield heroes, carved into the same stone HUD as research.
    A compact read-only plaque, never a second clickable control. */
