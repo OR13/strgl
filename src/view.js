@@ -639,7 +639,7 @@ const FX = [{ core: '#fff8dc', main: '#ffd75a', alt: '#7cc4ff', deep: '#3f8cff',
 const MAX_FX = 40; // rings, beams and pillars alive at once
 // Only effects whose event coordinates denote land actors/contact, not boats,
 // roofs, airborne wildlife, or render-generated particles with absolute Y.
-const LAND_FX_EVENTS = new Set(['hit','slam','boom','heal','drain','sig','power','shard','raise','unrisen','rise','grace','death','level','wallDown','wallRetired','stableCare']);
+const LAND_FX_EVENTS = new Set(['hit','slam','boom','heal','drain','sig','power','shard','raise','unrisen','rise','grace','death','level','wallDown','wallRetired','stableCare','mageSummon','mageHit','mageExpire']);
 
 // Every tree on the battlefield and in its forest border, from the match's own dice. Returns, for each tree on the map,
 // where its top really is.
@@ -2821,10 +2821,35 @@ export class View {
     const previous=this.landFxEvent;this.landFxEvent=LAND_FX_EVENTS.has(e.type);
     try{return this.dispatchEvent(e);}finally{this.landFxEvent=previous;}
   }
+  arcaneSummonFX(e) {
+    // Only actual mage creature events call this. The hit lives at the
+    // real victim, not the original caster or a guessed target position.
+    const bird=e.kind==='firebird';if(!bird&&e.kind!=='slime')return;
+    const hit=e.type==='mageHit',spawn=e.type==='mageSummon',x=hit?e.tx:e.x,z=hit?e.ty:e.y;
+    if(!Number.isFinite(x)||!Number.isFinite(z))return;
+    const n=hit?6:spawn?7:9,seed=(e.id||0)*.723,calm=this.weatherOpts?.reducedMotion;
+    for(let i=0;i<n;i++){
+      const a=i*2.39996+seed,r=calm?.10:spawn?.15:hit?.06:.12,v=calm?.18:hit?.85:spawn?.52:.69,
+        h=bird?(hit?.70:spawn?.76:.84):(hit?.18:spawn?.12:.20);
+      this.bit({x:x+Math.cos(a)*r,y:h+(i%3)*.055,z:z+Math.sin(a)*r,
+        vx:Math.cos(a)*v,vz:Math.sin(a)*v,vy:bird?(calm?.18:.55+i%3*.20):hit?.54:.25,
+        g:bird?-.15:3,life:(spawn?.48:hit?.36:.62)+i%3*.045,
+        c:bird?(i%3===0?'#ffdb87':i%3===1?'#f49a43':'#d96131'):(i%3===0?'#a8d261':i%3===1?'#648d39':'#365c2b'),
+        k:bird?'glow':'blob',size:bird?.07+i%3*.016:.11+i%3*.023});
+    }
+    if(bird){
+      if(hit&&!calm){ // a tiny flash along the genuine last point of contact
+        for(let i=1;i<=2;i++)this.bit({x:lerp(e.x,x,i/3),y:.78,z:lerp(e.y,z,i/3),vy:.30,g:0,
+          life:.22,size:.065,c:'#f5b85a',k:'glow'});
+      }
+      this.light(x,.85,z,'#ffc272',hit?5:4,.26);
+    }
+  }
   dispatchEvent(e) {
     recordPitStain(this,e);
     const hot = k => e.x != null && this.heat.push({ x: e.x, y: e.y, k, t: this.t });
     switch (e.type) {
+      case 'mageSummon': case 'mageHit': case 'mageExpire': this.arcaneSummonFX(e); break;
       case 'hit': hot(1); this.burst(3, e.x, 0.8, e.y, 2, { c: e.wood ? '#cba56b' : '#fff0a0', life: 0.3, size: 0.09 }); if (e.duel) this.burst(4, e.x, 0.9, e.y, 1.4, { c: '#e2553a', k: 'glow', life: 0.28, size: 0.07 }); break; // a duel blow: a brief puff of red sparks, nothing more
       case 'shoot': hot(0.4); break;
       case 'broadside': hot(4);this.impact(e,.07);this.burst(7,e.x,.16,e.y,1.7,{c:'#f4ad62',life:.45,size:.14});this.light(e.x,.5,e.y,'#f4ad62',16,.25);break;
@@ -3265,7 +3290,7 @@ export class View {
     const x = lerp(u.px, u.x, alpha), z = lerp(u.py, u.y, alpha);
     let turn = u.dir - (u.face ??= u.dir); turn = Math.atan2(Math.sin(turn), Math.cos(turn)); u.face += turn * Math.min(1, dt * 12);
     const y=unitSupportY(sim,x,z,this.unitGroundSampler), delta=this.unitGroundSampler?y-legacyUnitSupportY(sim.map,x,z):0; drawUnit(p, u, x, y, z, u.face, t, alpha, Math.max(0,(u.duelMealUntil||0)-sim.time));
-    if (u.hp < u.max * 0.995 || ['champion','ranger','archmage'].includes(u.type)) this.bar(x, y + (['champion','ranger','archmage'].includes(u.type) ? u.type === 'archmage' ? 1.98 : 1.7 : u.type === 'heavy' ? 2.2 : 1.65), z, u.type === 'champion' ? 1.4 : 0.8, u.hp / u.max, u.s);
+    if (u.hp < u.max * 0.995 || ['champion','ranger','archmage'].includes(u.type)) this.bar(x, y + (['champion','ranger','archmage'].includes(u.type) ? u.type === 'archmage' ? 1.98 : 1.7 : u.type === 'heavy' ? 2.2 : u.type==='slime'?.88:u.type==='firebird'?1.55:1.65), z, u.type === 'champion' ? 1.4 : 0.8, u.hp / u.max, u.s);
     if (u.ward > sim.time) { const k = Math.min(1, (u.ward - sim.time) / 0.5); p.at(x, y + 0.07, z); for (let i = 0; i < 6; i++) { const a = (this.weatherOpts.reducedMotion?0:t*1.4)+i*1.0472; p.put('glow', Math.cos(a) * 0.42, 0, Math.sin(a) * 0.42, 0.16 * k, 0.04, 0.05, i & 1 ? FX[0].main : FX[0].alt, 0, -a - 1.5708, 0); } } // a Good ward: a slow gold and blue circle at the feet
     if (u.curse > sim.time) { const h = y + (u.type === 'heavy' ? 1.85 : u.type === 'archmage' ? 1.5 : 1.3), k = Math.min(1, (u.curse - sim.time) / 0.5); p.at(x, h, z); for (let i = 0; i < 3; i++) { const a = (this.weatherOpts.reducedMotion?0:-t*2.2)+i*2.0944; p.put('glow', Math.cos(a) * 0.24, Math.sin(t * 3 + i) * 0.04, Math.sin(a) * 0.24, 0.07 * k, 0.07 * k, 0.07 * k, i ? FX[1].main : FX[1].core); } } // an Evil curse: motes circling the head
     if (u.doom > sim.time) { p.at(x, y + (u.type === 'heavy' ? 2.05 : 1.5), z, (this.weatherOpts.reducedMotion?0:t*.8)); p.box(0, (this.weatherOpts.reducedMotion?0:Math.sin(t*2+u.id)*.04), 0, 0.16, 0.14, 0.14, '#e3dcc4').glow(-0.04, (this.weatherOpts.reducedMotion?0:Math.sin(t*2+u.id)*.04), 0.07, 0.035, 0.035, 0.02, FX[1].alt).glow(0.04, (this.weatherOpts.reducedMotion?0:Math.sin(t*2+u.id)*.04), 0.07, 0.035, 0.035, 0.02, FX[1].alt); } // Raise Dead: a little bone skull hangs over the cursed

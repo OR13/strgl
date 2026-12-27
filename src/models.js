@@ -446,7 +446,77 @@ export function drawUnit(p, u, x, y, z, dir, t, alpha = 1, meal = 0) {
 // Bodies called up by god powers (sim.conjure), each its own silhouette: a tall, slender elf with a longbow taller than
 // they are and a soft light at the feet; a squat, hunched goblin with huge ears and a crooked short bow; a bare skeleton
 // with a ribcage, a rusty blade and violet eye-lights. Their arrival and fading are drawn as effects (view.js).
+// Temporary spell-creatures use the very same interpolated unit position
+// and terrain support as the caster's other units. Their wings/hops are
+// only visual; actual hit/expiry effects come from simulation events.
+export function drawArcaneSummon(p,u,x,y,z,dir,t){
+  const phase=t*(u.type==='slime'?8:11)+u.id*.83,step=u.moving?.5+.5*Math.sin(phase):.14+.08*Math.sin(phase*.43),
+    strike=u.swing>0?Math.max(0,Math.sin((1-u.swing/.35)*Math.PI)):0,
+    left=Math.min(3,Math.max(1,u.hitsLeft??3));
+  if(u.type==='slime'){
+    // A low gelatinous mass compresses against the ground and spills
+    // outward, then stretches into its next short hop. The lime surface
+    // and dark wet base read as a single rounded creature, not a marker.
+    const stretch=.82+step*.38+strike*.19,span=1.08-step*.18+strike*.09,hop=u.moving?Math.max(0,Math.sin(phase))*.14:0;
+    p.at(x,y,z,dir,1);
+    p.put('blob',0,.025,-.035,.70*span,.043,.66*span,'#263c28');
+    p.at(x,y+hop,z,dir,1);
+    const skin=['#769e36','#8dbd40','#a0c64c'][left-1],core='#365f2c';
+    p.put('blob',0,.12*stretch,0,.67*span,.25*stretch,.65*span,core)
+      .put('blob',0,.29*stretch,.025+strike*.07,.64*span,.54*stretch,.62*span,skin)
+      .put('blob',-.12,.40*stretch,-.068,.30*span,.20*stretch,.26*span,'#c0d76a');
+    // A few irregular bubbles and ooze lobes follow the wobbling main
+    // mass; never paint a persistent square, attack path or fake hazard.
+    for(const side of [-1,1]){
+      const w=.17+(side>0?.03:0),dz=side>0?.13:-.12;
+      p.put('blob',side*.27*span,.12*stretch,dz,w,.19*stretch,.22,skin)
+        .put('blob',side*.15,.33*stretch,.25+strike*.06,.105,.10,.055,'#27482b')
+        .glow(side*.15,.345*stretch,.282+strike*.06,.052,.047,.024,'#f1eb8b');
+    }
+    p.box(0,.24*stretch,.30+strike*.04,.15,.045,.028,'#283a28');
+    if(u.moving)p.put('blob',.06,.075,-.34-.06*step,.18,.07,.22,'#506d33');
+    p.put('blob',.11,.42*stretch,.05,.072,.065,.068,'#e0e698');
+  }else{
+    // An original golden firebird: pointed golden beak, swept orange
+    // feathers and a distinct three-feather tail. Wings beat above the
+    // real ground support, with an elongated dive on an actual strike.
+    const hover=.91+.10*Math.sin(phase*.51)-strike*.22,
+      flap=.18+.67*Math.sin(phase),plume=left===1?'#dc6530':'#ee8840';
+    p.at(x,y,z,dir,1);
+    p.put('blob',0,.02,0,.55,.035,.47,'#382d28');
+    p.at(x,y+hover,z,dir,1,-strike*.17);
+    p.put('blob',0,.04,0,.30,.28,.43,'#ef9950')
+      .put('blob',0,.105,.145,.225,.235,.24,'#f3c36a')
+      .put('cone',0,.09,.285,.095,.19,.10,'#f7db91',Math.PI/2)
+      .put('cone',0,.21,.10,.10,.21,.10,'#d9632f',-.49);
+    for(const side of [-1,1])p.box(side*.09,.14,.245,.045,.04,.035,'#65432b');
+    for(const side of [-1,1]){
+      p.bend(side*.13,.06,-.015,0,0,side*flap);
+      // Joined wing shoulder + three swept feather blades, broad enough
+      // at ordinary gameplay zoom to distinguish a bird from a projectile.
+      p.put('blob',side*.16,0,-.035,.35,.13,.31,'#f3ac55')
+        .box(side*.31,0,-.06,.36,.075,.19,plume,0,side*.12)
+        .box(side*.37,0,-.18,.30,.065,.14,'#e47739',0,side*.40)
+        .box(side*.21,-.015,-.235,.26,.058,.14,'#ce4f2d',0,side*.53)
+        .box(side*.29,.045,-.035,.27,.035,.10,'#f5cd76',0,side*.15);
+    }
+    p.flat();
+    for(const side of [-1,0,1]){
+      p.put('cone',side*.09,-.015,-.31,.13,.36,.11,plume,-Math.PI/2,0,side*.12)
+        .put('cone',side*.13,-.035,-.43,.075,.22,.09,'#c9572c',-Math.PI/2,0,side*.14);
+    }
+    p.glow(0,.055,.055,.12,.105,.10,'#ffe3a1');
+    if(u.moving||strike){
+      // Small light streak close behind the actual moving body, not a
+      // damaging projectile or a trail that persists along attack paths.
+      for(let i=0;i<2;i++)p.glow(0,.015+i*.045,-.60-i*.11,.075-i*.025,.065-i*.019,.095, i?'#e36a34':'#f4a64b');
+    }
+  }
+  p.flash=0;p.flat();
+}
+
 function drawConjured(p, u, x, y, z, dir, t) {
+  if(u.type==='firebird'||u.type==='slime')return drawArcaneSummon(p,u,x,y,z,dir,t);
   const walk = u.moving ? Math.sin(t * 11 + u.id) : 0, sw = u.swing > 0 ? Math.sin((1 - u.swing / 0.35) * Math.PI) : 0;
   const legs = (c, boot, w = 0.13, h = 0.3) => { p.bend(-0.11, h, 0, walk * 0.7).box(0, -h / 2, 0, w, h, 0.16, c).box(0, -h + 0.05, 0.05, w + 0.02, 0.1, 0.26, boot); p.bend(0.11, h, 0, -walk * 0.7).box(0, -h / 2, 0, w, h, 0.16, c).box(0, -h + 0.05, 0.05, w + 0.02, 0.1, 0.26, boot); p.flat(); };
   if (u.type === 'elfArcher') {
