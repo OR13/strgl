@@ -2989,6 +2989,7 @@ const tests = {
   async 'gentle countryside relief preserves physical support, navigation, footprints, palette and rendering contracts'(){await import('./meadow-relief-test.mjs');await import('./meadow-support-test.mjs');await import('./relief-cue-test.mjs');await import('./relief-palette-test.mjs');},
   async 'outer mountain shoulders have natural deterministic crags without changing navigable geography or mesh budget'(){await import('./mountain-corner-backdrop-test.mjs');},
   async 'grounded mixed foothill copses and talus cover exposed mountain interfaces without nav or access changes'(){await import('./foothill-interface-test.mjs');},
+  async 'all mine portal types fit their blocked footprints and rooted crags preserve projected entrance clearance'(){await import('./mine-art-test.mjs');},
   async 'coastal swash reaches wet beaches and shallow water without changing navigable shore or mesh budget'(){await import('./coast-swash-test.mjs');},
   async 'poisoned water reaches the eastern sea edge; the high lake has a fractured frozen shelf and locally tinted detached ice'(){await import('./evil-sea-field-test.mjs');await import('./alpine-poison-ice-test.mjs');},
   'riverbank shore dressing is seeded, patchy, clear of lanes and within budget'() {
