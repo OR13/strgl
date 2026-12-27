@@ -896,10 +896,19 @@ export function mineButtresses(map){
   return out;
 }
 
-function drawGorgeBoulder(p,b) {
+function drawGorgeBoulder(p,b,smallScree=false) {
   const {x,y,z,w,h,l,ry,kind,moss,side}=b;
   const wet=side>0?'#4c5152':'#555d58',stone=side>0?'#77706b':'#85857b',edge='#a1a097',dark='#44494a';
   p.at(x,y,z,ry);
+  // The smallest existing timber-margin fragments read as a single stone
+  // with one broken facet. Skip sub-pixel internal slabs on these alone;
+  // every visible footprint, seeded form and newly filled foothill stays.
+  if(smallScree&&Math.max(w,l)<.75){
+    const lean=kind===0?.16:kind===1?-.14:.09;
+    p.put('blob',0,h*.37,0,w,h*.91,l,stone,.08,.11,lean)
+      .put('pyr',w*(kind===1?.16:-.09),h*.70,-l*.05,w*.59,h*.48,l*.64,kind===2?edge:wet,.10,.20,-lean);
+    return;
+  }
   if(kind===0){
     // Massive split slab, with an exposed lighter bedding face and a dark undercut.
     p.put('blob',0,h*.23,0,w,h*.78,l,wet,0,.11,.18)
@@ -2398,7 +2407,7 @@ export class View {
     // exact ground anchors keep both the rocky toe and every timber track physically consistent.
     for(const b of map.layout.ecotoneScree||[]){
       const y=groundY(map.terrain,b.x,b.z)-b.h*.22;
-      drawGorgeBoulder(p,{...b,y,side:b.side?1:-1});
+      drawGorgeBoulder(p,{...b,y,side:b.side?1:-1},true);
     }
     for(const c of map.layout.evilCaves||[])drawEvilCave(p,c,map.terrain);
     for(const b of mineButtresses(map))drawGorgeBoulder(p,b);
