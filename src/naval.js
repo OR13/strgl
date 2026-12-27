@@ -76,7 +76,6 @@ export class Naval {
       }
     }
   }
-  bridgeThreat(s){return !!this.bridgeBattle&&this.ships.some(a=>a.s!==s&&a.type==='galley'&&alive(a)&&distance(a,this.bridgeBattle)<BRIDGE_WATERS.reach);}
   cell(x,y){return x>=0&&y>=0&&x<W&&y<this.height?Math.floor(y)*W+Math.floor(x):-1;}
   pass(x,y,s=-1){
     const i=this.cell(x,y);if(i<0||!this.nav[i]||(!this.initializing&&this.channelCells.has(i)&&!this.sim.dredged?.[i]))return false;

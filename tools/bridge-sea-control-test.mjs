@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {Sim} from '../src/sim.js';
 import {BRIDGE_WATERS,NAVAL,SHIPS} from '../src/naval.js';
 import {bridgeOpen,WATER,idx} from '../src/map.js';
+import {WALL,REPAIR} from '../src/data.js';
 const d=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
 const seedHarbors=seed=>{
  const g=new Sim({seed,startingHeroes:false});g.waveAt=1e9;g.social.quiet=true;
@@ -75,22 +76,34 @@ for(const seed of [1,2,3,7,11,19]){
  assert(d(a,home)<.4,'actual paid-harbour route navigates around the beach from the old stuck location');
 }
 
-// A real warship crossing threat can trigger the existing bounded first-hull
-// investment even when the defender has only a fishing boat (not a cog).
+// The existing bounded first-hull reserve starts with a working fishery and
+// full naval capability, so neither side must wait for the other to invest.
 {
- const {g,n}=seedHarbors(2),S=g.sides[0];g.human=-1;g.watchEnabled=true;
- S.wants=null;S.muster=null;S.grain=48;
+ const {g,n,B}=seedHarbors(2),S=g.sides[0];g.human=-1;g.watchEnabled=true;
+ S.wants=null;S.muster=null;S.grain=48;g.time=200;
+ const open=g.orderWall(0);assert(open&&!open.done,'an actual wall paid before reserve');
+ assert(!g.watchGalleySaving(S),'finished yards without a working fishing boat cannot save for naval combat');
  pay(g,0,'fishing');pay(g,1,'galley');
  for(let i=0;i<20*20;i++){g.time+=.05;n.step(.05);g.events.length=0;}
- assert(n.ships.some(a=>a.type==='fishing'&&a.s===0));assert(!n.bridgeThreat(0));
- assert(!g.watchGalleySaving(S),'no rival near bridge and no shipping: ordinary reserve stays disabled');
- for(let i=0;i<120*20&&!n.bridgeThreat(0);i++){g.time+=.05;n.step(.05);g.events.length=0;}
- assert(n.bridgeThreat(0)&&g.watchGalleySaving(S),'actual opponent arrival activates bounded same-paid hull response');
- const start=S.watchGalleyAt;S.muster={gold:35};assert(!g.watchGalleySaving(S));S.muster=null;
+ assert(n.ships.some(a=>a.type==='fishing'&&a.s===0));assert(!n.ships.some(a=>a.s===1&&a.type==='galley'&&d(a,B)<BRIDGE_WATERS.reach));
+ assert(g.watchGalleySaving(S),'real fishing and naval capability permit reserve before an opposing ship arrives');
+ const start=S.watchGalleyAt;
+ const crew=()=>{const ws=g.units.filter(u=>u.s===0&&u.type==='worker'&&u.hp>0);for(const u of ws){g.resumeGather(u);Object.assign(u,{state:'gather',kind:'wood',carry:0,meat:0,cargo:null,errand:null,social:null,cover:0,care:null});}return ws;};
+ const ws=crew(),bal=[S.gold,S.wood,S.stone];g.assignWall(S,ws,g.buildings,null);
+ const labor=ws.find(u=>u.state==='build'&&u.site===open);assert(labor,'already-paid open wall still receives crew');
+ for(let i=0;i<600&&!open.done;i++){g.time+=.05;g.stepWorker(labor,.05);}
+ assert(open.done);assert.deepEqual([S.gold,S.wood,S.stone],bal,'already-paid wall completed without another debit');
+ const nWalls=g.walls(0).length;assert(g.wallSite(0),'another safe optional wall could be ordered');g.assignWall(S,crew(),g.buildings,null);assert.equal(g.walls(0).length,nWalls,'only new optional wall costs defer during reserve');assert.deepEqual([S.gold,S.wood,S.stone],bal);
+ const damage=35;assert(g.hurt(open,damage,1)>0);const missing=open.max-open.hp,preRepair=[S.gold,S.wood,S.stone];
+ g.assignRepairs(S,crew(),g.buildings);const repairer=g.units.find(u=>u.site===open&&u.state==='repair');assert(repairer,'existing damaged wall gets repair during reserve');
+ for(let i=0;i<600&&open.hp<open.max;i++){g.time+=.05;g.stepWorker(repairer,.05);}
+ assert(Math.abs(open.hp-open.max)<1e-7);assert(Math.abs(preRepair[0]-S.gold-missing*REPAIR.goldPerHp)<1e-7&&Math.abs(preRepair[1]-S.wood-missing*REPAIR.woodPerHp)<1e-7&&preRepair[2]===S.stone);
+ S.muster={gold:35};assert(!g.watchGalleySaving(S));S.muster=null;
  S.grain=10;assert(!g.watchGalleySaving(S));S.grain=48;
  const previousHP=S.keep.hp;S.keep.hp=1;assert(!g.watchGalleySaving(S));S.keep.hp=previousHP;
  S.gold=155;S.wood=155;S.stone=14;const before=[S.gold,S.wood,S.stone];g.aiFleet(S);
  assert.equal(n.queue[0][0].type,'galley');assert.deepEqual(before.map((v,i)=>v-[S.gold,S.wood,S.stone][i]),[SHIPS.galley.gold,SHIPS.galley.wood,SHIPS.galley.stone]);
  assert(!g.watchGalleySaving(S),'one paid reservation only');
  S.watchGalleyPaid=false;g.time=start+181;assert(!g.watchGalleySaving(S),'no extension or repeated saving window');
+ Object.assign(S,{gold:1000,wood:1000,stone:1000});const after=[S.gold,S.wood,S.stone];g.assignWall(S,crew(),g.buildings,null);assert.equal(g.walls(0).length,nWalls+1,'discretionary wall expansion resumes after reserve');assert.deepEqual(after.map((v,i)=>v-[S.gold,S.wood,S.stone][i]),[WALL.gold,WALL.wood,WALL.stone]);
 }

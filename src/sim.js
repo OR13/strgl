@@ -889,7 +889,8 @@ export class Sim {
 
   assignWall(S,workers,blds,guard){
     const open=this.walls(S.s).find(b=>!b.done),crew=workers.find(w=>w.state==='build'&&w.site===open),moving=workers.find(w=>w.state==='build'&&w.wallMove&&w.site===w.wallMove.old);
-    const critical=guard||S.wants||S.accessPending||this.buildings.some(b=>b.s===S.s&&b.type!=='wall'&&!b.done&&b.hp>0);
+    // Defer new discretionary perimeter spending during the one-time naval reserve; paid sites and urgent repairs remain.
+    const critical=guard||S.wants||S.accessPending||this.buildings.some(b=>b.s===S.s&&b.type!=='wall'&&!b.done&&b.hp>0)||this.watchGalleySaving(S);
     if(moving){if(critical||this.urgentRepair(S.keep)||workers.filter(w=>w.state==='gather'||w.state==='idle').length<2)this.resumeGather(moving);return;}
     if(crew){if(this.urgentRepair(S.keep)||workers.filter(w=>w.state==='gather'||w.state==='idle').length<2)this.resumeGather(crew);return;}
     if(critical&&!open)return;
@@ -1098,13 +1099,12 @@ export class Sim {
     }
   }
 
-  // One bounded investment in a first warship, after a working fleet or a real enemy at the ruined crossing.
+  // One bounded investment in a first warship, after a working fishery and finished naval capability.
   // The hull is still charged at the shipyard. Emergency farms, workers, defense and real repairs take priority.
   watchGalleySaving(S) {
     if(!this.watchingTown()||S.watchGalleyPaid||!S.tech.has('n4')||
        !this.finished(S.s,'shipyard')||!this.finished(S.s,'navy')||
-       !this.naval.ships.some(a=>a.s===S.s&&a.type==='fishing'&&a.hp>0)||
-       (!this.naval.ships.some(a=>a.s===S.s&&a.type==='shipping'&&a.hp>0)&&!this.naval.bridgeThreat(S.s)))return false;
+       !this.naval.ships.some(a=>a.s===S.s&&a.type==='fishing'&&a.hp>0))return false;
     S.watchGalleyAt??=this.time;
     return this.time-S.watchGalleyAt<180&&(!this.watchFinished||this.time-this.watchSiegeAt<240)&&
       !S.wants&&!S.muster&&!this.urgentRepair(S.keep)&&S.grain>=24;
