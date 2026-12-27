@@ -2347,6 +2347,25 @@ export class View {
           float current=smoothstep(.32,.78,fil)*bankFlow;
           c=mix(c,c*1.32+vec3(.010,.016,.006)+toxin*vec3(.022,.040,.007),current*.58);
         }
+        // Water from the last physical drop keeps churning after the
+        // bridge hides its plunge. Turbid eddies widen before dissolving
+        // into the existing downstream current, on the same river mesh.
+        if(vCoast.x<-999.&&pond<.5&&q.y>16.4&&q.y<24.){
+          float down=q.y-16.4,bank=smoothstep(.12,.62,edge.y);
+          float bend=.27*sin(down*.70-flow*.21)-.14;
+          float rag=.24*sin(down*1.2+flow*.34);
+          float fan=(1.-smoothstep(2.0+down*.08+rag,3.6+down*.09+rag,abs(center-bend)))*bank;
+          float pool=smoothstep(0.,1.8,down)*(1.-smoothstep(4.4,7.6,down))*fan;
+          float n=wNoise(vec2(center*mix(3.,1.25,clamp(down/8.,0.,1.)),down*.55-flow*1.5));
+          float bubbles=wNoise(vec2(center*9.,down*3.-flow*3.2));
+          float lace=smoothstep(.06,.55,n*.42+bubbles*.58);
+          float flecks=smoothstep(.47,.83,bubbles)*smoothstep(-.40,.45,n);
+          float foamFan=pool*(.28*lace+.31*flecks);
+          vec3 milk=mix(vec3(.080,.230,.270),vec3(.100,.190,.100),toxin);
+          c=mix(c,milk,pool*.21);
+          vec3 whitewater=mix(vec3(.44,.84,.90),vec3(.48,.76,.42),toxin);
+          c=mix(c,whitewater,foamFan*.72);
+        }
         // Inner-island sediment shoals share the seeded deposition gaps.
         if(vCoast.x<-999.&&pond<.5&&abs(dz)<15.9&&center<-.5){
           float ph=${islandSiltPhase(T.seed).toFixed(6)};
