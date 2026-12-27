@@ -39,6 +39,7 @@ test('release versions preserve the exact runtime allowlist', () => {
   assert.deepEqual(requiredAssets('0.2.22','MIT'), [...meadow,'LICENSE']);
   assert.deepEqual(requiredAssets('0.2.23','MIT'), [...meadow,'LICENSE']);
   assert.deepEqual(requiredAssets('0.2.24','MIT'), [...meadow,'LICENSE']);
+  assert.deepEqual(requiredAssets('0.2.25','MIT'), [...meadow,'LICENSE']);
   assert.deepEqual(requiredAssets('0.3.0'), meadow);
   assert.deepEqual(requiredAssets('1.0.0'), meadow);
   assert.equal(new Set(terrain).size, terrain.length);
