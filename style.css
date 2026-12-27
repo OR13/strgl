@@ -427,10 +427,10 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
 
 .power-row button[data-challenge][hidden] { display:none }
 
-/* A solid stone-gray loading slate with a single real milestone bar. */
+/* The same carved-stone tile as the menu, with a single real milestone bar. */
 #loading { position:fixed; inset:0; z-index:10; display:grid; place-items:center;
   padding:max(18px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)) max(18px,env(safe-area-inset-left));
-  background:var(--st-3); overflow:auto; outline:none; }
+  background:var(--mottle),var(--st-3); image-rendering:pixelated; overflow:auto; outline:none; }
 #loading[hidden], #load-retry[hidden], #load-detail[hidden] {display:none;}
 .load-content { width:min(100%,340px); display:grid; justify-items:center; text-align:center; gap:18px; }
 .load-logo { width:40px; height:40px; display:block; image-rendering:pixelated; }

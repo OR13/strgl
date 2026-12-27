@@ -43,8 +43,10 @@ try{
   assert.equal(await page.locator('.load-logo').getAttribute('src'),'favicon.svg');
   await page.waitForFunction(()=>document.querySelector('.load-logo').complete&&document.querySelector('.load-logo').naturalWidth>0);
   assert.equal(await page.locator('#loading video, #load-poster, .load-tip').count(),0,'no moving footage or tips');
-  const bg=await page.locator('#loading').evaluate(el=>{const c=getComputedStyle(el);return {color:c.backgroundColor,image:c.backgroundImage,animation:c.animationName};});
-  assert.deepEqual(bg,{color:'rgb(70, 66, 75)',image:'none',animation:'none'},'solid game stone-gray and no animation');
+  const stoneStyle=el=>{const c=getComputedStyle(el);return {color:c.backgroundColor,image:c.backgroundImage,size:c.backgroundSize,position:c.backgroundPosition,repeat:c.backgroundRepeat,rendering:c.imageRendering,animation:c.animationName};};
+  const bg=await page.locator('#loading').evaluate(stoneStyle),menuStone=await page.locator('#title .card').evaluate(stoneStyle);
+  assert.equal(bg.color,'rgb(70, 66, 75)');assert.match(bg.image,/^url\(/);assert.equal(bg.animation,'none');
+  assert.deepEqual(bg,menuStone,'loader reuses the exact menu stone tile, scale, tiling and pixel treatment');
   await page.screenshot({path:out+'/'+name+'-initial.png'});
   assert.equal(await page.locator('#load-status').innerText(),'Loading renderer');
   assert.equal(await page.locator('#load-version').textContent(),version);
