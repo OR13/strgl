@@ -37,6 +37,7 @@ test('release versions preserve the exact runtime allowlist', () => {
   assert.deepEqual(requiredAssets('0.2.21','MIT'), [...stock,'LICENSE']);
   const meadow=[...stock,'src/meadow-relief.js','src/relief-cue.js'];
   assert.deepEqual(requiredAssets('0.2.22','MIT'), [...meadow,'LICENSE']);
+  assert.deepEqual(requiredAssets('0.2.23','MIT'), [...meadow,'LICENSE']);
   assert.deepEqual(requiredAssets('0.3.0'), meadow);
   assert.deepEqual(requiredAssets('1.0.0'), meadow);
   assert.equal(new Set(terrain).size, terrain.length);
