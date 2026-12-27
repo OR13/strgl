@@ -1476,6 +1476,7 @@ export class View {
       return out;
     },mix=(a,b,t)=>blendInto(blended,a,b,t),mixSecondary=(a,b,t)=>blendInto(secondary,a,b,t);
     // Seeded nonperiodic soil pockets: smooth 2D lattice noise, not diagonal waves.
+    const litterMud=hex('#39372f'),litterLichen=hex('#81764f'),litterDry=hex('#9b7853');
     const cinderLoam=hex('#5f5048'),cinderHollow=hex('#3e3940'),cinderRim=hex('#67564a'),cinderDrift=hex('#6d6760'),cinderSlope=hex('#56535a'),cinderRGB=[0,0,0];
     const cinderHash=(X,Y)=>{let n=(Math.imul(X,374761393)+Math.imul(Y,668265263)+Math.imul(map.seed,144665))|0;n=Math.imul(n^n>>>13,1274126177);return((n^n>>>16)>>>0)/4294967296;};
     const soilField=(wx,wy)=>{let v=0,amp=.62,fr=.33;
@@ -1900,6 +1901,19 @@ export class View {
             }
             if(q>.991&&dry>.35){secondary[0]=q>.997?190:156;secondary[1]=q>.997?184:166;secondary[2]=q>.997?138:94;}
             c=mix(c,secondary,gd*.88);
+          }
+        }
+        // Patchy lichen and wet ash on the original final Evil wearable
+        // substrate. Mineral shoulders, roads and coast retain their material.
+        if(evil&&turf===255&&x>=0&&x<W&&y>=0&&y<H&&x>rowRiverX+3.5&&shore>2.2&&lane>2.2&&high<.8&&cape<.34&&delta<-beachWidth-.8){
+          const cell=idx(x|0,y|0),gd=(mineApron.has(cell)||forestryTrack.has(cell)||portTrack.has(cell)?0:1)*smooth(2.2,4.7,shore)*smooth(2.2,3.8,lane)*(1-smooth(.3,.8,high))*(1-smooth(.12,.34,cape))*(1-smooth(-beachWidth-3,-beachWidth-.8,delta));
+          if(gd>.02){const sf=soilField(x*.74+19.1,y*.74-7.4),mud=1-smooth(.22,.40,sf),lichen=smooth(.49,.72,sf),litter=lichen*smooth(.05,.68,detail);
+            const weight=Math.max(mud,lichen)*gd;
+            if(weight>.015){
+              for(let ch=0;ch<3;ch++)secondary[ch]=Math.round(lerp(litterMud[ch],litterLichen[ch],lichen/(lichen+mud||1))+(q-.5)*9);
+              c=mix(c,secondary,weight*.79);
+              if(q>.973&&litter>.24)c=mix(c,litterDry,litter*gd*.68);
+            }
           }
         }
         const offset = (j * gw + i) * 4;
