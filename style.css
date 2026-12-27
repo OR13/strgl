@@ -453,34 +453,30 @@ h1 { font: 400 124px/.8 Jacquard, serif; color: var(--gold); text-shadow: 4px 4p
   .load-heading h2 { font-size:52px; }
 }
 
-/* Named battlefield heroes, carved into the same stone HUD as research.
-   A compact read-only plaque, never a second clickable control. */
-.hero-roster { list-style: none; display: flex; flex-wrap: wrap; gap: 2px;
-  padding: 3px; margin: 0; pointer-events: none; min-width: 0;
-  background: var(--mottle), var(--st-3); box-shadow: inset 1px 0 var(--st-0), inset -1px -1px var(--st-0), 0 3px 5px #0009; }
-.keep.evil .hero-roster { justify-content: flex-end; }
-.hero-roster li { display: flex; align-items: center; gap: 3px; min-width: 0; padding: 2px 4px;
-  background: var(--st-1); box-shadow: inset 1px 1px var(--st-0), inset -1px -1px var(--st-4); color: var(--text); font: 16px/1.1 Jersey,monospace; text-shadow: none; white-space: nowrap; }
-.hero-roster li[hidden] { display: none; }
-.hero-roster canvas { width: 14px; height: 14px; flex: none; image-rendering: pixelated; }
-.hero-level { color: var(--gold); font-weight: 400; font-variant-numeric: tabular-nums; margin-inline-start: 2px; }
-.hero-roster li[data-state="fallen"] .hero-level { color: #c9b5a6; }
-.hero-roster li[data-state="fallen"] canvas { filter: grayscale(1); }
-.hero-roster li[data-state="training"] .hero-level, .hero-empty { color: #d7c6a4; }
-@media (max-width:760px) {
-  /* The small portrait's tray is too narrow for the longest names. Use the
-     whole faction rail below the power controls without changing their hit areas. */
-  .hero-roster { position: absolute; top: calc(var(--orb-h) + var(--power-h) + 2px); left: 0; width: max-content;
-    max-width: 100%; flex-direction: column; align-items: stretch; padding: 2px; }
-  .keep.evil .hero-roster { left: auto; right: 0; }
-  .hero-roster li { font-size: 14px; gap: 3px; padding: 2px 3px; }
-  .hero-roster canvas { width: 13px; height: 13px; }
-  .hero-name { min-width: 0; }
-  .hero-level { margin-left: auto; }
+/* Read-only hero logo + level only. The whole name and status are kept
+   on the list item's accessible label, rather than taking map space. */
+.hero-roster { list-style:none; display:flex; flex-wrap:wrap; align-items:center; gap:2px;
+  width:max-content; max-width:100%; padding:2px; margin:0; pointer-events:none; min-width:0;
+  background:var(--mottle),var(--st-3); box-shadow:inset 1px 0 var(--st-0),inset -1px -1px var(--st-0),0 3px 5px #0009; }
+.keep.evil .hero-roster { justify-content:flex-end; margin-left:auto; }
+.hero-roster li { display:flex; align-items:center; gap:3px; min-width:0; padding:2px 4px;
+  background:var(--st-1); box-shadow:inset 1px 1px var(--st-0),inset -1px -1px var(--st-4); color:var(--text); font:16px/1.1 Jersey,monospace; text-shadow:none; white-space:nowrap; }
+.hero-roster[hidden],.hero-roster li[hidden] { display:none; }
+.hero-roster canvas { width:18px; height:18px; flex:none; image-rendering:pixelated; }
+.hero-level { color:var(--gold); font-weight:400; font-variant-numeric:tabular-nums; }
+.hero-roster li[data-state="fallen"] .hero-level { color:#c9b5a6; text-decoration:line-through; }
+.hero-roster li[data-state="fallen"] canvas { filter:grayscale(1); opacity:.65; }
+.hero-roster li[data-state="training"] { outline:1px dashed #dfbd73; outline-offset:-1px; }
+.hero-roster li[data-state="training"] .hero-level { color:#e6d2a0; }
+@media(max-width:760px) {
+  .hero-roster { position:absolute; top:calc(var(--orb-h) + var(--power-h) + 2px); left:0; }
+  .keep.evil .hero-roster { left:auto; right:0; }
+  .hero-roster li { font-size:15px; gap:2px; padding:2px 3px; }
+  .hero-roster canvas { width:14px; height:14px; }
 }
-@media (max-width:350px) {
-  .hero-roster li { font-size: 12px; gap: 2px; padding-inline: 2px; }
-  .hero-roster canvas { width: 12px; height: 12px; }
+@media(max-width:350px) {
+  .hero-roster li { font-size:13px; gap:2px; padding-inline:2px; }
+  .hero-roster canvas { width:12px; height:12px; }
 }
 
 /* Keep the full late-game research set visible on a phone. At 14px per

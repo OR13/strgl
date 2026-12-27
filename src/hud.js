@@ -229,25 +229,24 @@ export function mountHud() {
     roster.setAttribute('aria-label', FACTIONS[s].name + ' heroes');
     const heroRows = {};
     for (const [type, hero] of Object.entries(HEROES)) {
-      const li = document.createElement('li'), portrait = icon('hero:' + type, s),
-        name = document.createElement('span'), level = document.createElement('b');
+      const li = document.createElement('li'), portrait = icon('hero:' + type, s), level = document.createElement('b');
       li.dataset.hero = type; li.hidden = true;
-      portrait.setAttribute('aria-hidden', 'true'); name.className = 'hero-name';
-      name.textContent = hero.names[s]; level.className = 'hero-level';
-      li.append(portrait, name, level); roster.append(li); heroRows[type] = {li, level};
+      portrait.setAttribute('aria-hidden', 'true'); level.className = 'hero-level'; level.setAttribute('aria-hidden','true');
+      li.append(portrait, level); roster.append(li); heroRows[type] = {li, level, lastLevel:0};
     }
-    const empty = document.createElement('li');
-    empty.className = 'hero-empty'; empty.textContent = 'No heroes'; roster.append(empty);
+    roster.hidden = true;
     ups.before(tray); tray.append(resources, ups, roster);
-    sides[s] = { orb, ups, counters, roster, heroRows, empty, seenHeroes: new Set(), heroSim: null, liquid: orb.querySelector('.liquid'), surface: orb.querySelector('.surface'), f: -1, key: null };
+    sides[s] = { orb, ups, counters, roster, heroRows, seenHeroes: new Set(), heroSim: null, liquid: orb.querySelector('.liquid'), surface: orb.querySelector('.surface'), f: -1, key: null };
   }
 }
 // Keep one durable slot per real hero type. Unrecruited heroes stay off the
-// battlefield HUD, while a fallen or rebuilding hero retains its own name.
+// battlefield HUD. The icon and level are the only visible contents;
+// the actual name, status and level remain available to assistive tech.
 function updateHeroHud(sim, s, h, living, training) {
-  if (h.heroSim !== sim) { h.heroSim = sim; h.seenHeroes.clear(); }
+  if (h.heroSim !== sim) { h.heroSim = sim; h.seenHeroes.clear(); for(const row of Object.values(h.heroRows))row.lastLevel=0; }
   let count = 0;
-  for (const [type, {li, level}] of Object.entries(h.heroRows)) {
+  for (const [type, row] of Object.entries(h.heroRows)) {
+    const {li,level}=row;
     const hero = living[s][type], queued = training[s][type];
     if (hero || queued || sim.sides[s].heroRecruitments?.[type] > 0) h.seenHeroes.add(type);
     const visible = h.seenHeroes.has(type);
@@ -255,14 +254,18 @@ function updateHeroHud(sim, s, h, living, training) {
     if (!visible) continue;
     count++;
     const state = hero ? 'active' : queued ? 'training' : 'fallen';
-    const text = hero ? 'Lv ' + (hero.level || 1) : queued === 'next' ? 'Queued' : queued ? 'Training' : 'Fallen';
-    if (li.dataset.state !== state || level.textContent !== text) {
-      li.dataset.state = state;
-      level.textContent = text;
-      li.setAttribute('aria-label', HEROES[type].names[s] + ', ' + (hero ? 'level ' + (hero.level || 1) : text.toLowerCase()));
-    }
+    if(hero)row.lastLevel=hero.level||1;
+    // A newly queued/training hero begins at level one; a fallen icon
+    // retains the last observed level, visibly struck through in CSS.
+    const value=hero?row.lastLevel:queued?1:row.lastLevel;
+    const text=value?String(value):'–';
+    const status=hero?'level '+value:queued?(queued==='next'?'queued':'training')+', starting level 1':value?'fallen, last level '+value:'fallen, level unknown';
+    const label=HEROES[type].names[s]+', '+status;
+    if(li.dataset.state!==state)li.dataset.state=state;
+    if(level.textContent!==text)level.textContent=text;
+    if(li.title!==label){li.title=label;li.setAttribute('aria-label',label);}
   }
-  h.empty.hidden = count !== 0;
+  h.roster.hidden = count === 0;
 }
 export function updateHud(sim) {
   // One small pass over the armies and the training queues, independent of

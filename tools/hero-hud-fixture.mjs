@@ -16,10 +16,12 @@ try{
   const level=(side,type)=>page.locator('.keep.'+(side?'evil':'good')+' .hero-roster [data-hero="'+type+'"] .hero-level');
   await page.waitForFunction(()=>document.querySelector('.good .hero-roster [data-hero="champion"]').dataset.state==='active');
   assert.equal(await visible(0).count(),1);assert.equal(await visible(1).count(),1);
-  assert.equal(await level(0,'champion').textContent(),'Lv 1');
-  assert.equal(await level(1,'champion').textContent(),'Lv 1');
-  assert.equal(await visible(0).first().locator('.hero-name').textContent(),'Vanguard');
-  assert.equal(await visible(1).first().locator('.hero-name').textContent(),'Dreadlord');
+  assert.equal(await level(0,'champion').textContent(),'1');
+  assert.equal(await level(1,'champion').textContent(),'1');
+  assert.equal(await visible(0).first().getAttribute('aria-label'),'Vanguard, level 1');
+  assert.equal(await visible(1).first().getAttribute('aria-label'),'Dreadlord, level 1');
+  assert.equal(await page.locator('.hero-name').count(),0);
+  await page.screenshot({path:out+'/'+name+'-regular.png'});
   // A fixture only: stop time and populate real heroes using real Sim spawn/XP
   // methods, so the HUD reads the same unit state produced during a match.
   await page.evaluate(()=>{const g=__strgl.sim;g.waveAt=1e6;for(const side of g.sides)side.think=1e6;g.step=()=>{};
@@ -36,34 +38,49 @@ try{
     }
   });
   await page.waitForFunction(()=>[...document.querySelectorAll('.hero-roster li[data-state="active"]')].length===6);
-  assert.equal(await level(0,'champion').textContent(),'Lv 2');assert.equal(await level(1,'champion').textContent(),'Lv 3');
-  assert.equal(await level(0,'ranger').textContent(),'Lv 3');assert.equal(await level(1,'archmage').textContent(),'Lv 4');
+  assert.equal(await level(0,'champion').textContent(),'2');assert.equal(await level(1,'champion').textContent(),'3');
+  assert.equal(await level(0,'ranger').textContent(),'3');assert.equal(await level(1,'archmage').textContent(),'4');
+  const names=await page.evaluate(async()=>{const {HEROES}=await import('./src/data.js');return [...document.querySelectorAll('.keep')].flatMap((k,s)=>[...k.querySelectorAll('.hero-roster li[data-hero]:not([hidden])')].map(li=>({text:li.textContent,label:li.getAttribute('aria-label'),title:li.title,expected:HEROES[li.dataset.hero].names[s]+', level '+li.textContent,icon:li.querySelector('canvas').getContext('2d').getImageData(0,0,12,12).data.some(Boolean),children:li.children.length})));});
+  assert.equal(names.length,6);assert(names.every(n=>/^[0-9]+$/.test(n.text)&&n.label===n.expected&&n.title===n.expected&&n.icon&&n.children===2));
   const layout=await page.evaluate(()=>{
     const r=e=>e.getBoundingClientRect(),intersects=(a,b)=>a.left<b.right&&a.right>b.left&&a.top<b.bottom&&a.bottom>b.top;
     return [...document.querySelectorAll('.keep')].map(k=>{
       const roster=k.querySelector('.hero-roster'),box=r(roster),power=r(k.querySelector('.power-row'));
       return {overflow:roster.scrollWidth>roster.clientWidth+1,within:box.left>=0&&box.right<=innerWidth&&box.top>=0&&box.bottom<=innerHeight*.4,
-        overlap:intersects(box,power),clip:[...roster.querySelectorAll('li:not([hidden])')].some(el=>el.scrollWidth>el.clientWidth+1),y:box.y,height:box.height};
+        overlap:[power,r(k.querySelector('.ups')),r(k.querySelector('.hud-resources')),r(k.querySelector('.orb')),r(document.querySelector('#clock'))].some(b=>intersects(box,b)),compact:[...roster.querySelectorAll('li:not([hidden])')].every(el=>r(el).width<=40),clip:[...roster.querySelectorAll('li:not([hidden])')].some(el=>el.scrollWidth>el.clientWidth+1),y:box.y,height:box.height};
     });
   });
-  for(const state of layout)assert(state.within&&!state.overlap&&!state.clip&&!state.overflow,JSON.stringify(state));
+  for(const state of layout)assert(state.within&&!state.overlap&&!state.clip&&!state.overflow&&state.compact,JSON.stringify(state));
   await page.screenshot({path:out+'/'+name+'-all.png'});
+  await page.evaluate(async()=>{const {TECH_IDS,UPGRADE_IDS}=await import('./src/data.js');for(const S of __strgl.sim.sides){for(const id of TECH_IDS)S.tech.add(id);for(const id of UPGRADE_IDS)S.ups[id]=2;}});
+  await page.waitForFunction(()=>[0,1].every(s=>document.querySelectorAll('#ups'+s+' li').length===__strgl.sim.sides[s].tech.size+1));
+  await page.waitForFunction(()=>[...document.querySelectorAll('.keep')].every(k=>{
+    const r=x=>x.getBoundingClientRect(),a=r(k.querySelector('.hero-roster')),ps=['.power-row','.ups','.hud-resources','.orb'].map(q=>r(k.querySelector(q)));ps.push(r(document.querySelector('#clock')));
+    return a.left>=0&&a.right<=innerWidth&&ps.every(b=>!(a.left<b.right-.5&&a.right>b.left+.5&&a.top<b.bottom-.5&&a.bottom>b.top+.5));
+  }));
+  await page.screenshot({path:out+'/'+name+'-packed.png'});
   // Death while the corpse is still in the unit list; training and respawn must
   // replace the old level rather than keep the previous hero's level.
   await page.evaluate(()=>{const {u}=fixtureHeroes['1:ranger'];u.hp=0;});
   await page.waitForFunction(()=>document.querySelector('.evil .hero-roster [data-hero="ranger"]').dataset.state==='fallen');
-  assert.equal(await level(1,'ranger').textContent(),'Fallen');
+  assert.equal(await level(1,'ranger').textContent(),'3');
+  const ranger=page.locator('.evil .hero-roster [data-hero="ranger"]');
+  assert.equal(await ranger.getAttribute('aria-label'),'Nightstalker, fallen, last level 3');
+  assert.equal(await level(1,'ranger').evaluate(el=>getComputedStyle(el).textDecorationLine),'line-through');
+  await page.screenshot({path:out+'/'+name+'-fallen.png'});
   await page.evaluate(()=>{fixtureHeroes['1:ranger'].b.train='ranger';});
   await page.waitForFunction(()=>document.querySelector('.evil .hero-roster [data-hero="ranger"]').dataset.state==='training');
-  assert.equal(await level(1,'ranger').textContent(),'Training');
+  assert.equal(await level(1,'ranger').textContent(),'1');
+  assert.equal(await ranger.getAttribute('aria-label'),'Nightstalker, training, starting level 1');
+  assert.equal(await ranger.evaluate(el=>getComputedStyle(el).outlineStyle),'dashed');
   await page.evaluate(()=>{const g=__strgl.sim,b=fixtureHeroes['1:ranger'].b;const u=g.spawn(1,'ranger',b);if(!u)throw Error('respawn failed');b.train=null;});
   await page.waitForFunction(()=>document.querySelector('.evil .hero-roster [data-hero="ranger"]').dataset.state==='active');
-  assert.equal(await level(1,'ranger').textContent(),'Lv 1');
+  assert.equal(await level(1,'ranger').textContent(),'1');
   await page.screenshot({path:out+'/'+name+'-respawn.png'});
   await pressControl(page,'#menu',!!device.hasTouch);await pressControl(page,'#restart',!!device.hasTouch);
   await page.waitForFunction(()=>!__strgl.loading&&!__strgl.paused);
   await page.waitForFunction(()=>[...document.querySelectorAll('.hero-roster li[data-hero]:not([hidden])')].length===2);
-  assert.equal(await level(0,'champion').textContent(),'Lv 1');
+  assert.equal(await level(0,'champion').textContent(),'1');
   assert.deepEqual(errors,[]);
   console.log(name,layout,'names, levels, death, training, replacement and restart passed');
   await ctx.close();
