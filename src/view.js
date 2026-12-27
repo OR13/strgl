@@ -1475,6 +1475,13 @@ export class View {
       for(let k=0;k<3;k++)out[k]=Math.round(lerp(a[k],b[k],t));
       return out;
     },mix=(a,b,t)=>blendInto(blended,a,b,t),mixSecondary=(a,b,t)=>blendInto(secondary,a,b,t);
+    // Seeded nonperiodic cinder pockets: smooth 2D lattice noise, not diagonal waves.
+    const cinderLoam=hex('#5f5048'),cinderHollow=hex('#3e3940'),cinderRim=hex('#67564a'),cinderDrift=hex('#6d6760'),cinderSlope=hex('#56535a'),cinderRGB=[0,0,0];
+    const cinderHash=(X,Y)=>{let n=(Math.imul(X,374761393)+Math.imul(Y,668265263)+Math.imul(map.seed,144665))|0;n=Math.imul(n^n>>>13,1274126177);return((n^n>>>16)>>>0)/4294967296;};
+    const cinderField=(wx,wy)=>{let v=0,amp=.62,fr=.33;
+      for(let o=0;o<2;o++){const gx=Math.floor(wx*fr),gy=Math.floor(wy*fr),fx=wx*fr-gx,fy=wy*fr-gy,sx=fx*fx*(3-2*fx),sy=fy*fy*(3-2*fy);
+        v+=amp*lerp(lerp(cinderHash(gx,gy),cinderHash(gx+1,gy),sx),lerp(cinderHash(gx,gy+1),cinderHash(gx+1,gy+1),sx),sy);amp*=.5;fr*=2.1;}
+      return v;};
     // An intermediate target colour must never alias the live pixel's blend buffer;
     // otherwise even a zero-alpha paint pass silently replaces the original pixel.
 
@@ -1688,6 +1695,17 @@ export class View {
         // preserve the very same geometry, and wet ground follows the true shore.
         const duneRoll=.65+.45*Math.sin(x*.22+map.seed*.017)+.21*Math.sin(x*.58+map.seed*.021);
         const sandWidth=beachWidth+westBeach*duneRoll;
+        // Replace the repeating inland ash substrate with coherent cool hollows,
+        // warm rims and soft drift; taper at actual roads, water and mountains.
+        if(evil&&x>rowRiverX+3.5&&shore>2.2&&lane>2.2&&cape<.34&&high<.8&&delta<-beachWidth-.8){
+          const gate=smooth(2.2,4.4,shore)*smooth(2.2,4,lane)*(1-smooth(.3,.8,high))*(1-smooth(.12,.34,cape))*(1-smooth(-beachWidth-3,-beachWidth-.8,delta));
+          if(gate>.02){const v=cinderField(x,y),hollow=1-smooth(.22,.52,v),rim=smooth(.25,.52,v)*(1-smooth(.52,.80,v)),drift=smooth(.45,.85,v),slope=smooth(.28,.80,high*.6+cape*.9);
+            for(let ch=0;ch<3;ch++){let soil=lerp(cinderLoam[ch],cinderHollow[ch],hollow*.80);
+              soil=lerp(soil,cinderRim[ch],rim*.45);soil=lerp(soil,cinderDrift[ch],drift*.72);soil=lerp(soil,cinderSlope[ch],slope*.45);
+              cinderRGB[ch]=Math.round(soil+(q-.5)*8+detail*.4);}
+            c=mix(c,cinderRGB,gate*.92);
+          }
+        }
         const coastFade=smooth(-sandWidth-1.30,-sandWidth+.36,delta+.46*broadNoise+.13*detail);
         if(coastFade>.01&&cape<.93){
           const bog=smooth(-2,11,x-rowRiverX),mats=marshByColumn[i],wrack=.63*Math.sin(x*.75+delta*1.75)+.37*Math.sin(x*.36-delta*2.1);
