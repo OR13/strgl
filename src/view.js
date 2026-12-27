@@ -2268,12 +2268,12 @@ export class View {
         float swirl=sin(q.y*.25-flow*.14+sin(center*.4)*.72)+.25*sin(q.y*.63-flow*.22);
         float toxin=poisonField(q,flow,mouth);
         float sheen=smoothstep(.55,1.5,swirl)*smoothstep(-.2,1.2,a);
-        vec3 toxic=mix(vec3(.031,.078,.049),vec3(.098,.159,.068),smoothstep(-1.2,1.,a)) + vec3(.029,.046,.008)*sheen;
+        vec3 toxic=mix(vec3(.010,.040,.024),vec3(.020,.084,.057),smoothstep(-1.2,1.,a)) + vec3(.002,.006,.004)*sheen;
         // Deeper poisoned saltwater keeps a darker olive-green swell, distinct
         // from the lighter fresh river and the ochre muddy shore shallows.
         // A coherent dark teal-olive liquid body keeps moving swells
         // inside one aquatic hue family rather than alternating with lawn.
-        vec3 toxicSea=mix(vec3(.021,.066,.050),vec3(.047,.136,.101),smoothstep(-1.2,1.,mix(a,oceanValue,oceanGate)))+vec3(.009,.017,.010)*sheen;
+        vec3 toxicSea=mix(vec3(.008,.034,.030),vec3(.014,.068,.058),smoothstep(-1.2,1.,mix(a,oceanValue,oceanGate)))+vec3(.002,.006,.005)*sheen;
         float salt=brackish*smoothstep(mouth.y-12.,mouth.y+9.,q.y)*smoothstep(0.,3.,center);
         toxic=mix(toxic,toxicSea,salt);
         vec3 c=mix(mix(river,sea,brackish)+vec3(.075,.058,.023)*plume,toxic,toxin*.91);
@@ -2285,11 +2285,11 @@ export class View {
         float reach=11.+2.4*sin(q.x*.19)+1.5*sin(q.x*.43+flow*.11);
         float marsh=vCoast.y*smoothstep(-.85,.1,vCoast.x)*(1.-smoothstep(1.,reach,vCoast.x));
         float ooze=.58*sin(q.x*.55-vCoast.x*.71+flow*.08)+.30*sin(q.x*.21+vCoast.x*1.47-flow*.23)+.12*sin(local.x*4.);
-        vec3 mud=mix(vec3(.039,.080,.035),vec3(.092,.142,.051),smoothstep(-1.,1.,mix(a,oceanValue,oceanGate)*.57+ooze*.79));
-        mud=mix(mud,vec3(.102,.078,.043),smoothstep(.08,.81,-ooze)*.40);
+        vec3 mud=mix(vec3(.014,.027,.013),vec3(.032,.059,.028),smoothstep(-1.,1.,mix(a,oceanValue,oceanGate)*.57+ooze*.79));
+        mud=mix(mud,vec3(.046,.037,.021),smoothstep(.08,.81,-ooze)*.35);
         c=mix(c,mud,marsh*.98);
         float algae=smoothstep(.56,.94,ooze)*(.55+.45*smoothstep(-.6,1.,a))*marsh*(1.-smoothstep(3.1,7.3,vCoast.x));
-        c=mix(c,vec3(.119,.151,.052),algae*.78);
+        c=mix(c,vec3(.036,.063,.023),algae*.35);
         // Water over shallow sediment is less saturated than offshore teal.
         // The true intersection drives both coasts, not a tan strip at capes.
         float shoreD=max(0.,seaFoam.x),shoreRag=.35*sin(q.x*.73+q.y*.41)+.22*sin(q.x*1.63-q.y*.69);
@@ -2300,7 +2300,7 @@ export class View {
         // farther out it fades into turquoise and the deep blue-green swell.
         vec3 clearShoal=mix(vec3(.042,.20,.22),vec3(.119,.289,.225),shallowness);
         clearShoal+=vec3(.014,.042,.042)*smoothstep(-.8,.95,oceanValue);
-        vec3 shoal=mix(clearShoal,vec3(.104,.129,.075),clamp(vCoast.y*1.25+toxin*.33,0.,1.));
+        vec3 shoal=mix(clearShoal,vec3(.029,.051,.024),clamp(vCoast.y*1.25+toxin*.33,0.,1.));
         c=mix(c,shoal,sediment*(.78+.17*smoothstep(-.5,.55,shoreRag)));
 
         // The true east tidal channel must read as water even on the fixed
@@ -2315,13 +2315,13 @@ export class View {
         // independent pale-green/teal stripes. The river retains its original
         // current and the contaminated sediment still hugs the shoreline.
         float current=smoothstep(-1.05,1.0,mix(a*.72+swell*.28,oceanValue,oceanGate));
-        vec3 aquatic=mix(mix(vec3(.014,.085,.058),vec3(.018,.065,.051),oceanGate),
-                          mix(vec3(.040,.172,.134),vec3(.047,.136,.101),oceanGate),current);
+        vec3 aquatic=mix(mix(vec3(.010,.040,.024),vec3(.008,.034,.030),oceanGate),
+                          mix(vec3(.020,.084,.057),vec3(.014,.068,.058),oceanGate),current);
         float siltLip=(1.-smoothstep(.35,3.45+shoreRag,shoreD))*eastTide;
-        aquatic=mix(aquatic,vec3(.085,.126,.060),siltLip*.48);
+        aquatic=mix(aquatic,vec3(.014,.027,.013),siltLip*.35);
         // Thin moving reflective strands rather than random meadow patches.
-        float gleam=smoothstep(.66,.96,mix(swell+.14*riffle,oceanRoll,oceanGate))*(.42+.58*smoothstep(-.4,.65,ooze));
-        aquatic=mix(aquatic,mix(vec3(.076,.236,.208),vec3(.090,.205,.160),oceanGate),gleam*mix(.54,.42,oceanGate));
+        float gleam=smoothstep(.73,.96,mix(swell+.14*riffle,oceanRoll,oceanGate))*smoothstep(.26,.72,ooze);
+        aquatic=mix(aquatic,vec3(.035,.142,.100),gleam*.25);
         c=mix(c,aquatic,tidalWater*.88);
 
         // Still, enclosed backwaters near burned earth are oily slate pools with a
@@ -2329,10 +2329,10 @@ export class View {
         float pond=step(190.,edge.y)*(1.-step(-999.,vCoast.x)), oily=pond*smoothstep(.20,.72,toxin);
         vec3 still=mix(vec3(.018,.038,.045),vec3(.036,.065,.058),smoothstep(-.9,1.,a));
         c=mix(c,still,oily*.98);
-        vec3 crestTint=mix(mix(vec3(.34,.59,.69),vec3(.40,.67,.66),brackish),vec3(.36,.46,.20),toxin);
+        vec3 crestTint=mix(mix(vec3(.34,.59,.69),vec3(.40,.67,.66),brackish),vec3(.09,.16,.095),toxin);
         crestTint=mix(crestTint,vec3(.29,.43,.45),oily);
-        crestTint=mix(crestTint,vec3(.36,.38,.24),marsh*.9);
-        crestTint=mix(crestTint,vec3(.22,.39,.32),tidalWater*.64);
+        crestTint=mix(crestTint,vec3(.08,.13,.065),marsh*.9);
+        crestTint=mix(crestTint,vec3(.064,.14,.105),tidalWater*.64);
         c=mix(c,crestTint,clamp(crest*.67+rp*.55+thread*.32,0.,1.)*(1.-marsh*.61));
         // Local foamy eddies peel downstream from the two heaps of collapsed bridge timbers.
         float bx=${BRIDGES[3][0].toFixed(3)}, bz=${BRIDGES[3][1].toFixed(3)}, bw=${(BRIDGES[3][2]/2).toFixed(3)};
@@ -2383,10 +2383,10 @@ export class View {
           float current=wNoise(fork)*.80+.37*wNoise(fork*vec2(1.85,1.7)+vec2(7.2,13.1));
           float lift=smoothstep(-.72,.80,current);
           vec3 clear=mix(vec3(.025,.102,.155),vec3(.040,.168,.213),lift);
-          vec3 sick=mix(vec3(.022,.076,.047),vec3(.056,.156,.086),lift);
+          vec3 sick=mix(vec3(.010,.040,.024),vec3(.020,.084,.057),lift);
           float ripple=smoothstep(.44,.89,current)*smoothstep(-.38,.64,wNoise(fork*.67+vec2(2.1,6.4)));
-          vec3 sheen=mix(vec3(.073,.236,.275),vec3(.096,.222,.118),toxin);
-          vec3 running=mix(mix(clear,sick,toxin),sheen,ripple*.34);
+          vec3 sheen=mix(vec3(.073,.236,.275),vec3(.035,.142,.100),toxin);
+          vec3 running=mix(mix(clear,sick,toxin),sheen,ripple*mix(.34,.23,toxin));
           c=mix(c,running,forkGate*.88);
         }
         // Inner-island sediment shoals share the seeded deposition gaps.
@@ -2415,7 +2415,7 @@ export class View {
         float around=.62*sin(q.x*2.9+q.y*1.7-flow*.49)+.38*sin(q.x*4.7-q.y*3.5+flow*.32);
         float rockContact=seaFoam.y*smoothstep(-.19,.70,around)*(.45+.55*lace);
         float coastal=clamp(fringe*shallow*(.66+.12*wm)+contact*.27+rockContact*.47,0.,.82)*(1.-marsh*.42);
-        vec3 foam=mix(mix(mix(mix(vec3(.60,.76,.70),vec3(.47,.53,.25),toxin),vec3(.47,.56,.52),oily),vec3(.47,.48,.24),marsh),vec3(.74,.88,.86),isSea*(1.-toxin)*(1.-marsh)*.68);
+        vec3 foam=mix(mix(mix(mix(vec3(.60,.76,.70),vec3(.15,.23,.12),toxin),vec3(.47,.56,.52),oily),vec3(.12,.18,.08),marsh),vec3(.74,.88,.86),isSea*(1.-toxin)*(1.-marsh)*.68);
         c=mix(c,foam,mix(surf*.76,coastal,isSea));
         // High glacial water is a broad, much calmer basin. The local
         // wind ripple field drifts in broken packets; unlike the running
@@ -2443,13 +2443,29 @@ export class View {
           mg*=clamp((1.-ml)*(1.+.12*ml*sin(q.y*.71+q.x*.39-flow*.16)),0.,1.);
           if(mg>.0){
             vec3 cm=mix(river,oldSea,smoothstep(mouth.y-6.,mouth.y+2.,q.y));
-            vec3 cp=mix(vec3(.031,.078,.049),vec3(.098,.159,.068),smoothstep(-1.2,1.,a));
+            vec3 cp=mix(vec3(.010,.040,.024),vec3(.020,.084,.057),smoothstep(-1.2,1.,a));
             cm=mix(cm,cp,toxin*.91);
             float plumeMix=(1.-smoothstep(.18*mouth.z,1.8*mouth.z,abs(q.x-mouth.x+.6*sin(q.y*.72-flow*.15))))*(.55+.45*smoothstep(-.65,.85,swirl));
-            cm=mix(cm,mix(vec3(.046,.150,.164),vec3(.064,.127,.060),toxin),plumeMix*.26);
-            cm=mix(cm,mix(vec3(.40,.67,.66),vec3(.36,.46,.20),toxin),clamp(crest*.36+rp*.42+thread*.22,0.,.6));
+            cm=mix(cm,mix(vec3(.046,.150,.164),vec3(.023,.062,.045),toxin),plumeMix*.26);
+            cm=mix(cm,mix(vec3(.40,.67,.66),vec3(.09,.16,.095),toxin),clamp(crest*.36+rp*.42+thread*.22,0.,.6));
             c=mix(c,cm,mg);
           }
+        }
+        // Thin broken silt and reflective scum follow the real poisoned waterline,
+        // not a screen-space outline. The high lake and clean western water stay untouched.
+        if(toxin>.58&&q.y>18.5&&pond<.5){
+          float bankDistance=mix(min(edge.x,edge.y),shoreD,isSea);
+          float rag=.28*sin(q.x*1.21+q.y*.77)+.18*sin(q.x*.43-q.y*1.36);
+          float lip=(1.-smoothstep(.18,1.45+rag,bankDistance))*smoothstep(.58,.88,toxin);
+          float deposits=smoothstep(-.48,.73,ooze+.28*riffle);
+          // Dilute ochre sediment gathers unevenly at the waterline; a few
+          // drifting algae patches and broken surface glints catch the light.
+          c=mix(c,mix(vec3(.073,.065,.032),vec3(.030,.088,.060),deposits),lip*.56);
+          float quiet=wNoise(vec2(q.x*.91+q.y*.34,q.y*.68-flow*.10));
+          float scum=smoothstep(.42,.80,quiet)*smoothstep(-.16,.67,ooze+.28*riffle);
+          c=mix(c,vec3(.122,.164,.039),lip*scum*.68);
+          float glint=lip*smoothstep(.15,.65,riffle)*smoothstep(.35,.80,a);
+          c=mix(c,vec3(.084,.229,.145),glint*.67);
         }
         c+=vec3(.45,.62,.90)*flash*(.16+.35*crest);
         gl_FragColor=vec4(c*sun,1.);
