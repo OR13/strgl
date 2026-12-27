@@ -218,9 +218,30 @@ async function suite(name, opts) {
       await page.evaluate(async () => { const { TECH_IDS, UPGRADE_IDS } = await import('./src/data.js'); for (const S of __strgl.sim.sides) { for (const id of TECH_IDS) S.tech.add(id); for (const id of UPGRADE_IDS) S.ups[id] = 2; } }); // all research plus the compact local-improvement total
       await page.waitForFunction(() => [0,1].every(s=>document.querySelectorAll('#ups'+s+' li').length===__strgl.sim.sides[s].tech.size+1));
       assert.ok(await page.evaluate(()=>[0,1].every(s=>+document.querySelector('#ups'+s+' .local-count').textContent===Object.values(__strgl.sim.sides[s].ups).reduce((n,v)=>n+v,0))), 'local levels roll up in one tile per faction');
-      const L = await page.evaluate(() => { const r = s => { const b = document.querySelector(s).getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }; return { u0: r('#ups0'), u1: r('#ups1'), o0: r('#orb0'), o1: r('#orb1'), clock: r('#clock'), vw: innerWidth, vh: innerHeight, tiles: [...document.querySelectorAll('.ups li')].map(li => { const b = li.getBoundingClientRect(); return [b.left, b.top, b.right, b.bottom]; }) }; });
-      assert.ok(L.u0[0] >= L.o0[2] && L.u0[2] <= L.clock[0] + 1 && L.u1[0] >= L.clock[2] - 1 && L.u1[2] <= L.o1[0], 'upgrades sit between their orb and the clock: ' + JSON.stringify(L));
-      assert.ok(L.tiles.every(t => t[0] >= 0 && t[2] <= L.vw && t[3] < L.vh * (touch ? 0.16 : 0.14) && (t[2] <= L.clock[0] + 1 || t[0] >= L.clock[2] - 1)), 'an upgrade tile overflows the HUD band');
+      const L = await page.evaluate(() => {
+        const r=el=>{const b=el.getBoundingClientRect();return [b.left,b.top,b.right,b.bottom];},clock=r(document.querySelector('#clock'));
+        const groups=[...document.querySelectorAll('.keep')];
+        return {clock,vw:innerWidth,vh:innerHeight,sides:groups.map(k=>{
+          const ups=k.querySelector('.ups'),style=getComputedStyle(ups),u=r(ups),tile=parseFloat(style.getPropertyValue('--tile')),gap=parseFloat(style.getPropertyValue('--tg')),pad=parseFloat(style.getPropertyValue('--tp'));
+          const cols=Math.max(1,Math.floor((u[2]-u[0]-2*pad+gap+.01)/(tile+gap))),rows=Math.ceil(ups.children.length/cols);
+          return {u,orb:r(k.querySelector('.orb')),power:r(k.querySelector('.power-row')),resources:r(k.querySelector('.hud-resources')),hero:r(k.querySelector('.hero-roster')),packed:k.classList.contains('hud-stacked'),budget:2*pad+rows*(tile+gap)-gap,
+            tiles:[...ups.children].map(li=>{const t=r(li),canvas=li.querySelector('canvas');return {t,hit:document.elementFromPoint((t[0]+t[2])/2,(t[1]+t[3])/2)?.id,drawn:canvas&&canvas.getBoundingClientRect().width>=12&&canvas.getContext('2d').getImageData(0,0,12,12).data.some(Boolean)};})};
+        })};
+      });
+      const overlap=(a,b)=>a[0]<b[2]-.5&&a[2]>b[0]+.5&&a[1]<b[3]-.5&&a[3]>b[1]+.5;
+      for(const [s,side] of L.sides.entries()){
+        const {u,orb,power,resources,hero,tiles}=side;
+        const correctHalf=s?u[0]>=L.clock[2]-1&&u[2]<=orb[2]+.5:u[0]>=orb[0]-.5&&u[2]<=L.clock[0]+1;
+        assert.ok(correctHalf,'upgrades remain entirely on their side of the clock: '+JSON.stringify(L));
+        assert.ok(Math.abs(power[1]-orb[3])<1&&Math.abs(s?power[2]-orb[2]:power[0]-orb[0])<1,'power controls are fixed directly beneath their statue');
+        if(side.packed){
+          assert.ok(touch&&L.vw<=760,'only narrow touch layouts pack research beneath the powers');
+          assert.ok(Math.abs(u[1]-power[3])<1&&Math.abs(s?u[2]-orb[2]:u[0]-orb[0])<1&&Math.abs(u[3]-u[1]-side.budget)<1,'packed research starts immediately below the powers and uses exactly its necessary rows');
+        }else assert.ok(s?u[2]<=orb[0]+.5:u[0]>=orb[2]-.5,'desktop upgrades still sit between the orb and clock');
+        assert.ok(![orb,power,hero,resources,L.clock,L.sides[1-s].power,L.sides[1-s].u].some(b=>overlap(u,b)),'research never covers another HUD area');
+        const limit=L.vh*(side.packed?(L.vw<=350?.28:.20):touch?.16:.14);
+        assert.ok(tiles.every(({t,hit,drawn})=>t[0]>=u[0]-.5&&t[2]<=u[2]+.5&&t[1]>=u[1]-.5&&t[3]<=u[3]+.5&&t[0]>=0&&t[2]<=L.vw&&t[3]<limit&&(s?t[0]>=L.clock[2]-1:t[2]<=L.clock[0]+1)&&drawn&&hit==='view'),'every upgrade stays drawn, contained, and passes through to the battlefield');
+      }
       await shot('6-all-upgrades');
       await page.evaluate(()=>{for(const S of __strgl.sim.sides) S.ups={};});
       await openKeep(0); assert.equal(await page.evaluate(() => __strgl.panel), 0, 'the keep is still tappable under a full HUD'); await escBack(); await sleep(200);
