@@ -241,6 +241,79 @@ export function shore(p,map,elevation=bankY) {
       if(made>=2)break;
     }
   }
+  return [...oldSites,...planted,...waterfront];
+}
+
+// A separate Evil-only riparian succession: the same irregular wet pockets
+// tint peat in the raster and support rooted sedges, dead knees and seed heads.
+export function evilRiverMarshProfile(z,inner,seed){
+  const p=(seed%997)*.026+(inner?2.70:0);
+  return smooth(-.55,.76,.56*Math.sin(z*.29+p)+.27*Math.sin(z*.61-p*.47)+.17*Math.sin(z*.14+p*1.7));
+}
+const evilRiverPlans=new WeakMap();
+export function evilRiverMarshPlan(map,avoid=[]){
+  if(evilRiverPlans.has(map))return evilRiverPlans.get(map);
+  const T=map.terrain,r=rng(map.seed+73143),out=[];
+  const reserve=new Set([...(map.layout.streets||[]),...(map.layout.mineTracks||[]).flat(),...(map.layout.forestryTracks||[]).flat(),...(map.layout.millTracks||[]).flat(),...(map.layout.campTrails||[]).flatMap(t=>t.cells||[]),...(map.layout.harbor||[]).flatMap(h=>[...(h.track||[]),...(h.boardwalk||[])])]);
+  const safe=(x,z)=>{
+    if(x<=.65||x>=W-.65||z<=8||z>=H-1||x<=riverX(z)+.6)return false;
+    const i=idx(x|0,z|0),d=shoreDist(x,z);
+    if(map.cells[i]!==OPEN||reserve.has(i)||d<.10||d>2.35||T.mountain(x,z)>.19||z>T.shoreY(x)-1.7||distToLane(x,z)<3.85||standEdge(x,z)<1.35||Math.hypot(x-ISLE.x,z-ISLE.y)<ISLE.len+1.95)return false;
+    if(CAMPS.some(c=>Math.abs(x-c.x)<2.8&&Math.abs(z-c.y)<2.8))return false;
+    if(avoid.some(a=>Math.hypot(a[0]-x,a[1]-z)<.52)||out.some(a=>Math.hypot(a.x-x,a.z-z)<.70))return false;
+    return true;
+  };
+  // Split the allocation by reach so the first river turn cannot consume
+  // every plant. Sparse groups have irregular 2D scatter, not a second row.
+  for(const [inner,lo,hi,limit] of [[false,13,29,8],[false,29,42,7],[false,44,58,8],[false,58,H-5,8],[true,TY+1,H/2-2,8],[true,H/2+2,H-TY-1,8]]){
+    let made=0;
+    for(let attempt=0;attempt<20&&made<limit;attempt++){
+      const z=lo+r()*(hi-lo);
+      const habitat=evilRiverMarshProfile(z,inner,map.seed);
+      if(r()>(made<2?.82:.30+.66*habitat))continue;
+      const cluster=2+((r()*3)|0),anchor=.20+r()*1.70;
+      for(let j=0;j<cluster&&made<limit;j++){
+        const zz=z+(r()-.5)*2.8,d=Math.max(.13,anchor+(r()-.5)*1.16);
+        if(zz<lo-.7||zz>hi+.7||(inner&&isleHalf(zz)<1.4))continue;
+        const x=riverX(zz)+(inner?isleHalf(zz)-d:bankHalf(zz)+d)+(r()-.5)*.24;
+        if(!safe(x,zz))continue;
+        out.push({x,z:zz,inner,kind:r()<.23?'knees':r()<.48?'flags':'sedge',seed:(r()*0x100000000)>>>0});made++;
+      }
+    }
+  }
+  evilRiverPlans.set(map,out);return out;
+}
+export function evilRiverMarsh(p,map,elevation=bankY,avoid=[]){
+  const plan=evilRiverMarshPlan(map,avoid);
+  for(const a of plan){
+    const r=rng(a.seed),base=elevation(a.x,a.z),scale=1.05+r()*.36,rot=r()*6.28;
+    p.at(a.x,base,a.z);
+    // Tiny broken root skirt, sunk into soil; no blob batch additions.
+    if(a.kind==='knees'){
+      const h=.43+r()*.35;
+      p.box(-.055,h*.29-.03,.04,.14,h*.62,.14,'#4b392e',.22,rot,.25);
+      p.box(.14,h*.36-.03,-.09,.11,h*.77,.12,'#6a5038',-.27,rot,.29);
+      p.box(-.07,.02,.08,.48,.10,.10,'#3c322b',0,rot+.9,.10);
+      for(let j=0;j<3;j++){
+        const ang=rot+j*2.21,dx=Math.cos(ang)*.21,dz=Math.sin(ang)*.21,gy=elevation(a.x+dx,a.z+dz)-base;
+        p.box(dx,gy+.025,dz,.24,.07,.12,j===1?'#58633b':'#35462f',0,ang,.12);
+      }
+    }else{
+      const palette=['#3e5328','#647144','#7f8050','#485733'],n=a.kind==='flags'?4:5;
+      for(let j=0;j<n;j++){
+        const ang=rot+j*6.28/n+(r()-.5)*.65,rad=.12+r()*.20,dx=Math.cos(ang)*rad,dz=Math.sin(ang)*rad;
+        const gy=elevation(a.x+dx,a.z+dz)-base,h=(a.kind==='flags'?.82+r()*.43:.32+r()*.43)*scale;
+        p.box(dx,gy+h*.37-.03,dz,.075+(.030*r()),h*.80,.085,palette[j%4],.08,-ang,-.24-r()*.50);
+        if(a.kind==='flags'&&j<2){
+          p.box(dx,gy+h*.54-.02,dz,.045,h*.92,.045,'#5d603c',.07,0,-.10);
+          p.put('drum',dx+.045,gy+h-.018,dz,.095,.21,.095,'#856744',.07,0,-.10);
+        }else if(j<3){
+          p.box(dx*1.62,gy+h*.36,dz*1.62,.115,h*.47,.10,palette[(j+1)%4],.09,-ang,-.92);
+        }
+      }
+    }
+  }
+  return plan;
 }
 
 // Coupled coastal habitat field for the Evil tidal flats and the plume offshore. No

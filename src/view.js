@@ -14,7 +14,7 @@ import { groundY, baseGroundY, meadowSupportY, meadowGroundY, setMeadowField, me
 import { meadowRelief } from './meadow-relief.js';
 import { RELIEF_VERT_DECL, RELIEF_VERT_MAIN, RELIEF_FRAG_DECL, RELIEF_FRAG_MAIN } from './relief-cue.js';
 export { groundY } from './ground.js'; // backwards-compatible view/test export
-import { shore, shoreProfile, marshProfile, marshBank, swampCoast } from './shore.js';
+import { shore, shoreProfile, evilRiverMarshProfile, evilRiverMarsh, marshProfile, marshBank, swampCoast } from './shore.js';
 import * as WX from './weather.js';
 import { WEAR, PASTURE_WEAR } from './sim.js';
 import { NAVAL } from './naval.js';
@@ -1486,7 +1486,7 @@ export class View {
     this.streetSoft.needsUpdate=true;
     for (let j = 0; j < gh; j++) {
       const y = j / K - PAD + 0.5 / K, rowRiverX = riverX(y), outerBank = bankHalf(y), innerBank = isleHalf(y), cb = Math.min(GH - 1, (j / K) | 0) * GW;
-      const shoreBands=[shoreProfile(y,-1,map.seed),shoreProfile(y,1,map.seed),shoreProfile(y,-3,map.seed),shoreProfile(y,3,map.seed)];
+      const shoreBands=[shoreProfile(y,-1,map.seed),shoreProfile(y,1,map.seed),shoreProfile(y,-3,map.seed),shoreProfile(y,3,map.seed)],evilWet=[evilRiverMarshProfile(y,false,map.seed),evilRiverMarshProfile(y,true,map.seed)];
       for (let i = 0; i < gw; i++) {
         const x = i / K - PAD + 0.5 / K, q = r(), wob = baseNoise(i, j) * 0.18 + (q - 0.5) * 0.16;
         const evil = smooth(-2.5, 3.5, x - rowRiverX) + (q - 0.5) * 0.3 > 0.5, lane = (coarse[cb + Math.min(GW - 1, (i / K) | 0)] > 3.5 ? 4 : distToLane(x, y)) + wob, shore = (y<=ALPINE_SOURCE?riverDist(x,y):Math.max(Math.abs(x - rowRiverX) - outerBank, innerBank > 0 ? innerBank - Math.abs(x - rowRiverX) : -Infinity)) + wob * 0.6;
@@ -1525,6 +1525,22 @@ export class View {
             }
             c=mix(c,bankRGB,(1-smooth(.10,width+.48,d))*(.82+.14*q));
             if(d<width*.65)turf=200;
+          }
+          // Choked eastern bank: olive seepage alternates with wet dark peat,
+          // tapering in irregular pockets to the ordinary ash farther inland.
+          if(evil&&x>rowRiverX+.6&&y>8&&y<H-1&&lane>3.6&&d>-1.0){
+            const habitat=evilWet[isInner?1:0],lo=.41+.40*broadNoise+.17*detail,ledge=smooth(.12,.72,habitat+lo*.28);
+            const wetLip=(1-smooth(.04,.96,d+.23*lo))*smooth(8,16,y);
+            if(wetLip>.005)c=mix(c,pick(peat,k),wetLip*.89);
+            const pocket=(1-smooth(.32,1.8+1.1*habitat,d+.45*lo))*(.34+.66*ledge)*smooth(8,16,y);
+            if(pocket>.005){
+              c=mix(c,pick(peat,k),pocket*.74);
+              const algal=smooth(-.35,.65,habitat+.59*broadNoise+.24*detail)*(1-smooth(.15,1.42,d+.35*lo));
+              c=mix(c,pick(slime,k),pocket*algal*.94);
+              const silt=smooth(.3,.82,-lo)*smooth(.15,.95,d)*(1-smooth(.95,2.2,d));
+              c=mix(c,pick(mire,k),pocket*silt*.55);
+              if(pocket>.42)turf=200;
+            }
           }
         }
         // Packed earth, broken shoulders and interrupted wheel ruts share the same granular treatment.
@@ -2480,7 +2496,8 @@ export class View {
       box(x,y,z,w,h,d,c,...args){p.box(x,y,z,w,h,d,this.color(x,z,c),...args);return this;},
       put(kind,x,y,z,w,h,d,c,...args){p.put(kind,x,y,z,w,h,d,this.color(x,z,c),...args);return this;}
     };
-    shore(scorchPen,this.sim.map,(x,z)=>groundY(map.terrain,x,z));
+    const shoreRoots=shore(scorchPen,this.sim.map,(x,z)=>groundY(map.terrain,x,z));
+    evilRiverMarsh(scorchPen,map,(x,z)=>groundY(map.terrain,x,z),shoreRoots);
     // Scattered blackened splinters and ash pebbles, never on the duel floor, stands, or road.
     const charDice=rng(map.seed+21077);
     for(let i=0;i<map.cells.length;i++){
