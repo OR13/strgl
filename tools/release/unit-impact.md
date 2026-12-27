@@ -37,5 +37,4 @@ marker against the event's exact prior commit; a canceled/failed prior publish,
 missing ancestry or disallowed scope expands to full. The build job independently
 repeats this derivation, verifies identity and exact starts/results/summaries
 for all four logs, and fails on missing/extra/duplicate or mismatched evidence.
-The default workflow environment remains `STRGL_IMPACT_PROFILE: full` while
-shadow parity evidence is gathered; no automatic publication authority is added.
+The workflow defaults to full while shadow parity evidence is gathered. After validation, the repository variable `STRGL_IMPACT_PROFILE` may be set to `selective`; fallback remains full for broad or unverifiable changes. Manual runs remain full. No automatic publication authority is added.

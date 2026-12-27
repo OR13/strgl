@@ -31,7 +31,7 @@ Start from [experience](experience.md), then read the linked subsystem. This is 
 
 ## Scope
 
-Derived from the 0.2.28 baseline during maintenance planning following separate 0.2.29 art work. Intended for the next maintenance release; it does not claim the in-flight art was published or that game tests were rerun solely for these notes. Keep future design intentions distinct from baseline behavior.
+Derived from the 0.2.28 baseline during maintenance planning following separate 0.2.29 art work. Updated for the 0.3.0 maintenance candidate; the context map alone is not proof of public release or test completion. Keep future design intentions distinct from baseline behavior.
 
 The playable site is [STRGL](https://or13.github.io/strgl/). Use the current release-check documentation for commands rather than duplicating them here.
 

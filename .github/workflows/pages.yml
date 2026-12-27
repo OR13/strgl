@@ -3,8 +3,9 @@ on:
   push: { branches: [main] }
   workflow_dispatch:
 permissions: { contents: read }
-# Full is the release default until the shadow impact pilot is accepted.
-env: { STRGL_IMPACT_PROFILE: full }
+# Full is the default until the impact pilot is independently verified.
+env:
+  STRGL_IMPACT_PROFILE: ${{ vars.STRGL_IMPACT_PROFILE || 'full' }}
 concurrency: { group: pages, cancel-in-progress: true }
 jobs:
   rules:

@@ -40,7 +40,7 @@ deployed byte; never replace that validation with the developer smoke.
 registry, including the Android-only radial pinch, four rendered score previews,
 both instrument checks and the two-score comparison. Each frozen fixture emits
 its completed scenario names; counts alone no longer qualify. The matrix and
-its evidence contracts are hashed into the v8 job configuration. Live checks
+its evidence contracts are hashed into the v9 job configuration. Live checks
 load the registry from the exact candidate archive, derive changed paths from
 Git (NUL-separated, including both rename endpoints), then reparse job logs
 against exactly the required jobs. Older gate receipts cannot be reused.
@@ -67,12 +67,14 @@ runtime manifest (including release marker) matches the canonical public site
 both before and after testing. A caller must independently name the same base,
 candidate, and profile at live verification; required, skipped, changed and
 mechanical IDs are rederived from frozen candidate code and actual Git diff.
-A stale public base, mismatched profile or incomplete job evidence fails closed.
+A stale public base, mismatched profile or incomplete job evidence fails closed. The same exact delta also derives the named unit impact plan; both plans and hashes are bound into local and live receipts.
 
 ```
 node tools/release/check.mjs preflight FULL_VERIFIED_BASE_SHA OUTSIDE_DIR selective
 node tools/release/check.mjs live OUTSIDE_DIR/FULL_CANDIDATE_SHA/receipt.json https://or13.github.io/strgl/ FULL_CANDIDATE_SHA FULL_VERIFIED_BASE_SHA selective
 ```
+
+For the hosted gate, the STRGL_IMPACT_PROFILE repository variable defaults to full when unset. Manual dispatch, unknown profiles and shared changes do not silently narrow coverage; set the variable to selective only after the pilot is proven.
 
 This is an opt-in candidate pilot; **do not use selective publication until
 paired full/shadow evidence establishes parity.** No profile confers permission

@@ -2992,7 +2992,7 @@ const tests = {
   async 'grounded mixed foothill copses and talus cover exposed mountain interfaces without nav or access changes'(){await import('./foothill-interface-test.mjs');},
   async 'civic entrances have framed adult openings, partial leaves and grounded thresholds at actual walkable doorsteps'(){await import('./civic-door-art-test.mjs');},
   async 'all mine portal types fit their blocked footprints and rooted crags preserve projected entrance clearance'(){await import('./mine-art-test.mjs');},
-  async 'coastal swash reaches wet beaches and shallow water without changing navigable shore or mesh budget'(){await import('./coast-swash-test.mjs');},
+  async 'coastal swash reaches wet beaches and shallow water without changing navigable shore or mesh budget'(){await import('./coast-swash-test.mjs');await import('./ocean-wave-packet-test.mjs');},
   async 'poisoned water reaches the eastern sea edge; the high lake has a fractured frozen shelf and locally tinted detached ice'(){await import('./evil-sea-field-test.mjs');await import('./alpine-poison-ice-test.mjs');},
   async 'the Evil river has grounded and bounded swamp colonies, with genuine damp island and delta banks'(){await import('./evil-river-marsh-test.mjs');},
   async 'dark wilting riverbank trees and stranded branches occupy legal supported shore cells, within existing art budgets'(){await import('./evil-river-wood-test.mjs');},

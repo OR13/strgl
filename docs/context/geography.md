@@ -13,6 +13,9 @@ sources:
   - id: shore
     resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/shore.js
     title: "Shore geometry"
+  - id: ocean
+    resource: https://github.com/OR13/strgl/blob/71a0a73df9511fd0e41bd216f85a864d062cdf97/src/view.js
+    title: "Ocean breaker packets and tidal shading"
   - id: dress
     resource: https://github.com/OR13/strgl/blob/181d21bed0f2e04c760bec2ba431ea055d9dabc2/src/dress.js
     title: "Dressing and clearance"
@@ -25,7 +28,7 @@ sources:
 
 The valley runs from a northern alpine source and rocky drops past mountains and side-range mines, through a winding river dividing the independently seeded towns, to the southern estuary and sea. Its central island contains the sanctioned duel arena, spectator terraces, grazing ground and a backwater. Roads and bridges mediate crossings; the ruined low-road bridge is an intentional permanent break, not a repairable crossing.[^map]
 
-Good and Evil are opposite banks of the same world. Their identities follow real river divides and habitats. Use signed shore distance and actual map masks for beaches, water, marshes, woods and shoreline life. Don't draw a decorative land panel over navigable water.[^shore][^habitat]
+Good and Evil are opposite banks of the same world. Their identities follow real river divides and habitats. Use signed shore distance and actual map masks for beaches, water, marshes, woods and shoreline life. Don't draw a decorative land panel over navigable water.[^shore][^habitat] In the sea, one shoreline-aligned irregular crest should travel from deep water through shallows, wash over wet sand or mud, and retreat. Keep Good surf blue-teal and golden sand, Evil sickly green and muddy, and rock contacts distinct. This is visual run-up, not a change to physical navigation.[^ocean]
 
 ## Layout invariants
 
@@ -39,5 +42,6 @@ See [settlement growth](settlement-economy.md), [naval systems](naval.md), and [
 [^map]: Map and layout generator.
 [^habitat]: Habitat placement.
 [^shore]: Shore geometry.
+[^ocean]: Ocean breaker packets and tidal shading.
 [^dress]: Dressing and clearance.
 [^layout]: Mining layout regression.
