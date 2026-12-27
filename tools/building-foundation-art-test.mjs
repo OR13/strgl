@@ -68,7 +68,7 @@ for(const seed of [1,3,7,23,73,127]){
     const idle=capture(p=>drawBuilding(p,{...b,bench:false},1,0,anchored,base));
     const stocked=capture(p=>drawBuilding(p,{...b,bench:true,stave:true,rack:2},1,0,anchored,base));
     assert(stocked.length>idle.length&&stocked.length<=125,'existing fletcher workshop stock remains visible within budget');
-    const targetColors=s?['614537','aa583a','d0b38b','713329']:['957345','537da8','e5d3ad','b04f3c'];
+    const targetColors=s?['614537','b94d39','d0b38b','713329']:['957345','537da8','e5d3ad','b04f3c'];
     for(const c of targetColors)assert.equal(idle.filter(o=>o.c===c).length,2,'two visibly layered target butts');
     for(const o of idle.filter(o=>targetColors.includes(o.c))){
       const mat=o.m.elements;assert(Math.abs(mat[5])>.006&&Math.abs(mat[6])>.02,'target face tilts up from actual grounded stand');
