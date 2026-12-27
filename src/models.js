@@ -2838,7 +2838,7 @@ export function canBeForestWillow(k,blight){
   return blight>=.65&&!deadTree(k,blight)&&(k*97|0)%3!==0;
 }
 const willowCrown=(k,ry)=>{const side=k%.22<.11?-1:1;return [side*.11+Math.sin(ry*2.17)*.04,2.12+k*.17,0];};
-export const WILLOW_LEAVES=['#383c32','#484c3e','#62634f'];
+export const WILLOW_LEAVES=['#3e4937','#505a43','#696d51'];
 export function drawForestWillow(p,x,z,ry,k,y,progress=1){
   const size=(.85+k*.4)*(.16+.84*Math.max(0,Math.min(1,progress)));
   const [cx,top]=willowCrown(k,ry),side=cx<0?-1:1,deep='#443d36',bark='#706152',leaf=WILLOW_LEAVES;
@@ -2860,10 +2860,13 @@ export function drawForestWillow(p,x,z,ry,k,y,progress=1){
     const h=.95+.24*Math.sin(a*2.31+k),h2=h*.76+.21;
     // Upside-down asymmetric tapered foliage wedges, each attached at its broad
     // end; narrow long strips overlap slightly like drooping willow leaves.
-    p.put('cone',tip[0],tip[1]-h*.50,tip[2],.43,h,.39,leaf[0],Math.PI,.20+a,.06*rx);
-    p.put('pyr',tip[0]-rz*.18,tip[1]-.07-h2*.50,tip[2]+rx*.18,.28,h2,.24,leaf[(i+1)%3],Math.PI,a,-.08*rx);
-    p.box(tip[0]+rz*.16,tip[1]-.12-h*.51,tip[2]-rx*.16,.12,h*.92,.10,leaf[1],.04,0,.09*rz);
-    p.put('cone',mid[0]+rx*.11,mid[1]-.30,mid[2]+rz*.11,.31,.62,.28,leaf[2],Math.PI,a,.10*rz);
+    // Flat, narrow cross-sections avoid round stone-like caps in the game's
+    // steep view. Each leaf curtain ends at a slightly different height.
+    p.put('pyr',tip[0],tip[1]-h*.50,tip[2],.25,h,.14,leaf[0],Math.PI,.20+a,.06*rx);
+    p.put('pyr',tip[0]-rz*.17,tip[1]-.07-h2*.50,tip[2]+rx*.17,.18,h2,.29,leaf[(i+1)%3],Math.PI,a,-.08*rx);
+    p.box(tip[0]+rz*.14,tip[1]-.12-h*.51,tip[2]-rx*.14,.16,h*.92,.075,leaf[1],.04,a,.09*rz);
+    p.put('pyr',tip[0]+rx*.14-rz*.06,tip[1]-.16-h*.55,tip[2]+rz*.14+rx*.06,.12,h*1.08,.16,leaf[2],Math.PI,a+.34,-.09*rx);
+    p.put('pyr',mid[0]+rx*.11,mid[1]-.37,mid[2]+rz*.11,.18,.74,.13,leaf[1],Math.PI,a,.10*rz);
   }
 }
 // Stumps are small persistent cut cross-sections, not a claim that a tree still exists.

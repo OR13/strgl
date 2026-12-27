@@ -3,7 +3,7 @@ import {Sim} from '../src/sim.js';
 import {forest,forestWillowAt,groundY} from '../src/view.js';
 import {drawForestWillow,treePerch} from '../src/models.js';
 import {W,H,TREE,idx,riverX} from '../src/map.js';
-const leaf=new Set(['#303c28','#414e30','#64704a','#383c32','#484c3e','#62634f']);
+const leaf=new Set(['#303c28','#414e30','#64704a','#3e4937','#505a43','#696d51']);
 const snag=new Set(['#3a3035','#77706b','#77716c','#81796f','#625b57','#514b48']);
 const fungi=new Set(['#a52c2f','#8e6b48','#806744','#707044','#96633d','#95713e']);
 const seeds=[1,7,12,19,23,47,73,99],stats={trees:0,dead:0,willow:0,mushroom:0,red:0,unknown:0};
@@ -36,6 +36,7 @@ for(const k of [.16,.39,.71,.94]){
  const foliage=events.filter(e=>e[0]==='put'&&leaf.has(e[8]));
  assert.ok(foliage.length>=9&&foliage.every(e=>['cone','pyr'].includes(e[1])&&e[9]===Math.PI),'all hanging canopy leaves droop, no rounded blobs');
  assert.ok(foliage.filter(e=>e[6]>.70).length>=5,'longer than a token leaf fringe');
+ assert.ok(foliage.every(e=>Math.min(e[5],e[7])<=.18),'thin flat leaf curtains, no stone-like broad tops');
  const tip=events.find(e=>e[0]==='box'&&e[4]===.12&&e[5]===.15&&e[6]===.10);
  assert.ok(tip,'exposed top branch is a real perch');
  const s=.85+k*.4,[x,y,z]=treePerch(k,1,ry,true);
